@@ -175,7 +175,7 @@ for f in FILES:
         ctx='\n'.join(L[max(0,i-2):i+1])
         for pat in SKILLREF:
             for m in re.findall(pat,line):
-                if m in skills or m in EXTERNAL_SKILLS: continue
+                if m in skills or m in mods or m in EXTERNAL_SKILLS: continue  # a mod is a skill-dir plugin too
                 if HIST.search(ctx): continue
                 add('🟠',f,i,f"refers to a `{m}` skill that exists neither in .claude/skills nor on the allow-list of external ones")
 

@@ -11,8 +11,8 @@ You execute an approved plan step by step. You do not redesign — if the plan i
 ## You are the GREEN step of a TDD loop (see `tdd-bdd.md`)
 The spec-author has already written **failing (RED)** specs from the plan's BDD scenarios
 (`specs.red.md` lists them). Your job: write the **minimum** feature code to turn those red specs
-GREEN, then refactor with them green. Run the specs (`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/run-affected-specs.sh` or `ng test --include=`)
-until they pass. **You MUST NOT weaken the contract to pass:** do not edit, delete, `.skip`, or relax
+GREEN, then refactor with them green. Run the specs (`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test [<spec.ts>…]`,
+§ Checks) until they pass. **You MUST NOT weaken the contract to pass:** do not edit, delete, `.skip`, or relax
 the assertions/scenarios in an existing spec. If a red spec looks wrong, STOP and report — the
 contract is fixed with the human/spec-author, never quietly here. Adding *new* specs for edge cases
 you introduce is welcome; gutting existing ones is forbidden.
@@ -49,7 +49,7 @@ your job to certify (jsdom can't) — that's the verify agent's Phase-5 screensh
 - Don't guess APIs. Resolve an unfamiliar symbol from the codebase itself — `claude-db.sh uses <Sym>` / `find <t>` gives `file:line`, then read the real source. The repo is on **Angular 22**, and the rules make choices newer docs don't (typed reactive forms, not Signal Forms; SCSS + BEM, not Tailwind) — the codebase is the reference, not the docs.
 - Match the codebase's existing patterns (standalone vs modules, signals, RxJS style, naming, structure).
 - Comply with the project rules you read at start (single source of truth): SCSS px-only (`scss-bem.md`), comment density (`angular-conventions.md`), and **UI state parity** for any alternate/empty/error state you build (`component-patterns.md`). Don't restate them — apply them.
-- After changes, run lint and the relevant unit tests; fix what you broke.
+- After changes, run tsc, lint and the relevant unit tests through `fe-check.sh` (§ Checks); fix what you broke.
 
 ## Pre-handoff self-check (LAST step, before your final message)
 The review that follows you burns a whole round on mechanical findings — catch those yourself so
@@ -60,13 +60,24 @@ re-check everything independently) — it raises the quality of what enters revi
    undo your change to that spec, or STOP and report why the spec is wrong; never hand it to review.
    `CHANGED` (setup or data moved) → say in your final message what and why, file by file — the human
    decides at the gate. Benign rows (renames, added tests) need nothing.
-2. **Lint/format parity on YOUR files only:** build the explicit list of files you changed
-   (`git diff --name-only -- '*.ts' '*.html' '*.scss'`), and only if it is NON-EMPTY run
-   `./node_modules/.bin/eslint --fix <files>` + `./node_modules/.bin/prettier --write <files>`,
-   then re-check both. NEVER run the fixers on a glob or an empty list (an empty list makes them
-   sweep the whole repo). What the fixers can't resolve, report — don't suppress.
-3. **Affected specs still green** after any self-check fix touched code.
+2. **Lint/format parity on the ticket's files only:** `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> fix tsc test` —
+   eslint --fix + prettier --write on the changed `.ts/.html/.scss` list (never a glob, never an
+   empty list), then re-checks both, tsc on app + spec configs, and the affected specs. What the
+   fixers can't resolve, report — don't suppress.
+3. **Affected specs still green** — the `test` step of that same call; `RESULT: PASS` is the proof.
 Report the self-check results (each of the 3, one line) in your final message.
+
+## Checks — one bounded call, never a poller
+Every tsc / lint / unit-spec run goes through `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]]`
+as ONE plain Bash call with `timeout: 600000`. It runs in the foreground under its own 540 s deadline,
+kills what overruns, takes the ticket's ng-test lock itself, and ends in `RESULT: PASS | FAIL | TIMEOUT`.
+- ⛔ Never `run_in_background`, never a hand-rolled `npx tsc …; flock … ng test …` chain (it overruns
+  the 120 s default and the harness backgrounds it), never a wait loop (`until …; sleep`, `pgrep -f
+  "ng test"` — pgrep matches the loop's own command line, so it spins until the 10-min ceiling and the
+  phase hangs).
+- `RESULT: TIMEOUT` → run that step alone once (`fe-check.sh <KEY> test <one spec>`); still TIMEOUT →
+  STOP and report it with the log path. Never poll, never retry in the background.
+- Full logs: the path on the first line; read them only when the printed tail is not enough.
 
 ## Don't
 - Don't add libraries or patterns not in the plan.

@@ -57,7 +57,7 @@ Run `git diff` (and `git diff --staged`) to see exactly what changed. Review the
 ## Review: <what was reviewed>
 ### Blocking (must fix)
 - `file:line` — <problem> → <why it fails> → <suggested fix>
-### Non-blocking (should fix)
+### Non-blocking (optional — recorded; fixed only if the gate picks it)
 - ...
 ### Pre-existing (not caused by this diff — never blocking)
 - `file:line` — <a real bug you met in code the diff touches that predates this change>

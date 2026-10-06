@@ -37,6 +37,7 @@ Read discipline (the auto-classifier also enforces the PII half):
   `last_ip`/`ip_list` unless the task is specifically about that field. Prefer `count`/
   `collection-schema`/`aggregate` summaries over dumping whole documents.
 - Always pass a `limit`; never run an unbounded `find`.
+- Run `collection-schema` before querying an unfamiliar collection (`list-collections` is the inventory).
 
 ## Forbidden — destructive (blocked in `settings.local.json` → `permissions.deny`)
 `drop-database` · `drop-collection` · `drop-index` · `delete-many` · `rename-collection`.
@@ -81,10 +82,3 @@ All under `@ispeedtolead.com`, password-assigned; credentials live in `.claude/.
 
 Pick the account whose **role** matches the feature under test; default to `ilya-wholesaler@` for
 standard wholesaler-side UI.
-
-## Key collections (orientation — not exhaustive)
-`users`, `company_users` (accounts) · `leads`, `lead_summaries`, `lead_ai_deal_commands`,
-`lead_call_strategies`, `lead_conversations` (lead + AI) · `orders`, `leads_outlet_orders`,
-`order_notes`, `order_call_progress` (orders) · `subscriptions`, `premiums`, `proplans`, `vips`,
-`transactions`, `balance_packages` (billing) · `companies`, `providers`, `properties`. Use
-`collection-schema` before querying an unfamiliar one.

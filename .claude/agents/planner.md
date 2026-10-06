@@ -28,6 +28,18 @@ These project rules OVERRIDE your own defaults AND any skill on conflict — not
    open the cited files directly instead of broad Grep/Glob discovery; fall back to searching only
    for what the map doesn't cover.
 2. Trace dependencies and impact — what breaks, what's coupled, what lacks tests.
+   - **Removal inventory.** When the plan deletes, replaces or loosens a library, guard, flag,
+     provider or condition, list EVERY behavior it provided and EVERY caller/path that relied on it
+     (grep its reads, not just its writes). Each is either kept (a scenario) or dropped on purpose (a
+     `### Decisions` entry); every other path it gated becomes an ADJACENT paired-negative row
+     (`rules/verify-design.md`). ISTL-7683: a removed `appliedFromDraft` check also muted realtime
+     refetches — nobody listed that path, and it cost two fix rounds.
+   - **DI scope.** For each changed service/store, find component-level `providers:` of it
+     (`grep -rn "providers:.*<Name>"`). A root service that injects a store some page provides
+     itself reads the ROOT instance there — that is a scenario, and unit specs that fake the store
+     cannot see it, so route it `verify·e2e`.
+   - **Premises are checked, not assumed.** A Then that claims existing behavior ("as on main",
+     "a plain search is not a filter") cites the `file:line` that proves it.
 3. Map each acceptance criterion to specific files and changes.
 4. **Read the deployed truth FIRST** (`rules/tdd-bdd.md`, format in `.claude/specs/README.md`).
    Identify the **capability** this ticket touches — map the changed feature-folder (from
@@ -166,9 +178,12 @@ A `verify` row carries a second word saying whether it can outlive the ticket (`
 test (flows, keyboard/focus, a stable region's pixels); **verify·manual** = judgment or shared-data
 dependent, so it stays the agent's runtime call (Figma "matches the intent", a `stl-dev` read-back,
 anything asserting live dev data — automating those would flake and teach you to ignore red). When
-unsure, `manual`: a suite you distrust is worth less than no suite. Check
-`.claude/e2e/<capability>/` first — a scenario the existing suite already covers is reuse, not a
-new row. When behavior hides in markup/CSS, extract it
+unsure, `manual`: a suite you distrust is worth less than no suite. Your prompt carries
+`e2e.sh coverage --cap <capability>` — which requirement/scenario already has a test, by NAME (✓ lines),
+plus the `e2e-todo` backlog and other tickets' pending tests: a ✓ scenario the ticket leaves unchanged
+is reuse, not a new row; a MODIFIED requirement with ✓ tests means those tests change with it (say
+so in the row). The first cell of every `verify·e2e` row ends in ` · <exact Scenario name>` — the
+promotion and `e2e.sh check` match that name, so an abbreviated scenario name there is lost. When behavior hides in markup/CSS, extract it
 to a `computed()`/selector so it becomes a **unit** row (DfT matrix, `angular-unit-testing` skill)
 rather than defaulting to verify. This table is the authoritative routing + AC-traceability record.
 | Requirement · Scenario | AC | Route | Target | Assert via |

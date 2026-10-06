@@ -24,9 +24,9 @@ patterns. These OVERRIDE any training default or any skill on conflict.
 `work/<KEY>/scenarios.md` (the approved `Given/When/Then` scenarios + spec map) and
 `work/<KEY>/plan.md`. The scenarios are the fixed contract — certify them; do not redesign them.
 **Slice.** When the prompt names `Your slice`, other spec-authors run in parallel on the other spec
-files: write and run ONLY your slice's files, never touch another spec, and wrap every `ng test` in the
-named lock — `flock <lock> ng test --no-watch --include=<your spec>`. The orchestrator runs the
-combined red run after all of you return.
+files: write and run ONLY your slice's files (`fe-check.sh <KEY> test <your spec>…` — it takes the
+ticket's ng-test lock itself), never touch another spec. The orchestrator runs the combined red run
+after all of you return.
 
 ## Do
 1. For each **`unit`-routed** scenario in the spec map (NOT the `verify`-routed ones — those are visual/
@@ -39,7 +39,10 @@ combined red run after all of you return.
    pipes/utils directly. No access to private/protected members; drive behavior through the public
    surface and assert the DOM/outputs. Name blocks semantically: `describe('When <condition>')` ›
    `it('should <requirement>')`, mirroring the scenario text.
-3. **Run the specs** (`ng test --no-watch --include=<spec>` or `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/run-affected-specs.sh`) and confirm
+3. **Run the specs** — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> tsc test <spec.ts>…` as ONE plain Bash call with
+   `timeout: 600000` (bounded to 540 s, ends in `RESULT:`; ⛔ never `run_in_background`, never a
+   `until`/`sleep`/`pgrep` wait loop — that is how phases hung; `RESULT: TIMEOUT` twice → STOP and
+   report). Read the full log (path on its first line) for the failure reasons, and confirm
    each **fails for the RIGHT reason** — a failed assertion or missing implementation, NOT a
    compile/import/TestBed-setup error. If a spec errors on setup, fix the SPEC until it is
    red-for-the-right-reason (the target symbol may not exist yet — a "not a function"/missing-export

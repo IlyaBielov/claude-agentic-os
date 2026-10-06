@@ -5,13 +5,31 @@
 # NOT owned by any ticket: the base URL is a parameter, so the same suite runs against
 # a ticket worktree's port, against :4200, or against anything else that serves the app.
 #
-#   e2e.sh run [<capability> | --all] [--key KEY | --url URL] [--visual] [--headed] [--grep RE]
+#   e2e.sh run [<capability> | --all] [--key KEY | --url URL] [--visual] [--headed] [--grep RE] [--diff]
 #   e2e.sh baseline <capability> [--key KEY | --url URL]   # re-approve visual snapshots
-#   e2e.sh status                                          # capabilities + test counts + last run/verdict
+#   e2e.sh status                                          # capabilities + tests + pending + last full run/verdict
 #   e2e.sh list                                            # alias of status
+#   e2e.sh coverage [--cap C]                              # spec ↔ suite by NAME (e2e-trace.py)
+#   e2e.sh check <KEY>                                     # the ticket's pending tests vs its delta
+#   e2e.sh promote <KEY> [--apply]                         # pending → suite (run by /dev-spec-sync)
+#   e2e.sh lint [--key KEY]                                # every spec file still parses (--list, no browser)
+#   e2e.sh ui [<capability> | --all] [--key KEY] [--port N] # Playwright UI mode in YOUR browser (detached):
+#                                                          #   the test tree, run/watch any test, live view, traces
+#   e2e.sh ui-stop                                         # close it (releases the run lock it holds)
+#   e2e.sh report [--port N]                               # the last run's HTML report (detached; every test + trace)
 #   e2e.sh doctor [--key KEY | --url URL]                  # deps, browser, creds, backend, serve
 #   e2e.sh install                                         # deps + browser
 #   e2e.sh prune [--days N]                                # drop run artifacts older than N days (14)
+#
+# Pending tests (since 2026-10-06): a test authored inside a ticket lives in
+# <capability>/<KEY>.pending.spec.ts and runs ONLY under `--key <KEY>` — it certifies unmerged work, so
+# on any other tree it would be red without being a regression. `--key` also skips the promoted
+# describes of the requirements the ticket MODIFIES/REMOVES (E2E_SUPERSEDED, from its scenarios.md);
+# its pending file carries their new version. /dev-spec-sync promotes both sides at once
+# (`promote --apply`), so the suite and spec.md change in the same step.
+#
+# --diff (the Commit & PR gate): exit 0 when every red test was already red on another tree (KNOWN,
+# listed with its age), exit 1 on any NEW red — a red the ticket introduced, or its own pending test.
 #
 # Layout (everything the browser layer produces lives HERE, since 2026-09-08):
 #   .claude/e2e/.artifacts/results/  suite traces + screenshots of failed tests (playwright outputDir)
@@ -28,6 +46,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 E2E_DIR="$ROOT/.claude/e2e"
 PORTS_FILE="$ROOT/.worktrees/.ports"
 RUNS_FILE="$E2E_DIR/.last-run.json"
+UI_PORT=""                       # set by `ui`: cmd_run then serves UI mode instead of running
+UI_PID_FILE="$E2E_DIR/.artifacts/ui.pid"
+UI_LOG="$E2E_DIR/.artifacts/ui.log"
 RAW_FILE="$E2E_DIR/.artifacts/last-run.raw.json"
 LOCK_FILE="$(lock_path e2e-run)"
 E2E_LOCK_WAIT="${E2E_LOCK_WAIT:-900}"
@@ -119,31 +140,32 @@ load_creds() {          # exports E2E_PW_DEFAULT / E2E_PW_<ROLE> / E2E_EMAIL_<RO
 
 # ---------------------------------------------------------------- capabilities
 
-capabilities() {
-  find "$E2E_DIR" -mindepth 2 -maxdepth 2 -name '*.spec.ts' -printf '%h\n' 2>/dev/null \
-    | xargs -r -n1 basename | sort -u
-}
+TRACE="$ROOT/.claude/scripts/e2e-trace.py"
 
-spec_files() {          # $1 = capability | --all
+spec_files() {          # $1 = capability | --all, $2 = ticket key ("" = none): promoted files + that key's pending
+  local dirs=() d
   if [[ "$1" == "--all" ]]; then
-    find "$E2E_DIR" -mindepth 2 -maxdepth 2 -name '*.spec.ts' | sort
+    for d in "$E2E_DIR"/*/; do dirs+=("${d%/}"); done
   else
     [[ -d "$E2E_DIR/$1" ]] || die "no such capability: $1 (see: e2e.sh status)" 2
-    find "$E2E_DIR/$1" -maxdepth 1 -name '*.spec.ts' | sort
+    dirs=("$E2E_DIR/$1")
   fi
+  for d in "${dirs[@]}"; do
+    find "$d" -maxdepth 1 -name '*.spec.ts' ! -name '*.pending.spec.ts'
+    [[ -n "$2" && -f "$d/$2.pending.spec.ts" ]] && printf '%s\n' "$d/$2.pending.spec.ts"
+  done | sort
+  return 0
+}
+
+superseded_json() {     # $1 = ticket key → JSON list of the requirement names its delta MODIFIES/REMOVES
+  [[ -n "$1" ]] || { printf '[]'; return; }
+  python3 "$TRACE" delta "$1" --sections MODIFIED,REMOVED 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))'
 }
 
 roles_used() {          # roles referenced by the given spec files -> E2E_ROLES
   grep -ho "asRole([\"'][a-z-]*[\"'])" "$@" 2>/dev/null \
     | sed "s/.*([\"']\([a-z-]*\)[\"']).*/\1/" | sort -u | paste -sd, - || true
-}
-
-# The one definition of "a test" (spec-coverage.sh reads it via `e2e.sh status`): a line-leading
-# test( / test.only|skip|fixme(, so `.test(` regex calls never count.
-TEST_RE="^[[:space:]]*test(\.(only|skip|fixme))?\("
-count_tests() {         # $1 = capability
-  grep -hcE "$TEST_RE" "$E2E_DIR/$1"/*.spec.ts 2>/dev/null \
-    | awk '{s+=$1} END {print s+0}'
 }
 
 # ---------------------------------------------------------------- checks
@@ -180,9 +202,9 @@ acquire_run_lock() {
 
 # ---------------------------------------------------------------- run record
 
-record_run() {          # $1 = scope, $2 = exit code, $3 = base url
-  command -v python3 >/dev/null || return 0
-  python3 "$ROOT/.claude/scripts/e2e-record.py" "$RUNS_FILE" "$RAW_FILE" "$1" "$2" "$3" 2>/dev/null || true
+record_run() {          # $1 scope · $2 exit · $3 url · $4 grep · $5 key · $6 diff(0|1) → prints the diff, returns its verdict
+  command -v python3 >/dev/null || return "$2"
+  python3 "$ROOT/.claude/scripts/e2e-record.py" fold "$RUNS_FILE" "$RAW_FILE" "$1" "$2" "$3" "$4" "$5" "$6"
 }
 
 # ---------------------------------------------------------------- commands
@@ -194,21 +216,15 @@ cmd_install() {
   say "${c_grn}ready${c_rst}"
 }
 
-cmd_status() {
-  local caps cap
-  caps="$(capabilities)"
-  [[ -n "$caps" ]] || { say "${c_dim}no capability is covered yet — author the first one with /dev-e2e author${c_rst}"; return 0; }
-  printf '%-30s %5s  %-22s %s\n' "CAPABILITY" "TESTS" "LAST RUN" "RESULT"
-  local -a lines=()
-  # one python for all capabilities: rows come back in the order asked
-  if command -v python3 >/dev/null; then
-    mapfile -t lines < <(python3 "$ROOT/.claude/scripts/e2e-record.py" --lines "$RUNS_FILE" $caps)
-  fi
-  local i=0
-  while read -r cap; do
-    printf '%-30s %5s  %s\n' "$cap" "$(count_tests "$cap")" "${lines[$i]:-$(printf '%-22s %s' - -)}"
-    i=$((i+1))
-  done <<<"$caps"
+cmd_status() { python3 "$ROOT/.claude/scripts/e2e-record.py" status "$RUNS_FILE"; }
+
+cmd_lint() {            # $1 = key ("" = promoted files only). Parses every spec file, opens no browser.
+  check_deps || die "e2e deps are not installed — run: bash .claude/scripts/e2e.sh install"
+  local out code=0
+  out="$(cd "$E2E_DIR" && E2E_BASE_URL=http://lint.invalid E2E_KEY="$1" E2E_ROLES= \
+    npx playwright test --list --reporter=list 2>&1)" || code=$?
+  if [[ $code -ne 0 ]]; then printf '%s\n' "$out" | tail -30; die "lint: the suite no longer parses" 1; fi
+  say "${c_grn}lint ok${c_rst}  $(printf '%s\n' "$out" | grep -E '^Total: ' || true)"
 }
 
 cmd_doctor() {
@@ -250,15 +266,15 @@ cmd_doctor() {
 }
 
 cmd_run() {
-  local scope="$1" url="$2" key="$3" visual="$4" headed="$5" grep_re="$6" update="$7"
-  local files base roles code=0
+  local scope="$1" url="$2" key="$3" visual="$4" headed="$5" grep_re="$6" update="$7" diff="${8:-0}"
+  local files base roles code=0 superseded
 
   check_deps || die "e2e deps are not installed — run: bash .claude/scripts/e2e.sh install"
 
   # capture first: a die inside `< <(…)` only kills the subshell, and the empty list then
   # triggers a second, misleading "no spec files" error
   local listed
-  listed="$(spec_files "$scope")" || exit $?
+  listed="$(spec_files "$scope" "$key")" || exit $?
   files=()
   [[ -n "$listed" ]] && mapfile -t files <<<"$listed"
   [[ ${#files[@]} -gt 0 ]] || die "no spec files for '$scope' — author some with /dev-e2e author" 2
@@ -274,12 +290,20 @@ cmd_run() {
   [[ "$CREDS_STATE" == "ok" ]] || die "credentials not usable — run: bash .claude/scripts/e2e.sh doctor" 3
 
   roles="$(roles_used "${files[@]}")"
+  superseded="$(superseded_json "$key")"
   export E2E_BASE_URL="$base"
   export E2E_ROLES="$roles"
+  export E2E_KEY="$key"
+  export E2E_SUPERSEDED="$superseded"
 
   say "${c_bld}e2e${c_rst} ${scope}  ${c_dim}→${c_rst} ${base}  ${c_dim}roles:${c_rst} ${E2E_ROLES:-none (guest)}"
+  local npend; npend=$(printf '%s\n' "${files[@]}" | grep -c '\.pending\.spec\.ts$' || true)
+  [[ "$npend" -gt 0 ]] && say "${c_dim}  + $npend pending file(s) of $key (unmerged work — they run only under --key $key)${c_rst}"
+  [[ "$superseded" != "[]" ]] && say "${c_dim}  superseded by $key's delta (skipped in promoted files): $superseded${c_rst}"
 
   acquire_run_lock
+
+  if [[ -n "$UI_PORT" ]]; then serve_ui "${files[@]}"; return $?; fi
 
   local args=(test)
   [[ "$visual" == "1" ]] || args+=(--grep-invert "@visual")
@@ -290,16 +314,69 @@ cmd_run() {
 
   rm -f "$RAW_FILE"   # a run that crashes before reporting must not fold in the previous run's verdict
   (cd "$E2E_DIR" && PLAYWRIGHT_HTML_OPEN=never npx playwright "${args[@]}") || code=$?
-  record_run "$scope" "$code" "$base"
+  if [[ "$diff" == "1" ]]; then
+    local dcode=0
+    record_run "$scope" "$code" "$base" "$grep_re" "$key" 1 || dcode=$?
+    case $dcode in
+      0) if [[ $code -eq 0 ]]; then say "${c_grn}PASS${c_rst}  $scope"
+         else say "${c_grn}PASS (diff)${c_rst}  $scope — no NEW red; the KNOWN reds above were red on another tree too (name them at the gate)"; fi ;;
+      1) say "${c_red}FAIL (diff)${c_rst}  $scope — NEW red above; diagnose before shipping: /dev-e2e heal <capability>";;
+      *) say "${c_red}ERROR${c_rst}  $scope — no test result at all (environment / setup)";;
+    esac
+    return $dcode
+  fi
+  record_run "$scope" "$code" "$base" "$grep_re" "$key" 0 >/dev/null 2>&1 || true
 
   if [[ $code -eq 0 ]]; then
     say "${c_grn}PASS${c_rst}  $scope"
   else
     say "${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: $E2E_DIR/.artifacts/html/index.html)${c_rst}"
     say "${c_dim}a red test is two different facts — a real regression, or a stale selector.${c_rst}"
-    say "${c_dim}diagnose before you touch it: /dev-e2e heal $scope${c_rst}"
+    say "${c_dim}diagnose before you touch it: /dev-e2e heal ${scope/#--all/<capability>}${c_rst}"
   fi
   return $code
+}
+
+# UI mode is for a HUMAN to watch: the test tree with every capability/requirement/scenario, a run
+# button per test, the live browser view, and the trace of each step. It is not a verdict, so nothing
+# is recorded. It runs detached (the shell that started it returns at once) and KEEPS the run lock
+# fd: while it is open, `e2e.sh run` from agents waits (E2E_LOCK_WAIT) — the UI shares .artifacts/
+# and .state/ exactly like a run does. Close it with `e2e.sh ui-stop`.
+serve_ui() {            # $@ = spec files; env already exported by cmd_run
+  if [[ -f "$UI_PID_FILE" ]] && kill -0 "$(cat "$UI_PID_FILE")" 2>/dev/null; then
+    say "UI already open: $(grep -oE 'http://[^ ]+' "$UI_LOG" | tail -1) (e2e.sh ui-stop closes it)"; return 0
+  fi
+  mkdir -p "$(dirname "$UI_LOG")"
+  ( cd "$E2E_DIR" && exec setsid nohup npx playwright test --ui-host=127.0.0.1 --ui-port="$UI_PORT" "$@" ) >"$UI_LOG" 2>&1 &
+  echo $! >"$UI_PID_FILE"
+  exec 9>&-             # the detached child keeps the lock; this shell lets go of its copy
+  local i url=""
+  for i in $(seq 1 60); do
+    url="$(grep -oE 'http://(127\.0\.0\.1|localhost):[0-9]+[^ ]*' "$UI_LOG" | head -1 || true)"
+    [[ -n "$url" ]] && break
+    kill -0 "$(cat "$UI_PID_FILE")" 2>/dev/null || break
+    sleep 0.5
+  done
+  [[ -n "$url" ]] || { tail -20 "$UI_LOG"; rm -f "$UI_PID_FILE"; die "UI mode did not start (log: $UI_LOG)" 3; }
+  say "${c_grn}READY:${c_rst} $url  ${c_dim}(UI mode · not recorded · holds the e2e run lock until: e2e.sh ui-stop)${c_rst}"
+}
+
+cmd_ui_stop() {
+  [[ -f "$UI_PID_FILE" ]] || { say "no UI open"; return 0; }
+  local pid; pid="$(cat "$UI_PID_FILE")"
+  kill -- -"$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+  rm -f "$UI_PID_FILE"
+  say "UI closed (pid $pid) — the run lock is free"
+}
+
+cmd_report() {          # $1 = port
+  [[ -f "$E2E_DIR/.artifacts/html/index.html" ]] || die "no HTML report yet — run something first" 2
+  ( cd "$E2E_DIR" && exec setsid nohup npx playwright show-report .artifacts/html --host 127.0.0.1 --port "$1" ) \
+    >"$E2E_DIR/.artifacts/report.log" 2>&1 &
+  local i
+  for i in $(seq 1 20); do port_listening "$1" && break; sleep 0.5; done
+  port_listening "$1" || die "report server did not start (log: $E2E_DIR/.artifacts/report.log)" 3
+  say "${c_grn}READY:${c_rst} http://127.0.0.1:$1  ${c_dim}(last run's report; stop: fuser -k $1/tcp)${c_rst}"
 }
 
 cmd_prune() {           # $1 = days
@@ -325,7 +402,7 @@ usage() { awk 'NR==1{next} !/^#/{exit} {sub(/^# ?/,""); print}' "${BASH_SOURCE[0
 [[ $# -gt 0 ]] || { usage; exit 2; }
 
 CMD="$1"; shift
-URL=""; KEY=""; VISUAL=0; HEADED=0; GREP=""; SCOPE=""; DAYS=14
+URL=""; KEY=""; VISUAL=0; HEADED=0; GREP=""; SCOPE=""; DAYS=14; DIFF=0; APPLY=0; CAP=""; PORT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --url)     URL="$2"; shift 2 ;;
@@ -333,6 +410,10 @@ while [[ $# -gt 0 ]]; do
     --grep)    GREP="$2"; shift 2 ;;
     --days)    DAYS="$2"; shift 2 ;;
     --visual)  VISUAL=1; shift ;;
+    --diff)    DIFF=1; shift ;;
+    --apply)   APPLY=1; shift ;;
+    --cap)     CAP="$2"; shift 2 ;;
+    --port)    PORT="$2"; shift 2 ;;
     --headed)  HEADED=1; shift ;;
     --all)     SCOPE="--all"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -344,16 +425,32 @@ done
 case "$CMD" in
   run)
     [[ -n "$SCOPE" ]] || SCOPE="--all"
-    cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" "$HEADED" "$GREP" 0 ;;
+    cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" "$HEADED" "$GREP" 0 "$DIFF" ;;
   baseline)
     [[ -n "$SCOPE" && "$SCOPE" != "--all" ]] \
       || die "baseline takes ONE capability (never --all — an eyeball per snapshot is the point)" 2
     cmd_run "$SCOPE" "$URL" "$KEY" 1 "$HEADED" "$GREP" 1 ;;
-  list)    cmd_status ;;   # alias — status is the one view (spec-coverage reads its first two columns)
+  list)    cmd_status ;;   # alias — status is the one view
   status)  cmd_status ;;
+  coverage) python3 "$TRACE" coverage ${CAP:+--cap "$CAP"} ;;
+  check)   [[ -n "$SCOPE" ]] || die "check takes a ticket KEY" 2; python3 "$TRACE" check "$SCOPE" ;;
+  promote)
+    [[ -n "$SCOPE" ]] || die "promote takes a ticket KEY" 2
+    if [[ $APPLY -eq 1 ]]; then
+      python3 "$TRACE" promote "$SCOPE" --apply && cmd_lint ""
+    else
+      python3 "$TRACE" promote "$SCOPE"
+    fi ;;
+  lint)    cmd_lint "$KEY" ;;
+  ui)
+    [[ -n "$SCOPE" ]] || SCOPE="--all"
+    UI_PORT="${PORT:-9330}"
+    cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" 0 "$GREP" 0 0 ;;
+  ui-stop) cmd_ui_stop ;;
+  report)  cmd_report "${PORT:-9331}" ;;
   doctor)  cmd_doctor "$URL" "$KEY" ;;
   install) cmd_install ;;
   prune)   cmd_prune "$DAYS" ;;
   -h|--help|help) usage ;;
-  *)       die "unknown command: $CMD (run · baseline · list · status · doctor · install · prune · --help)" 2 ;;
+  *)       die "unknown command: $CMD (run · baseline · list · status · coverage · check · promote · lint · ui · ui-stop · report · doctor · install · prune · --help)" 2 ;;
 esac

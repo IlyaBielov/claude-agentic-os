@@ -80,6 +80,14 @@ is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (
 4. Present findings ranked, most severe first. Recommend, don't act: fixing is the user's call.
 5. **In the ticket flow only — the loop and the gate.** Blocking findings → back to `/dev-implement <KEY>`
    with the specific findings; **cap 2 rounds**, then escalate to the user rather than looping again.
+   **Convergence (`rules/phase-report.md` § Loop budget).** Non-blocking findings are recorded, not
+   looped: the gate recommends fixing one only when it is a correctness defect with a user-reachable
+   failing input. Review round ≥ 2 reviews the FIX DELTA only (`git diff-tree <prev-tree> <this-tree>`,
+   ONE `reviewer`, not the panel): it raises only blocking findings the delta caused; anything else
+   goes under `### Noted` and never becomes a fix-list item. The round count across ALL sources
+   (`grep -c '^## round' work/<KEY>/fix-list.md` — verify, scope and review loop-backs alike) goes in
+   the launch question; from 3 on, `Прийняти` is the recommended option. A fix round that changed
+   only comments / formatting / types skips both the verify re-run and the re-review.
    "With the specific findings" means ON DISK: every pick that launches `/dev-implement` first appends a
    round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
    fix — the blocking ones, plus each non-blocking or 🟣 pre-existing one the user chose to fix in a

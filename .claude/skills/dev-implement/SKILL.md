@@ -77,17 +77,33 @@ refactors with them green — following the plan exactly, not redesigning it.
 (each item: severity, `file:line`, what is wrong, the fix the finding proposes; a FAILED verify row
 with its observed vs expected). Tell it: this round's scope is THESE items — fix each one, change
 nothing the list does not name, and say per item fixed / not fixed + why. The plan and every rule
-still bind; a fix that needs a change the plan never named is drift and is reported, not done. Before
+still bind; a fix that needs a change the plan never named is drift and is reported, not done.
+The finding's proposed fix is a suggestion, not a design: for every item that adds STATE (a flag,
+listener, observer, effect, retry, cache), the implementer lists where it is set and cleared on
+success, error, a superseded/cancelled request, destroy and re-entry (and, for DOM work, inside vs
+outside the zone), handles each, and reports the list — fix-on-fix rounds (a fix that leaks on its
+own error path) were the second-largest loop cost. Before
 spawning, fingerprint the specs: `git -C .worktrees/<KEY> diff origin/main -- '*.spec.ts' | sha1sum`
 plus `git -C .worktrees/<KEY> ls-files --others --exclude-standard -- '*.spec.ts'` — § 2 uses it. After
 it returns, append `closed: implement done <ISO>` under that fix-list round.
+
+**RED scaffolding goes in the first round.** Once green, the implementer replaces what the spec-author
+had to write only because the API did not exist yet (`Reflect.get` call helpers, locally declared fake
+interfaces, "does not exist yet" comments) with direct calls and `Mocked<Pick<…>>` — fakes and setup
+only, every assertion untouched. `spec-tamper` shows it as `CHANGED`; the scope gate accepts it there,
+so review never spends a round on it.
 
 ⛔ **It must NOT weaken, edit, delete or `.skip` a spec assertion to pass** (`rules/tdd-bdd.md`). If a red
 spec is itself wrong it STOPS and reports — the contract is fixed with the human, never quietly by the
 implementer. Adding *new* specs is fine; gutting existing ones is a BLOCKING finding at step 7.
 
-It runs lint + the affected specs until green (no per-edit lint hook: the self-check below, `/dev-push`
-lint-parity, husky lint-staged and CI cover it). Before returning it runs its pre-handoff self-check (spec-integrity diff vs
+It runs tsc + lint + the affected specs until green, each time as ONE bounded call to
+`scripts/fe-check.sh <KEY> …` (540 s deadline, ends in `RESULT:`; never a background run or a
+`pgrep` wait loop — that is what hung implement rounds). Its prompt repeats that rule, because agent
+definitions are snapshotted per session: "Run every tsc / lint / spec check as ONE plain Bash call
+`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> …` with `timeout: 600000` — never `run_in_background`, never
+a wait loop; `RESULT: TIMEOUT` twice → STOP and report." No per-edit lint hook: the self-check below, `/dev-push` lint-parity, husky
+lint-staged and CI cover it. Before returning it runs its pre-handoff self-check (spec-integrity diff vs
 `specs.red.md` + eslint/prettier auto-fix on its own changed files) so review round 1 doesn't burn on
 mechanical findings — the reviewer still re-checks everything independently.
 

@@ -38,6 +38,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
      keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the
      merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
+   - pending e2e tests: `ls .claude/e2e/*/<KEY>.pending.spec.ts` (a ticket's tests before its spec-sync)
 2. **Classify & recommend** (recommendation only — user decides):
    - 🟢 KEEP — active/recent (activity <14d) or PR open
    - 🟡 CANDIDATE — PR merged AND no activity ≥14d (worktree is safe to drop; work/ artifacts optional — they're small and are the actual "cache")
@@ -70,8 +71,13 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    - `gh` unavailable/unauthed → say so, require `--force`.
 
 3. **Confirm.** Show exactly what will be removed (paths + sizes + branch/worktree unless `--keep-branch`). **GATE: explicit user confirmation.** Ask whether to also drop `work/<KEY>/` or keep it as cache (default per the cache model: KEEP unless the user includes it).
+   **Pending e2e tests** (`.claude/e2e/*/<KEY>.pending.spec.ts`) are part of the same question when they
+   exist, because dropping `work/<KEY>/` takes `scenarios.md` — the only thing they can be promoted
+   against: PR merged → recommend `/dev-spec-sync <KEY>` first (it promotes them with the delta) and keep
+   `work/<KEY>/`; ticket abandoned / not merged → offer to delete them with it (they certify code that
+   never shipped). Never leave pending tests behind a deleted `work/<KEY>/` without saying so.
 
-4. **Delete chosen artifacts.** `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.)
+4. **Delete chosen artifacts.** `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
 
 5. **Remove the worktree/branch** (unless `--keep-branch`):
    - Best-effort: close the ticket's browser session — `playwright-cli -s=<KEY> close` (ignore "no open session").

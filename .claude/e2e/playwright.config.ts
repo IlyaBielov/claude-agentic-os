@@ -20,10 +20,21 @@ if (!baseURL) {
   );
 }
 
+/**
+ * A ticket's tests stay PENDING (`<capability>/<KEY>.pending.spec.ts`) until /dev-spec-sync promotes
+ * them together with the spec delta. They describe unmerged work, so they run only for their own
+ * ticket (E2E_KEY, set by `e2e.sh run --key`) — anywhere else they would be red for a reason that is
+ * not a regression. `e2e.sh` already passes only the right files; this is the backstop.
+ */
+const key = /^[A-Z][A-Z0-9]*-\d+$/.test(process.env.E2E_KEY ?? '') ? process.env.E2E_KEY : '';
+const foreignPending = key
+  ? new RegExp(`/(?!${key}\\.pending\\.)[^/]+\\.pending\\.spec\\.ts$`)
+  : /\.pending\.spec\.ts$/;
+
 export default defineConfig({
   testDir: HERE,
   testMatch: '**/*.spec.ts',
-  testIgnore: ['**/node_modules/**', '**/fixtures/**'],
+  testIgnore: ['**/node_modules/**', '**/fixtures/**', foreignPending],
   outputDir: resolve(HERE, '.artifacts/results'),
   snapshotPathTemplate: '{testDir}/{testFileDir}/__screenshots__/{arg}{ext}',
 

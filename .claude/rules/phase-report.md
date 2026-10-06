@@ -66,14 +66,26 @@ Where the points come from — never invented, always from the phase's own outpu
 | plan | `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` |
 | certify | a spec whose red reason is borderline (fails, but near setup) · a scenario re-routed or left without a spec |
 | implement | every file / behavior outside `plan.md` (the drift itself, one question each) · a plan step done differently · each `TAMPERED?` / `PROVES-NOTHING` spec from `spec-tamper.sh` |
-| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK |
-| review | a blocking finding the refuter disputed · a non-blocking finding the phase decided NOT to fix · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
+| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · on a final round: a `verify·e2e` row still without a test, a pending test without `red-proof` (`e2e.sh check <KEY>`) |
+| review | a blocking finding the refuter disputed · a non-blocking finding the phase RECOMMENDS fixing — only a correctness finding with a user-reachable failing input qualifies; style, typing, comments and spec hygiene are never recommended, they are listed by count in the launch question and recorded in `review.md` · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
 | ship | what is left out of the commit · the grouping when >1 commit · files changed after the review (`review-bundle.sh --check` STALE) |
 | report-back | each BE ask and each «why it was decided» claim the team will read |
 | merge | every `--take-dev` / `--take-feature` / `--resolve` choice |
 
 Nothing disputable → one line `Спірного нема` in the launch question, and the call is that one
 question. ⛔ Never pad: a point the phase would not change whatever the answer is not a question.
+
+**Loop budget — a recommendation never opens a round for polish** (2026-10-06, the user: «Ми
+безкінечно щось правимо і фіксимо»; ISTL-7700 ran 8 fix rounds, ISTL-7746 7, and ~60 % of their
+items were non-blocking nits the gate itself recommended). Every fix round costs implement + scope
++ verify + review and seeds new findings in the fix itself. So:
+- the recommended (first) option of any loop-back is a fix only for a 🔴 blocking finding, a FAILED
+  verify row, or a correctness defect with a user-reachable failing input; everything else is
+  recommended `Лишити` and recorded;
+- every gate that can loop back states the ticket's round count in its launch question
+  (`Раунд виправлень: n` = `grep -c '^## round' work/<KEY>/fix-list.md`); from n ≥ 3 the recommended
+  option moves forward (`Прийняти …`), and a further round needs a blocking finding or the user's
+  explicit pick.
 
 **`Порівняти 3 варіанти`** is an extra option on a dispute question at exactly two points — a
 `[fork]` Decision at the plan gate, and a defect that beat one honest attempt (implement STOP ·
@@ -268,7 +280,7 @@ selector.
 | implement (scope) | `Усе за планом → /dev-e2e` · `Повернути → /dev-implement` · `Прийняти й оновити план` · `Поки що зупинитися` |
 | verify — PASS | `Прийняти → /dev-review` · `Перевірити ще раз` (visual ticket: `Пройти разом (--annotate)`) · `Доробити → /dev-implement` · `Поки що зупинитися` |
 | verify — FAIL | `Виправити → /dev-implement` · `Перевірити ще раз` · `Вердикт хибний` · `Поки що зупинитися` |
-| review | `Прийняти → /dev-push --push` · `Виправити → /dev-implement` · `Ще один раунд` · `Поки що зупинитися`; «обговорити» = a dispute question or `Other` |
+| review | 0 confirmed blocking and no fix picked in a dispute → `Прийняти → /dev-push --push` first; `Виправити → /dev-implement` is first only when blocking > 0 or a dispute answer picked a fix · `Ще один раунд` · `Поки що зупинитися`; «обговорити» = a dispute question or `Other` |
 | ship — Q1 Commit | `Так, комітити` · `Змінити повідомлення` · `Змінити групування`; `preview` = the commit message(s) |
 | ship — Q2 Push + PR (only with `--push`, same call) | `Push + відкрити PR → dev` · `Тільки коміт, без push`; after the push the closing `Далі` call: `Далі → /dev-impact` · `Поки що зупинитися` |
 | report-back | `Завантажити в Jira` · `Відредагувати перед завантаженням` · `Не завантажувати`; then the closing `Далі` call: `Далі → /dev-merge` (CI green) · `Поки що зупинитися` |
@@ -277,7 +289,7 @@ selector.
 | merge — red merged tree (exit 4, worktree kept) | `Виправити в merge-коміті` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the failing specs IN the question |
 | merge — deps failed (exit 5, worktree kept) | `Виправити npm → --push --continue` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the `npm ci` error IN the question |
 | spec-sync — diff | `Застосувати diff у spec.md` · `Не застосовувати` · `Застосувати, лишити work/ і worktree` |
-| e2e author · heal STALE | author: `Лишити тест` · `Прибрати` — heal: `Застосувати правку локатора` · `Ні — це REGRESSION` |
+| e2e author (backfill of `spec.md`; a ticket's pending tests go through the verify + spec-sync gates) · heal STALE | author: `Лишити тест` · `Прибрати` — heal: `Застосувати правку локатора` · `Ні — це REGRESSION` |
 | ungated end (workspace, research without signals) | `Далі → /dev-<next>` · `Поки що зупинитися` |
 
 ## Report rules
