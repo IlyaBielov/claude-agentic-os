@@ -19,6 +19,8 @@ in `~/.claude/settings.json`.
 - Opens when a session works on a ticket: any `/dev-<command> KEY` from `/dev-research` to `/dev-spec-sync`
   (typed or launched from a gate; a Jira link counts as the KEY), an Edit/Write in a git repo, or
   `/dev-diff [KEY|path|main|head|off]`. A new session, a question about a ticket and `/dev-exit` open nothing.
+- The tab is named by the KEY, or by the repo outside a ticket (the workspace root is the Agentic OS
+  repo, so its edits show here too).
 - Before the ticket has a worktree (Research, Plan) the pane is the card alone — phase, title, Jira,
   the gate line; the diff joins on the next refresh after `/dev-workspace` makes the worktree.
 - Card: KEY · phase k/10 (amber with 🔒 while a gate waits) · title · branch with `N unpushed` / `main +N`.

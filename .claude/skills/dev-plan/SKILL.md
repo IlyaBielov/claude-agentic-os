@@ -8,7 +8,7 @@ argument-hint: "<TICKET-KEY>"
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
-**First action.** If no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line). (The research gate, when one was presented, is cleared by `/dev-workspace`.)
+**First action.** If no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line). (The research gate, when one was presented, is cleared by `/dev-workspace`.) Then `bash .claude/scripts/state-log.sh <KEY> begin plan` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
 
 KEY = `$0` or parsed from the branch. Needs `work/<KEY>/research.md` with its `digest` + `analysis` sections (step 1). The
 worktree need NOT be installed yet — the planner is read-only.

@@ -49,12 +49,13 @@ if [ "${1:-}" = "--check" ]; then
     echo "FRESH: $CHK still matches $STAMP_WORKTREE (built $STAMP_BUILT)"
     exit 0
   fi
-  # A rebase onto a newer base (the /dev-push pre-flight does one) moves the merge-base, so the diff
-  # against the OLD one now carries main's commits. Same change on a new base is still the reviewed change.
+  # A move onto a newer base (the /dev-push pre-flight's worktree-setup.sh fast-forwards the branch
+  # under the uncommitted change; a human-approved rebase moves commits) moves the merge-base, so the diff against
+  # the OLD one now carries main's commits. Same change on a new base is still the reviewed change.
   CUR_MB=$(git -C "$STAMP_WORKTREE" merge-base "$STAMP_BASE" HEAD 2>/dev/null)
   if [ -n "$CUR_MB" ] && [ "$CUR_MB" != "${STAMP_MERGEBASE:-}" ] \
      && [ "$(idx_diff "$STAMP_WORKTREE" "$CUR_MB" | grep -v '^index ' | sha256sum | cut -d" " -f1)" = "${STAMP_SHA_NOINDEX:-}" ]; then
-    echo "FRESH: $CHK — same change, rebased onto a newer $STAMP_BASE (built $STAMP_BUILT)"
+    echo "FRESH: $CHK — same change, moved onto a newer $STAMP_BASE (built $STAMP_BUILT)"
     exit 0
   fi
   echo "STALE: $STAMP_WORKTREE changed since the bundle was built at $STAMP_BUILT."

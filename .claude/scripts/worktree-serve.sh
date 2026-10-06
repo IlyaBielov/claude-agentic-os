@@ -90,14 +90,14 @@ if [ "$REMOTE_DEV" = 1 ]; then
 else
   # LOCAL backend (default). Guard: if it's down, warn — the FE will load but every API call 500s.
   down=""; v1_ok=0
-  backend_healthy "$BE_PORT" /api && v1_ok=1 || down="v1 :$BE_PORT"
-  backend_healthy "$MONO_PORT" /api/v2 || down="${down:+$down, }v2 :$MONO_PORT"
+  backend_healthy "$BE_PORT" "$BE_HEALTH_PATH" && v1_ok=1 || down="v1 :$BE_PORT"
+  backend_healthy "$MONO_PORT" "$MONO_HEALTH_PATH" || down="${down:+$down, }v2 :$MONO_PORT"
   if [ -n "$down" ]; then
     echo "⚠ LOCAL backend DOWN ($down) — the FE will serve but its API calls will fail."
     echo "  Bring it up:  /dev-be-serve   (remote is NOT an auto-fallback — user decides)"
   fi
   # v1 answering while search-service is down still 500s every lead-search path (same guard as be-status)
-  if [ "$v1_ok" = 1 ] && ! backend_healthy "$SEARCH_PORT" /; then
+  if [ "$v1_ok" = 1 ] && ! backend_healthy "$SEARCH_PORT" "$SEARCH_HEALTH_PATH"; then
     echo "⚠ search-service :$SEARCH_PORT is DOWN — /leads and every lead-search path will 500. /dev-be-serve --mono"
   fi
   echo "→ backend: LOCAL (environment.local → v1 :$BE_PORT / v2 :$MONO_PORT) via npm start"

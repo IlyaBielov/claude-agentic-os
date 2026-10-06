@@ -111,6 +111,7 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
    W=.claude/work/<KEY>; mkdir -p "$W"
    L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"   # job logs: read once below, never kept
    bash .claude/scripts/state-log.sh <KEY> start
+   bash .claude/scripts/state-log.sh <KEY> begin research   # the board shows Research in flight
    ( bash .claude/scripts/git-context.sh <KEY>                 >"$L/git.log"    2>&1
      bash .claude/scripts/claude-reseed.sh --no-fetch          >"$L/reseed.log" 2>&1 ) &
    ( bash .claude/scripts/jira/jira-fetch.sh <KEY> --if-changed \

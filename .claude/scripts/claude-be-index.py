@@ -11,11 +11,18 @@ dev/services.config.json's enabled services (`x` and `xs` both probed), else a c
 candidate is fetched from the LIVE gateway in parallel; only a 200 with a JSON spec is indexed, so a stale
 name in a file can never fabricate a row.
 
-Populates (full refresh each run — the BE catalog is small; nothing is touched when no spec answered):
+Populates (per-service refresh; nothing is touched when no spec answered):
   be_services(name, endpoints, schemas)
-  be_endpoints(service, method, path, operation_id, summary, tags)
+  be_endpoints(service, method, path, operation_id, summary, tags, req_schema, res_schema)
   be_schemas(service, name, props)                       -- props = top-level field names, csv
-  meta: be_synced_at · be_source · be_service_count · be_endpoint_count
+  meta: be_synced_at · be_source · be_service_count · be_endpoint_count · be_stale_services
+
+A COMPOSE-LISTED service whose OpenAPI did not answer is warned about BY NAME and its previous rows are
+KEPT, listed in meta be_stale_services (2026-10-06). It used to be a silent "N/M candidate paths answered"
+plus a drop-and-rebuild: one crashed container (auto-connect-service, Exited 1) erased that service from
+the index, so `be-endpoints` / `contract` reported its endpoints as missing — drift that wasn't real.
+Every other service is replaced by what answered now; a service no longer compose-listed is dropped.
+The be_* tables are only dropped when their column set changed (then nothing can be kept, and it says so).
 Plus a `contract` VIEW linking FE api_endpoints ↔ be_endpoints (best-effort path-suffix match) so drift
 ("FE calls a path no BE service serves") is one query away.
 
@@ -29,14 +36,11 @@ BE_SCHEMA = """
 -- contract view references api_endpoints, and we stamp meta). Same column shapes as claude-reseed.py.
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS api_endpoints(method TEXT, path TEXT, service TEXT, file TEXT, line INT);
--- be_* are fully rebuilt every run, AFTER the fetch and in one transaction; DROP so schema changes take
--- effect (CREATE IF NOT EXISTS would keep an old column set). The `contract` view survives.
-DROP TABLE IF EXISTS be_services;
-DROP TABLE IF EXISTS be_endpoints;
-DROP TABLE IF EXISTS be_schemas;
-CREATE TABLE be_services(name TEXT PRIMARY KEY, endpoints INT, schemas INT);
-CREATE TABLE be_endpoints(service TEXT, method TEXT, path TEXT, operation_id TEXT, summary TEXT, tags TEXT, req_schema TEXT, res_schema TEXT);
-CREATE TABLE be_schemas(service TEXT, name TEXT, props TEXT);
+-- be_* are refreshed per service AFTER the fetch, in one transaction (main() deletes the rows it replaces).
+-- A changed column set is handled by BE_DROP below, not here. The `contract` view survives either way.
+CREATE TABLE IF NOT EXISTS be_services(name TEXT PRIMARY KEY, endpoints INT, schemas INT);
+CREATE TABLE IF NOT EXISTS be_endpoints(service TEXT, method TEXT, path TEXT, operation_id TEXT, summary TEXT, tags TEXT, req_schema TEXT, res_schema TEXT);
+CREATE TABLE IF NOT EXISTS be_schemas(service TEXT, name TEXT, props TEXT);
 CREATE INDEX IF NOT EXISTS ix_be_ep_path ON be_endpoints(path);
 CREATE INDEX IF NOT EXISTS ix_be_ep_svc  ON be_endpoints(service);
 CREATE INDEX IF NOT EXISTS ix_be_sc_name ON be_schemas(name);
@@ -51,6 +55,13 @@ CREATE VIEW IF NOT EXISTS contract AS
     ON UPPER(f.method) = b.method AND (f.path = b.path OR f.path LIKE '%' || b.path);
 """
 METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
+# The column sets BE_SCHEMA creates. An existing table with a different set is dropped (rows can't be
+# carried across a shape change) — the old blanket DROP made every run a full rebuild for this reason.
+BE_COLS = {
+    "be_services": ["name", "endpoints", "schemas"],
+    "be_endpoints": ["service", "method", "path", "operation_id", "summary", "tags", "req_schema", "res_schema"],
+    "be_schemas": ["service", "name", "props"],
+}
 
 
 CORE = ["auth", "user", "lead", "orders", "cart", "niche", "search", "setting", "partner", "popup", "auto-connect"]
@@ -67,8 +78,8 @@ def gateway_up(base):  # any HTTP answer (even 404) = up; refused / timeout = do
 
 
 def candidates(mono):
-    """(sorted unique candidate paths, the compose-listed subset)."""
-    compose, out = set(), []
+    """(sorted unique candidate paths, the compose-listed subset, compose paths disabled in services.config.json)."""
+    compose, out, disabled = set(), [], set()
     try:
         txt = open(os.path.join(mono, "docker-compose.yml"), encoding="utf-8", errors="replace").read()
         compose = set(re.findall(r"/api/v2/([a-z0-9-]+)/doc-json", txt))
@@ -81,10 +92,12 @@ def candidates(mono):
             base = re.sub(r"-service$", "", name)
             if mode and base != "api-gateway":
                 out += [base, base + "s"]
+            elif not mode:
+                disabled |= {base, base + "s"}
     except Exception:
         pass
     out = out or CORE
-    return sorted({c for c in out if re.fullmatch(r"[a-z0-9-]+", c)}), compose
+    return sorted({c for c in out if re.fullmatch(r"[a-z0-9-]+", c)}), compose, disabled & compose
 
 
 def fetch(url):  # 200 + JSON → spec; anything else → None (a 404 candidate is normal, so stay quiet)
@@ -152,7 +165,7 @@ def main():
         print(f"be-index: local BE (:{a.port}) is down — bring it up with /dev-be-serve, then re-run.", file=sys.stderr)
         return
 
-    cands, compose = candidates(a.mono_dir)
+    cands, compose, disabled = candidates(a.mono_dir)
     urls = [f"{base}/{c}/doc-json" for c in cands]
     with ThreadPoolExecutor(max_workers=16) as ex:
         got = [(c, u, s) for c, u, s in zip(cands, urls, ex.map(fetch, urls)) if s]
@@ -166,10 +179,44 @@ def main():
         print(f"be-index: no OpenAPI specs answered on :{a.port} out of {len(cands)} candidate service path(s) (BE up but no /doc-json?)", file=sys.stderr)
         return   # the existing BE layer and its be_synced_at stay as they were
     specs.sort(key=lambda t: t[0])
-    print(f"be-index: {len(specs)}/{len(cands)} candidate service path(s) answered — indexing live OpenAPI")
+    print(f"be-index: {len(specs)}/{len(cands)} candidate service path(s) answered — indexing live OpenAPI", flush=True)
+    answered = {svc_name(u) for u, _ in specs}
 
     con = sqlite3.connect(a.db, isolation_level=None); cur = con.cursor()
-    cur.executescript("BEGIN;" + BE_SCHEMA)   # drop + rebuild + stamp commit together, or not at all
+    reshaped = []   # read before BEGIN: the wrapper's project-db flock keeps the shape from moving under us
+    for tbl, cols in BE_COLS.items():
+        have = [r[1] for r in cur.execute(f"PRAGMA table_info({tbl})")]
+        if have and have != cols:
+            reshaped.append(tbl)
+    if reshaped:
+        print(f"be-index: ⚠ {', '.join(reshaped)} changed shape — dropped and rebuilt; no earlier rows could be kept", file=sys.stderr)
+    # BEGIN inside the script (executescript commits a pending transaction first): schema + per-service
+    # replace + stamp commit together, or not at all
+    cur.executescript("BEGIN;" + "".join(f"DROP TABLE {t};" for t in reshaped) + BE_SCHEMA)
+
+    # Compose-listed services that did not answer (neither `x` nor `xs`): name each one, keep its rows.
+    prev = {r[0]: r[1] for r in cur.execute("SELECT name, endpoints FROM be_services")}
+    keep, stale_msgs = set(), []
+    for c in sorted(compose):
+        if {c, c + "s", re.sub(r"s$", "", c)} & answered:
+            continue
+        why = "disabled in dev/services.config.json" if c in disabled else "enabled — container down or crashed?"
+        if c in prev:
+            keep.add(c)
+            stale_msgs.append(f"  ⚠ {c}: OpenAPI did not answer ({why}) — kept its {prev[c]} earlier endpoint row(s), marked stale")
+        else:
+            stale_msgs.append(f"  ⚠ {c}: OpenAPI did not answer ({why}) — no earlier rows to keep, not in the index")
+    if stale_msgs:
+        print(f"be-index: {len(stale_msgs)} compose-listed service(s) without a live spec on :{a.port}:", file=sys.stderr)
+        for m in stale_msgs:
+            print(m, file=sys.stderr)
+    # Replace everything that is not a kept stale service (answered ones are re-inserted below).
+    marks = ",".join("?" * len(keep))
+    for tbl, col in (("be_endpoints", "service"), ("be_schemas", "service"), ("be_services", "name")):
+        if keep:
+            cur.execute(f"DELETE FROM {tbl} WHERE {col} NOT IN ({marks})", sorted(keep))
+        else:
+            cur.execute(f"DELETE FROM {tbl}")
 
     n_svc = n_ep = 0
     for url, spec in specs:
@@ -198,12 +245,15 @@ def main():
         cur.execute("INSERT OR REPLACE INTO be_services VALUES(?,?,?)", (svc, len(ep_rows), len(sc_rows)))
         n_svc += 1; n_ep += len(ep_rows)
 
+    n_keep_ep = cur.execute(f"SELECT COUNT(*) FROM be_endpoints WHERE service IN ({marks})", sorted(keep)).fetchone()[0] if keep else 0
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for k, v in (("be_synced_at", now), ("be_source", "openapi-live"),
-                 ("be_service_count", str(n_svc)), ("be_endpoint_count", str(n_ep))):
+                 ("be_service_count", str(n_svc + len(keep))), ("be_endpoint_count", str(n_ep + n_keep_ep)),
+                 ("be_stale_services", ",".join(sorted(keep)))):
         cur.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (k, v))
     cur.execute("COMMIT"); con.close()
-    print(f"be-index: {n_svc} service(s) · {n_ep} endpoints indexed from live OpenAPI")
+    stale = f" + {len(keep)} stale kept ({', '.join(sorted(keep))} · {n_keep_ep} endpoints)" if keep else ""
+    print(f"be-index: {n_svc} service(s) · {n_ep} endpoints indexed from live OpenAPI{stale}")
 
 
 if __name__ == "__main__":

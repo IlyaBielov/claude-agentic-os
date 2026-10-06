@@ -50,11 +50,11 @@ These project rules OVERRIDE your own defaults AND any skill on conflict — not
    REMOVED — every delta scenario still gets a route.
 6. **Ground data assumptions in the dev DB when behavior depends on data** (`rules/dev-db.md`). BE code/TS types give the *intended* shape; `stl-dev` gives the *real* one. Before writing scenarios that hinge on a field, confirm against the DB: does the field exist, what is its real type/nullability, what are its actual enum values, how often is it null/absent (cardinality)? Pull ONE real document (task-scoped, PII-safe projection) to shape fixtures and Given/When/Then. Cite findings in the plan's **Risks** (e.g. "DB: `lead.ai_strategy` null for ~40% of seeded orders → the empty-state scenario is real, not hypothetical"). Skip this for pure SCSS/copy/layout tickets with no data dependency.
 7. **Semantic BE lookups — use the WebStorm index, not grep** (added 2026-08-31). The two backend
-   repos are checked out at `ispeedtolead-be/` (Express legacy) and `istl-monorepo/` (14 NestJS
-   services) and are **permanently indexed by the running IDE**, so three questions grep answers badly
+   repos are checked out at `ispeedtolead-be/` (Express legacy) and `istl-monorepo/` (~25 NestJS
+   apps, 19 run locally) and are **permanently indexed by the running IDE**, so three questions grep answers badly
    have a proper tool:
    - **who calls this?** → `mcp__webstorm__analyze_calls` with `analysisKind: INCOMING_CALLS`. A real
-     call hierarchy, not a text match — method names collide across the 14 services and grep cannot
+     call hierarchy, not a text match — method names collide across the monorepo apps and grep cannot
      tell a call from a definition from a same-named method on another class.
    - **what exactly is this symbol?** → `mcp__webstorm__get_symbol_info` (resolved type, signature,
      doc) at a `file:line:column`.
@@ -68,8 +68,11 @@ These project rules OVERRIDE your own defaults AND any skill on conflict — not
    (a) **`.worktrees/**` is EXCLUDED from the IDE index** (`.idea/ispeedtolead.iml`), deliberately —
    indexing 4 Angular worktrees would exhaust inotify and break the running `ng serve`s. So these
    tools are **useless for FE ticket code** and must never be pointed at a worktree path: they return
-   an empty result that reads like "no problems found". FE code = `Read`/`Grep`/`Glob` on the worktree,
-   or the main `ispeedtolead-fe/` checkout for pre-change state.
+   an empty result that reads like "no problems found". FE code = `Read`/`Grep`/`Glob` on the worktree;
+   pre-change state = the worktree itself until step 4 writes code (it is cut from `origin/main`); after
+   that, `origin/main`'s version via `scout` / the main loop — `git -C <worktree> show origin/main:<path>`
+   or `claude-db.sh` (`project.db` indexes `origin/main`) — since you have no Bash. Never the base
+   checkout: it drifts hundreds of commits behind `origin/main`.
    (b) **They only work while WebStorm is open on this project.** A failed call is NORMAL, never an
    error to report or retry: fall back to `Grep` on `istl-monorepo/` / `ispeedtolead-be/` and move on.
    Never block the plan on the IDE being up, and never tell the user to open it.

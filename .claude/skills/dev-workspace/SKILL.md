@@ -16,6 +16,7 @@ KEY = `$0`, or parse `[A-Z]+-[0-9]+` from the current branch. Requires `work/<KE
 **First action — clear the previous gate.** If `research done:` is in `state.md` without a matching
 `research gate: approved`, and a gate was actually presented (Research's is conditional), append it now (`bash .claude/scripts/state-log.sh <KEY> approve research`): running this
 command IS the user's approval of step 1 (`rules/phase-report.md`, "Who writes `gate: approved`").
+Then `bash .claude/scripts/state-log.sh <KEY> begin workspace` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
 
 ## 1 — Worktree
 

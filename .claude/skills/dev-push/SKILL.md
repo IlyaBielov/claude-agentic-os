@@ -29,27 +29,30 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 - No AI attribution lines (no Co-Authored-By), no emojis.
 
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the user's approval of step 7 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ticket flow only.
+**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the user's approval of step 7 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin ship` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow only.
 
 ## Steps
 0. **Pre-flight (ticket flow only) — the gates CI will apply anyway, all BEFORE the commit gate.**
    Order: (a) → (b) → (c) ∥ (d). (b) rewrites files, so it runs before anything reads them; (c) and (d)
    are independent and run at the same time.
    - (a) **Freshness:** `bash .claude/scripts/worktree-setup.sh <KEY>` — `READY:` proceed ·
-     `NEEDS-DECISION` STOP and ask. Divergence is resolved by rebase only, never by merging the base in.
+     `NEEDS-DECISION` STOP and ask. It only fast-forwards (uncommitted changes ride along unless the
+     incoming commits touch them → `skipped-dirty`, files named) or stops; it never rebases. Divergence
+     is resolved by a human-approved rebase only, never by merging the base in.
      Note `git -C <worktree> rev-parse origin/main` — step 6 skips the second setup run when it has not moved.
    - (b) **Lint-parity** (Angular ticket worktree; skip silently elsewhere) — so the PR's CI «Lint & Test» job
-     doesn't go red on something the per-edit `verification-gate` hook can't see (whole-file lint vs
-     `origin/dev`, plus prettier). **Auto-fix first, STOP only on residue.** It runs here, before the commit,
+     doesn't go red (whole-file lint vs `origin/dev`, plus prettier; there is no per-edit lint hook).
+     **Auto-fix first, STOP only on residue.** It runs here, before the commit,
      so its fixes are part of what step 3 groups and the gate shows — no amend after the gate:
      ```bash
-     git fetch origin dev
-     FILES=$( { git diff --name-only origin/dev...HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } \
-       | grep -E '\.(ts|html|scss)$' | grep -v '\.d\.ts$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
-     if [ -n "$FILES" ]; then
+     W=<workspace>/.worktrees/<KEY>   # every git names the worktree: a bare git from the root hits the Agentic OS repo
+     git -C "$W" fetch origin dev
+     FILES=$( { git -C "$W" diff --name-only origin/dev...HEAD; git -C "$W" diff --name-only HEAD; git -C "$W" ls-files --others --exclude-standard; } \
+       | grep -E '\.(ts|html|scss)$' | grep -v '\.d\.ts$' | sort -u | while read -r f; do [ -f "$W/$f" ] && echo "$f"; done)
+     if [ -n "$FILES" ]; then ( cd "$W"
        ./node_modules/.bin/eslint --fix $FILES
        ./node_modules/.bin/prettier --write $FILES
-       ./node_modules/.bin/eslint $FILES && ./node_modules/.bin/prettier --check $FILES   # re-check: residue is non-auto-fixable
+       ./node_modules/.bin/eslint $FILES && ./node_modules/.bin/prettier --check $FILES )   # re-check: residue is non-auto-fixable
      fi
      ```
      Re-check red → STOP and surface (pre-existing debt in a touched file → decide with the user: scoped
@@ -72,12 +75,14 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
        yet → say so and run the unit suite alone.
    - (d) **Reviewed = shipped**, a parallel tool call in the same message as (c):
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
-     (after (a), which may rebase — a same-change rebase still reads `FRESH`). `STALE` means the tree moved
+     (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
      after the step-7 review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
      Its `CHANGED_SINCE_REVIEW:` files become a § 4 dispute question at the step-4 gate, `header: "Рев'ю"`:
      `Комітити як є` · `Спершу рев'ю → stop, ▸ /dev-review <KEY>`; recommend the first only when the moved
      files are lint-parity / formatting output. No bundle (review skipped, standalone) → say so and move on.
-1. **Survey.** `git status --porcelain` + `git diff` (and `--staged`). If clean → report and stop.
+1. **Survey.** `git -C <worktree> status --porcelain` + `git -C <worktree> diff` (and `--staged`). If clean → report and stop.
+   Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
+   workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.
 2. **Secret scan (backstop).** Grep the diff for obvious creds (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
 3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, debug leftovers, `console.log`, commented-out code) → list it and ask whether to include.
 4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call with the `ship`
@@ -88,23 +93,27 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
    `/dev-push`, or `Тільки коміт, без push`) writes no `ship` line at all — nothing left the machine.
    Any other answer → `… line "note: ship gate: <option> — <notes>"`.
-5. **Commit** exactly as approved (`git add <files>` per group + `git commit -m`).
+5. **Commit** exactly as approved (`git -C <worktree> add <files>` per group + `git -C <worktree> commit -m`).
 6. **Push only with `--push` AND a second explicit confirmation.** (The command is named for the
    step, not the default: bare `/dev-push` commits and STOPS, `/dev-push --push` commits, pushes and
    opens the PR. The double gate on anything leaving the machine is deliberate — do not loosen it.) Before
    pushing: freshness per the pull rule — `git -C <worktree> fetch -q origin main`; when `origin/main` is
    still the sha step 0(a) noted, the branch is as fresh as it was and the second
    `bash .claude/scripts/worktree-setup.sh <KEY>` is skipped; moved → re-run it (gate on `READY:` final
-   line; `NEEDS-DECISION` → STOP and ask; a rebase it performs means the suite ran on the old base → re-run
-   step 0(c) before pushing). Lint-parity already ran in step 0(b). Then plain
-   `git push -u origin <branch>` — never `--force` (the dangerous-actions-blocker enforces this too).
+   line; `NEEDS-DECISION` → STOP and ask — after step 5's commit a moved main reads `critical-diverged`, and
+   a rebase the user then approves means the suite ran on the old base → re-run step 0(c) before pushing).
+   Lint-parity already ran in step 0(b). Then plain `git -C <worktree> push -u origin <branch>` — never
+   `--force` (the dangerous-actions-blocker enforces this too). The `-u` matters: `worktree-setup.sh` cuts
+   branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 
 7. **Open the PR (ticket flow, after a successful push).** First check for an existing one:
-   `gh pr list --head <branch> --state all`. An **open** PR updates itself from the push — report that
-   URL, do NOT open a second. Only a **merged/closed** PR (and no open one) → `gh pr create` a NEW PR
+   `gh pr list -R "$GHR" --head <branch> --state all`, with
+   `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
+   root it would read the Agentic OS repo, so every `gh` here takes that `-R`. An **open** PR updates
+   itself from the push — report that URL, do NOT open a second. Only a **merged/closed** PR (and no open one) → `gh pr create` a NEW PR
    from the same branch for the follow-up commits, titled so it reads as a follow-up. **Never create a
    branch just to get a fresh PR** (ONE BRANCH PER TICKET).
-   `gh pr create --base dev --assignee IlyaBielov` — the body is ONE short paragraph (2–4 sentences:
+   `gh pr create -R "$GHR" --base dev --head <branch> --assignee IlyaBielov` — the body is ONE short paragraph (2–4 sentences:
    what changed and why, in product terms) followed by the `Jira:` line with the full link. No
    sections, no headings, no test plan, no screenshots (the user's rule, 2026-09-03):
    ```

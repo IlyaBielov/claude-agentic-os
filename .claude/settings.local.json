@@ -161,10 +161,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/verification-gate.sh"
-          },
-          {
-            "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/spec-nudge.sh"
           }
         ]
@@ -199,5 +195,8 @@
     "command": "/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/statusline.sh",
     "padding": 1,
     "refreshInterval": 1
+  },
+  "enabledPlugins": {
+    "cc-plugin-diff@builtin": false
   }
 }

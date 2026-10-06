@@ -162,6 +162,8 @@ case "$cmd" in
     _besync=$(qs "SELECT value FROM meta WHERE key='be_synced_at'" 2>/dev/null || echo '')
     if [ -z "$_besync" ]; then echo "# no BE index yet — run  bash .claude/scripts/claude-be-index.sh  (needs local BE up)"; exit 0; fi
     echo "# BE index (live OpenAPI) · synced $_besync"
+    _bestale=$(qs "SELECT value FROM meta WHERE key='be_stale_services'" 2>/dev/null || echo '')
+    [ -n "$_bestale" ] && echo "# ⚠ stale (OpenAPI didn't answer at that sync — rows kept from an earlier one): $_bestale"
     q "SELECT name AS service, endpoints, schemas FROM be_services ORDER BY endpoints DESC;" ;;
   be-endpoints|be-ep)
     if [ -n "$arg" ]; then q "SELECT method, path, service, req_schema AS req, res_schema AS res FROM be_endpoints WHERE $(likeany path) OR $(likeany service) OR $(likeany operation_id) ORDER BY service, path LIMIT 80;"

@@ -17,12 +17,26 @@ Destructive steps stay gated on a merge check + explicit confirmation. Runs in M
 - **No args → SWEEP (the normal way).** Inventory the whole cache, recommend deletions, user picks.
 - **`<KEY>` → single teardown.** Same steps, one ticket. Flags: `--force` skips the merge check; `--keep-branch` leaves worktree/branch.
 
+## Shell setup (every mode)
+The workspace root is itself a git repo (the Agentic OS), so a bare `git`/`gh` from it targets the WRONG
+repo. Every git command here names its tree (`git -C "$FE"` / `git -C <worktree>`) and every `gh` takes `-R`.
+Shell state does not survive between Bash calls — prefix this to each call that uses `FE` / `GHR` / `BRS`:
+```bash
+. .claude/scripts/lib/ws.sh; . .claude/scripts/lib/git-branch.sh
+FE="$(fe_repo)"; GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"
+# the KEY's local branches under ANY prefix — the same key_branch_re worktree-setup.sh uses
+# (ISTL-7746's branch has no feature/ prefix; ISTL-123 never matches ISTL-1234)
+mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/heads | grep -E "$(key_branch_re <KEY>)")
+```
+
 ## Mode A — Sweep (no args)
 
 1. **Inventory.** For each `<KEY>` in `.claude/work/*/` and `.worktrees/*/`:
    - sizes: `du -sh .claude/work/<KEY> .worktrees/<KEY>` (worktrees are the heavy part — node_modules ≈1GB each; work/ is light)
    - last activity: newest mtime in `work/<KEY>/` and last commit date in the worktree branch
-   - PR state: `gh pr list --search "<KEY>" --state all --json number,state,mergedAt --limit 3`
+   - PR state: `gh pr list -R "$GHR" --search "<KEY>" --state all --json number,state,mergedAt,headRefName --limit 5`,
+     keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the
+     merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
 2. **Classify & recommend** (recommendation only — user decides):
    - 🟢 KEEP — active/recent (activity <14d) or PR open
@@ -44,9 +58,15 @@ Destructive steps stay gated on a merge check + explicit confirmation. Runs in M
 
 1. **Locate.** Check `.claude/work/<KEY>/` and `.worktrees/<KEY>` exist (either is enough). Show sizes. If neither → "nothing to clean", stop.
 
-2. **Verify the PR is merged (safety gate).** Unless `--force`:
-   `gh pr list --search "<KEY>" --state merged --json number,title,mergedAt`
-   - Merged PR found → proceed. NONE found → **STOP**, report PR state; `--force` only if the user is sure.
+2. **Verify the PR is merged (safety gate) — matched by HEAD BRANCH, never by a bare-KEY search.** Unless `--force`:
+   per branch in `BRS`: `gh pr list -R "$GHR" --head "$BR" --state merged --json number,title,headRefName,mergedAt`.
+   `--head` is an exact head-branch match; a `--search "<KEY>"` hit is NOT evidence — it false-matches
+   other tickets whose title/body mention the KEY (`git-context.sh` files those as loose matches), and
+   this check licenses `branch -D` in step 5.
+   - Merged PR for the branch → proceed; that branch counts as verified-merged. NONE → **STOP**, report
+     PR state; `--force` only if the user is sure.
+   - `BRS` empty (the branch is already gone, only `work/<KEY>/` is left) → nothing to `-D`; accept a
+     `--search "<KEY>" --state merged` PR only when its `headRefName` matches `key_branch_re <KEY>`.
    - `gh` unavailable/unauthed → say so, require `--force`.
 
 3. **Confirm.** Show exactly what will be removed (paths + sizes + branch/worktree unless `--keep-branch`). **GATE: explicit user confirmation.** Ask whether to also drop `work/<KEY>/` or keep it as cache (default per the cache model: KEEP unless the user includes it).
@@ -57,10 +77,13 @@ Destructive steps stay gated on a merge check + explicit confirmation. Runs in M
    - Best-effort: close the ticket's browser session — `playwright-cli -s=<KEY> close` (ignore "no open session").
    - `bash .claude/scripts/best-of-n.sh <KEY> clean` first — leftover `/dev-best-of-n` candidate worktrees
      are registered against this one (`CLEANED: nothing` when none).
-   - `git worktree remove <workspace>/.worktrees/<KEY>` (run from the FE repo; `--force` only if the user confirmed discarding uncommitted changes).
-   - Free the port: `PORT=$(grep "^<KEY>=" <workspace>/.worktrees/.ports | cut -d= -f2)`; if listening, `fuser -k $PORT/tcp` (best-effort); then remove the line under the same lock `worktree-serve.sh` uses: `flock "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock" sed -i "/^<KEY>=/d" <workspace>/.worktrees/.ports` (never edit `.ports` unlocked — it races a concurrent serve's allocate-append).
+   - Stop the serve: `bash .claude/scripts/worktree-stop.sh <KEY>` — kills the listener AND the `ng serve`
+     watcher, which survives a failed build without binding the port (a bare `fuser -k <port>/tcp` misses
+     it, and it would keep files open in the tree being removed).
+   - `git -C "$FE" worktree remove <workspace>/.worktrees/<KEY>` (`--force` only if the user confirmed discarding uncommitted changes).
+   - Free the port: remove the line under the same lock `worktree-serve.sh` uses: `flock "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock" sed -i "/^<KEY>=/d" <workspace>/.worktrees/.ports` (never edit `.ports` unlocked — it races a concurrent serve's allocate-append).
    - Unregister from the IDE git widget: remove the `<mapping directory="$PROJECT_DIR$/.worktrees/<KEY>" .../>` line from `<workspace>/.idea/vcs.xml`.
-   - Delete the local branch. Discover the name(s) (slug isn't stored): `mapfile -t BRS < <(git branch --list "feature/<KEY>-*" --format="%(refname:short)")`. **If more than one matches** (a re-setup with a different slug can leave a second `feature/<KEY>-*` branch) → STOP, list them, and let the user pick which to delete — never blind-delete a multi-line result. For the single confirmed branch: `git branch -d "$BR"`; if `-d` refuses "not fully merged" **and step 2 confirmed the PR is merged** → squash/rebase-merge artifact, `git branch -D "$BR"` is safe. `-D` ONLY in this verified-merged case.
+   - Delete the local branch — the name(s) are `BRS` from § Shell setup (the slug isn't stored, the prefix varies). **If more than one matches** (a re-setup with a different slug can leave a second branch of the KEY) → STOP, list them, and let the user pick which to delete — never blind-delete a multi-line result. For the single confirmed branch: `git -C "$FE" branch -d "$BR"`; if `-d` refuses "not fully merged" **and step 2 found a merged PR whose head is exactly `$BR`** → squash/rebase-merge artifact, `git -C "$FE" branch -D "$BR"` is safe. `-D` ONLY in this verified-merged case.
 
 6. **Report.** What was removed, what was kept as cache, space reclaimed. Format per `CLAUDE.md § Output style` — keys **bold**, paths/ports/commands in `code`, `🟢`/`🟠`/`🟤` dots for removed/attention/kept.
 
@@ -71,6 +94,6 @@ worktree was dropped, `worktree-serve.sh` brings back the SAME port from `.ports
 
 ## Reliability rules
 - Never delete without the merge check passing OR an explicit `--force` from the user.
-- Force-delete (`-D`) ONLY after the merge check confirmed the PR is merged AND `-d` refused. Otherwise `-d`.
+- Force-delete (`-D`) ONLY after the merge check found a merged PR whose head IS that branch AND `-d` refused. Otherwise `-d`.
 - If a step fails, STOP and report — do not retry destructively.
 - Sweep recommendations are advisory; the user's pick is the only authorization to delete.

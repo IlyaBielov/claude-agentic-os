@@ -166,15 +166,6 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 - The e2e suite lives in `.claude/e2e/<capability>/`, anchored to the capability so it survives
   teardown. It is local-only, so `status` (staleness) is part of reading a verdict.
 
-**Research** (`/dev-research`) — four parallel passes; the skill owns them.
-
-- The terminal report is the review surface (no Artifact / HTML page).
-- Everything the phase judges lands in ONE file, `work/<KEY>/research.md`, written only through
-  `research-write.sh` / `jira-verdict.sh` (five concurrent writers, one flock). Job logs go to
-  `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, never into the work dir.
-- Slack sweep is main-loop work: the Slack MCP does not reach subagents.
-- Ticket body and screenshots stay in the agents' contexts.
-
 ### Environment
 
 | When                    | Do                                                                               |
@@ -228,15 +219,7 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 | Cleanup                  | `/dev-ticket-close [KEY] [--force] [--keep-branch]` |
 | Before `/exit`           | `/dev-exit [KEY \| --all]`                          |
 
-- **dev-merge**: feature→dev only, real-git conflict pre-check, stops on real conflicts.
-  The merged tree is verified (`tsc` + dev's unit suite) BEFORE the gate (`--verify`), so the human
-  approves a green tree and `--push --continue` ships it; a red one is fixed IN the merge commit.
-- **dev-spec-sync**: merged-PR gate → apply the delta → 🔒 before/after diff → registry bump →
-  teardown.
-- **dev-ticket-close**: sweep by default; single teardown with a KEY. Merge-check gated;
-  `-D` only when `-d` refuses AND merge is verified.
-- **dev-exit**: flags uncommitted / unpushed / serves / ephemeral state, primes `state.md`, writes
-  the `## note` of `work/_session.md`. Then YOU `/exit`.
+- **dev-ticket-close**: `-D` only when `-d` refuses AND merge is verified.
 
 ### Special cases
 
@@ -302,7 +285,6 @@ Gitignored, persist after merge.
 | `secrets-read-blocker.sh`                            | blocks reads of secret files            |
 | `phase-launch-guard.sh`                              | phase skill launches only from a pick   |
 | `dangerous-actions-blocker.sh`                       | blocks destructive commands             |
-| `verification-gate.sh`                               | project's OWN eslint on the edited file |
 | `spec-nudge.sh`                                      | non-blocking missing-spec hint          |
 | `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff     |
 
@@ -320,7 +302,8 @@ Gitignored, persist after merge.
   `curl | sh`, dropDatabase. Command-boundary anchored (a newline counts as a boundary), sees
   through git's global options (`git -C <dir>`, `-c k=v`), skips data heredoc bodies but not a
   heredoc fed to a shell. Fail-open on parse errors.
-- **verification-gate** is silent outside Angular; fix what it reports.
+- **No per-edit lint hook** (removed 2026-10-06: ~4.5 s per Edit, duplicated by the implementer's
+  self-check, `/dev-push` lint-parity, husky lint-staged and CI `ng lint`).
 - **session handoff** is injected when <21 days old and there is real open work.
 
 ## Script contracts (`.claude/scripts/`)
@@ -355,7 +338,7 @@ Gitignored, persist after merge.
 - The only WRITE is `jira-upload.sh`. A rare comment or transition goes through the Atlassian MCP
   under a human gate, never unattended.
 
-**`state-log.sh <KEY> approve <token> [--at <ISO>] | start | line "<text>" | show`**
+**`state-log.sh <KEY> approve <token> [--at <ISO>] | start | begin <token> | line "<text>" | show`**
 
 - The ONLY writer of `work/<KEY>/state.md`. Allow-listed, token-validated, idempotent.
 - Record approvals through this script; a raw `echo … >> state.md` is denied by the auto-mode
@@ -368,15 +351,8 @@ Gitignored, persist after merge.
 - `review-bundle.sh` pre-computes the panel's inputs once; finders never run `git diff`.
   `--check` says FRESH / STALE because worktrees are shared with parallel sessions.
 
-**`merge-to-dev.sh`** — the merge IS the integration point:
-
-- `--push` verifies the MERGED tree (`tsc` + `npm run test:ci`, i.e. dev's suite) before pushing;
-  `--verify` does the same with no push, keeping the green worktree for `--push --continue`.
-- A per-KEY flock serializes runs on one ticket; different tickets merge in parallel.
-- Red → exit 4; the worktree is kept at `.worktrees/.merge/<KEY>/`.
-- Fixes go INTO the merge commit via `--push --continue`, not as a fix commit on the branch.
-- Conflicts are resolved with the human-approved `--take-feature` / `--take-dev` / `--resolve`
-  flags. Extend the script when a case is missing; the hook stays in force.
+**`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`. A conflict case its flags do not
+cover → extend the script; the hook stays in force.
 
 **`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` ·
 `spec-coverage.sh` · `claude-db.sh` · `gb.sh` · `e2e.sh`** — see their headers; the skill or rule
