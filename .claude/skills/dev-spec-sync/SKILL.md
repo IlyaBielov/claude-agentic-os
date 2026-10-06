@@ -43,6 +43,10 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      licenses the teardown + `branch -D` in step 8); a bare `gh` from the workspace root reads the Agentic
      OS repo, hence `-R`. None found → **STOP**, report PR state; the living spec records what SHIPPED,
      not what's in review.
+   - The merged PR must be THIS round's: its `mergedAt` is later than the last `plan done:` in
+     `state.md`. One branch per ticket means a follow-up round re-opens the same branch, so an earlier
+     round's merged PR still matches by head (ISTL-7691: #886 merged, a new Plan in flight). Older →
+     **STOP**: "the merged PR is from an earlier round; this delta has not shipped".
    - Sanity: `review.md` had no open blocking finding and (if it has ≥1 `verify`-routed scenario)
      `verify.md` shows a PASS. If either is missing/failing → warn and require `--force`.
    - `gh` unavailable/unauthed → say so, require `--force`.

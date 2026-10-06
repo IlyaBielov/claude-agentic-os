@@ -141,7 +141,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
   _r "     ↳ N unpushed" "amber: local commits not on the remote → /dev-push --push"
   _r "     ↳ N behind" "red: somebody pushed to YOUR branch → rebase (never merge dev in)"
-  _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet"
+  _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
   _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
   _r "feature/ISTL-7524-sale-…" "the FULL branch name — dim when it is the canonical feature/<KEY>-… for this ticket"
@@ -810,9 +810,14 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       else if (kind[k] == "gate") g = "approved"
       else g = "active"
       p = (k in pr) ? pr[k] : (((k in keyref) && (keyref[k] in refnum)) ? refnum[keyref[k]] : "")
+      ps = (p != "" && (p in st)) ? st[p] : ""
+      # A merged PR while this round has not reached Commit & PR is from an EARLIER round (one branch per
+      # ticket: a follow-up re-opens the same branch, its merged PR stays the newest by ref). PREV draws
+      # as merged but asks for nothing — /dev-spec-sync would tear down the work in flight.
+      if (ps == "MERGED" && b >= 1 && b < 8) ps = "PREV"
       h = (gs && (k in gl)) ? 1 : 0
       printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n",
-        k, p, (p != "" && (p in st)) ? st[p] : "", (k in synced) ? 1 : 0, b, g, title[k],
+        k, p, ps, (k in synced) ? 1 : 0, b, g, title[k],
         h ? gd[k] : 0, h ? ga[k] : 0, h ? gb[k] : 0, h, h ? keyref[k] : "",
         ci[p], rv[p], mg[p], bs[p]
     }
@@ -915,7 +920,7 @@ for ROW in "${ROWS[@]}"; do
     else PRTEXT="${C_LINK}#${PRNUM}${RESET}"; fi
     _st=${WF_ST[$K]:-}; _ci=${W_CI[$K]:-}; _rev=${W_RV[$K]:-}; _mg=${W_MG[$K]:-}; _base=${W_BS[$K]:-}
     case "$_st" in
-      MERGED) PRBADGE=" ${DIM}${GREY}merged${RESET}";;
+      MERGED|PREV) PRBADGE=" ${DIM}${GREY}merged${RESET}";;
       OPEN)   PRBADGE=" ${C_LIVE}open${RESET}";;
       CLOSED) PRBADGE=" ${RED}closed${RESET}";;
       DRAFT)  PRBADGE=" ${GREY}draft${RESET}";;
