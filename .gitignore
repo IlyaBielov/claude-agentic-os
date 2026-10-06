@@ -6,6 +6,7 @@
 !/.gitignore
 !/CLAUDE.md
 !/cheatsheet.md
+!/README.md
 !/.claude/
 
 # ── Secrets (also read-blocked by hooks/secrets-read-blocker.sh) ─────────────────────────────────
