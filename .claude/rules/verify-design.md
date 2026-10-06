@@ -14,7 +14,9 @@ the size of the CHANGE, never the number of ACs.
 - **Bucket every AC by the diff, not the prose.** **NEW** (this ticket adds/changes the behavior) →
   positive + its own spec-negatives. **INHERITED** (a copy of, or shared with, something already
   shipped and proven — reuse the living spec / the capability suite) → one positive control that the
-  copy is wired up. **ADJACENT** (unchanged, in the blast radius) → one smoke row per neighbour.
+  copy is wired up. **ADJACENT** (unchanged, in the blast radius) → one smoke row per neighbour, and
+  one paired-negative row for every path a removed/loosened guard used to gate (the planner's
+  removal inventory, `agents/planner.md` step 2).
 - **Every "must not / only / skip" clause is a scenario, paired with a positive control in the same
   run** — otherwise a silent no-op is indistinguishable from a correct refusal.
 - **Technique per shape, with caps.** A boundary this ticket introduced → near-inside + near-outside

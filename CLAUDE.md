@@ -61,7 +61,7 @@ Ten phase commands, one per board step:
 | 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` — gate = SCOPE vs `plan.md` (quality is step 7)                    |
 | 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | verify agent · `e2e.sh`                                                          |
 | 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer` / `review-panel`, ≤2 rounds                                           |
-| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e · commit · `--push`: `gh pr create --base dev` · merge dry-run |
+| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e `--all --diff` · commit · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
 | 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh` — then `/dev-spec-sync`, outside the 10                        |
 
@@ -156,7 +156,7 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 | Ad-hoc review            | `/dev-review [KEY \| --staged \| --range]`               |
 | Ad-hoc proof             | `/dev-e2e <KEY> [--criteria] [--annotate]`               |
 | Ad-hoc commit            | `/dev-push [--push]`                                     |
-| Durable acceptance tests | `/dev-e2e [author \| run \| heal \| baseline \| status]` |
+| Durable acceptance tests | `/dev-e2e [author \| run \| heal \| baseline \| status]` · `e2e.sh coverage` |
 
 - You pick the KEY. Each report's `▸ Next` names the next command.
 - Refetch is probe-first: unchanged = zero re-parse, same branch, same port.
@@ -165,6 +165,9 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
   confirmation. A hook rejection means STOP — never `--no-verify`.
 - The e2e suite lives in `.claude/e2e/<capability>/`, anchored to the capability so it survives
   teardown. It is local-only, so `status` (staleness) is part of reading a verdict.
+- A ticket's tests stay `<capability>/<KEY>.pending.spec.ts` (run only under `--key <KEY>`) until
+  `/dev-spec-sync` promotes them with the delta: the suite and `spec.md` change in one step, linked
+  by name (describe = Requirement, test = Scenario). `e2e.sh coverage | check | promote` read that link.
 
 ### Environment
 
@@ -205,8 +208,8 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 - **system-doctor** also budgets the auto-memory (index ≤ 8 KB, line ≤ 200 chars, file ≤ 6 KB, every file indexed,
   no dangling `[[links]]`). A new lesson goes INTO the matching topic file (`reference_*_traps.md`,
   `project_open_issues.md`, …) before it earns a file of its own; a memory the repo now records is deleted.
-- **spec-coverage** compares prose (living spec) vs proof (e2e) vs unit specs per capability.
-  It is a priority list.
+- **spec-coverage** compares prose (living spec) vs proof (e2e) vs unit specs per capability, by
+  name down to the scenario (`--cap <c>` for one capability's detail). It is a priority list.
 - **scenarios-lint** catches malformed delta headings (spec-sync drops those requirements
   SILENTLY), phantom MODIFIED / REMOVED, scenario-less requirements.
 
@@ -353,6 +356,10 @@ Gitignored, persist after merge.
 
 **`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`. A conflict case its flags do not
 cover → extend the script; the hook stays in force.
+
+**`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]]`** — the ONLY way agents run tsc / lint /
+unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
+TIMEOUT`. Never backgrounded, never polled (`pgrep -f "ng test"` matches its own loop and hangs the phase).
 
 **`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` ·
 `spec-coverage.sh` · `claude-db.sh` · `gb.sh` · `e2e.sh`** — see their headers; the skill or rule

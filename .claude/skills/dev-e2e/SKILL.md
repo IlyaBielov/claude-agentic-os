@@ -29,6 +29,13 @@ Runs in MAIN context. The durable half lives in `.claude/e2e/<capability>/`, mir
 **executable twin** of the same Given/When/Then. Anchored to a capability, never to a ticket —
 which is why `/dev-spec-sync`'s teardown of `work/<KEY>/` cannot touch it.
 
+**Suite and spec move together (2026-10-06).** A test written inside a ticket is PENDING —
+`<capability>/<KEY>.pending.spec.ts` — until `/dev-spec-sync <KEY>` promotes it in the same step that
+folds the delta into `spec.md`. Before that it runs only under `--key <KEY>`: it certifies unmerged
+work, and in the shared suite it was red on every other tree (7 of search-filters' 22 tests on
+2026-10-06, all from three unmerged tickets). The link between the two sides is the NAME
+(`describe` = Requirement, `test` = Scenario), and `e2e.sh coverage` / `check` / `promote` read it.
+
 This skill **replaces `/dev-verify`** (removed 2026-08-28). Everything that command did is a mode
 here; what is new is that a run now leaves a test behind instead of only a markdown verdict.
 
@@ -43,9 +50,12 @@ here; what is new is that a run now leaves a test behind instead of only a markd
 │   ├── login.ts                the ONE place that knows this app's sign-in screen
 │   └── global-setup.ts         logs in per role, caches storageState in .state/
 ├── <capability>/
-│   ├── <capability>.spec.ts    file name MUST end in .spec.ts, or the runner won't see it
+│   ├── <capability>.spec.ts    promoted tests; file name MUST end in .spec.ts, or the runner won't see it
+│   ├── <KEY>.spec.ts           promoted by /dev-spec-sync <KEY> (the ticket that added them)
+│   ├── <KEY>.pending.spec.ts   a ticket's tests before its spec-sync — run ONLY under --key <KEY>
+│   ├── <capability>.helpers.ts shared locators/helpers, imported by promoted AND pending files
 │   └── __screenshots__/        visual baselines (only for @visual tests)
-└── .last-run.json              per-capability run history — what `status` reads
+└── .last-run.json              per-capability verdict + per-test history — what `status` / `--diff` read
 ```
 
 `scripts/e2e.sh` is the deterministic half; it owns URL resolution, the backend precheck, the
@@ -54,15 +64,27 @@ four and get a run that lies about what it proved.
 
 ```bash
 bash .claude/scripts/e2e.sh doctor [--key KEY | --url URL]   # deps · browser · creds · BE · serve
-bash .claude/scripts/e2e.sh run <capability|--all> [--key KEY | --url URL] [--visual] [--headed]
+bash .claude/scripts/e2e.sh run <capability|--all> [--key KEY | --url URL] [--grep RE] [--diff] [--visual]
 bash .claude/scripts/e2e.sh baseline <capability>            # re-approve visual snapshots
-bash .claude/scripts/e2e.sh status                           # coverage · staleness · last verdict (`list` = alias)
+bash .claude/scripts/e2e.sh status                           # tests · pending · last FULL run · red age (`list` = alias)
+bash .claude/scripts/e2e.sh coverage [--cap C]               # spec ↔ suite by name: tested · e2e-todo · orphans
+bash .claude/scripts/e2e.sh check <KEY>                      # the ticket's pending tests vs its delta
+bash .claude/scripts/e2e.sh promote <KEY> [--apply]          # pending → suite; /dev-spec-sync runs it
+bash .claude/scripts/e2e.sh lint [--key KEY]                 # every spec file parses (no browser, seconds)
+bash .claude/scripts/e2e.sh ui [<capability>] [--key KEY]    # Playwright UI mode in the user's browser (for a human)
+bash .claude/scripts/e2e.sh report                           # the last run's HTML report, every test + its trace
 bash .claude/scripts/e2e.sh install                          # first-time deps + chromium
 ```
 
 `run` is a script, not a skill step, on purpose: running tests only puts the environment into a
 known state, so **agents may call it themselves**. Authoring a test and approving a visual baseline
 carry a decision, so they stay behind this human-invoked skill.
+
+What `--key <KEY>` adds to a run: that ticket's pending files, and a visible skip of every promoted
+describe whose requirement the ticket's delta MODIFIES or REMOVES (its pending file carries the new
+version — the same replace-by-name `/dev-spec-sync` does in `spec.md`). A `--grep` run is recorded as
+`partial` and never overwrites the capability's full verdict; a run with no test result at all is
+`ERROR` (environment), not `FAIL`.
 
 ## Mode 1 — `/dev-e2e <KEY>` · ticket runtime proof (the old /dev-verify)
 
@@ -81,10 +103,12 @@ authoring step at the end.
 2. **Regression first, exploration second.** Resolve the capability from
    `work/<KEY>/scenarios.md` (`**Capability:** <name>`). If `.claude/e2e/<capability>/` exists, run
    it BEFORE driving anything by hand:
-   `bash .claude/scripts/e2e.sh run <capability> --key <KEY>`. A red test here is the cheapest
-   finding this system can produce — the ticket broke behavior a previous ticket certified. Report
-   it as a blocking finding, do not "fix" the test. This is the round's ONE suite run: its result
-   (`n passed / m failed`, the red test names) goes to the agent in step 4, which does not run it again.
+   `bash .claude/scripts/e2e.sh run <capability> --key <KEY>` — the promoted suite plus this ticket's
+   own pending tests from earlier rounds. A red PROMOTED test is the cheapest finding this system can
+   produce — the ticket broke behavior a previous ticket certified. Report it as a blocking finding,
+   do not "fix" the test. A red PENDING test is this ticket's own row failing again: a FAILED row, same
+   as by hand. This is the round's ONE suite run: its result (`n passed / m failed`, the red test
+   names) goes to the agent in step 4, which does not run it again.
 2b. **Measurement `after` — only when `plan.md` says `measure: needed`.** Same modules as `before`:
    `bash .claude/scripts/perf/perf.sh <KEY> after --only <modules>` then
    `bash .claude/scripts/perf/perf.sh <KEY> compare`. Paste `compare.md` into this round of `verify.md`;
@@ -94,7 +118,10 @@ authoring step at the end.
 3. **Criteria**, in priority order: `--criteria` arg → `work/<KEY>/scenarios.md` rows routed
    `verify` (the approved contract; for a design ticket these are the ONLY certification per
    `rules/tdd-bdd.md`) → `work/<KEY>/ticket.md` acceptance criteria (+ the AC column of `scenarios.md`'s Spec map) → ask.
-   Subtract whatever step 2 already proved green; drive only what is left.
+   Subtract whatever step 2 already proved green; drive only what is left. A `verify·e2e` row whose
+   test (pending or promoted) is green in step 2 is `PASS (e2e: <test>)` — never driven by hand again.
+   That is why tests are authored on a row's FIRST pass (step 6): from the next round on, the row
+   costs seconds of `e2e.sh`, not minutes of agent turns.
 3b. **Re-verify only what the fix touched.** Fingerprint the worktree as a tree id — nothing is
    committed before step 8, so HEAD cannot tell rounds apart; a throwaway index takes untracked
    files too:
@@ -114,7 +141,11 @@ authoring step at the end.
    e2e dir, step 2's suite result (so it does not re-run the suite), the checklist split into
    drive / carried, and login hints if the flow needs auth. Tell it which backends are up — a
    criterion failing because a backend is down is not an FE finding and must be listed separately.
-   Ask for authoring (`author: yes`) only on a round step 6 qualifies; otherwise `author: no`.
+   Ask for authoring (`author: yes`) on EVERY round that has a `verify·e2e` row with no test yet
+   (`bash .claude/scripts/e2e.sh check <KEY>` lists them as `TODO`); the agent writes a test only for
+   a row it just proved PASS. Name the pending file for it: `.claude/e2e/<capability>/<KEY>.pending.spec.ts`.
+   Pass `final-eligible: yes` when `fix-list.md` has no open round — a round that then ends all-PASS
+   runs the break-it-confirm-RED proof (step 6).
    **Design frames.** When `work/<KEY>/design.md` exists, hand over each node's `screenshot:` path,
    breakpoint, `w×h` and token table, plus its `breakpoints:` line — the agent has no Figma tools, so
    this IS its reference (verify.md step 5a). The ticket has node-scoped links (`ticket.md`
@@ -126,15 +157,24 @@ authoring step at the end.
      The `⏳ not yet tested` lines are the resume list. Spawn fresh only if the session died.
    - Unverifiable (needs prod data, VPN-only, BE not deployed) → 🟤 SKIPPED with the reason. Never
      silently dropped, never softened into "mostly works".
-6. **Author what deserves to survive** (this is the step the removed `/dev-verify` never had). For each criterion
-   the agent proved by hand, decide with the user whether it becomes a durable test — see the
-   routing rule below — then go to Mode 2 for those. A ticket whose whole contract was `manual` adds
-   no tests, and that is a legitimate outcome; say so rather than inventing one.
-   **Only on a final round** — the round's verdict is PASS with no FAILED and no ⏳ row, and
-   `fix-list.md` has no open round. A FAIL or PARTIAL round authors nothing: its rows still move, and
-   Mode 2's break-it-confirm-RED proof would be spent on code the next round rewrites. A later
-   re-verify round (after a review loop-back) authors only `verify·e2e` rows not yet in
-   `.claude/e2e/<capability>/` — the tests already written re-run in step 2.
+6. **Author on the first pass, prove on the final one** (this is the step the removed `/dev-verify`
+   never had). The planner already routed each `verify` row `e2e` or `manual` (the routing table
+   below); the agent turns every `verify·e2e` row it proves PASS by hand into a test in the ticket's
+   PENDING file in that same round — FAIL and PARTIAL rounds included, for the rows that did pass.
+   The test then carries that row in every later round (step 3), and if a fix breaks it, step 2 says
+   so before anyone drives a browser. A ticket whose whole contract was `manual` adds no tests, and
+   that is a legitimate outcome; say so rather than inventing one.
+   - **Break-it-confirm-RED runs once, on the final round** — the round's verdict is PASS with no
+     FAILED and no ⏳ row, and `fix-list.md` has no open round. Earlier, the proof would be spent on
+     code the next round rewrites. The agent records each proof in `verify.md` `### e2e suite` as
+     `red-proof: <test> ✓ (<what it broke>)`; a pending test without one is named at the gate.
+   - **`bash .claude/scripts/e2e.sh check <KEY>`** after the agent returns: a pending test whose names
+     match no delta requirement/scenario is a `MISMATCH` — fix the name now (the promotion refuses
+     it), and every `TODO` row left on a final round is a § 4 dispute (author it, or route it
+     `manual` with the reason).
+   - **No separate author gate inside the ticket flow.** The pending tests are listed in the verify
+     selector (count + names in the question; `check`'s mismatches as a dispute); they become part of
+     the suite only at `/dev-spec-sync`, whose diff gate shows the promotion next to the `spec.md` diff.
 
 `--annotate` — interactive design feedback, MAIN context, no subagent (a subagent cannot hold a
 user-interactive session). Same precheck + serve, then:
@@ -170,9 +210,24 @@ PASS `Доробити → /dev-implement` → `… line "note: verify gate: <op
 Every pick that launches `/dev-implement` first appends a round to `work/<KEY>/fix-list.md`
 (`## round N — from verify · <ISO>`, one `- ` item per FAILED row with observed vs expected, plus the
 `design-feedback.md` items and the user's notes) — the implementer's fix round reads exactly that.
-The verify gate shows `n driven · m carried` when step 3b scoped the round.
+The verify gate shows `n driven · m carried · k by e2e` when step 3b scoped the round, and the
+ticket's pending tests (`+n у <KEY>.pending.spec.ts`).
 
 ## Mode 2 — `/dev-e2e author <KEY|capability>` · turn a proven scenario into a test
+
+Where the test goes depends on what it certifies:
+- **`<KEY>` — a ticket's own delta** (unmerged behavior) → `.claude/e2e/<capability>/<KEY>.pending.spec.ts`.
+  `describe` = a requirement of the ticket's delta (ADDED or MODIFIED); `e2e.sh check <KEY>` enforces it.
+  A MODIFIED requirement whose describe is already promoted: the pending file carries the WHOLE new
+  describe — copy the unchanged scenarios' tests across — because promotion replaces it by name, the
+  same way `/dev-spec-sync` replaces the requirement block.
+- **`<capability>` — a backfill of behavior already in `spec.md`** (deployed truth, `e2e.sh coverage`
+  lists the `e2e-todo` backlog) → straight into the promoted `<capability>.spec.ts`, behind the
+  author gate in step 8.
+- Shared locators/helpers go in `<capability>/<capability>.helpers.ts` (exported, imported with
+  `./<capability>.helpers.js` from either file) so a pending test needs no change when promoted.
+- A requirement's `describe` starts at column 0 and closes with `});` at column 0 (prettier's default)
+  — that is what lets the promotion cut a superseded describe deterministically.
 
 1. **Name from the spec, not from prose you invent.** `describe` = the living-spec
    `### Requirement: <name>` verbatim; `test` = its `#### Scenario: <name>` verbatim. That naming IS
@@ -196,9 +251,10 @@ The verify gate shows `n driven · m carried` when step 3b scoped the round.
 7. **Prove it green, then prove it means something.** Run the new test. Then break the behavior it
    certifies (comment out the fix, flip the condition) and confirm it goes RED. A test that passes
    against broken code is worse than no test — same regression contract as `rules/tdd-bdd.md`.
-8. **🔒 GATE.** Show the user the new file and the green run before it stays — the `e2e author` selector
-   (`AskUserQuestion`, `rules/phase-report.md § The selector`). The user approves the
-   contract, as with every other certification in this system.
+8. **🔒 GATE — backfill only.** Show the user the new tests and the green run before they stay — the
+   `e2e author` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`). The user
+   approves the contract, as with every other certification in this system. A ticket's pending tests
+   take the verify gate and the spec-sync promotion instead (Mode 1 step 6).
 
 ### What becomes a test and what stays a judgment call
 | Check | Route |
@@ -222,7 +278,10 @@ is forbidden (`rules/tdd-bdd.md`: never weaken a contract to make it pass).
 2. Drive the live page for the disputed step — `npx playwright test --debug=cli` in the background,
    then `playwright-cli attach tw-XXXX` (see `skills/playwright-cli/references/test-generation.md`).
 3. **State the diagnosis before proposing an edit**, in one line: `REGRESSION: <what the app now
-   does wrong>` or `STALE: <what the test looked for, what it is called now>`.
+   does wrong>` or `STALE: <what the test looked for, what it is called now>`. A red PENDING test of
+   another ticket cannot reach you any more (it runs only under its own `--key`); a promoted test red
+   because its requirement is MODIFIED by the ticket under test is skipped as superseded — if one
+   still runs, the ticket's `scenarios.md` lacks the MODIFIED entry, and that is the finding.
 4. REGRESSION → the test is right and the app is wrong. Report it; the fix is code, and it goes
    through the normal ticket flow. Do NOT touch the test.
    STALE → propose the minimal locator/assertion change, show the diff, 🔒 get approval via the `heal STALE`
@@ -235,9 +294,21 @@ is forbidden (`rules/tdd-bdd.md`: never weaken a contract to make it pass).
 - `run <capability|--all> [--key KEY | --url URL]` — regression sweep. Base URL is a parameter, so
   this works against any serve; with no hint it uses the single live worktree serve and refuses to
   guess between several.
-- `status` — capability · test count · how long since it last ran · last verdict. The honest answer
-  to "is this suite still telling the truth?" Nothing forces a local suite to run, so its age is the
-  thing to look at first.
+- `status` — capability · tests · pending · last FULL run (age, verdict, tree) · how long it has been
+  red · the latest `--grep` run beside it. The honest answer to "is this suite still telling the
+  truth?" Nothing forces a local suite to run, so its age is the thing to look at first. The session
+  start prints every capability red for more than 7 days.
+- `coverage [--cap C]` — the spec ↔ suite balance by name: scenarios with a test, requirements routed
+  `e2e` but unauthored (the backlog), orphan tests (a name that matches nothing — a renamed
+  requirement), pending tests per ticket.
+- `ui [<capability>] [--key KEY]` / `report` — for the USER to look, never an agent's evidence. `ui`
+  serves Playwright UI mode detached and prints `READY: <url>`: the test tree (capability › Requirement ›
+  Scenario — the spec's names), a run button per test, the live browser, a trace per step. Offer it
+  when the user wants to watch, at a `heal` (seeing the step that broke beats reading the error), or
+  when deciding REGRESSION vs STALE together. It is not recorded and it HOLDS the run lock while open
+  (agents' `run` waits) — `e2e.sh ui-stop` when done. `report` opens the last run's HTML report.
+- `run --all --key <KEY> --diff` — the Commit & PR gate's run (`/dev-push`): every capability, and
+  only a NEW red fails it. KNOWN = red on another tree too, listed with its age for the gate.
 - `baseline <capability>` — re-approve visual snapshots after an intended design change. One
   capability at a time (never `--all`): looking at each changed snapshot is the point of the command.
 

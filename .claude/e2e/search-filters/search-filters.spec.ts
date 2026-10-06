@@ -1,5 +1,18 @@
 import { test, expect, asRole } from '../fixtures/test.js';
-import type { Page, Route } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import {
+  COUNTLESS,
+  HOST_ROUTE,
+  LEADS_LIST,
+  THIRD_PARTY,
+  boxOf,
+  clickChip,
+  compactBar,
+  excusePreExisting,
+  holdNextProbe,
+  openLeadsSettled,
+  openMoreFilters,
+} from './search-filters.helpers.js';
 
 /**
  * Capability: search-filters  ->  .claude/specs/search-filters/spec.md
@@ -15,24 +28,26 @@ import type { Page, Route } from '@playwright/test';
 
 test.use(asRole('wholesaler'));
 
-/**
- * Hosted on /my-leads, not /leads, on purpose. Both pages mount the same More Filters modal over the
- * same store and each runs its own count probe, so either proves the contract — but /leads' probe
- * (`/leads/all`) goes through the legacy BE's `search-service` on :3002, which the local workspace
- * does not run. A spec anchored there would be permanently red against a dependency this repo cannot
- * start, and a suite that cries wolf gets ignored. /my-leads probes `/orders/all`, which the local
- * backend answers. Verified 2026-08-31 (ISTL-7542): the full old -> loader -> new cycle reproduces here.
- */
-const HOST_ROUTE = '/my-leads';
+/** Accessible name of the results-bar toggle, curly quotes and all — the app renders them, not straight ones. */
+const TOGGLE_NAME = 'Hide \u201con hold\u201d and \u201csold out\u201d';
 
-/** The count-only probe the modal footer fires: the list endpoint with limit=1. */
-const PROBE = /\/orders\/all\?.*\blimit=1\b/;
+/** The suggestions endpoint the search box calls while typing. */
+const SUGGESTIONS = /\/search\/lead-suggestions/;
 
-/** "Show results" with no number at all — the countless state. */
-const COUNTLESS = /^\s*Show results\s*$/;
+/** One suggestion row as the backend contract shapes it — nothing structured, display text only. */
+interface SuggestionItem {
+  type: 'combined' | 'single';
+  label: string;
+  display: string;
+  count: number;
+}
 
-/** Third-party analytics/assets the page pulls in. Not this app, and Chrome's ORB blocks them anyway. */
-const THIRD_PARTY = /(hs-scripts\.com|speed-to-lead-test\.s3\.amazonaws\.com)/;
+/** Answer the suggestions endpoint with a fixed row set so no test depends on live ES data. */
+async function mockSuggestions(page: Page, items: SuggestionItem[]): Promise<void> {
+  await page.route(SUGGESTIONS, (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items }) }),
+  );
+}
 
 test.describe('Requirement: Show results button with live count', () => {
   test('Scenario: A draft change hides the previous count immediately', async ({
@@ -86,13 +101,6 @@ test.describe('Requirement: Show results button with live count', () => {
     await expect(spinner).toBeHidden();
   });
 });
-
-/**
- * Hosted on /leads on purpose (unlike the Requirement above): the Save-filter button only renders
- * for the `leads` entity config (`saveButton: true`) — MyCRM's `/my-leads` (orders entity) has
- * `saveButton: false` and never mounts it at all, so this contract can only prove out here.
- */
-const LEADS_ROUTE = '/leads';
 
 test.describe('Requirement: The chips-row Save-filter button SHALL enable on an applied search term', () => {
   test('Scenario: Submitted typed text enables the button', async ({ page, allowRuntimeFailure }) => {
@@ -387,8 +395,6 @@ test.describe('Requirement: Scrolling the Lead Feed at a phone width SHALL stay 
   });
 });
 
-const compactBar = (page: Page) => page.locator('.search-filters__compact');
-
 const visibleModeToggle = (page: Page) =>
   page.locator('app-filters-search [role="tablist"]').filter({ visible: true }).first();
 
@@ -397,12 +403,6 @@ const visibleSearchInput = (page: Page) =>
 
 /** The advanced-only prefix icon button; the text "Search" button is not labelled, so it never matches. */
 const visiblePrefixSearch = (page: Page) => page.locator('button[aria-label="Search"]').filter({ visible: true });
-
-async function boxOf(locator: ReturnType<Page['locator']>) {
-  const box = await locator.boundingBox();
-  expect(box).toBeTruthy();
-  return box!;
-}
 
 const centreY = (box: { y: number; height: number }) => box.y + box.height / 2;
 
@@ -473,424 +473,5 @@ test.describe('Requirement: The search row SHALL switch to its phone layout only
       await openLeadsSettled(page);
       await expectTabletSearchRow(page);
     }
-  });
-});
-
-async function openMoreFilters(page: Page): Promise<void> {
-  // Two identical triggers exist (desktop grid + mobile grid); exactly one is ever visible.
-  // Label renamed More Filters → All filters by ISTL-7564 (release 18.12.0).
-  await page
-    .getByRole('button', { name: 'All filters' })
-    .filter({ visible: true })
-    .first()
-    .click();
-
-  await expect(page.getByTestId('filters-more-apply')).toBeVisible();
-}
-
-/**
- * Any two DIFFERENT chips in the open modal. Which ones does not matter — the contract is about
- * the draft CHANGING, not about a particular filter — so this deliberately does not name a value
- * that a lead_params enum change could rename out from under the test.
- */
-async function clickChip(page: Page, index: number): Promise<void> {
-  const chip = page.locator('[data-testid^="chip-checkbox-"]').nth(index);
-  await expect(chip).toBeAttached();
-  // The <input> is visually replaced by its pill label, so click the label the user actually hits.
-  await chip.locator('xpath=ancestor::label[1]').click();
-}
-
-/**
- * Intercept the next count probe and keep it unanswered until the returned function is called.
- * Returns a release that lets the real request through and removes the interception.
- */
-async function holdNextProbe(page: Page): Promise<() => Promise<void>> {
-  let releaseHeld: (() => void) | undefined;
-  const held = new Promise<void>((resolve) => {
-    releaseHeld = resolve;
-  });
-
-  await page.route(PROBE, async (route: Route) => {
-    await held;
-    await route.continue();
-  });
-
-  return async () => {
-    releaseHeld?.();
-    await page.unroute(PROBE);
-  };
-}
-
-/** The leads-list request the search box drives on /leads. */
-const LEADS_LIST = /\/leads\/all\?/;
-
-/** Accessible name of the results-bar toggle, curly quotes and all — the app renders them, not straight ones. */
-const TOGGLE_NAME = 'Hide \u201con hold\u201d and \u201csold out\u201d';
-
-/** The suggestions endpoint the search box calls while typing. */
-const SUGGESTIONS = /\/search\/lead-suggestions/;
-
-/** One suggestion row as the backend contract shapes it — nothing structured, display text only. */
-interface SuggestionItem {
-  type: 'combined' | 'single';
-  label: string;
-  display: string;
-  count: number;
-}
-
-/**
- * The two excuses every /leads load needs: a pre-existing, unrelated monorepo-gateway 502, and the
- * third-party scripts a test abandons ('aborted', not 'failed', so the runtime guard reads them as
- * the test's doing rather than the app's).
- */
-async function excusePreExisting(
-  page: Page,
-  allowRuntimeFailure: (pattern: RegExp, reason: string) => void,
-): Promise<void> {
-  allowRuntimeFailure(
-    /\/api\/v2\/cart\/summary/,
-    'pre-existing 502 from the monorepo gateway — unrelated to search-filters',
-  );
-  await page.route(THIRD_PARTY, (route) => route.abort('aborted'));
-}
-
-/** Answer the suggestions endpoint with a fixed row set so no test depends on live ES data. */
-async function mockSuggestions(page: Page, items: SuggestionItem[]): Promise<void> {
-  await page.route(SUGGESTIONS, (route) =>
-    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items }) }),
-  );
-}
-
-/**
- * Open /leads and return the visible search box once the page has settled: the first leads-list
- * response has landed, so the banners that mount above the search box (both gated on the user's
- * options) are in place and the layout no longer shifts under a pointer. The response wait is armed
- * BEFORE the navigation — that first response can land before `load`, and a wait armed afterwards
- * would then hang on a response that already went by. By type, not role — the input is a combobox
- * (aria-autocomplete) on dev and a plain searchbox on main; `type="search"` is the one stable handle.
- */
-async function openLeadsSettled(page: Page) {
-  const firstList = page.waitForResponse((response) => LEADS_LIST.test(response.url()));
-  await page.goto(LEADS_ROUTE);
-  await firstList;
-  const searchBox = page.locator('input[type="search"]').filter({ visible: true }).first();
-  await expect(searchBox).toBeVisible();
-  return searchBox;
-}
-
-/** Scroll to an absolute Y and give the rAF-driven hide-on-scroll service and the observer a frame to react. */
-async function scrollToY(page: Page, y: number): Promise<void> {
-  await page.evaluate((top) => window.scrollTo(0, top), y);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await page.waitForTimeout(60);
-}
-
-/** Walks from the current position to `to` in `step`px moves, like a finger drag would. */
-async function scrollInSteps(page: Page, to: number, step = 10): Promise<void> {
-  let y = await page.evaluate(() => window.scrollY);
-  while (Math.abs(to - y) > 0) {
-    y = y < to ? Math.min(to, y + step) : Math.max(to, y - step);
-    await scrollToY(page, y);
-  }
-}
-
-/** The pin point is derived at runtime from the sentinel, never hard-coded: the banners above it vary per user. */
-async function pinPointOf(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const sentinel = document.querySelector('.search-filters__sentinel')!;
-    return Math.round(sentinel.getBoundingClientRect().top + window.scrollY);
-  });
-}
-
-const barsHidden = (page: Page) => page.evaluate(() => document.body.classList.contains('bars-hidden'));
-
-async function openLeadsPhone(page: Page, allowRuntimeFailure: Parameters<typeof excusePreExisting>[1]) {
-  await excusePreExisting(page, allowRuntimeFailure);
-  await page.setViewportSize({ width: 375, height: 812 });
-  await openLeadsSettled(page);
-  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(812 * 2);
-}
-
-test.describe('Requirement: The compact bar pins and unpins with a hysteresis band', () => {
-  test('Scenario: Jiggling at the pin point flickers nothing', async ({ page, allowRuntimeFailure }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(String(error)));
-    await openLeadsPhone(page, allowRuntimeFailure);
-
-    const pinPoint = await pinPointOf(page);
-    await scrollToY(page, pinPoint);
-
-    await page.evaluate(() => {
-      const w = window as unknown as { __compactInserts: number; __barsChanges: number };
-      w.__compactInserts = 0;
-      w.__barsChanges = 0;
-      new MutationObserver((records) => {
-        for (const record of records) {
-          record.addedNodes.forEach((node) => {
-            if (
-              node instanceof Element &&
-              (node.matches('.search-filters__compact') || node.querySelector('.search-filters__compact'))
-            ) {
-              w.__compactInserts++;
-            }
-          });
-        }
-      }).observe(document.body, { childList: true, subtree: true });
-      let hidden = document.body.classList.contains('bars-hidden');
-      new MutationObserver(() => {
-        const now = document.body.classList.contains('bars-hidden');
-        if (now !== hidden) {
-          hidden = now;
-          w.__barsChanges++;
-        }
-      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    });
-
-    for (let i = 0; i < 8; i++) {
-      await scrollToY(page, pinPoint + (i % 2 === 0 ? 16 : -16));
-      await page.waitForTimeout(80);
-    }
-    await page.waitForTimeout(400);
-
-    const counts = await page.evaluate(() => {
-      const w = window as unknown as { __compactInserts: number; __barsChanges: number };
-      return { inserts: w.__compactInserts, bars: w.__barsChanges };
-    });
-    expect(counts.inserts).toBeLessThanOrEqual(1);
-    expect(counts.bars).toBeLessThanOrEqual(1);
-    expect(pageErrors).toEqual([]);
-  });
-
-  test('Scenario: A deliberate scroll past the pin point still pins and hides', async ({
-    page,
-    allowRuntimeFailure,
-  }) => {
-    await openLeadsPhone(page, allowRuntimeFailure);
-
-    const pinPoint = await pinPointOf(page);
-    // Arrive from below: the hide-on-scroll service reads the way down as a hide, and an upward move
-    // of the show distance puts the bars back, so the page really is "bars shown" 100px above the point.
-    await scrollToY(page, pinPoint - 40);
-    await scrollInSteps(page, pinPoint - 100);
-    await expect.poll(() => barsHidden(page)).toBe(false);
-    await expect(compactBar(page)).toHaveCount(0);
-    expect(await barsHidden(page)).toBe(false);
-
-    await scrollInSteps(page, pinPoint + 100);
-    await expect(compactBar(page)).toBeVisible();
-    expect(await barsHidden(page)).toBe(true);
-
-    await scrollInSteps(page, pinPoint + 40);
-    expect(await barsHidden(page)).toBe(false);
-
-    await scrollInSteps(page, pinPoint - 60);
-    await expect(compactBar(page)).toHaveCount(0);
-    expect(await barsHidden(page)).toBe(false);
-  });
-});
-
-test.describe('Requirement: Elements pinned to the bars ride with them', () => {
-  test('Scenario: Compact bar rides with the header without a gap', async ({ page, allowRuntimeFailure }) => {
-    await openLeadsPhone(page, allowRuntimeFailure);
-
-    const pinPoint = await pinPointOf(page);
-    await scrollInSteps(page, pinPoint + 60);
-    await expect(compactBar(page)).toBeVisible();
-    const header = page.locator('header.header').first();
-    const bottomOf = async (locator: ReturnType<Page['locator']>) => {
-      const box = await boxOf(locator);
-      return box.y + box.height;
-    };
-
-    await scrollInSteps(page, pinPoint + 180);
-    await expect.poll(() => barsHidden(page)).toBe(true);
-    // the translate transitions: poll until it settles instead of sleeping
-    await expect.poll(async () => bottomOf(header)).toBeLessThanOrEqual(0);
-    await expect.poll(async () => Math.abs((await boxOf(compactBar(page))).y)).toBeLessThanOrEqual(1);
-
-    await scrollInSteps(page, pinPoint + 140);
-    await expect.poll(() => barsHidden(page)).toBe(false);
-    await expect.poll(async () => Math.abs((await bottomOf(header)) - 60)).toBeLessThanOrEqual(1);
-    await expect.poll(async () => Math.abs((await boxOf(compactBar(page))).y - 60)).toBeLessThanOrEqual(1);
-  });
-
-  test('Scenario: Floating pill rides with the bottom nav', async ({ page, allowRuntimeFailure }) => {
-    await openLeadsPhone(page, allowRuntimeFailure);
-
-    const pinPoint = await pinPointOf(page);
-    await scrollInSteps(page, pinPoint + 60);
-    const pill = page.locator('app-filters-floating .filters-floating');
-    await expect(pill).toBeVisible();
-    const nav = page.locator('app-bottom-nav');
-
-    await scrollInSteps(page, pinPoint + 180);
-    await expect.poll(() => barsHidden(page)).toBe(true);
-    await expect.poll(async () => (await boxOf(pill)).y).toBeGreaterThanOrEqual(812);
-
-    await scrollInSteps(page, pinPoint + 140);
-    await expect.poll(() => barsHidden(page)).toBe(false);
-    await expect
-      .poll(async () => Math.abs((await boxOf(nav)).y - ((await boxOf(pill)).y + (await boxOf(pill)).height) - 8))
-      .toBeLessThanOrEqual(1);
-  });
-
-  test('Scenario: Keyboard focus on a riding control brings the bars back', async ({ page, allowRuntimeFailure }) => {
-    await openLeadsPhone(page, allowRuntimeFailure);
-
-    const pinPoint = await pinPointOf(page);
-    const sort = page.locator('app-filters-floating').getByRole('button', { name: 'Sort By' });
-    const hideBars = async () => {
-      await scrollInSteps(page, pinPoint + 60);
-      await scrollInSteps(page, pinPoint + 180);
-      await expect.poll(() => barsHidden(page)).toBe(true);
-    };
-    // Parks focus on the tab-order neighbour of the pill (`offset` -1 = before Sort, +3 = the second control after Filter) without
-    // scrolling; the neighbour sits outside the bars and their riding elements, so it never reveals them.
-    const parkOnNeighbour = (offset: number) =>
-      page.evaluate((delta) => {
-        const tabbable = Array.from(document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')).filter(
-          (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.checkVisibility({ visibilityProperty: true }),
-        );
-        const first = tabbable.findIndex((el) => el.closest('app-filters-floating'));
-        tabbable[first + delta].focus({ preventScroll: true });
-      }, offset);
-
-    await scrollInSteps(page, pinPoint + 60);
-    await expect(sort).toBeVisible();
-
-    // Positive: a real Tab press from the control before the pill lands on Sort while the bars are hidden.
-    await parkOnNeighbour(-1);
-    await hideBars();
-    await page.keyboard.press('Tab');
-    await expect(sort).toBeFocused();
-    await expect.poll(() => barsHidden(page)).toBe(false);
-    await expect.poll(async () => (await boxOf(sort)).y).toBeLessThan(812);
-    // The button carries a 0.3s transition, so the outline is read once it has settled.
-    const outline = () =>
-      sort.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return { width: style.outlineWidth, style: style.outlineStyle, focusVisible: el.matches(':focus-visible') };
-      });
-    await expect.poll(outline).toEqual({ width: '2px', style: 'solid', focusVisible: true });
-
-    // Negative: a real Shift+Tab from the second control after the pill onto the first one (both lead-list
-    // controls, outside the bars) leaves the bars hidden.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await parkOnNeighbour(3);
-    await hideBars();
-    await page.keyboard.press('Shift+Tab');
-    const landedOutside = await page.evaluate(() => {
-      const el = document.activeElement;
-      return !!el && el !== document.body && !el.closest('app-filters-floating, app-bottom-nav, app-header-new');
-    });
-    expect(landedOutside).toBe(true);
-    expect(await barsHidden(page)).toBe(true);
-  });
-});
-
-test.describe('Requirement: Onboarding hints show once per browser', () => {
-  test('Scenario: AI-input hint appears on the leads page once', async ({ page, allowRuntimeFailure }) => {
-    await excusePreExisting(page, allowRuntimeFailure);
-    // Clear the remembered keys before the app boots — but only on the FIRST load of this tab.
-    // sessionStorage survives the reload below, so the reload sees the key the app itself stored.
-    await page.addInitScript(() => {
-      if (!sessionStorage.getItem('e2e-hint-keys-cleared')) {
-        sessionStorage.setItem('e2e-hint-keys-cleared', '1');
-        localStorage.removeItem('ai-highlight-input');
-        localStorage.removeItem('ai-highlight-save-filter');
-      }
-    });
-
-    await openLeadsSettled(page);
-    await page.getByRole('tab', { name: 'AI Search mode' }).click();
-
-    // Then: the hint opens, anchored in the overlay, with its dismiss button.
-    const hint = page.getByRole('status', { name: 'AI mode' });
-    await expect(hint).toBeVisible();
-    await hint.getByRole('button', { name: 'Got it' }).click();
-    await expect(hint).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('ai-highlight-input'))).toBe('1');
-
-    // And: a reload (AI mode persists) does not show it again.
-    await page.reload();
-    await expect(page.getByRole('tab', { name: 'AI Search mode' })).toBeVisible();
-    await expect(page.getByRole('status', { name: 'AI mode' })).toHaveCount(0);
-  });
-});
-
-test.describe('Requirement: Classic search tooltip copy', () => {
-  test('Scenario: Info button opens the popover with the copy', async ({ page, allowRuntimeFailure }) => {
-    await excusePreExisting(page, allowRuntimeFailure);
-    await openLeadsSettled(page);
-    await page.getByRole('tab', { name: 'Classic mode' }).click();
-
-    await page.getByRole('button', { name: 'Info' }).click();
-
-    // The category list is role-based (searchHintWords) — assert the sentence's structure, not its words.
-    const popover = page.getByRole('dialog');
-    await expect(popover).toBeVisible();
-    await expect(popover).toContainText('Need multiple filters? Use AI mode');
-    await expect(popover).toContainText(/Search by one category at a time:\s*\S.*\./);
-    await expect(popover).not.toContainText('county, city, property type, or seller motivation');
-
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  });
-});
-
-test.describe('Requirement: Leaflet styles travel with map components', () => {
-  test('Scenario: Lead card map on /leads renders styled tiles', async ({ page, allowRuntimeFailure }) => {
-    await excusePreExisting(page, allowRuntimeFailure);
-    await openLeadsSettled(page);
-
-    // The first card that offers a map — structural pick, no specific lead.
-    const openMap = page.getByRole('button', { name: 'Open map' }).first();
-    await expect(openMap).toBeVisible({ timeout: 20_000 });
-    await openMap.click();
-
-    // The requirement is about the leaflet stylesheet, so its own classes are the right handle.
-    const map = page.locator('.leaflet-container').first();
-    await expect(map).toBeVisible();
-    await expect(map).toHaveCSS('overflow', 'hidden');
-    await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible({ timeout: 20_000 });
-    await expect(map.locator('.leaflet-control-zoom')).toBeVisible();
-    // Overflow can come from a component's own scss; absolute-positioned panes and controls only exist
-    // when leaflet.css itself is in the document, so they prove the carrier delivered it.
-    await expect(map.locator('.leaflet-map-pane')).toHaveCSS('position', 'absolute');
-    await expect(map.locator('.leaflet-top.leaflet-left')).toHaveCSS('position', 'absolute');
-  });
-});
-
-test.describe('Requirement: AI search help popover', () => {
-  test('Scenario: Help click opens and × closes', async ({ page, allowRuntimeFailure }) => {
-    await excusePreExisting(page, allowRuntimeFailure);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openLeadsSettled(page);
-    await page.getByRole('tab', { name: 'AI Search mode' }).click();
-
-    const help = page.getByRole('button', { name: 'Help' });
-    const dialog = page.getByRole('dialog').filter({ hasText: 'How AI search works?' });
-    await expect(help).toHaveAttribute('aria-haspopup', 'dialog');
-
-    // Click Help -> dialog opens, expanded, focus moves inside it.
-    await help.click();
-    await expect(dialog).toBeVisible();
-    await expect(help).toHaveAttribute('aria-expanded', 'true');
-    await expect
-      .poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="hint-popover"]')))
-      .toBe(true);
-
-    // × closes it and hands focus back to Help.
-    await dialog.getByTestId('hint-popover-close').click();
-    await expect(dialog).toHaveCount(0);
-    await expect(help).toHaveAttribute('aria-expanded', 'false');
-    await expect(help).toBeFocused();
-
-    // Escape closes it too, with the same focus return.
-    await help.click();
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await expect(help).toBeFocused();
   });
 });

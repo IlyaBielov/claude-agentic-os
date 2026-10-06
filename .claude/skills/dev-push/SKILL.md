@@ -58,21 +58,29 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
      Re-check red → STOP and surface (pre-existing debt in a touched file → decide with the user: scoped
      `eslint-disable-next-line` or a repo config fix; a real error → fix first). Base is `origin/dev` (CI's
      base), not the worktree's `origin/main`.
-   - (c) **FULL unit suite ∥ capability e2e — ONE Bash call, two background jobs + `wait`** (600 s timeout;
-     logs under `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries):
+   - (c) **FULL unit suite ∥ WHOLE e2e suite, diffed — ONE Bash call with `run_in_background: true`**,
+     two jobs + `wait` (the e2e half takes minutes — longer than a foreground call's 600 s cap —
+     so the harness notifies on exit instead; never a foreground `sleep`/poll). Logs under
+     `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
      ```bash
      L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
      ( cd <worktree> && npx ng test --no-watch ) >"$L/ship-suite.log" 2>&1 & S=$!
-     bash .claude/scripts/e2e.sh run <capability> --key <KEY> >"$L/ship-e2e.log" 2>&1 & E=$!
-     wait $S; echo "suite rc=$?"; wait $E; echo "e2e rc=$?"
+     bash .claude/scripts/e2e.sh run --all --key <KEY> --diff >"$L/ship-e2e.log" 2>&1 & E=$!
+     wait $S; echo "suite rc=$?"; wait $E; echo "e2e rc=$?"; grep -E '^DIFF|NEW|KNOWN|PASS|FAIL|ERROR' "$L/ship-e2e.log" | tail -40
      ```
      - The **full** suite, **not** just the affected specs: the implementer only ran what it touched, so a
        changed shared service can break a spec nothing re-ran. Green gates the ship; red → back to
        `/dev-implement <KEY>`. Never push red.
-     - The **capability e2e** is the local stand-in for a CI gate, since nothing else re-runs it. Red →
-       re-run it ALONE once first (the parallel suite loads the CPU; a timing flake must not read as a
-       regression); still red → `/dev-e2e heal <capability>` before shipping. No suite for that capability
-       yet → say so and run the unit suite alone.
+     - The **whole e2e suite** is the local stand-in for a CI gate, since nothing else re-runs it — every
+       capability, not just the ticket's: a shared component breaks its neighbours' flows. It includes
+       this ticket's pending tests (`--key`). `--diff` judges each red against the per-test history:
+       - `rc=0`, `DIFF new-red=0` → no red is this ticket's doing; each `🟠 KNOWN` red (red on another tree
+         too, with its age) goes into the gate question as one line, never silently dropped.
+       - `rc=1` → a `🔴 NEW` red: re-run that capability ALONE once
+         (`e2e.sh run <capability> --key <KEY>` — the parallel unit suite loads the CPU; a timing flake
+         must not read as a regression); still red → `/dev-e2e heal <capability>` before shipping. A NEW
+         red in the ticket's own pending test is a FAILED verify row → back to `/dev-implement`.
+       - `rc=3` → `ERROR`, no test result (backend / serve / creds): fix the environment, never ship on it.
    - (d) **Reviewed = shipped**, a parallel tool call in the same message as (c):
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved

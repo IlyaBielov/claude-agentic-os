@@ -49,7 +49,9 @@ Binding rules for these files: <rule list inline> — read those plus your alway
 relevant images. **If `work/<KEY>/design.md` exists (step 1's Figma pull), read it — its tokens, reuse
 candidates and asset list are your source of design truth over hand-reading a screenshot.**
 **Identify the capability this ticket touches and read `.claude/specs/<capability>/spec.md` if it
-exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Produce a
+exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Its e2e
+twin, by name: <`bash .claude/scripts/e2e.sh coverage --cap <capability>` output inline — the main loop
+runs it (0 tokens) once the capability is known from research; omit when the capability is new>. Produce a
 file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta against the living
 capability spec) + spec map** (per `rules/tdd-bdd.md`)."
 

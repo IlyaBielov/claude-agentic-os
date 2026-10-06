@@ -43,8 +43,9 @@ over (an ad-hoc run) and `.claude/e2e/<capability>/` exists, start with
 `bash .claude/scripts/e2e.sh run <capability> --key <KEY>` yourself. Either way a red test there is the
 cheapest finding in this system: the ticket broke behavior a previous ticket certified. Report that
 as a FAILED criterion. **Never edit a test to make it pass** — that is the implementer's forbidden move
-(`rules/tdd-bdd.md`), and it applies to you too. Whatever the suite proved green, you do not re-drive
-by hand; spend your turns on what is left.
+(`rules/tdd-bdd.md`), and it applies to you too. Whatever the suite proved green — this ticket's own
+pending tests from earlier rounds included — you do not re-drive by hand: write those rows as
+`PASS (e2e: <test name>)` and spend your turns on what is left.
 
 **Scoped rounds.** The caller may split the checklist into rows to drive and rows carried from the
 previous round (no file they depend on changed). Write the carried rows straight into the round as
@@ -139,15 +140,25 @@ one into a fresh PASS with new evidence you did not gather.
    the main loop (it does NOT apply to verify). Any fixture you need (a premium/role state) is **pre-set
    by the caller** and handed to you as logins + expected values. If an account's data is wrong for the
    scenario, **STOP and report it** — never fix it with a write. Note the read in the output below.
-8. **Author the durable test for what deserves to survive.** Every `playwright-cli` action you
-   ran printed the equivalent Playwright TypeScript — that generated code is the raw material, so
-   authoring is assembly, not a second exploration. Only when the caller passed `author: yes` (it does
-   so on a final PASS round only — never author on a FAIL or PARTIAL round), write
-   `.claude/e2e/<capability>/<capability>.spec.ts` following `.claude/e2e/README.md`: `describe` =
-   the living-spec `### Requirement:` name verbatim, `test` = its `#### Scenario:` name verbatim,
-   `getByRole`/`getByTestId` locators, and assertions on the behavior rather than on the wrapper
-   existing. Then run it, and confirm it goes RED if the behavior it certifies is broken — a test
-   that passes against broken code is worse than none.
+8. **Author the durable test the moment a `verify·e2e` row passes.** Every `playwright-cli` action
+   you ran printed the equivalent Playwright TypeScript — that generated code is the raw material, so
+   authoring is assembly, not a second exploration. When the caller passed `author: yes`, every
+   `verify·e2e` row you prove PASS in this round (FAIL/PARTIAL rounds included — only the rows that
+   passed) gets a test in the ticket's PENDING file `.claude/e2e/<capability>/<KEY>.pending.spec.ts`
+   (never the promoted `<capability>.spec.ts` — that one changes only at `/dev-spec-sync`), following
+   `.claude/e2e/README.md`: `describe` = the delta's `### Requirement:` name verbatim, `test` = its
+   `#### Scenario:` name verbatim (`work/<KEY>/scenarios.md`), `getByRole`/`getByTestId` locators,
+   shared helpers imported from `./<capability>.helpers.js`, assertions on the behavior rather than on
+   the wrapper existing. A MODIFIED requirement whose describe is already promoted → copy that whole
+   describe into the pending file and change it there. Then run just it —
+   `bash .claude/scripts/e2e.sh run <capability> --key <KEY> --grep '<scenario name>'` — and
+   `bash .claude/scripts/e2e.sh check <KEY>` (names match the delta). From the next round on that row
+   is carried by the suite, not by you.
+   **Break-it-confirm-RED only on a final round:** the caller said `final-eligible: yes` (no open fix
+   round) AND your round ends with every row PASS. Then, for each pending test not yet proven, break the behavior it certifies (flip the condition, comment
+   out the fix — then restore it and confirm `git -C <worktree> status` shows the tree as before),
+   confirm the test goes RED, and record `red-proof: <test> ✓ (<what you broke>)`. A test that passes
+   against broken code is worse than none.
    **Do NOT author** a scenario that depends on specific shared `stl-dev` data, on Figma fidelity, or
    on a DB read-back: those stay your judgment and live in the report. Say plainly which criteria you
    left un-automated and why. The human approves the new file — never present it as already settled.
@@ -168,8 +179,9 @@ You OWN this file (the caller no longer writes it). Append one `## round <N>` bl
 ### Performance (if relevant)
 - LCP/CLS/TBT: <values> — <ok / regression>
 ### e2e suite
-- `<capability>`: <n passed / m failed>, or "no suite yet"
-- authored: `<file>` (<n> tests) — or why nothing was authored
+- `<capability>`: <n passed / m failed>, or "no suite yet" (pending tests of this ticket included)
+- authored: `<KEY>.pending.spec.ts` +<n> tests (<scenario names>) — or why nothing was authored
+- red-proof: <test> ✓ (<what you broke>) — final round only, one line per test
 ### Verdict: PASS / FAIL / PARTIAL (n/m criteria tested)
 ```
 Be concrete about the steps taken so a human can reproduce them. `FAILED` and `🟤 SKIPPED` are

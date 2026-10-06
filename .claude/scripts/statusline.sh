@@ -141,7 +141,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
   _r "     ↳ N unpushed" "amber: local commits not on the remote → /dev-push --push"
   _r "     ↳ N behind" "red: somebody pushed to YOUR branch → rebase (never merge dev in)"
-  _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet"
+  _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
   _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
   _r "feature/ISTL-7524-sale-…" "the FULL branch name — dim when it is the canonical feature/<KEY>-… for this ticket"
@@ -438,7 +438,10 @@ fi
 # ── Transcript scan — MCP state + THIS session's ticket, incremental. The memo (one per transcript) holds
 # the scan state plus the byte offset/line count reached; a tick whose size+mtime match costs nothing,
 # a growing transcript costs only its new complete lines. Ticket ladder, most explicit first:
-# (1) the last invoked `/dev-<cmd> <KEY>` · (2) the last `.worktrees/<KEY>/` · (3) the last `work/<KEY>/` path in a tool call.
+# (1) the last invoked `/dev-<cmd> <KEY>` · (2) the last Edit/Write into `.worktrees/<KEY>/` · (3) the last
+# Edit/Write into `work/<KEY>/`. The same rule the dev-diff pane follows (register.tsx `tool.call`): WORK on a
+# ticket claims it, LOOKING never does — a session that only reads another ticket's files (an audit, a
+# cross-check, a `git -C .worktrees/<KEY> log`) is not that ticket's session (2026-10-06).
 _mused=" "; _mlive=""; _mfail=" "; _mpend=" "; _minflight=""; STKEY=""
 if (( MCP_SEG || SESSION_TICKET )) && [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]]; then
   IFS= read -r -d '' MCP_AWK <<'AWK' || :
@@ -506,11 +509,11 @@ FILENAME == memo {                                       # restore the previous 
     if (match($0, /"failedMcpServers":\[[^]]*\]/))  fail_s = svcnames(substr($0, RSTART, RLENGTH))
     if (match($0, /"pendingMcpServers":\[[^]]*\]/)) pend_s = svcnames(substr($0, RSTART, RLENGTH))
   }
-  # Only the session's own ACTIONS name its ticket — never prose. Free text anywhere (the SessionStart
-  # resume digest lists every open ticket's NEXT command; an assistant reply or a tool result may quote
-  # one) would hijack the row. (1) a typed `/dev-<cmd> <KEY>` (a user line's <command-name> + its
-  # <command-args>) or a Skill tool_use of dev-<cmd> with the KEY in its args; (2)/(3) a path in a
-  # tool_use input — the call the session made, not the output it read.
+  # Only the session's own WORK names its ticket — never prose, never a read. Free text anywhere (the
+  # SessionStart resume digest lists every open ticket's NEXT command; an assistant reply or a tool result
+  # may quote one) would hijack the row, and so would a Read/Grep/Bash that merely looks at a ticket's
+  # files. (1) a typed `/dev-<cmd> <KEY>` (a user line's <command-name> + its <command-args>) or a Skill
+  # tool_use of dev-<cmd> with the KEY in its args; (2)/(3) the file_path of an Edit/Write/NotebookEdit.
   ph = "(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|spec-sync|ticket-close|serve|figma)"
   istu = index($0, "\"type\":\"tool_use\"")
   if (index($0, "\"type\":\"user\"") && !index($0, "\"tool_use_id\"") && match($0, "<command-name>/dev-" ph "</command-name>")) {
@@ -524,23 +527,17 @@ FILENAME == memo {                                       # restore the previous 
       if (match(m, /[A-Z][A-Z0-9]+-[0-9]+/)) t1 = substr(m, RSTART, RLENGTH)
     }
   }
-  if (istu && index($0, ".worktrees/")) {
+  if (istu && (index($0, "\"name\":\"Edit\"") || index($0, "\"name\":\"Write\"") || index($0, "\"name\":\"NotebookEdit\""))) {
     s = $0
-    while (match(s, /\.worktrees\/[A-Z][A-Z0-9]+-[0-9]+/)) {
-      t2 = substr(s, RSTART + 11, RLENGTH - 11)
-      s = substr(s, RSTART + RLENGTH)
-    }
-  }
-  if (istu && index($0, "work/")) {
-    s = $0
-    while (match(s, /work\/[A-Z][A-Z0-9]+-[0-9]+/)) {
-      t3 = substr(s, RSTART + 5, RLENGTH - 5)
-      s = substr(s, RSTART + RLENGTH)
+    while (match(s, /"name":"(Edit|Write|NotebookEdit)","input":\{"(file_path|notebook_path)":"[^"]*"/)) {
+      fp = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+      if (match(fp, /\/\.worktrees\/[A-Z][A-Z0-9]+-[0-9]+\//)) t2 = substr(fp, RSTART + 12, RLENGTH - 13)
+      else if (match(fp, /\/\.claude\/work\/[A-Z][A-Z0-9]+-[0-9]+\//)) t3 = substr(fp, RSTART + 14, RLENGTH - 15)
     }
   }
 }
 END {
-  print "SIG2", sz, mt, off + c, base + n
+  print "SIG3", sz, mt, off + c, base + n
   u = ""; for (i = 1; i <= un; i++) u = u (u == "" ? "" : " ") uorder[i]
   l = ""; for (i = 1; i <= ln; i++) l = l (l == "" ? "" : " ") lorder[i] ":" ntools[lorder[i]]
   ts = ""; for (v in tseen) ts = ts " " v
@@ -564,9 +561,9 @@ AWK
   _tn=${TRANSCRIPT##*/}; TMEMO="$SLCACHE/tscan.${_tn%.jsonl}"
   _sig="" _msz="" _mmt="" _off=0 _nr=0
   [[ -f "$TMEMO" ]] && read -r _sig _msz _mmt _off _nr < "$TMEMO"
-  if [[ "$_sig" != SIG2 || "$_msz" != "$_tsz" || "$_mmt" != "$_tmt" ]]; then
+  if [[ "$_sig" != SIG3 || "$_msz" != "$_tsz" || "$_mmt" != "$_tmt" ]]; then
     _prev="$TMEMO"
-    if [[ "$_sig" != SIG2 ]] || (( _tsz < _off )); then _prev=/dev/null; _off=0; _nr=0; fi   # first scan / rewritten file
+    if [[ "$_sig" != SIG3 ]] || (( _tsz < _off )); then _prev=/dev/null; _off=0; _nr=0; fi   # first scan / new rules (SIG) / rewritten file
     tail -c +$(( _off + 1 )) "$TRANSCRIPT" 2>/dev/null \
       | awk -v memo="$_prev" -v chunk=$(( _tsz - _off )) -v off="$_off" -v base="$_nr" -v sz="$_tsz" -v mt="$_tmt" \
             "$MCP_AWK" "$_prev" - > "$TMEMO.tmp.$$" 2>/dev/null \
@@ -813,9 +810,14 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       else if (kind[k] == "gate") g = "approved"
       else g = "active"
       p = (k in pr) ? pr[k] : (((k in keyref) && (keyref[k] in refnum)) ? refnum[keyref[k]] : "")
+      ps = (p != "" && (p in st)) ? st[p] : ""
+      # A merged PR while this round has not reached Commit & PR is from an EARLIER round (one branch per
+      # ticket: a follow-up re-opens the same branch, its merged PR stays the newest by ref). PREV draws
+      # as merged but asks for nothing — /dev-spec-sync would tear down the work in flight.
+      if (ps == "MERGED" && b >= 1 && b < 8) ps = "PREV"
       h = (gs && (k in gl)) ? 1 : 0
       printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n",
-        k, p, (p != "" && (p in st)) ? st[p] : "", (k in synced) ? 1 : 0, b, g, title[k],
+        k, p, ps, (k in synced) ? 1 : 0, b, g, title[k],
         h ? gd[k] : 0, h ? ga[k] : 0, h ? gb[k] : 0, h, h ? keyref[k] : "",
         ci[p], rv[p], mg[p], bs[p]
     }
@@ -918,7 +920,7 @@ for ROW in "${ROWS[@]}"; do
     else PRTEXT="${C_LINK}#${PRNUM}${RESET}"; fi
     _st=${WF_ST[$K]:-}; _ci=${W_CI[$K]:-}; _rev=${W_RV[$K]:-}; _mg=${W_MG[$K]:-}; _base=${W_BS[$K]:-}
     case "$_st" in
-      MERGED) PRBADGE=" ${DIM}${GREY}merged${RESET}";;
+      MERGED|PREV) PRBADGE=" ${DIM}${GREY}merged${RESET}";;
       OPEN)   PRBADGE=" ${C_LIVE}open${RESET}";;
       CLOSED) PRBADGE=" ${RED}closed${RESET}";;
       DRAFT)  PRBADGE=" ${GREY}draft${RESET}";;

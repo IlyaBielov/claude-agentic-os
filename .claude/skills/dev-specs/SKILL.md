@@ -36,16 +36,18 @@ Pass each spec-author (sonnet):
 it names instead of re-matching globs, and jump straight to the cited files. Read the
 `user-context` section of `work/<KEY>/research.md` if it has one (the user's standing decisions). Write failing specs for the **`unit`-routed** scenarios only; confirm each
 fails for the RIGHT reason (assertion / missing implementation, **not** a compile, import or setup
-error — a spec that errors on setup certifies nothing). Write no feature code."
+error — a spec that errors on setup certifies nothing). Write no feature code. Run every spec / tsc
+check as ONE plain Bash call `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> tsc test <spec.ts>…` with
+`timeout: 600000` — never `run_in_background`, never a `until`/`sleep`/`pgrep` wait loop."
 
 A parallel author's prompt adds: "**Your slice:** `<spec file(s)>` ← scenarios `<names>`. Write and
-run ONLY these files — other authors own the rest. Run lock: `<lock>`." with
+run ONLY these files — other authors own the rest. `fe-check.sh` takes the run lock `<lock>` itself." with
 `<lock>` = `${XDG_RUNTIME_DIR:-/tmp}/istl-locks/<KEY>-ng-test.lock` (`mkdir -p` its dir first). Writing
 runs in parallel; `ng test` runs are serialized on that lock, because concurrent unit-test builds in one
 worktree share its build output and cache.
 
-**Combined red run (≥2 authors).** After ALL authors return, the main loop runs ONE `ng test --no-watch`
-with an `--include` per new/changed spec file in the worktree — the authoritative red run (it also
+**Combined red run (≥2 authors).** After ALL authors return, the main loop runs ONE
+`fe-check.sh <KEY> test <spec.ts>…` with every new/changed spec file in the worktree — the authoritative red run (it also
 catches a spec that was red alone but collides with a sibling's). Save the authors' outputs, merged in
 spec-map order, plus that run's per-spec result as `specs.red.md`. A spec that errors on setup in the
 combined run goes back to ITS author (`SendMessage`), not to a new one.

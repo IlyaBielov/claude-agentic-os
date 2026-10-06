@@ -47,10 +47,15 @@ Rules:
 - **Provenance** (one line per requirement), by the scenario's route:
   - `unit` route: `_Provenance:_ <TICKET-KEY> · \`<bare spec filename>\` · unit`
   - `verify` route, covered by the capability e2e suite: `_Provenance:_ <TICKET-KEY> · \`<bare e2e spec filename>\` · e2e`
+  - `verify` route, routed to a test that is not written yet: `_Provenance:_ <TICKET-KEY> · e2e-todo · <route ref>`
+    (the e2e backlog `e2e.sh coverage` counts; older lines say `e2e-routed (not yet authored)`, read the same)
   - `verify` route, judgment only (no test exists): `_Provenance:_ <TICKET-KEY> · verify · <mockup/route ref>`
   Ticket key + a **bare** spec filename (unit) or the mockup/route reference (verify) + the route —
   never an `ispeedtolead-fe` path/config (honors the workspace independence constraint). Gives
-  living-spec → ticket → certification traceability.
+  living-spec → ticket → certification traceability. ONE line per requirement, one segment per
+  distinct route — not one per scenario. `e2e` is stamped only from `e2e.sh promote`'s output, so it
+  never claims a test that does not exist; whether a given SCENARIO is tested is not written here at
+  all — `e2e.sh coverage --cap <capability>` derives it from the test names.
 
 ## How these files change — ONLY via `/dev-spec-sync`
 Never hand-edit a `spec.md`. The planner authors each ticket's `scenarios.md` as a **delta**

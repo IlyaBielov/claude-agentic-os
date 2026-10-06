@@ -33,7 +33,19 @@ type Guards = {
 };
 
 /** Internal: the per-test ignore list `allowRuntimeFailure` writes and `runtimeFailures` reads. */
-type Internals = { runtimeIgnores: RuntimeIgnore[] };
+type Internals = { runtimeIgnores: RuntimeIgnore[]; superseded: void };
+
+/**
+ * Requirements the ticket under test MODIFIES or REMOVES (`e2e.sh run --key` reads them from its
+ * scenarios.md delta into E2E_SUPERSEDED). On that ticket's tree the promoted describe of such a
+ * requirement asserts behavior the ticket deliberately changed, so it is skipped — visibly, with the
+ * reason — and the ticket's pending file carries the new version. /dev-spec-sync later cuts the old
+ * describe for good, exactly as it replaces the requirement in spec.md.
+ */
+const SUPERSEDED: ReadonlySet<string> = new Set(
+  (JSON.parse(process.env.E2E_SUPERSEDED || '[]') as string[]).map((n) => n.trim()),
+);
+const requirementName = (title: string) => title.replace(/^Requirement:\s*/, '').trim();
 
 /**
  * Two different things get watched, and they are NOT the same severity:
@@ -45,6 +57,19 @@ type Internals = { runtimeIgnores: RuntimeIgnore[] };
  *    with expectNoConsoleErrors().
  */
 export const test = base.extend<Guards & Internals>({
+  superseded: [
+    async ({}, use, testInfo) => {
+      const pending = /\.pending\.spec\.ts$/.test(testInfo.file);
+      // titlePath = [file, ...describes, title]; the requirement is the top-level describe.
+      const hit = !pending && SUPERSEDED.size > 0
+        ? testInfo.titlePath.slice(1, -1).map(requirementName).find((t) => SUPERSEDED.has(t))
+        : undefined;
+      testInfo.skip(!!hit, `superseded by ${process.env.E2E_KEY}: «${hit}» is MODIFIED/REMOVED in its delta`);
+      await use();
+    },
+    { auto: true },
+  ],
+
   runtimeIgnores: async ({}, use) => {
     await use([]);
   },

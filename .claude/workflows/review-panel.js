@@ -310,7 +310,7 @@ if (!survivors.length && !coverageGaps.length && !preExisting.length) {
   markdown +=
     sec('🔴 Blocking (must fix — confirmed by an independent refuter)', confirmed.filter(f => f.severity === 'blocking')) +
     sec('🟠 Security / confirmed non-blocking', confirmed.filter(f => f.severity !== 'blocking')) +
-    sec('🟡 Non-blocking (should fix — NOT adversarially refuted, judge them yourself)', unrefuted) +
+    sec('🟡 Non-blocking (optional — recorded, fixed only if the gate picks it; NOT adversarially refuted)', unrefuted) +
     sec('⚠ Unverified (the refuter did not return a verdict — human check)', unchecked) +
     sec('🟣 Pre-existing (not caused by this diff — fix in this ticket or drop)', preExisting) +
     sec('⚠ Coverage gaps (UNREVIEWED — the finder crashed, this is NOT "clean")', coverageGaps, d => `- **${d}** — did not complete; nothing was reviewed for this dimension.`) +

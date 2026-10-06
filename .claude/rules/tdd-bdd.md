@@ -45,7 +45,12 @@ The living spec (above) is deployed truth in prose; **`.claude/e2e/<capability>/
 running tests**, authored by `/dev-e2e` and anchored to the capability, never to a ticket — which is
 why `/dev-spec-sync`'s teardown of `work/<KEY>/` cannot take one with it. Rules that bind:
 - **Named from the spec.** `describe` = `### Requirement: <name>` verbatim, `test` = its
-  `#### Scenario: <name>` verbatim. That naming is the traceability link between prose and proof.
+  `#### Scenario: <name>` verbatim. That naming is the traceability link between prose and proof —
+  `e2e.sh coverage` / `check` / `promote` match by it, never by "a folder exists".
+- **Pending until spec-sync — the suite and `spec.md` change in the same step.** A ticket's tests live
+  in `<capability>/<KEY>.pending.spec.ts`, run only under `e2e.sh run … --key <KEY>`, and are promoted by
+  `/dev-spec-sync` with the delta (MODIFIED/REMOVED describes cut by name). A test of unmerged work in
+  the shared files is red on every other tree — exactly the cry-wolf this suite must never do.
 - **A red e2e is never "fixed" by editing the test.** Same prohibition the implementer has: diagnose
   first (`REGRESSION` vs `STALE` selector), and only a STALE verdict may change a locator — with the
   human approving. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
@@ -53,9 +58,10 @@ why `/dev-spec-sync`'s teardown of `work/<KEY>/` cannot take one with it. Rules 
   that scenario is `manual`, not a test.
 - **Visual baselines are approved, not generated.** `@visual` tests run only under `--visual`; a
   baseline is re-approved by a human (`e2e.sh baseline`), never updated in the same breath as a fix.
-- **The suite runs before the hand-driven pass** at step 6 (Verify), and again at the Commit & PR gate for the
-  capability the ticket touched. It is local-only: nothing in CI enforces it, so its staleness
-  (`e2e.sh status`) is part of reading its verdict.
+- **The suite runs before the hand-driven pass** at step 6 (Verify) — a `verify·e2e` row is authored
+  on its first PASS and from then on carried by the suite, not re-driven — and again, whole and
+  diffed (`--all --diff`: only a NEW red blocks), at the Commit & PR gate. It is local-only: nothing
+  in CI enforces it, so its staleness (`e2e.sh status`) is part of reading its verdict.
 
 ## Hard constraints
 - **No feature code before a red spec.** If a change has testable behavior, its certification exists

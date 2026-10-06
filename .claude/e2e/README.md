@@ -13,18 +13,39 @@ and the run record, and skipping it produces a run that lies about what it prove
 ```bash
 bash .claude/scripts/e2e.sh doctor                 # is anything even ready
 bash .claude/scripts/e2e.sh run get-leads          # one capability
-bash .claude/scripts/e2e.sh run --all --key ISTL-7507
-bash .claude/scripts/e2e.sh status                 # coverage + how stale it is
+bash .claude/scripts/e2e.sh run --all --key ISTL-7507 --diff   # + that ticket's pending tests; only NEW reds fail
+bash .claude/scripts/e2e.sh status                 # tests · pending · last full run · red age
+bash .claude/scripts/e2e.sh coverage --cap get-leads   # which requirement/scenario has a test, by name
+bash .claude/scripts/e2e.sh lint                   # does every spec file still parse (no browser)
+bash .claude/scripts/e2e.sh ui --key ISTL-7683     # watch: UI mode in your browser (tree · run · live view · trace)
+bash .claude/scripts/e2e.sh ui-stop                # close it — it holds the run lock while open
+bash .claude/scripts/e2e.sh report                 # the last run's HTML report
 ```
+
+## Pending → promoted: the suite changes when `spec.md` changes
+
+A ticket's tests describe behavior that is not merged yet, so they do not go into the shared files:
+
+| Stage | File | Runs |
+|---|---|---|
+| authored at step 6 (first PASS of a `verify·e2e` row) | `<capability>/<KEY>.pending.spec.ts` | only `e2e.sh run … --key <KEY>` |
+| `/dev-spec-sync <KEY>` (PR merged, delta folded into `spec.md`) | `<capability>/<KEY>.spec.ts` | always |
+
+Under `--key <KEY>` the promoted describes of requirements that ticket MODIFIES/REMOVES are skipped
+(visibly, with the reason): the pending file carries their new version. Promotion
+(`e2e.sh promote <KEY> --apply`) cuts the superseded describes by name and renames the pending file —
+the same replace-by-name `spec.md` gets. `e2e.sh check <KEY>` refuses a pending test whose names are
+not in the ticket's delta, because promotion could not place it.
 
 ## Conventions
 
 | Thing | Rule |
 |---|---|
 | Directory | `<capability>/` — kebab-case, identical to `.claude/specs/<capability>/` |
-| File name | must end in `.spec.ts` (`get-leads.spec.ts`); the runner ignores anything else |
-| `describe` title | the living spec's `### Requirement: <name>`, verbatim |
+| File name | must end in `.spec.ts` (`get-leads.spec.ts`); the runner ignores anything else. A ticket's: `<KEY>.pending.spec.ts` |
+| `describe` title | the living spec's `### Requirement: <name>`, verbatim — top level, at column 0, closed by `});` at column 0 |
 | `test` title | the living spec's `#### Scenario: <name>`, verbatim |
+| Shared helpers | `<capability>/<capability>.helpers.ts` (exported; never a `.spec.ts`), so a pending test promotes unchanged |
 | Auth | `test.use(asRole('wholesaler'))`; omit entirely for guest-facing pages |
 | Visual test | title ends with `@visual`; excluded unless `--visual`; baseline via `e2e.sh baseline` |
 | Data | assert structure and behavior — never row counts or specific records from shared `stl-dev` |
