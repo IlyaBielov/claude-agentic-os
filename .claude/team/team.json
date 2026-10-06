@@ -1,0 +1,186 @@
+{
+ "updated": "2026-08-05",
+ "source": "jira /rest/api/3/users/search",
+ "people": [
+  {
+   "slug": "yevhenii-lohinov",
+   "name": "Yevhenii Lohinov",
+   "jiraDisplayName": "Yevhenii Lohinov",
+   "role": "CTO",
+   "slackId": "U02371SFCAV",
+   "jiraAccountId": "5c0695fadda509509754d38a",
+   "avatar": "avatars/yevhenii-lohinov.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "sergey-maystrenko",
+   "name": "Sergey Maystrenko",
+   "jiraDisplayName": "Sergey Maystrenko",
+   "role": "Head of development",
+   "slackId": "U022RB2A6VB",
+   "jiraAccountId": "5b48ac4c6185bd2c25581ea3",
+   "avatar": "avatars/sergey-maystrenko.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "ivan-river",
+   "name": "Ivan River",
+   "jiraDisplayName": "Ivan Rieka",
+   "role": "AI Chief Officer",
+   "slackId": "U023G3WMCAU",
+   "jiraAccountId": "70121:68e87a85-ea30-4557-b0ef-6d37690b29d7",
+   "avatar": "avatars/ivan-river.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "ilya-bielov",
+   "name": "Ilya Bielov",
+   "jiraDisplayName": "Ilya Bielov",
+   "role": "Angular dev (me)",
+   "slackId": "U08B5GUUC8K",
+   "jiraAccountId": "712020:cb57b75a-8b6f-4605-9075-12552dc9144c",
+   "avatar": "avatars/ilya-bielov.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "dmytro-ovcharenko",
+   "name": "Dmytro Ovcharenko",
+   "jiraDisplayName": "Dmytro Ovcharenko",
+   "role": "Front-End Developer",
+   "slackId": "U0ARRB497NJ",
+   "jiraAccountId": "608665c783b8c6006bbfcf09",
+   "avatar": "avatars/dmytro-ovcharenko.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "andrii-malamuzh",
+   "name": "Andrii Malamuzh",
+   "jiraDisplayName": "Andrii Malamuzh",
+   "role": "Full-stack Developer",
+   "slackId": "U0AS6A035S5",
+   "jiraAccountId": "557058:27ef8f93-85d3-487a-97e1-d37dd257e805",
+   "avatar": "avatars/andrii-malamuzh.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "vladimir-timonin",
+   "name": "Vladimir Timonin",
+   "jiraDisplayName": "Vladimir Timonin",
+   "role": "Backend Developer",
+   "slackId": "U099LCUHLAZ",
+   "jiraAccountId": "712020:3f65ff4e-dbf3-4795-94d6-64bd9eb67911",
+   "avatar": "avatars/vladimir-timonin.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "stanislav-chernov",
+   "name": "Stanislav Chernov",
+   "jiraDisplayName": "Stanislav Chernov",
+   "role": "Nodejs Developer",
+   "slackId": "U08PDQAF4EP",
+   "jiraAccountId": "712020:1d1fe1de-d922-4e63-8a2e-35b01c219e02",
+   "avatar": "avatars/stanislav-chernov.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "oleksii-tupota",
+   "name": "Oleksii Tupota",
+   "jiraDisplayName": "Oleksii Tupota",
+   "role": "BE dev",
+   "slackId": "U0ARX13KJDA",
+   "jiraAccountId": "712020:a19939f2-f16b-46a8-a393-10065ec16296",
+   "avatar": "avatars/oleksii-tupota.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "yevhen-chernyshov",
+   "name": "Yevhen Chernyshov",
+   "jiraDisplayName": "Yevhen Chernyshov",
+   "role": "iOS & Android Developer",
+   "slackId": "U03NVHLMQKF",
+   "jiraAccountId": "62cbd160bb346bdf82f9e753",
+   "avatar": "avatars/yevhen-chernyshov.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "anna-kurkotova",
+   "name": "Anna Kurkotova",
+   "jiraDisplayName": "Anna Kurkotova",
+   "role": "Head of QA",
+   "slackId": "U07L7MB90RE",
+   "jiraAccountId": "712020:6810f29d-feb9-4960-9733-c6c12027c4ff",
+   "avatar": "avatars/anna-kurkotova.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "oleksii-vasylenko",
+   "name": "Oleksii Vasylenko",
+   "jiraDisplayName": "Oleksii Vasylenko",
+   "role": "QA Engineer",
+   "slackId": "U05S0DFGF26",
+   "jiraAccountId": "712020:5a6c6d21-91a9-4e4d-910e-965c3a61dd52",
+   "avatar": "avatars/oleksii-vasylenko.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "artem-karmanov",
+   "name": "Artem Karmanov",
+   "jiraDisplayName": "Karmanov.artem0102",
+   "role": "QA",
+   "slackId": "U05S5895EDR",
+   "jiraAccountId": "6202276fe5caff0070e21439",
+   "avatar": "avatars/artem-karmanov.png",
+   "avatarSource": "photo"
+  },
+  {
+   "slug": "oleksandr-kasianov",
+   "name": "Oleksandr Kasianov",
+   "jiraDisplayName": "Oleksandr Kasianov",
+   "role": "Automation QA",
+   "slackId": "U09EQM003AS",
+   "jiraAccountId": "712020:feb80f7a-074a-48b6-aea6-216b5d703729",
+   "avatar": "avatars/oleksandr-kasianov.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "pavlo-chikalo",
+   "name": "Pavlo Chikalo",
+   "jiraDisplayName": "Pavlo Chikalo",
+   "role": "Web Analyst",
+   "slackId": "U07R991Q5V0",
+   "jiraAccountId": "712020:8b224cfb-b5df-4049-b52d-2bac9535bebd",
+   "avatar": "avatars/pavlo-chikalo.png",
+   "avatarSource": "initials-tile"
+  },
+  {
+   "slug": "danylo-lozenko",
+   "name": "Danylo Lozenko",
+   "jiraDisplayName": null,
+   "role": "QA Engineer",
+   "slackId": "U0B1FBCJW69",
+   "jiraAccountId": null,
+   "avatar": null,
+   "avatarSource": "none (not a Jira user)"
+  },
+  {
+   "slug": "natalia-dirieieva",
+   "name": "Natalia Dirieieva",
+   "jiraDisplayName": null,
+   "role": "Junior Business Analyst",
+   "slackId": "U09K2EX37K8",
+   "jiraAccountId": null,
+   "avatar": null,
+   "avatarSource": "none (not a Jira user)"
+  },
+  {
+   "slug": "yuliya-liesova",
+   "name": "Yuliya Liesova",
+   "jiraDisplayName": null,
+   "role": "Designer",
+   "slackId": "U09S1KFCGH2",
+   "jiraAccountId": null,
+   "avatar": null,
+   "avatarSource": "none (not a Jira user)"
+  }
+ ]
+}

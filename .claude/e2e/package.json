@@ -1,0 +1,15 @@
+{
+  "name": "istl-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Capability-anchored acceptance suite for the Angular FE. Driven by /dev-e2e; anchored to .claude/specs/<capability>/, never to a ticket.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/node": "22.15.3"
+  }
+}

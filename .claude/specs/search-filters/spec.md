@@ -1,0 +1,1571 @@
+# Capability: Search filters
+> Living behavioral spec — deployed truth as of the last /dev-spec-sync.
+> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-spec-sync.
+
+Seeded from ISTL-7120's QA round-3 delta. **Scope note:** the LeadFeed filters redesign shipped over
+three rounds (PRs #665, #718, #728) but only round 3 was authored as a spec delta — the voice-search
+dialog, mode toggle, sticky bar and filter-row visual redesign from rounds 1–2 are deployed but not
+yet described here. Most requirements here are `verify`-routed (Certify was user-skipped for the
+seeding tickets); the ones stamped `· unit` / `· e2e` do have real spec files — read each
+requirement's `_Provenance:_` line for which.
+
+## Requirements
+
+### Requirement: Filter chips SHALL label a value identically in classic and AI modes
+A selected-filter chip SHALL resolve its text through the same option table classic mode renders, so a raw filter string (AI search, saved filter, deep link) produces the identical label — falling back to a prettified form of the raw value when the table has no entry, never a blank chip. Raw `lead_details[*]` string values SHALL now produce chips on **every** host (`/leads` as well as `/my-leads`): each value gets its own removable chip whose text is resolved through **the same A/B wording map the All-filters modal uses** (`LEAD_PARAMS_AB` via the `leadParamWording` flag), so the chip for a filter applied from the modal and the chip for the identical filter rebuilt from a raw string are character-for-character the same. The chip's removal identity SHALL keep using the RAW stored value, not the resolved label, so removing a chip still edits the query correctly. Because those enum values may themselves contain commas, tokens of a `lead_details[*]` (and `lot_size_range`) value SHALL be separated on `;` only, both when chips are built and when one is removed — every other raw key keeps its comma-tolerant splitting and its prettified fallback. The bucket-range keys keep collapsing to their single hull chip.
+
+#### Scenario: State chip in AI mode
+- Given the store holds `state = "AL,AK"` as a raw string (AI search / saved filter applied)
+- When the selected-filters row renders
+- Then the chips read `Alabama` and `Alaska`, not `AL` / `AK`
+
+#### Scenario: Status chip in AI mode
+- Given the store holds `status = "soldout"` as a raw string
+- When the selected-filters row renders
+- Then the chip reads `Sold out` — identical to the classic-mode chip
+
+#### Scenario: Unknown raw value still renders
+- Given the store holds `state = "ZZ"` (not in the states table)
+- When the row renders
+- Then the chip falls back to the prettified raw value and is never blank
+
+#### Scenario: Raw lead_details value gets a chip on /my-leads
+- Given the orders store holds `lead_details[multifamily] = 'Single family'` as a raw string
+- When the chips row builds
+- Then a chip renders for it and removing it clears exactly that token from the key
+
+#### Scenario: Raw lead_details value gets a chip on /leads too
+- Given the leads store holds `lead_details[goal] = 'Death in the family'` as a raw string (saved filter or deep link)
+- When the chips row builds
+- Then one chip renders reading `Loss in the family` — the A/B-resolved wording, the same text the All-filters modal shows for that option — and it carries the RAW `key:value` identity (`lead_details[goal]` / `Death in the family`) that makes it removable
+
+#### Scenario: The modal and a deep link label the same filter identically
+- Given the option `Death in the family` is ticked in the All-filters modal and applied
+- When the page is then reloaded from the resulting URL (or the same filter is applied from a saved filter)
+- Then the chip text is unchanged across both paths — one filter never shows two different labels
+- And with the `leadParamWording` flag OFF both paths fall back to the stored value, still identically
+
+#### Scenario: A comma-bearing enum value stays one chip
+- Given a raw `lead_details[repairs] = 'Full Gut Renovation - Everything;Remodel - Kitchen, Bathroom, Roof'`
+- When the chips build
+- Then exactly TWO chips render, reading `Complete renovation: needs full rehab` and `Major remodel: kitchen, bathroom, roof, etc.` (the A/B-resolved wording for those two stored values) — the commas inside a stored value never split it, and the resolved label's own commas are never re-split either
+
+#### Scenario: Removing one token leaves the rest semicolon-joined
+- Given a raw `lead_details[bedrooms] = '3 Bedroom;4 Bedroom;5 Bedroom'`
+- When the user removes the chip for `4 Bedroom` (it is labelled `4` once A/B-resolved; removal keys off the raw value)
+- Then the key holds `3 Bedroom;5 Bedroom` (semicolon-joined, the separator the request contract uses), and removing the last remaining token nulls the key instead of leaving an empty string
+
+#### Scenario: Range keys still collapse
+- Given a raw semicolon-joined `lead_details[square]` string
+- When the chips build
+- Then it still renders as ONE hull chip, not one chip per bucket
+
+_Provenance:_ ISTL-7535 · `search-filters.utils.spec.ts` · unit (6 chip scenarios: A/B label resolution, semicolon-only tokenising, removal identity, range hull) · verify · running app `/leads` deep links (earlier: ISTL-7443)
+
+### Requirement: The selected-filter count SHALL appear once per view
+Every filters surface that opens the full filter set SHALL carry the selected-filter count: the expanded classic row SHALL show `Selected (N):` **and** a count badge on its `All filters` control (both the desktop and the mobile grid), and the pinned compact bar SHALL keep the count on its `Filters` button. All of them SHALL read the same `getSelectedFiltersCount()` value, so no two surfaces can ever disagree. A count of zero SHALL render no badge at all. On the classic row the badge SHALL be rendered as a **sibling of the `All filters` button inside its `filters-more-control` wrapper**, never as a descendant of the button, because the shared `button` directive host-binds the globally clipping `ripple-wrap` class.
+
+#### Scenario: Classic filters row
+- Given filters are selected in classic mode
+- When the filters row renders
+- Then `Selected (N):` shows the count AND the `All filters` control carries a badge with the same number
+
+#### Scenario: The badge is anchored outside the button's clipping box
+- Given one filter is selected
+- When the classic row renders
+- Then each `filters-more-control` contains both the `All filters` button and the badge, the badge is NOT a descendant of that button, and the button still carries the shared `button` directive's `ripple-wrap` class
+
+#### Scenario: Pinned sticky bar
+- Given filters are selected and the page is scrolled so the compact bar is pinned
+- Then the compact `Filters` button still shows the count, unchanged by the classic-row fix
+
+#### Scenario: Nothing selected shows no badge
+- Given no filters are selected
+- When the filters row renders
+- Then neither `All filters` control renders a badge element, and no empty badge or a `0` is shown
+
+#### Scenario: Desktop and mobile grids agree
+- Given filters are selected
+- When both the desktop and the mobile `All filters` controls are rendered
+- Then each carries the badge with the identical number — the two grids never disagree
+
+_Provenance:_ ISTL-7535 · `filters.component.spec.ts` · unit (badge present/absent, sibling-not-descendant, desktop and mobile grids agree) · verify · running app `/leads` pinned compact bar (earlier: ISTL-7120)
+
+### Requirement: An active saved-filter pill SHALL stay active when clicked again
+The saved-filter pill behaves radio-like, not as a toggle: a repeat click on the already-active pill
+SHALL keep it lit, emit nothing and trigger no refetch. Deselecting happens by choosing another pill.
+
+#### Scenario: Repeat click on the active pill
+- Given a saved filter is applied and its pill is active
+- When the user clicks that pill again
+- Then it stays visually active with `aria-pressed="true"`, `aria-disabled="true"` and
+  `cursor: default`, no filter change is emitted, and the leads request count is unchanged
+
+#### Scenario: Switching away
+- Given a saved filter is active
+- When the user clicks `All leads`
+- Then `All leads` becomes active and the saved-filter pill goes inactive
+
+_Provenance:_ ISTL-7120 · verify · leads list `/leads`, saved-filters row
+
+### Requirement: The leads request SHALL carry exactly the filters shown as selected
+The living spec's blanket SHALL now has ONE scoped carve-out: while the More Filters modal is open,
+its edits are a DRAFT and do not reach the leads request until "Show results" promotes them. Outside
+the modal (top-panel selects, results-bar toggles, chip removal, saved filters, search) the rule is
+unchanged — those still apply immediately. The chips above the lead list keep describing the APPLIED
+query, never the draft, so "shown as selected" stays true of everything the page displays.
+#### Scenario: Modal edits do not reach the request until applied
+- Given the More Filters modal open over a list of N leads · When the user ticks two chips · Then no leads request fires, the list still shows N, and the chips above the list are unchanged — only the footer's live count updates
+#### Scenario: Dismissing keeps the draft but not the query
+- Given unapplied modal edits · When the user closes with X / overlay / Esc · Then the applied query is untouched, and reopening the modal restores the pending selection
+#### Scenario: Outside controls still apply immediately
+- Given a pending unapplied draft · When the user changes the top-panel State select · Then that change applies at once and the stale draft is dropped rather than silently promoted with it
+
+▲ **Declared as MODIFIED on 2026-08-13 after the review panel flagged it.** The deferred-search work
+was first written as ADDED requirements only, which would have let `/dev-spec-sync` merge a delta that
+silently narrows an existing SHALL. The narrowing is intentional; it just has to be explicit.
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` network capture
+
+### Requirement: The Sort by dropdown SHALL omit the selected option from its list
+A `Sort by` single-select SHALL not render the currently selected option as a row in its dropdown
+panel — the selected value is visible only in the closed trigger, so the list never shows a duplicate
+of what the trigger already displays. Binds BOTH deployed Sort-by controls, and both are now the same
+`filters-bottom` istl-select (`search-filters-bottom__sort-select`; omit is opt-in per instance via
+`hideSelected`, so no other istl-select usage changes): the `/leads` instance fed by the leads sort
+set, and the `/my-leads` (orders/MyCRM) instance fed by the orders sort set. Desktop only for
+istl-select — its MOBILE bottom sheet has no trigger surface and deliberately keeps marking its
+selected row. In `/my-leads` kanban/board view the control is absent entirely.
+
+#### Scenario: /leads — open the dropdown with a selection
+- Given `Sort by` = `Newest first` on `/leads` (istl-select instance)
+- When the dropdown opens
+- Then no `Newest first` row appears in the options list, the remaining options render in their
+  original order with no gap where the row would be, and the trigger still shows `Newest first`
+
+#### Scenario: /leads — changing the selection swaps the omitted row
+- Given `Sort by` = `Newest first` and the dropdown is open on `/leads`
+- When the user picks `Oldest first`
+- Then the dropdown closes, the trigger updates to `Oldest first`, exactly ONE leads request fires
+  with the new `sort_field`/`sort_direction`, and reopening the dropdown shows `Newest first` back in
+  the list while `Oldest first` is absent
+
+#### Scenario: /leads — other istl-select instances unaffected
+- Given any other `istl-select` usage (multi-select filters, other single-selects) anywhere in the app
+- When their dropdowns open
+- Then their option lists are unchanged — `hideSelected` defaults to off and is set only on the sort
+  instance
+
+#### Scenario: /leads mobile — the bottom sheet keeps marking, not omitting
+- Given `/leads` at mobile width (≤991px), where the Sort by istl-select opens as a bottom-sheet
+  dialog that has NO trigger surface
+- When the sheet opens with `Sort by` = `Newest first`
+- Then the `Newest first` row IS present in the sheet's list and visually marked as selected — the
+  omit behavior is desktop-only for istl-select (with no trigger, omission would leave the current
+  sort visible nowhere and make taps mutate the list with zero feedback)
+
+#### Scenario: /my-leads — open the dropdown with a selection (istl-select instance)
+- Given `Sort by` = `Newest first` on `/my-leads` (orders sort set, no Price sorts)
+- When the user opens the dropdown
+- Then `Newest first` is not present as a selectable row, and the remaining orders options are
+
+#### Scenario: /my-leads — changing the selection swaps the omitted row
+- Given `Sort by` = `Newest first` and the dropdown is open on `/my-leads`
+- When the user picks `Oldest first`
+- Then `Oldest first` becomes the trigger label and is omitted from the list, and `Newest first`
+  returns to it
+
+#### Scenario: /my-leads — keyboard navigation is no longer available (declared regression)
+- Given the `Sort by` control on `/my-leads`
+- When the user focuses it and presses an arrow key
+- Then no panel opens via the keyboard — the control matches `/leads`' istl-select behavior, which
+  has never supported keyboard navigation
+- (Deliberate regression vs the prior `lead-components-sorting` mat-select instance, whose scenarios
+  additionally covered arrow-key navigation reaching only visible options, arrow-on-closed-trigger
+  opening the panel, and the mat-select panel boundary. Accepted when `/my-leads` moved onto the
+  shared module, ISTL-7443.)
+
+#### Scenario: /my-leads — absent in board view
+- Given `/my-leads` in kanban/board view
+- When the bottom bar renders
+- Then no `Sort by` control is present
+
+_Provenance:_ ISTL-7393 · verify · `/leads` `search-filters-bottom__sort-select` (desktop + mobile sheet) · ISTL-7443 · verify · `/my-leads` `filters-bottom` istl-select, list + board view
+
+### Requirement: A multi-select option SHALL toggle on re-click
+A multi-select filter dropdown (e.g. `State`) SHALL keep its toggle behaviour: clicking an
+already-checked value unchecks it and removes its chip. (Preserved from the superseded single-select
+requirement — multi-selects are unaffected by the Sort by change.)
+
+#### Scenario: Multi-select unaffected
+- Given a multi-select (`State`) with a value checked
+- When the user clicks that value again
+- Then it unchecks and its chip is removed, as today
+
+_Provenance:_ ISTL-7393 · verify · `State` dropdown on `/my-leads` (URL param + chip round-trip)
+
+### Requirement: "Clear all" in the mobile sheet SHALL not disturb the sort
+The mobile filters sheet's `Clear all` emits an empty value even for the single-select Sort by; the
+sort handler SHALL ignore that empty emission — keeping the current sort in the store — instead of
+reading an absent first entry and throwing.
+
+#### Scenario: Clear all on the mobile sheet
+- Given the mobile filters sheet is open on `/leads` with a sort selected
+- When the user taps `Clear all`
+- Then no error is thrown, the stored `sort_field`/`sort_direction` are unchanged, and the sheet's other filters clear as today
+
+_Provenance:_ ISTL-7393 · verify · `/leads` mobile filters sheet → `Clear all` (console clean)
+
+### Requirement: The open Sort by select SHALL show a boundary between field and list
+The open `Sort by` select SHALL render a 1px divider in the seam between the closed field and the
+option list, so the two do not read as one continuous box. The `--open` state turns the select's own
+bottom border transparent and the panel body carries no top border, so the divider is painted in the
+seam the panel's offset already leaves (body at `top: 41px` = the 40px head plus this 1px).
+
+#### Scenario: Divider in the open state
+- Given the `Sort by` select on `/leads` desktop
+- When its dropdown opens
+- Then a 1px line separates the field from the option list, sitting exactly in the seam with no double border and no 1px jump of the panel
+
+_Provenance:_ ISTL-7393 · verify · `/leads` `search-filters-bottom__sort-select` open state (measured in-browser)
+
+### Requirement: The admin Publish Date filter SHALL match the select's box and type scale
+The admin-only `Publish Date` range field SHALL share the filter row's select geometry rather than
+Material's default filled box — 42px tall, 257px wide, a 12px effective label, and its value on the
+same baseline — and its calendar overlay SHALL be the compact variant (260px wide, 34px rows, 13px
+dates) with content-driven height. The compact panel is opted into per picker via `panelClass` and
+styled in the datepicker theme, since the overlay renders outside the component.
+
+#### Scenario: Field matches the neighbouring select
+- Given an admin on `/leads` with the filters row rendered
+- When the `Publish Date` field renders beside the `Sort by` select
+- Then it is 42px tall and 257px wide with the same background, radius and baseline as the select, the floated label reading at 12px (a 16px label under Material's `scale(0.75)`) and the date value at 13px, with the filled-state flex nudge neutralised so nothing sits low
+
+#### Scenario: Compact calendar shows a full six-week month
+- Given the `Publish Date` picker is opened
+- When a 6-week month renders
+- Then the panel is 260px wide with 34px rows and 13px dates, the height follows the content, and the last week is not clipped
+
+#### Scenario: The other istl-data-range consumer gets the same compact panel
+- Given the admin subscription-cancellations page's date-range picker
+- When it opens
+- Then it shows the same compact calendar, with no layout regression on that page
+
+_Provenance:_ ISTL-7393 · verify · `/leads` admin `Publish Date` field + picker overlay, and the admin subscription-cancellations range picker (measured in-browser)
+
+### Requirement: A non-Sort-by single-select SHALL mark its selected option
+Custom single-select dropdowns OTHER than the desktop Sort-by instances (`app-stl-select` family,
+other `istl-select` single-selects, and the Sort-by istl-select's own MOBILE sheet) SHALL keep
+rendering their selected option in the list with the active marking (`.stl-select-option.active` /
+`isChecked` accent). Only the two desktop Sort-by controls omit their selected option. (Preserved
+truth re-seeded from the superseded ISTL-7120 requirement, scoped to the instances it still applies
+to.)
+
+#### Scenario: Other single-selects keep marking
+- Given a non-Sort-by single-select in the filters row with a value selected
+- When its dropdown opens
+- Then the selected option is present in the list and visually marked active, as today
+
+_Provenance:_ ISTL-7393 · verify · `/my-leads` `Status` single-select (`.stl-select-option.active`) + `/leads` mobile sort sheet
+
+### Requirement: The initial leads request SHALL carry the URL's deep-linked filters
+On mount, the search-filters panel SHALL seed its emitted result from the route's query params merged
+over the default filters, and emit it exactly once — so the first leads request carries every
+deep-linked filter (provider, state, status, search) without a second kick or a duplicate request.
+
+#### Scenario: Provider deep link emits one filtered result
+- Given the route snapshot has query params `{ provider: 'p1' }`
+- When the search-filters component completes its first change detection
+- Then `filtersChanged` has emitted exactly once and the payload contains `provider: 'p1'` merged
+  over the defaults (`published`/`visible` present)
+
+#### Scenario: No query params emits defaults exactly once
+- Given the route snapshot has no query params
+- When the component completes its first change detection
+- Then `filtersChanged` has emitted exactly once with the defaults-only payload and no `provider`
+  key value
+
+#### Scenario: Provider page link filters the LeadFeed
+- Given an admin on the QA Provider's admin page
+- When they click the "Published leads" count
+- Then the app lands on `/leads?provider=<id>`, the first leads request payload contains that
+  provider id, and the feed renders only that provider's leads
+
+#### Scenario: State deep link is restored
+- Given a logged-in user opens `/leads?state=AL` directly
+- When the feed loads
+- Then the initial leads request carries the state filter and the `Alabama` chip renders
+
+#### Scenario: Plain feed load fires a single request
+- Given a user opens `/leads` with no query params
+- When the feed loads
+- Then exactly one leads request fires and its payload is byte-equivalent to the pre-fix
+  defaults-only payload
+
+_Provenance:_ ISTL-7397 · verify · `/leads?provider=…` / `/leads?state=AL` network capture + provider admin-page click-through
+
+### Requirement: An AI-to-classic mode switch SHALL NOT refire the leads search
+Remounting the classic filters form (AI mode toggled on and back off) SHALL sync the form from the
+store without emitting, triggering no additional leads request. _(Documents the deployed
+phantom-search protection the deep-link fix must preserve.)_
+
+#### Scenario: Mode round-trip issues no extra request
+- Given the feed has loaded in classic mode
+- When the user switches to AI mode and back to classic
+- Then no additional leads request is issued by the remounted filters form
+
+#### Scenario: Unknown/tracking query params do not break the feed
+- Given a visitor lands on a `<app-search-filters>` host with tracking params (e.g.
+  `/?utm_source=x&fbclid=y`, or `/leads?foo=bar` logged in)
+- When the feed loads
+- Then the initial leads request succeeds and returns leads (the BE tolerates unknown keys that now
+  ride the first request — restored pre-18.1.0 behavior)
+
+_Provenance:_ ISTL-7397 · verify · `/leads` AI-toggle round-trip + tracking-params load, network request-count capture
+
+### Requirement: Saved filters block visibility
+The saved-filters block SHALL not be instantiated at all when the user has no saved filters or no list has
+been fetched — the `<app-saved-filters>` host element itself is absent from the DOM (so it contributes no
+flex-gap band), not merely its inner markup — and the saved-filters list SHALL be fetched by the
+always-mounted search-filters root, so gating the component on the data cannot prevent the data from
+loading. The Manage-saved-filters dialog SHALL remain reachable even for an account with zero saved
+filters — the dialog host is not collateral of the block's own visibility gate. The component's OWN init
+fetch is retained (accepted duplicate, dev parity); the root fetch is additive, and it is what makes the
+gated component loadable at all.
+
+#### Scenario: Zero saved filters
+- Given the saved-filters store holds a fetched, empty list (`[]`)
+- When the search-filters panel renders
+- Then no `<app-saved-filters>` element exists in the DOM at all — no host, no title, no chips, no
+  "Manage" button, and no phantom 16px gap band above the classic filter row
+
+#### Scenario: Manage dialog stays reachable with zero saved filters
+- Given a logged-in account with zero saved filters, with a filter applied and the Save-filter panel open
+- When the user activates "Manage Saved Filters"
+- Then the Manage dialog opens (it is not a dead click), and closing it leaves no stranded open-state that
+  would re-open it unprompted after the first filter is saved
+
+#### Scenario: List not yet fetched
+- Given the saved-filters store holds `null` (fetch in flight)
+- When the panel renders
+- Then the block is absent and no skeleton placeholders render
+
+#### Scenario: Fetch is owned by the module root
+- Given a logged-in user who has saved filters, with `<app-saved-filters>` not yet mounted
+- When the search-filters root component initializes
+- Then `getUserFilters()` is triggered by the root, the list loads, and the block then mounts and renders
+  the chips + "Manage" button
+
+#### Scenario: At least one saved filter
+- Given the store holds one saved filter
+- When the panel renders
+- Then the block renders with the "All leads" chip, that filter's chip and the "Manage" button
+
+#### Scenario: Block stays during a refetch
+- Given the block is visible with one saved filter and the Manage dialog closes (triggering a refetch that
+  retains the current list)
+- When the refetch is in flight
+- Then the block does not hide or flash mid-load
+
+_Provenance:_ ISTL-7455 · verify · running app `/leads` saved-filters block — zero-saved-filters account (host absence + gap band measured), Manage-dialog round-trip, and an account WITH saved filters for the root fetch
+
+### Requirement: Classic search tooltip copy
+The Classic-mode "How Search works?" tooltip SHALL describe the full searchable category set:
+`Search by one category at a time: city, county, state, ZIP, property type, seller motivation, occupancy, tag or DealPredictor rating.`
+followed by `Need multiple filters? Use AI mode` — rendered from a single source (the driver.js popover),
+with no duplicate tooltip markup carrying stale copy.
+
+#### Scenario: Info button opens the tooltip with the new copy
+- Given the LeadFeed search field in Classic mode on desktop (advanced istl-search)
+- When the user clicks the info (`?`) suffix button
+- Then the highlight popover is invoked with a description containing the exact new category sentence and
+  the "Need multiple filters? Use AI mode" line, and the old "county, city, property type, or seller
+  motivation" wording appears nowhere
+
+_Provenance:_ ISTL-7401 · verify · `/leads` desktop Classic — info (`?`) suffix button → driver.js popover copy
+
+### Requirement: Lead price sort labels
+The "Sort by" price options SHALL be labeled `Lead price: Low to high` and `Lead price: High to low` on
+every surface that offers them, while their request contract (`sort_field: 'price'`,
+`sort_direction: 'asc'|'desc'`) SHALL remain unchanged; all other options (Newest first, Oldest first,
+DealPredictor: …) keep their labels.
+
+#### Scenario: /leads sort options (SORT constant)
+- Given the LeadFeed sort options
+- When the Sort by dropdown renders on `/leads`
+- Then the two price options read `Lead price: Low to high` / `Lead price: High to low`, still paired with
+  `sort_field: 'price'` and directions `asc`/`desc`, and the other four labels are unchanged
+
+#### Scenario: leads-page sorting component options
+- Given `lead-components-sorting` in non-MyCRM mode with a logged-in user
+- When its option list builds
+- Then it contains `Lead price: Low to high` (`price`/`asc`) and `Lead price: High to low`
+  (`price`/`desc`), and picking one emits a sort change whose `sort_field` is still `price`
+
+#### Scenario: MyCRM mode still has no price options
+- Given `lead-components-sorting` in MyCRM mode
+- When its option list builds
+- Then no `Lead price` option is present (unchanged behavior)
+
+_Provenance:_ ISTL-7401 · verify · `/leads` Sort by dropdown (6 options) + `sortField=price&sortValue=asc|desc` network capture
+
+### Requirement: AI search input placeholder
+In AI Search mode the search textarea SHALL show the dedicated placeholder
+`Describe the leads you want, e.g. vacant 3+ bed in Houston` (replacing the sliding "Search by: …" hint
+carousel), while Classic mode keeps its existing animated search hint untouched — an `aria-hidden`
+block cycling `county / city / motivation / property type`, not a native `placeholder` attribute.
+
+#### Scenario: AI mode shows the dedicated placeholder
+- Given AI Search mode with an empty search field
+- When the AI search input renders
+- Then the textarea's placeholder is exactly `Describe the leads you want, e.g. vacant 3+ bed in Houston`
+  and no "Search by:" hint overlay is present
+
+#### Scenario: Placeholder yields to typed input
+- Given the AI textarea holds a persisted or typed query
+- When the input renders
+- Then the query text is shown and the placeholder is not visible (native placeholder semantics)
+
+#### Scenario: Classic mode hint unchanged
+- Given Classic mode with an empty search field
+- When the classic search renders
+- Then the `aria-hidden` sliding hint still cycles `county / city / motivation / property type`, exactly as
+  today, and the classic input carries no native `placeholder` attribute
+
+_Provenance:_ ISTL-7401 · verify · `/leads` AI Search mode textarea placeholder (live DOM) + Classic-mode round-trip
+
+### Requirement: A truncated Sort by name SHALL reveal its full text in a tooltip
+The `/leads` Sort by select SHALL show the project tooltip carrying the full option name on hover over a
+sort name whose text is cut by ellipsis — on both the closed trigger's selected value and the open list's
+option rows — and SHALL show no tooltip when the name fully fits. Truncation is measured on the rendered
+element (`scrollWidth > clientWidth`, with a 1px rounding tolerance) and re-measured on resize, on content
+change (re-selecting swaps the trigger's text without resizing its box) and once the webfont finishes
+loading. Detection additionally requires a hover-capable fine pointer (`(hover: hover) and (pointer: fine)`):
+on a touch device the tooltip is never armed, because the tooltip directive cancels the tap it receives,
+which above the mobile-sheet breakpoint would leave the field unable to open. The behavior is opt-in per
+`istl-select` instance (`[overflowTooltip]`) and enabled only on the Sort by instance; the mobile bottom
+sheet and every other `istl-select` consumer are unchanged.
+
+#### Scenario: Truncation detection tracks the rendered text
+- Given an element whose content overflows its box (`scrollWidth > clientWidth`)
+- When the overflow directive evaluates it — on render, on resize, after its content changes, and once the
+  webfont swaps in
+- Then it reports the element as truncated, and reports it as fitting again once the content fits
+
+#### Scenario: Truncated trigger value shows the full name on hover
+- Given `Sort by` = `DealPredictor: High to low (A>D)` on `/leads` desktop, ellipsized in the closed trigger
+- When the user hovers the trigger value
+- Then the project tooltip appears with the complete name `DealPredictor: High to low (A>D)` and hides on
+  pointer leave
+
+#### Scenario: A fully visible name shows no tooltip
+- Given `Sort by` = `Newest first`, which fits the trigger without ellipsis
+- When the user hovers the trigger value
+- Then no tooltip appears
+
+#### Scenario: Truncated option row shows the full name on hover
+- Given the Sort by dropdown is open on `/leads` desktop and an option's label is ellipsized in its row
+- When the user hovers that row's text
+- Then the tooltip shows that option's complete name, while rows whose labels fit show none
+
+#### Scenario: A touch-capable pointer arms no tooltip
+- Given a touch device above the mobile-sheet breakpoint (touchscreen laptop, tablet) on `/leads`
+- When the user taps the Sort by trigger or a truncated option row
+- Then no tooltip is armed and the tap behaves normally — the field opens and the longest option is
+  selectable
+
+#### Scenario: Other istl-select consumers are unchanged
+- Given any other `istl-select` in the app (multi-select filters, other single-selects) with values long
+  enough to truncate
+- When the user hovers their trigger or option rows
+- Then no tooltip appears — the opt-in flag defaults off and is set only on the Sort by instance
+
+#### Scenario: The mobile sort sheet keeps selecting on tap
+- Given `/leads` at mobile width where Sort by opens as the bottom sheet
+- When the user taps an option row (including on its text)
+- Then the option is selected and the sheet behaves exactly as today — no tooltip toggles and no tap is
+  swallowed
+
+_Provenance:_ ISTL-7393 · verify · `/leads` `search-filters-sort-select` — closed trigger + open option rows on hover, vs QA screenshot 32306
+
+### Requirement: More Filters modal layout
+The More-Filters modal SHALL render as "More Filters" with a sticky header (title + close pill) and sticky three-button footer, an internally scrolling two-column body on desktop (≥1200px, **1350px** wide) and tablet (768–1199px, 700px), and a full-width single-column sheet on mobile (<768px), matching the Figma frames while the page behind it does not scroll.
+#### Scenario: Desktop layout matches Figma
+- Given the LeadFeed at 1440px · When "More Filters" opens the modal · Then layout, spacing, section order, icons, colors and typography match the desktop Figma frame, the body scrolls internally, header/footer stay pinned, and the page behind does not scroll
+#### Scenario: Tablet and mobile restack
+- Given the modal at 768px and 375px · When it renders · Then tablet keeps the two-column grid at 700px width; mobile stacks left column then right, and the footer restacks to two rows (Save + Reset, then full-width Show results)
+#### Scenario: Trigger button reads "More Filters"
+- Given the top filter panel on desktop and on mobile · When it renders · Then the modal-opening button reads **"More Filters"** (not "All filters"), matching the modal's own `<h2>` title, and its accessible name says "More filters" too
+
+▲ **Copy unified on the user's call, 2026-08-13** — this closes the digest's uncertainty #5 in the
+OPPOSITE direction to the recorded default ("implement as written", i.e. keep the button "All filters"
+while the title says "More Filters"). The asymmetry was not intentional. Renamed: the button label in both
+the desktop and mobile rows of `filters.component.html`, `aria-label="All filters"` in
+`search-filters.component.html`, and `aria-label="Show all filters"` in `selected-filters.component.html`.
+The footer's **"Reset all filters"** is a different string and is deliberately untouched.
+
+#### Scenario: Grade chips fit one row
+- Given the modal at 1440px · When the DealPredictor Score section renders · Then all nine grade chips sit on ONE row with no orphaned trailing chip, and no section that previously fit one row begins wrapping
+
+▲ **Width overrides the mockup on purpose (user decision, 2026-08-12; re-derived 2026-08-13).** The Figma
+desktop frame is 1300px, at which DealPredictor Score's ninth chip (`C-`) orphans onto a second row. The
+requirement above says **1350px**, derived by measurement rather than taste: the nine chips total 566.66px
+plus 8 × 8px gaps = 630.66px of required row content, and a column is `(width − 2×20 body padding − column
+gap) / 2`. At the original 20px gap that put the threshold at 1327px (1326 wraps, 1327 does not) → 1330px.
+Adding the column divider on 2026-08-13 widened the gap to 40px, which cost each column 10px and re-orphaned
+`C-`; the threshold moved to ≥1342px, rounded up to **1350px**. `max-width` is `96vw` on desktop so the
+dialog keeps breathing room, and is re-declared `100vw` inside the mobile block so the full-width sheet
+stays exactly viewport-wide. A reviewer comparing against the 1300px frame should read this as declared,
+not as drift — and anyone changing the body gap must re-derive the width with it.
+
+#### Scenario: Deliberate Figma deviations render
+- Given the open modal · When the body renders · Then Status is the FIRST section of the left column as a chip group, **no State and no County section is present**, and no Premium/Coupon Club block exists
+
+▲ **State/County REMOVED from the modal (user decision, 2026-08-13) — this REVERSES the 2026-08-12
+decision recorded here previously.** On 2026-08-12 State/County/Status were moved to the top of the left
+column as dropdowns (matching Figma `59017:93365` / `59017:93384`); on 2026-08-13 the user ruled that State
+and County have no business in the modal at all, since both are already editable in the top filter panel
+directly above the lead list. **Status stays** (chip group, unchanged). What this costs and does not cost:
+the `state` / `county_slugs` **form controls are deliberately kept** in `FiltersMoreComponent`'s group, so
+the request payload is byte-identical and saved filters carrying a state/county still round-trip (AC9
+intact); only the two `<section>` blocks and their now-dead option sources (`states`, `counties`,
+`allCounties`, `countiesData`, the `CitiesService` injection) were removed. The County-above-State ordering
+inversion flagged on 2026-08-12 is moot as a result.
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters @ Figma 59017-93942/98650/93358/94526
+
+### Requirement: Enum filter sections render as multi-select checkbox-chip groups
+Every enum-backed filter section SHALL render as an inline group of checkbox chips (real checkbox inputs with labels), multi-select within a section, with options sourced from the `lead_params` enums / existing constants — never hardcoded. **No exceptions: after the 2026-08-13 removal of State and County, the modal contains no dropdown at all.**
+
+▲ **AC2 as written now holds verbatim again.** The 2026-08-12 exception (State/County as `istl-select`
+dropdowns) died with the sections themselves on 2026-08-13 — see the layout requirement's note. The one
+remaining `istl-select` in the template belongs to the admin-only Providers section, which is outside AC2's
+"enum filter sections" scope and predates this ticket.
+#### Scenario: Chip toggles selection
+- Given the "Selling urgency" section with no selection · When the user clicks the "ASAP" chip and then the "1 month" chip · Then both chips show the selected style and the form control holds both option values
+#### Scenario: Chips are real keyboard-operable checkboxes
+- Given a rendered chip group · When the user tabs to a chip and presses Space · Then the underlying checkbox toggles, the visible state updates, and the input has an associated label
+#### Scenario: Options come from the enums cache
+- Given an enums cache whose `sell_fast` enum carries an extra value · When the modal renders · Then the extra value appears as a chip (no hardcoded option list)
+#### Scenario: Hidden filter values stay hidden
+- Given the `repairs` enum containing the admin-only 'No renovation needed: move-in ready' value · When the Repair scope group renders · Then that raw value is not rendered as a chip (HIDDEN_LEAD_FILTER_VALUES preserved)
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip groups
+
+### Requirement: Range sections with two-way inputs and slider
+The four range sections (Lead price, Square footage, Lot size, Years of ownership) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max.
+#### Scenario: Input drives handle and back
+- Given the Square footage section · When the user types 1000 into Min · Then the lower slider handle moves to 1000; when the user drags the upper handle to 3000, the Max input reads 3000
+#### Scenario: Swap on blur
+- Given Min 4000 and Max 1000 typed · When the Max input blurs · Then the values swap to Min 1000 / Max 4000
+#### Scenario: Clamp to bounds
+- Given Years of ownership (bounds 0…50+) · When the user types 99 into Max and blurs · Then the value clamps to the upper bound
+#### Scenario: Empty range is no filter
+- Given a range section with both inputs cleared · When the form emits · Then no range param is present in the store filters and no selected-filter chip renders for it
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, range sections
+
+### Requirement: Range selections serialize to the unchanged request contract
+A range selection SHALL produce the exact request params the current modal produces: Lead price as numeric `price_min`/`price_max`, and Square footage / Lot size / Years of ownership as the covered set of enum bucket values on `lead_details[square]` / `lot_size_range` / `lead_details[owned_years]`, semicolon-joined — with handles and inputs snapping to bucket edges so every expressible selection has an exact payload.
+#### Scenario: Square footage bucket mapping
+- Given Square footage Min 0 / Max 1000 · When the filter is applied · Then the request carries `lead_details[square]` = `'0 - 500;500 - 1000'` and no numeric square params
+#### Scenario: Lead price stays numeric
+- Given Lead price Min 150 / Max 835 · When the filter is applied · Then the request carries `price_min=150` and `price_max=835`, exactly as today
+#### Scenario: Same selection, same payload
+- Given a selection expressible in the old modal (e.g. two seller motivations + a state + owned-years buckets) · When the leads request fires · Then its query params are identical to the pre-redesign request for that selection
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` network capture
+
+### Requirement: Modal selections and selected-filter chips stay in two-way sync
+Selections made in the modal SHALL appear as selected-filter chips above the lead list, and removing a chip there SHALL deselect the corresponding option in the modal — including Status, which is simultaneously editable from the top panel and shares one store as the single source of truth.
+#### Scenario: Chip removal unchecks the modal
+- Given "Owner occupied" selected in the modal · When the user removes its chip above the lead list · Then reopening the modal shows the "Owner occupied" chip unselected
+#### Scenario: Top panel and modal share Status
+- Given a Status picked in the top panel's Status select · When the modal opens · Then that Status chip is selected in the modal; deselecting it in the modal clears it from the top panel select
+#### Scenario: State/County survive a modal round-trip after removal
+- Given "Alabama" picked in the top panel's State select · When the user opens the modal, toggles a chip and clicks Show results · Then `state=AL` is still present in the request — the modal keeps the control it no longer renders
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` chips row + modal
+
+### Requirement: Show results button with live count
+The primary footer button SHALL read "Show {N} results" where N is the live, thousands-separated count of
+leads matching the current selection, updating (debounced) as filters change; clicking it SHALL apply the
+filters and close the modal. N SHALL be rendered only once a count probe has ANSWERED for the current draft
+— while no probe has answered, the button SHALL carry no number at all rather than fall back to the applied,
+unfiltered total. A count that answered for a SUPERSEDED draft is no answer at all: the moment the draft
+changes, the previous number SHALL disappear immediately (the loading spinner takes the glyph slot) and
+SHALL never render against the new draft — a number may reappear without a new probe only when the draft
+returns to a query whose answer is already held. The footer's result-driven disabled state SHALL follow the
+same rule: a superseded count never drives the zero-result disable of "Show results". Whenever a number
+IS rendered on the button, the button SHALL be enabled — a visible count that refuses the click reads as
+broken — so a draft that merely matches what is already applied no longer disables it; only a draft with
+nothing to act on (no count and no change) or a draft whose own count is 0 SHALL disable it — and
+pressing it on an unchanged draft SHALL close the modal WITHOUT re-promoting the query, so the list
+keeps its page. While a count is being fetched for the current draft the button SHALL be DISABLED —
+it becomes pressable only once that draft's own answer has landed, so a click can never be aimed at a
+figure that is still settling. A probe that resolves without a number (a failed request) ends the
+loading state like any other answer and SHALL NOT leave the footer permanently unusable.
+Separately, the display rule SHALL NOT reach the analytics payload: the count reported
+to the dataLayer SHALL be the last real count observed, never a hardcoded 0 standing in for "not yet
+answered". While the modal is CLOSED the footer SHALL carry no loading state at all — no spinner, no
+`aria-busy` — and any queued choice event SHALL be flushed on close rather than outliving its session.
+
+#### Scenario: Count formats and updates
+- Given a selection matching 112452 leads · When the count arrives · Then the button reads "Show 112,452 results"; toggling another chip refetches (debounced) and the label updates
+
+#### Scenario: No number before the first probe answers
+- Given a freshly loaded page where no count probe has answered yet · When the user opens More Filters and makes a selection · Then the button reads "Show results" with no number — the unfiltered total is never shown as if it were the selection's result — and the leading glyph is the loading spinner
+
+#### Scenario: The real count replaces the countless label
+- Given the countless "Show results" label with a probe in flight · When the probe answers with 53120 · Then the label becomes "Show 53,120 results"
+
+#### Scenario: A failed probe leaves the label countless
+- Given a draft whose count probe resolves to no answer · When the footer renders · Then the button still reads "Show results" with no number — a missing number is preferred over the applied total, which would misreport the selection
+
+#### Scenario: Click applies and closes
+- Given an active selection · When the user clicks "Show {N} results" · Then the modal closes and the lead list shows the filtered results (already applied via the live pipeline)
+
+#### Scenario: A draft change hides the previous count immediately
+- Given the open modal showing "Show {N} results" for an answered draft · When the user toggles any chip, changing the draft query · Then the label drops to "Show results" with no number and the spinner appears in the same render pass — before the debounced probe even fires — and N never renders against the new draft
+
+#### Scenario: A late answer for a superseded draft never renders
+- Given a probe in flight for draft D1 · When the user changes the draft to D2 and D1's answer lands before D2's probe fires · Then the label stays countless with the spinner, and only D2's own answer ever puts a number on the button
+
+#### Scenario: Returning to an answered draft restores its count without a new probe
+- Given draft D1 answered with N1 · When the user toggles a chip on and back off within the debounce window, returning the draft to D1's query · Then "Show N1 results" reappears immediately with no spinner and no additional count request fires
+
+#### Scenario: A rendered count is always clickable
+- Given the modal reopened on a selection that is already applied, so the draft matches the applied query and the footer reads "Show {N} results" · When the user presses it · Then the button is ENABLED and the click re-applies the same filters and closes the modal — a number on the button is licence to press it; the button stays disabled only when there is no number and no change to promote, or when the draft's own count is 0
+
+#### Scenario: An unchanged draft closes without re-running the query
+- Given the list on page 3 with filters applied, and the modal reopened with nothing changed so "Show {N} results" is enabled · When the user presses it · Then the modal closes, the analytics click is still reported, and NO filter promotion happens — the list stays on page 3 and issues no new request
+
+#### Scenario: The reported count is never a stand-in zero
+- Given a probe that has answered N for some draft at least once on this page · When an apply or a choice event fires while the CURRENT draft has no answer of its own — including right after the modal was closed and reopened · Then the dataLayer event carries N, the last real count observed, and 0 is reported only when no count has ever been observed at all
+
+#### Scenario: A closed modal carries no loading state
+- Given filters applied and the modal closed, with the dialog still mounted but hidden · When more than the debounce window has passed · Then the footer shows no spinner and no `aria-busy`, nothing is animating inside the hidden dialog, and any choice queued before the close has already been reported
+
+#### Scenario: A superseded zero-count does not keep Show results disabled
+- Given a draft whose probe answered 0, with "Show results" disabled as a zero-result draft · When the user changes the draft and the NEW draft's probe answers a non-zero count · Then "Show results" is enabled — the stale zero never bars the new draft; it stays disabled only for the in-flight window and then again only if the new draft's own answer is 0
+
+#### Scenario: The button is not pressable while the count is loading
+- Given an open modal whose current draft has no answer yet — a fresh selection, or a draft just changed — with the spinner in the glyph slot · When the user aims at "Show results" · Then it is DISABLED, and it becomes enabled only when that draft's own count lands · And when the probe resolves with no number at all, the loading state still ends and the button becomes pressable rather than trapping the user
+
+_Provenance:_ ISTL-7542 · `filters-more.component.spec.ts` + `search-filters.store.spec.ts` · unit · `search-filters.spec.ts` · e2e · verify running app `/my-leads` More Filters footer (leads marketplace not driven live — legacy lead-search service unavailable; merged PRs #804, #807)
+
+### Requirement: Empty-state footer
+When nothing is selected in the modal, all footer action buttons SHALL be disabled and the primary button SHALL read "Show results" with no count — where "nothing selected" counts only real filters: the technical `sort_field`/`sort_direction`/`search` keys never make the footer read a selection. "Reset all filters" is gated on selection alone, never on the result count. Enabling the footer and revealing the count are SEPARATE events: a first selection enables all three buttons immediately, while the number waits for the count probe.
+
+
+#### Scenario: Nothing selected
+- Given the modal with zero selections
+- When the footer renders
+- Then Save filters, Reset all filters and Show results are disabled (bg `#f6f8fa`, text `#cdd0d5`) and the primary label carries no number
+
+#### Scenario: First selection enables the footer
+- Given the empty state
+- When the user selects one chip
+- Then all three buttons enable; the primary label stays "Show results" with no number until the count probe answers, and only then does the number appear
+
+#### Scenario: Sort alone is not a selection
+- Given a fresh page where the user changed only Sort by
+- When the More Filters footer renders
+- Then the footer still reads the empty state — all buttons disabled and no selected-filter chips row exists
+
+#### Scenario: Sort keys produce no chips and no count
+- Given filters holding only `sort_field`/`sort_direction` strings
+- When the chip list and active-filter count build
+- Then the chip list is empty and the count is 0
+
+_Provenance:_ ISTL-7542 · verify · running app `/leads` + `/my-leads` More Filters footer (count/enable split; ISTL-7443 established the rest of the empty state)
+
+### Requirement: Reset all filters
+The "Reset all filters" footer button SHALL clear every selection in the modal, reset the ranges to their default bounds, and return the footer to the empty state.
+#### Scenario: Full reset
+- Given chips and ranges selected · When the user clicks "Reset all filters" · Then all chips deselect, all four ranges return to their bounds, the selected-filter chips above the list clear, and the footer is disabled again
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer
+
+### Requirement: Save filters from the modal footer
+The "Save filters" footer button SHALL open the existing save-filters flow; applying a saved filter SHALL pre-select the matching chips and ranges when the modal is reopened.
+#### Scenario: Save opens the existing flow
+- Given an active selection · When the user clicks "Save filters" · Then the existing save-filters dialog opens (store `openSaveFilters`), and after saving the set appears in the "Saved filters" list
+#### Scenario: Saved filter pre-selects chips
+- Given a saved filter with motivations and a price range · When the user applies it and opens the modal · Then the matching chips are selected and the price range inputs/slider show the saved values
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer, save dialog
+
+### Requirement: Modal close behavior preserves the selection
+The modal SHALL close on the X button, on overlay click and on Esc, preserving the current selection across open/close within the session.
+#### Scenario: Esc closes, selection survives
+- Given selections made in the open modal · When the user presses Esc · Then the modal closes, the selections remain applied, and reopening shows them intact
+#### Scenario: Overlay click closes
+- Given the open modal · When the user clicks the dimmed overlay · Then the modal closes the same way as X
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, Esc/overlay/close
+
+### Requirement: Admin filters section
+For admin users the modal SHALL render an "Admin filters" section as a full-width appendix below both
+columns, not as a member of either column, styled as the new chip groups, preserving its behavior:
+Visible / Show resurrected / Refund Sold Out as single-select groups and Providers as a searchable
+select; non-admins SHALL not see the section.
+
+#### Scenario: Admin sees the appendix below both columns
+- Given an admin user
+- When the modal renders
+- Then the Admin filters section renders full width below both columns, its three toggles behave
+  single-select, and Providers still searches the provider list
+
+#### Scenario: Non-admin sees nothing
+- Given a non-admin user
+- When the modal renders
+- Then no Admin filters section exists in the DOM
+
+_Provenance:_ ISTL-7443 · verify · running app `/leads` + `/my-leads` More Filters as admin @1440/375
+
+### Requirement: The bottom bar omits its toggles container when every toggle is hidden
+`FiltersBottomComponent` SHALL omit the `search-filters-bottom__toggles` container from the DOM entirely
+when its resolved toggle map is empty (every key filtered out by `hiddenToggles`), so no empty flex child
+survives — on desktop a 24px dead gap in `__main`, on mobile a zero-height full-width `order: 2` row plus
+the root row-gap. A host with at least one visible toggle SHALL render exactly as before.
+
+#### Scenario: Empty toggle map omits the container
+- Given `hiddenToggles` covering every key in `TOGGLE_OPTION_BY_KEY` (the `/my-leads` case)
+- When the bottom bar renders
+- Then no `search-filters-bottom__toggles` element exists and the bar shows no ghost row or extra gap
+
+#### Scenario: One remaining toggle keeps the container
+- Given `hiddenToggles = ['unholded']` (the `/get-leads` case)
+- When the bottom bar renders
+- Then the container renders with the single remaining toggle, unchanged
+
+_Provenance:_ ISTL-7443 · verify · running app `/my-leads` @1440/375 (container absent, no ghost gap) + `/get-leads` regression (Certify skipped — no unit spec)
+
+### Requirement: Filter card renders only with content
+The filter-card container SHALL render only when at least one of its children would render — the classic
+filter row (classic mode), the saved-filters block, or the selected-filters chips row — so an AI-mode
+account with no saved filters and no active selection sees no empty white card.
+
+#### Scenario: AI mode with nothing to show skips the card
+- Given AI search mode is on, the user has zero saved filters, and no filters or search are active
+- When the search-filters panel renders
+- Then the filter card container is absent from the DOM (no empty card between the search bar and the
+  bottom row)
+
+#### Scenario: classic mode always keeps the card
+- Given classic (non-AI) mode
+- When the panel renders
+- Then the filter card renders with the classic filter row (unconditional in classic mode)
+
+#### Scenario: saved filters bring the card back in AI mode
+- Given AI mode and a user with at least one saved filter
+- When the panel renders
+- Then the card renders containing the saved-filters block
+
+#### Scenario: an active selection brings the card back in AI mode
+- Given AI mode, zero saved filters, and an applied filter or search term
+- When the panel renders
+- Then the card renders containing the selected-filters chips row
+
+_Provenance:_ ISTL-7455 · verify · running app `/leads` AI mode, `.search-filters__container--filter` / `data-testid="filter-card"` presence across the four states (Certify skipped — no unit spec)
+
+### Requirement: Results counter grammar
+The bottom-bar results counter SHALL agree in number with the count it reports: plural for N greater than 1 ("199 leads found"), singular for N equal to 1 ("1 lead found"), and "No leads found" in the zero state. The noun is "lead"/"leads" on every host of the module — `/leads` and `/my-leads` alike — so the label is produced by one shared pluralisation helper rather than hardcoded strings in the template.
+
+#### Scenario: Singular on /leads
+- Given a `/leads` query resolving exactly one lead
+- When the counter renders
+- Then it reads "1 lead found"
+
+#### Scenario: Plural unchanged
+- Given 316 leads
+- When the counter renders
+- Then it reads "316 leads found" exactly as today
+
+_Provenance:_ ISTL-7443 · verify · running app `/leads` + `/my-leads` bottom-bar counter (Certify skipped — no unit spec)
+
+### Requirement: The chips-row Save-filter button is config-gated
+The "Save filter" button that sits on the selected-filters chips row SHALL render only where the host's
+entity config enables saved filters (`saveButton`) — visible on `/leads`, absent on `/my-leads`, matching
+the modal footer which already reads the same flag. A host whose config disables saved filters SHALL show
+no saved-filter affordance anywhere in the module.
+
+#### Scenario: MyCRM has no Save-filter button on the chips row
+- Given an applied filter on `/my-leads` so the chips row renders
+- When the chips row is inspected
+- Then it shows no "Save filter" button (the orders config sets `saveButton: false`)
+
+#### Scenario: LeadFeed keeps its Save-filter button
+- Given an applied filter on `/leads` so the chips row renders
+- When the user clicks "Save filter"
+- Then the save-filter flow opens exactly as before this ticket
+
+
+> ⚠ `/dev-spec-sync` replaces a MODIFIED requirement **as a whole block**, by name — it does not union
+> scenarios. Every block below is therefore a **superset**: it carries forward verbatim every scenario
+> the living spec already had and that is still true, plus this ticket's new/changed ones. Nothing here
+> is a silent deletion; anything genuinely dropped would be a REMOVED block instead.
+
+_Provenance:_ ISTL-7443 · verify · running app `/my-leads` + `/leads` selected-filters row (Certify skipped — no unit spec)
+
+### Requirement: The shared county cache SHALL hold either the complete county list or nothing
+The `CitiesService` county cache SHALL track completeness: only a full-list fetch marks it complete, a
+failed fetch leaves it empty and incomplete, and a partial write is stored but never reads as complete.
+
+#### Scenario: Full fetch marks the cache complete
+- Given an empty county cache
+- When `getCountiesAndSetCache()` resolves (request issued with `limit=10000`)
+- Then the cache holds the sorted, deduplicated docs and `isCountiesCacheComplete()` returns true
+
+#### Scenario: Failed full fetch leaves the cache empty and incomplete
+- Given the counties request errors
+- When `getCountiesAndSetCache()` completes
+- Then the cache is `[]` and `isCountiesCacheComplete()` returns false
+
+#### Scenario: A partial write never reads as complete
+- Given `setCountiesCache()` is called with 24 counties and no completeness mark
+- When the cache is read
+- Then `getCountiesCache()` returns the 24 (readers unaffected) but `isCountiesCacheComplete()` returns false
+
+_Provenance:_ ISTL-7527 · `cities.service.spec.ts` · unit
+
+### Requirement: County option sources SHALL treat an incomplete county cache as cold
+Every consumer that warms or reads the shared county cache as its option source SHALL check
+completeness, not mere non-emptiness, and SHALL warm it only with the full-list fetch.
+
+#### Scenario: Incomplete cache triggers the full fetch in the filters panel
+- Given the cache holds 24 counties without the completeness mark
+- When the search-filters top panel initializes its county options
+- Then `getCountiesAndSetCache()` is called and the option list is built from its full response
+
+#### Scenario: Complete cache is used without a request
+- Given a complete cached county list
+- When the panel initializes
+- Then no counties request fires and the options come from the cache
+
+#### Scenario: The legacy county lookup warms with the complete list
+- Given an incomplete cache
+- When the legacy leads-filters `getCounty()` runs
+- Then it fetches via `getCountiesAndSetCache()` (never the default-limit `getCounties()`) and derives its county list afterwards
+
+#### Scenario: The legacy search path warms with the complete list
+- Given an incomplete cache
+- When the legacy leads-filters `onSearch()` runs
+- Then the same full fetch warms the cache before `onFilterBy()` proceeds
+
+_Provenance:_ ISTL-7527 · `filters.component.spec.ts` + `leads-filters.component.spec.ts` · unit
+
+### Requirement: A pending selection restore SHALL wait for its option list to finish loading
+`istl-select` SHALL keep a restored-from-string selection pending — untruncated and unpropagated —
+while its options are still loading and some restored ids are unresolved, re-resolving each time the
+option list grows; it SHALL finalize exactly once, when every id resolves or the list settles; an
+already-resolved value written into the control SHALL cancel a pending restore; and a user selection
+SHALL cancel a pending restore ONLY once every selected id has resolved — while any selected id is
+still unresolved the restore SHALL survive the interaction and no truncated value SHALL be propagated.
+This SHALL hold on BOTH selection paths — the inline option list and the mobile dialog — and on neither
+path SHALL the user's own selection be discarded: an interaction during a pending restore SHALL preserve
+both the user's picks and the still-unresolved restored ids.
+
+#### Scenario: Restore waits while options are loading
+- Given `writeValue('a;b;c')` with only `a` present in the options and `isOptionsLoading` true
+- When the restore effect runs
+- Then no value is propagated and the pending selection still holds all three ids
+
+#### Scenario: Restore completes when the grown list resolves every id
+- Given the waiting state above
+- When the options input grows to include `b` and `c`
+- Then exactly one value with all three options is propagated, and a later option-list change propagates nothing more
+
+#### Scenario: A settled list finalizes with the resolvable subset
+- Given `writeValue('a;x')` where `x` is not in the options and `isOptionsLoading` false (a static list)
+- When the restore effect runs
+- Then it finalizes immediately with `a` only — the behavior of every static-options instance is preserved
+
+#### Scenario: A selection made while options are still loading keeps the pending restore alive
+- Given a pending restore (`writeValue('a;b;dead')`, only `a` present in the options, `isOptionsLoading` true)
+- When the user toggles the one loaded option
+- Then no truncated value is propagated — the bound control is NOT wiped to null — and the restore still
+  completes when the option list grows to resolve `b`
+
+#### Scenario: The mobile dialog does not open while the option list is still loading
+- Given a pending restore (`writeValue('a;b;dead')`) on a mobile viewport, with the option list still
+  loading — on the county path `options()` is `[]` for that whole window, so the dialog would open
+  showing nothing but still render its Clear all / Select all / View results actions
+- When the user taps the select
+- Then the dialog is NOT opened while loading — the trigger keeps its loading state — so no dialog
+  result can overwrite or discard the still-unresolved restored ids
+- And once the option list settles the dialog opens normally and its result IS authoritative: it was
+  shown everything, so what it returns replaces the selection outright, Clear all included
+- Rationale: the dialog is handed `selectedIds: selectedOptions()` and closes with `selectedIds()`, so a
+  `clearAll()` result (`[]`) is indistinguishable from a dialog that had nothing to show. Any
+  merge-on-close heuristic therefore either resurrects a deliberate Clear all or truncates the restore.
+  Removing the ambiguous window is the only sound fix.
+
+#### Scenario: A resolved array write cancels a pending restore
+- Given a partially resolved pending restore (`writeValue('a;b;c')` with only `a` resolvable, `isOptionsLoading` true)
+- When `writeValue(['a','b'])` writes an already-resolved array
+- Then the pending restore is cleared and a later grown option list propagates nothing
+
+_Provenance:_ ISTL-7527 · `istl-select.component.spec.ts` · unit
+
+### Requirement: The county option list SHALL include restored counties outside the selected states
+While a restored `county_slugs` value is still a raw string, the state-narrowed county option list SHALL
+union in the counties named by that string, so restoration can resolve saved counties that lie outside
+the saved states.
+
+#### Scenario: Raw county string keeps its counties in the narrowed list
+- Given store filters holding resolved state options `[AL]` and a raw `county_slugs` string `baldwin-al;maricopa-az`
+- When the county options compute
+- Then `maricopa-az` is present alongside Alabama's counties
+
+_Provenance:_ ISTL-7527 · `filters.component.spec.ts` · unit
+
+### Requirement: Applying a saved filter SHALL restore its full county selection
+Applying a saved filter SHALL restore every county it holds — regardless of selection size, cache
+temperature, or whether counties lie outside the saved states — and the leads result count SHALL
+reflect the full geographic scope.
+
+#### Scenario: A 500+-county saved filter restores fully
+- Given a saved filter with 500+ county slugs on a logged-in account
+- When the user applies its pill on `/leads`
+- Then the county select and chips reflect the full selection, the leads request payload carries every slug, and the result count matches the full scope
+
+#### Scenario: Cold-cache apply restores fully
+- Given a hard reload directly on `/leads` (no county cache)
+- When the saved filter is applied while the county list is still loading
+- Then once the list loads the full selection is restored and no leads request ever carries a truncated county set
+
+#### Scenario: Cross-state saved filter round-trips
+- Given a saved filter holding state `AL` plus a county from another state
+- When it is applied after a reload
+- Then both the Alabama counties and the out-of-state county restore as selected
+- Note: this Given is unconstructible through the UI — `filtersToAPI()` nulls `state` as soon as any
+  county is selected — so it is proven against a DB-seeded fixture, not an e2e test.
+
+_Provenance:_ ISTL-7527 · verify · running app `/leads` saved-filter apply (559-county fixture, cold-reload apply, DB-seeded cross-state fixture) — all three judgment-only, no durable e2e
+
+### Requirement: The chips-row Save-filter button SHALL enable on an applied search term
+The "Save filter" button on the selected-filters chips row SHALL be enabled whenever at least one structured filter is selected OR a non-empty search term is applied — typed text submitted via Enter / the Search button, a suggestion picked from the dropdown by pointer or keyboard, the Combined row applied by a bare Enter, or a Recent Searches row — all of which promote the term through the same store path (`searchClick` → `setSearch` + `setSearchResult`), and SHALL be disabled when neither is present. A suggestion pick SHALL NOT populate State/County: the suggestions response carries no structured codes (`{type, label, display, count}` only) and the structured application of the display text is performed server-side by the leads search's query dictionary, so the FE applies the picked `display` as the search term verbatim and the leads request carries it under `search` with no derived `state`/`county` params. The `Selected (N):` counter SHALL keep counting structured chips only (so it reads `Selected (0):` with a search-only selection).
+
+#### Scenario: A picked suggestion enables the button
+- Given `/leads` with no structured filters and the search dropdown showing `City / Kingman, AZ` for the typed text `kingman`
+- When the user picks that suggestion
+- Then the `Search: Kingman, AZ` chip renders, no State or County chip appears, `Selected (0):` is shown, and the `Save filter` button is enabled (`disabled` absent)
+
+#### Scenario: A picked suggestion is sent as the search text, not as State/County params
+- Given `/leads` with no structured filters and the dropdown showing `City / Kingman, AZ`
+- When the user picks that suggestion
+- Then the next leads request carries `search=Kingman, AZ` (URL-encoded) and carries no `state` and no `county_slugs` param — the structured resolution happens on the backend, never in the FE
+
+#### Scenario: A Combined row applied by a bare Enter enables the button
+- Given `/leads` with no structured filters, the input holding `texas vacant` and the open dropdown showing a `Combined / Texas, Vacant` row first with no row active
+- When the user presses Enter
+- Then the input reads `Texas, Vacant`, the `Search: Texas, Vacant` chip renders, `Selected (0):` is shown, and the `Save filter` button is enabled
+
+#### Scenario: A Recent Searches row enables the button
+- Given `/leads` where a search was run and then removed via the `Search:` chip (chips row unmounted), with that text stored in Recent Searches
+- When the user focuses the empty input and picks that recent row
+- Then the `Search: …` chip renders again and the `Save filter` button is enabled
+
+#### Scenario: Submitted typed text enables the button
+- Given no structured filters and the search input holding `kingman`
+- When the user presses Enter (or the Search button)
+- Then the search is applied and `Save filter` is enabled
+
+#### Scenario: An applied search alone enables saving (store)
+- Given the store with `setFilters({})` and no search
+- When `setSearch('Kingman, AZ')` then `setSearchResult()` run
+- Then `canSaveFilter()` is `true` while `hasSelectedFilters()` stays `false` and `getSelectedFiltersCount()` is `0`
+
+#### Scenario: A whitespace-only term does not enable saving
+- Given the store with no structured filters
+- When `setSearch('   ')` then `setSearchResult()` run
+- Then `getSearch()` is `null` and `canSaveFilter()` is `false`
+
+#### Scenario: A typed-but-unapplied term does not enable saving
+- Given the store with no structured filters
+- When `setSearch('king')` runs without `setSearchResult()`
+- Then `canSaveFilter()` is `false` — only the APPLIED term (what the chip shows) counts
+
+#### Scenario: Clearing the search re-disables the button
+- Given a search-only selection with `canSaveFilter()` `true`
+- When `setSearch(null)` then `setSearchResult()` run (the Search chip's remove)
+- Then `canSaveFilter()` is `false`
+
+#### Scenario: Structured filters keep enabling the button with or without a search
+- Given `setFilters({ state: 'AZ' })`
+- When the search is absent, and separately when `setSearch('Kingman, AZ')` + `setSearchResult()` are applied on top
+- Then `canSaveFilter()` is `true` in both cases (the pre-fix behavior for structured filters is unchanged)
+
+_Provenance:_ ISTL-7398 · `search-filters.spec.ts` · e2e (A picked suggestion enables the button · A picked suggestion is sent as the search text, not as State/County params · A Combined row applied by a bare Enter enables the button · Submitted typed text enables the button) · verify · running app `/leads` on a `dev` build — A Recent Searches row enables the button (judgment-only) · ISTL-7563 · `search-filters.store.spec.ts` · unit (5 store scenarios)
+
+### Requirement: A saved filter SHALL carry the applied search term in its query
+The save-filter payload (`query`) SHALL be the API-shaped structured filters the user is looking at — the DRAFT while More Filters is open (the footer's "Save filters"), the APPLIED set otherwise (the chips-row button; a dismissed, unapplied draft never leaks in) — with any stale `search` key carried by the filters map stripped, plus the applied search under the `search` key — the same key the leads request and the URL already use — added only when the term is non-empty, so a filter saved without a search produces the exact payload it produces today (round 2, review findings 1–2).
+
+#### Scenario: Search-only payload
+- Given `setFilters({})`, `setSearch('Kingman, AZ')`, `setSearchResult()`
+- When the save payload is read (`getSaveFilterQuery()`)
+- Then it equals `{ search: 'Kingman, AZ' }` — non-empty, so the dialog's required `query` control is valid and its inner `Save Filter` button is enabled
+
+#### Scenario: Structured plus search payload
+- Given `setFilters({ state: 'AZ' })`, `setSearch('Kingman, AZ')`, `setSearchResult()`
+- When the save payload is read
+- Then it contains `state: 'AZ'` and `search: 'Kingman, AZ'` — both under the keys the leads request uses
+
+#### Scenario: No search means no search key
+- Given `setFilters({ state: 'AZ' })` and no applied search
+- When the save payload is read
+- Then it has no `search` key at all (not `search: null`) — byte-identical to the pre-fix payload for that selection
+
+#### Scenario: A dismissed draft does not leak into a chips-row save
+- Given `setFilters({})`, `setSearch('Kingman, AZ')`, `setSearchResult()`, then More Filters opened (`toggleFilters()`), a draft `status` picked and the modal dismissed without applying (`closeFilters()`)
+- When the save payload is read with the modal closed
+- Then it equals `{ search: 'Kingman, AZ' }` — the abandoned draft key is absent
+
+#### Scenario: The open modal saves the draft the user is looking at
+- Given `setFilters({ state: 'AZ' })`, More Filters open (`toggleFilters()`) and a draft `status` picked but not yet applied
+- When the save payload is read while the modal is open
+- Then it contains `state: 'AZ'` and the draft `status` (the footer's "Save filters" saves what the user sees)
+
+#### Scenario: A removed search does not ride in the payload
+- Given `setFilters({ state: 'AZ', search: 'kingman' })` (a deep link seeds `search` into the filters map), then `setSearch(null)` + `setSearchResult()` (the Search chip removed)
+- When the save payload is read
+- Then it equals `{ state: 'AZ' }` — no `search` key at all
+
+#### Scenario: A typed-but-unapplied term is not in the payload
+- Given `setFilters({ state: 'AZ' })` and `setSearch('king')` WITHOUT `setSearchResult()`
+- When the save payload is read
+- Then it equals `{ state: 'AZ' }`
+
+#### Scenario: The modal footer's Save filters persists the applied search too
+- Given `/leads` with a structured selection applied AND an applied search term, and More Filters open
+- When the user clicks the footer's "Save filters" and saves
+- Then the created `user_filters` document's `query` holds the structured keys and `search` — the dialog's "all the filters that are currently applied" copy is now literally true
+
+_Provenance:_ ISTL-7563 · `search-filters.store.spec.ts` · unit (7 payload scenarios) · verify · running app `/leads` — chips-row save, All filters footer save, dismissed-draft and stale-search paths read back from `stl-dev` `user_filters` (judgment-only, no durable e2e)
+
+### Requirement: Applying a saved filter SHALL restore its search term
+Applying a saved filter whose `query` holds `search` SHALL restore that term as the applied search (no State/County derived from it, no extra chip beyond `Search: …`), and the resulting leads request and URL SHALL carry it under `search`.
+
+#### Scenario: Pill click restores the search (store)
+- Given a saved filter `{ _id: 'f1', query: { state: 'GA', search: 'macon' } }` (mirrors the one real `query.search` document on dev)
+- When `setSavedFilters(thatFilter)` runs
+- Then `getSearch()` is `'macon'`, `getAppliedResult().search` is `'macon'`, the chips contain only `Georgia` (no `search` chip from the filters), `getSelectedSavedFilter()` is `'f1'`, and `matchesAppliedFilters(thatFilter)` is `true`
+
+#### Scenario: Save-then-apply round-trip in the running app
+- Given `/leads` where the user picked `City / Kingman, AZ` and saved it as a uniquely named filter
+- When the user switches to `All leads` and then clicks the new pill
+- Then the URL carries `search=Kingman, AZ` and `filter=<id>`, the `Search: Kingman, AZ` chip renders with `Selected (0):`, the leads request carries `search`, and the stored document's `query.search` reads back as `Kingman, AZ`
+
+_Provenance:_ ISTL-7563 · `search-filters.store.spec.ts` · unit (regression guard on setSavedFilters) · verify · running app `/leads` save→All leads→pill round-trip (judgment-only, no durable e2e)
+
+### Requirement: An applied saved filter SHALL be visible in the selected-filters row and the count badge
+Whatever a saved filter actually applies to the query SHALL be reflected in the panel: applying a saved filter whose query holds only `lead_details[*]` keys SHALL produce a non-zero selected-filter count, mount the `Selected (N):` chips row with its `Clear all` and `Save filter` actions, and light the count badge on the pinned compact `Filters` button — the same count from the same source, so the URL, the results and the UI can never disagree. The identical state SHALL result when those params arrive as a deep link or a page reload rather than a pill click.
+
+#### Scenario: A lead_details-only saved filter counts as selected
+- Given the leads-configured store and a saved filter `{ _id: 'f1', query: { 'lead_details[goal]': 'Death in the family' } }`
+- When `setSavedFilters(thatFilter)` runs
+- Then `getSelectedFiltersCount()` is `1`, `hasSelectedFilters()` is `true`, the single chip's label is `Loss in the family` (A/B-resolved) while its value stays the raw `Death in the family`, and `getSelectedSavedFilter()` is `'f1'`
+
+#### Scenario: The same params arriving as a deep link count as selected
+- Given the leads-configured store with nothing applied
+- When `setFilters({ 'lead_details[goal]': 'Death in the family' })` runs (the reload / deep-link path)
+- Then `getSelectedFiltersCount()` is `1` and the chip is identical to the saved-filter one
+
+#### Scenario: A multi-key saved filter counts every value it applies
+- Given a saved filter whose query holds `lead_details[sell_fast] = 'ASAP;1 month'` and `lead_details[listed] = "No it's not listed"`
+- When it is applied
+- Then `getSelectedFiltersCount()` is `3` and each value is its own removable chip, labelled `ASAP`, `1 month` and `Not listed` (the last one A/B-resolved)
+
+#### Scenario: The chips row and its actions appear on a pill click
+- Given `/leads` on an account with a saved filter whose query holds only a `lead_details[*]` key
+- When the user clicks that pill
+- Then the `Selected (N):` block renders below the Saved-filters row with a chip per applied value, each removable via `×`, plus `Clear all` and an enabled `Save filter`, while the URL and the results stay as they already were
+
+#### Scenario: The pinned Filters button shows the count
+- Given the same applied saved filter, with the page scrolled so the compact bar is pinned
+- When the compact bar renders
+- Then its `Filters` button carries the red badge with the same number the `Selected (N):` label shows, and the classic-row `All filters` button carries the identical badge (the plan-gate decision recorded under the MODIFIED count requirement above)
+
+#### Scenario: A large saved filter stays readable
+- Given a saved filter holding ~30 values across several `lead_details[*]` keys
+- When it is applied
+- Then the chips row renders collapsed to one masked row with its `···` expander and `Clear all` reachable, the card does not grow unbounded, and expanding shows every chip with `Hide`
+
+#### Scenario: A lead_details-only selection reads as an active filter to the feed
+- Given `/leads` with a `lead_details[*]`-only selection applied that matches no leads
+- When the feed renders its empty state
+- Then it reads as the filtered empty state ("No leads match your criteria"), not the unfiltered one, and no new-lead buffer button appears while the filter is active
+
+_Provenance:_ ISTL-7535 · `search-filters.store.spec.ts` · unit (3 store scenarios: saved filter, deep link, multi-key count) · verify · running app `/leads` saved-filter, deep-link, empty-state and large-selection paths (judgment-only — the data-free deep-link chip scenario is e2e-ready but no durable test is authored yet)
+
+### Requirement: The All filters count badge SHALL render unclipped while the button keeps its ripple clipped
+The count badge on the classic row's `All filters` button SHALL be shown as a complete 18px `#d90000` circle with a 1px white ring and a legible number tucked into the button's top-right corner — identical to the pinned compact bar's badge — on both the desktop and the mobile grid. Making it visible SHALL NOT relax the button's own clipping: the ripple SHALL still be confined inside the button's rounded box. The badge SHALL stay click-through, so a click anywhere on the button, including the corner the badge overlaps, still opens the All filters modal.
+
+#### Scenario: The whole circle is legible on both grids
+- Given one filter is selected on `/leads`
+- When the `All filters` button is inspected at a desktop width and again at ≤767px
+- Then the badge is a full circle with its number readable, matching the pinned compact bar's badge, with no wedge, no cut edge and no collision with the card's edge
+
+#### Scenario: The ripple stays inside the button
+- Given the classic filters row
+- When the user clicks the `All filters` button
+- Then the ripple animates entirely within the button's rounded box and nothing washes over the neighbouring field or the badge
+
+#### Scenario: The badge does not swallow the click
+- Given one filter is selected
+- When the user clicks the button at the point the badge overlaps
+- Then the All filters modal opens exactly as it does from any other point on the button
+
+_Provenance:_ ISTL-7535 · verify · running app `/leads` classic filters row (judgment-only — no durable test is authored: the desktop state was confirmed from a screenshot of the running app, ≤767px and the ripple were not exercised, and the click-through scenario is e2e-ready but unwritten)
+
+### Requirement: Results-bar toggles SHALL never surface as selected-filter chips
+A results-bar toggle key (`unholded`, `unbought` — every key of `TOGGLE_OPTION_BY_KEY`) SHALL produce no selected-filter chip and SHALL not count toward the selected-filter count, regardless of the shape it arrives in — the classic option array the toggle control writes, or the raw string a URL reload, a saved filter or an AI-preserved toggle carries — so the chips row, `Selected (N):` and both count badges read identically before and after a page reload. The toggle's state SHALL still be restored from that raw value (the switch renders ON) and the value SHALL still reach the leads request unchanged. A toggle value that is neither the option array nor an "on" value SHALL be dropped at hydration instead of being hidden, and a BOOLEAN `true` SHALL be normalised to the string `'true'`, so a toggle can never filter the feed invisibly with no switch and no chip to clear it — in ANY shape it arrives in (raw string, boolean, option array).
+
+#### Scenario: Reload restores the toggle without a chip
+- Given filters holding the raw strings `state = 'AL'` and `unholded = 'true'` (the reload / deep-link shape)
+- When the chips build
+- Then exactly one chip renders, reading `Alabama`, and no chip carries the text `True` or the identity `unholded:true`
+
+#### Scenario: A toggle-only deep link builds no chips
+- Given filters holding only `unholded = 'true'`
+- When the chips build
+- Then the chip list is empty
+
+#### Scenario: The sibling toggle key is excluded the same way
+- Given filters holding only `unbought = 'true'`
+- When the chips build
+- Then the chip list is empty — the exclusion is derived from `TOGGLE_OPTION_BY_KEY`, not a hard-coded `unholded`
+
+#### Scenario: Selected count excludes the toggle after reload
+- Given the leads-configured store with nothing applied
+- When `setFilters({ state: 'GA', unholded: 'true' })` runs (the reload path)
+- Then `getSelectedFiltersCount()` is `1`, the single chip reads `Georgia`, and `hasSelectedFilters()` is `true`
+
+#### Scenario: Pre-reload and post-reload shapes yield the same chips
+- Given one store where the toggle was switched on in-session — `setFilters({ state: 'GA', unholded: [{ _id: 'unholded', label: 'Hide “on hold” and “sold out”', value: 'true' }] })` — and another store hydrated from the URL — `setFilters({ state: 'GA', unholded: 'true' })`
+- When both chip lists and counts are read
+- Then both hold exactly one chip (`Georgia`), both counts are `1`, and both `getAppliedResult().unholded` equal `'true'`
+
+#### Scenario: A toggle-only reload counts nothing as selected
+- Given the leads-configured store
+- When `setFilters({ unholded: 'true' })` runs
+- Then `getSelectedFiltersCount()` is `0`, `hasSelectedFilters()` is `false`, and `getAppliedResult().unholded` is `'true'`
+
+#### Scenario: The hydrated toggle still reaches the leads request
+- Given `setFilters({ state: 'GA', unholded: 'true' })`
+- When `getAppliedResult()` is read
+- Then it carries `unholded: 'true'` and `state: 'GA'` — the chip exclusion changes what is shown, never what is queried
+
+#### Scenario: A saved filter carrying the toggle lights the toggle, not a chip
+- Given a saved filter `{ _id: 'f1', query: { state: 'GA', unholded: 'true' } }` (mirrors the 63 `user_filters` documents on dev that store `query.unholded` as the string `'true'`)
+- When `setSavedFilters(thatFilter)` runs
+- Then `getSelectedFiltersCount()` is `1`, the chips read `Georgia` only, `getSelectedSavedFilter()` is `'f1'`, and `getAppliedResult().unholded` is `'true'`
+
+#### Scenario: A non-true raw toggle value is dropped on hydration
+- Given the raw query shape `{ state: 'AL', unholded: 'false' }` (a hand-typed URL or a legacy saved filter)
+- When the filters are hydrated
+- Then the result carries `state` but NO `unholded` key at all — a toggle the switch would render OFF must not survive as an invisible filter
+
+#### Scenario: An in-session toggle selection survives hydration untouched
+- Given the classic option-array shape the toggle control writes — `{ unholded: [{ _id: 'unholded', label: 'Hide “on hold” and “sold out”', value: 'true' }] }`
+- When the filters are hydrated
+- Then the `unholded` entry is preserved unchanged — the drop rule targets raw non-`'true'` STRINGS only, never a real selection
+
+#### Scenario: A boolean false toggle value is dropped the same way
+- Given the shape the legacy component writes — `{ state: 'GA', unholded: false }` (a BOOLEAN, not a string)
+- When the filters are hydrated
+- Then the result carries `state` but NO `unholded` key — the drop rule judges the SHAPE, not `typeof`
+
+#### Scenario: A boolean true toggle value is normalised to the string
+- Given `{ unholded: true }` (a BOOLEAN)
+- When the filters are hydrated
+- Then `unholded` is the string `'true'` — the switch reads `=== 'true'`, so an un-normalised boolean would light nothing while still riding into the request
+
+#### Scenario: A dropped toggle value never reaches the leads request
+- Given `setFilters(<hydration of `{ state: 'GA', unholded: 'false' }`>)`
+- When `getAppliedResult()` is read
+- Then it carries `state: 'GA'` and no `unholded` key — hidden state and applied query cannot disagree
+
+#### Scenario: A deep link renders no True chip and a lit toggle
+- Given a logged-in wholesaler opens `/leads?page=1&unholded=true&state=AL` directly
+- When the page settles (first leads-list response has landed)
+- Then the chips row reads `Selected (1):` with a single `Alabama` chip and no element with the text `True`, the `Hide “on hold” and “sold out”` switch (`role=switch`) is `aria-checked="true"`, and the first leads-list request URL contains `unholded=true`
+
+#### Scenario: A toggle-only deep link mounts no chips row and no badge
+- Given a logged-in wholesaler opens `/leads?page=1&unholded=true` directly
+- When the page settles
+- Then no `Selected (` text is present, the `All filters` control carries no count badge, and the `Hide “on hold” and “sold out”` switch is `aria-checked="true"`
+
+#### Scenario: The QA reproduction round-trips symmetrically
+- Given `/leads` on `ilya-wholesaler`, Status = `Sale` applied and the `Hide “on hold” and “sold out”` toggle switched on in-session (chips row reads `Selected (1): Sale`, toggle ON, URL carries `unholded=true&status=sale`)
+- When the user presses F5
+- Then the chips row still reads `Selected (1): Sale` with no `True` chip (contrast: QA screenshot `33239` shows `Selected (2): Sale, True`), the toggle is still ON, the URL is unchanged, the classic-row and pinned-bar badges both read `1`, and the console shows no new error
+
+#### Scenario: Applying a toggle-carrying saved filter on the running app
+- Given `ilya-wholesaler` on `/leads` with State = `Georgia` and the toggle ON, saved via the chips-row `Save filter` as a uniquely named filter (its stored `query` holds `unholded: 'true'`), then `All leads` selected and the page reloaded
+- When the user clicks that saved-filter pill
+- Then the chips row reads `Selected (1): Georgia`, no `True` chip appears, the toggle is ON, and the stored `user_filters` document's `query.unholded` reads back `'true'` (read-only DB check)
+
+_Provenance:_ ISTL-7573 · `search-filters.utils.spec.ts` · `search-filters.store.spec.ts` · unit (15 scenarios: chip exclusion in every arriving shape, count parity, saved filter, non-'true' and boolean drop, request payload) · `search-filters.spec.ts` · e2e (2 deep-link scenarios: labelled chip + lit switch, toggle-only link with no chips row and no badge) · verify · running app `/leads` F5 round-trip vs the QA screenshot and the saved-filter pill (judgment-only — the screenshot comparison and the shared-DB read-back are not durable tests)
+
+### Requirement: The top filter row SHALL show exactly one grid per viewport width
+The classic filter row SHALL keep both its desktop and its mobile grid mounted, but SHALL display only the mobile grid at a phone width (≤767px) and only the desktop grid above it, so State, County, Status and the All filters control are each visible exactly once at any width.
+
+#### Scenario: A phone width shows only the mobile grid
+- Given `/leads` in classic mode at a 375px-wide viewport (and again at ~480px) · When the filter card renders · Then exactly one visible `State` select, one visible `County` select and one visible `All filters` button exist, no `Status` select is visible (it lives in All filters on a phone), and the All filters button sits full-width under the State/County pair
+
+#### Scenario: A desktop width shows only the desktop grid
+- Given `/leads` at a 1280px-wide viewport · When the filter card renders · Then exactly one visible `State`, `County`, `Status` select and one visible `All filters` button exist, on one row
+
+#### Scenario: Both grids stay mounted for the shared count badge
+- Given one filter selected at a phone width · When the row renders · Then both `filters-more-control` wrappers still exist in the DOM (the hidden one included) and the visible All filters button carries the count badge — the fix hides a grid, it never unmounts one
+
+_Provenance:_ ISTL-7730 · `search-filters.spec.ts` · e2e (phone 375/480 + desktop 1280 grid visibility; the phone test proven red against the pre-fix rule) · `filters.component.spec.ts` · unit (reuse — both `filters-more-control` wrappers mounted) · verify · running app `/leads` and `/my-leads` at 375px
+
+### Requirement: Scrolling the Lead Feed at a phone width SHALL stay responsive
+Scrolling `/leads` at ≤767px SHALL pin the compact bar once per crossing of the panel top, SHALL raise no page error, and SHALL leave the page horizontally unscrollable, so the feed never freezes under scroll.
+
+#### Scenario: A full scroll pins the bar once and raises no error
+- Given `/leads` at 375×812 logged in as a wholesaler, scrolled to the top · When the user scrolls to the bottom and back in steps over ~10 seconds · Then `.search-filters__compact` is mounted at least once and at most twice in total (one pin, one unpin), no `pageerror`/console error is emitted, and the page still answers a script evaluation within 2 seconds at every step
+
+#### Scenario: The filter card does not overflow the phone viewport
+- Given `/leads` at 375px · When the filter card renders · Then `document.documentElement.scrollWidth` equals the viewport width — the row never pushes the page into horizontal scroll
+
+_Provenance:_ ISTL-7730 · `search-filters.spec.ts` · e2e (full scroll at 375×812: compact mounts 1–2, zero page errors — a responsiveness guard; it passed on the pre-fix build too, so it does not certify the reported crash) · verify · running app `/leads` at 375px incl. iPhone emulation with touch (judgment-only for the overflow check). The QA-recorded scroll crash was not reproduced and is out of this requirement — its fix is a separate ticket.
+
+### Requirement: Entity schemas for Automatch and Issues
+The search-filters module SHALL resolve a per-entity schema for `automatch` and `issues` — a desktop top bar (automatch: State + Status, two fields sharing the row; issues: Product Category + Status + Autorefund) plus the All filters button (issues: only for `issues_list`), a mobile bar (one field, or the whole desktop set stacked when All filters is hidden), no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, empty default filters, raw-value labels for every enum key, and page-owned query params ignored — while the `leads` and `orders` schemas SHALL remain byte-identical to today.
+
+#### Scenario: Automatch schema resolves
+- Given the store configured for entity `automatch`
+- When `getConfig()` is read
+- Then `topBarFields` is `[state, automatchActivity]`, `topBarMobileFields` is `[state]`, `columnLeft` contains `automatchZips`, `state`, `county`, `automatchActivityMobile`, `columnRight` contains `automatchAutorestart` (all widths), `automatchWeekend`, `automatchStripeCardError`, `automatchDisableReason`, `adminSections` is empty, `countyField` is `{ valueKey: 'id', multiple: false, outranksState: false }`, `aiSearch`/`savedFilters`/`saveButton`/`searchSuggestions` are all false, and `ignoredQueryParams` contains `user`
+
+#### Scenario: Issues schema resolves
+- Given the store configured for entity `issues`
+- When `getConfig()` is read
+- Then `topBarFields` is `[issuesEntity, issuesStatus, issuesAutorefund]`, `topBarMobileFields` is `[issuesStatus]`, `columnLeft` contains `issuesEntityMobile`, `issuesAutorefundMobile`, `issuesUnread`, `issuesUserComment`, `columnRight` is `[issuesTags]`, `countyField` is `null`, and `ignoredQueryParams` contains `user`, `entity_id`, `opened`, `solved`, `is_refund`
+
+#### Scenario: Non-lead entities start from empty defaults
+- Given the store configured for `automatch` (and separately `issues`) with an admin user
+- When `getDefaultFilters()` is read
+- Then it is `{}` — no `published`, `visible`, `company` or publish-date window
+
+#### Scenario: Leads and orders schemas are unchanged
+- Given the store configured for `leads` and separately for `orders`
+- When their configs are read
+- Then every field except the new `countyField` equals today's value (`leads.countyField = { valueKey: 'slug', multiple: true, outranksState: true }`, `orders.countyField = null`)
+
+_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
+
+### Requirement: County option value and payload rule follow the entity's county field config
+The top bar and the More Filters modal SHALL build county options with the value the entity's config names (`slug` for leads, the county `_id` for automatch), SHALL bind the county select's `multiple` from that config, and `filtersToAPI` SHALL drop `state` in favour of a selected county only when the config says county outranks state.
+
+#### Scenario: Automatch county options carry the county id
+- Given the filters panel mounted for entity `automatch` with a complete county cache holding `{ _id: 'c1', slug: 'baldwin-al', name: 'Baldwin', state_id: 'AL' }`
+- When the county options build
+- Then the option has `_id: 'c1'` and `value: 'c1'`, its `chipsLabel` is `Baldwin (AL)`, and the county select renders with `multiple = false`
+
+#### Scenario: Leads county options still carry the slug
+- Given the same cache for entity `leads`
+- When the county options build
+- Then the option has `_id: 'baldwin-al'` and `value: 'baldwin-al'` and the select renders with `multiple = true`
+
+#### Scenario: State survives a county selection for Automatch
+- Given the store configured for `automatch` holding `state = [AL]` and `county_slugs = [c1]`
+- When `getAppliedResult()` is read
+- Then it carries `state: 'AL'` and `county_slugs: 'c1'`
+
+#### Scenario: State is still dropped for a leads county
+- Given the store configured for `leads` holding `state = [AL]` and `county_slugs = [baldwin-al]`
+- When `getAppliedResult()` is read
+- Then `state` is `null` and `county_slugs` is `baldwin-al` — today's rule, unchanged
+
+_Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `search-filters.store.spec.ts` · unit · `search-filters.utils.spec.ts` · unit
+
+### Requirement: ZIP mode is a draft-level switch that replaces State and County
+The module SHALL treat `use_zips` as a mode flag on the draft: switching it on SHALL clear the draft's `state` and `county_slugs`, switching it off SHALL clear `zips`; a hydrated `zips` value SHALL imply the mode and drop `state`/`county_slugs`; the flag SHALL never render as a selected-filter chip while each ZIP SHALL render as its own removable chip; the modal SHALL hide its State and County sections and show the ZIP input while the draft is in ZIP mode; and the top bar SHALL hide its State select while the APPLIED filters are in ZIP mode. Nothing reaches the request until "Show results", so no confirmation dialog is shown.
+
+#### Scenario: Switching ZIP mode on clears the geo draft
+- Given the automatch store with draft `state = [AL]`, `county_slugs = [c1]`
+- When `setDraftFilters({ use_zips: [<the Use ZIPs option>] })` runs
+- Then the draft holds `use_zips` and `state` and `county_slugs` are `null`, and `getResult()` is unchanged
+
+#### Scenario: Switching ZIP mode off clears the ZIPs
+- Given a draft with `use_zips` on and `zips = '30301,30302'`
+- When `setDraftFilters({ use_zips: null })` runs
+- Then `zips` is `null` in the draft
+
+#### Scenario: A deep-linked ZIP list hydrates into ZIP mode
+- Given the raw query shape `{ zips: '30301,30302', state: 'AL' }`
+- When the filters hydrate through `handleFiltersFromApi`
+- Then the result carries `zips`, `use_zips: 'true'` and no `state`/`county_slugs` key
+
+#### Scenario: The mode flag never becomes a chip; each ZIP does
+- Given filters holding `use_zips = 'true'` and `zips = '30301,30302'` (the reload shape)
+- When the chips build
+- Then exactly two chips render, `30301` and `30302`, each with the raw identity `zips:<value>`, and removing `30301` leaves `zips = '30302'` while the last removal nulls the key
+
+#### Scenario: The modal swaps geo sections for the ZIP input
+- Given the automatch modal with a draft not in ZIP mode
+- When the user selects the `Use ZIPs` chip
+- Then `filters-field-state` and `filters-field-county_slugs` are absent from the DOM and `filters-field-zips` (the `istl-chip-input`) is present; deselecting the chip restores the two sections and removes the input
+
+#### Scenario: The ZIP input writes the draft
+- Given the modal in ZIP mode
+- When the ZIP input emits `['30301', '30302']`
+- Then `getDraftFilters().zips` is `'30301,30302'`, and an empty list sets it to `null`
+
+#### Scenario: The top bar hides State while ZIP mode is applied
+- Given the filters panel for `automatch` with applied `use_zips = 'true'`
+- When the top bar renders
+- Then no State select is present in either grid and Status still renders; with the mode off the State select is back
+
+#### Scenario: Leads modal geo sections are unaffected
+- Given the modal for entity `leads` with any draft
+- When it renders
+- Then the State and County sections render exactly as today (no `use_zips` key ever exists for leads)
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts` · unit · `search-filters.store.spec.ts` · unit · `filters-more.component.spec.ts` · unit · `filters.component.spec.ts` · unit
+
+### Requirement: Entity-specific option sources load only for the entity that uses them
+The filters panel SHALL fetch issue entities through `IssuesService.getIssueEntities()` only for entity `issues`, the modal SHALL fetch tags through `TagsManagmentService.getAll` only for entity `issues` and a `tags_managing` user, and neither request SHALL fire for `leads`, `orders` or `automatch`.
+
+#### Scenario: Issues mount fetches entities once
+- Given the panel mounted for `issues`
+- When it initializes
+- Then `getIssueEntities` is called exactly once and the Product Category options are built from the response with `value = name` and `label = chipsLabel = title` (`refunds` and `others` keep the names the service already remaps)
+
+#### Scenario: Tags load only with the credential
+- Given the modal for `issues` with a user holding `tags_managing`, and separately one without
+- When it initializes
+- Then `TagsManagmentService.getAll` is called once with limit 10000 for the first (options `value = _id`, `chipsLabel = name`) and never for the second
+
+#### Scenario: Other entities issue neither request
+- Given the panel and modal mounted for `leads`
+- When they initialize
+- Then neither `getIssueEntities` nor `TagsManagmentService.getAll` is called
+
+_Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `filters-more.component.spec.ts` · unit
+
+### Requirement: Credential-gated modal sections
+The More Filters modal SHALL render the Unread and Rate comment sections only for a user holding `issues_list`, the Tags section only for `tags_managing`, and the Use ZIPs chip and Disable reason section only for `subscriptions_list`; without the credential the section SHALL be absent from the DOM, not merely hidden.
+
+#### Scenario: Wholesaler sees the ungated set only
+- Given the `issues` modal for a user with no credentials
+- When it renders
+- Then `filters-field-unread`, `filters-field-user_comment` and `filters-field-tags` are absent while `filters-field-entity_name` (mobile) and the ungated sections render
+
+#### Scenario: Support user sees the gated issue sections
+- Given the `issues` modal for a user with `issues_list` and `tags_managing`
+- When it renders
+- Then all three gated sections are present
+
+#### Scenario: Automatch admin-only controls
+- Given the `automatch` modal for a user with and separately without `subscriptions_list`
+- When it renders
+- Then the Use ZIPs chip and `filters-field-disable_reason` are present only for the credentialed user, while `filters-field-stripe_card_error` and `filters-field-accept_leads_on_weekend` render for both
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit
+
+### Requirement: Entity schema for Lead Hub
+The search-filters module SHALL resolve a `lead-hub` schema — desktop top bar `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, mobile bar the same three stacked, Rejected leads as the results-bar toggle (`toggleOptions: { rejected }`), thirteen modal sections split six/seven across the two columns (Verifying By only in the modal), no admin appendix, no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, no county field, no count probe, raw-value labels for every enum key except the `rejected` toggle, `open` ignored as a query param, `provider` aliased to `providers`, and the dependency rules `rejected_reason ⇐ rejected='true'` and `providers ⊳ provider_types` — while the four existing schemas SHALL remain byte-identical.
+
+#### Scenario: Lead Hub schema resolves
+- Given the store configured for entity `lead-hub`
+- When `getConfig()` is read
+- Then `topBarFields` is `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, `toggleOptions` is `{ rejected }`, `topBarMobileFields` is `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]` (stacked), `columnLeft` holds `state`, `leadHubPopulation`, `leadHubProviders`, `leadHubHubTypeInclude`, `leadHubHubTypeExclude`, `leadHubRejected`, `columnRight` holds `leadHubVerifyingBy`, `leadHubOrders`, `leadHubTrustedForm`, `leadHubAbandoned`, `leadHubTranscript`, `leadHubPropertyType`, `leadHubProviderType`, `adminSections` is empty, `countyField` is null, `hasCountProbe` is false, `ignoredQueryParams` contains `open`, `deepLinkAliasKeys` maps `provider` to `providers`, `dependentKeys` is `[{ child: 'rejected_reason', parent: 'rejected', parentValue: 'true' }]` and `exclusiveKeys` is `[{ winner: 'providers', loser: 'provider_types' }]`
+
+#### Scenario: Lead Hub starts from empty defaults
+- Given the store configured for `lead-hub` with an admin user
+- When `getDefaultFilters()` is read
+- Then it is `{}` — no `published`, `visible`, `company` or publish-date window
+
+#### Scenario: The four existing schemas are unchanged
+- Given the store configured for `leads`, `orders`, `automatch` and `issues` in turn
+- When each config is read
+- Then every field equals today's value and `dependentKeys`/`exclusiveKeys` are undefined on all four
+
+_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
+
+### Requirement: Config-driven dependent and exclusive filter keys
+The store SHALL clear a dependent child key whenever its parent does not hold the configured value, and SHALL clear an exclusive loser key whenever its winner becomes non-empty — on both the applied path (`setFilters`) and the draft path (`setDraftFilters`) — and SHALL do nothing for an entity that configures no rules.
+
+#### Scenario: Reject reason is dropped when Rejected leaves Yes
+- Given the lead-hub store with draft `rejected = [<Yes>]` and `rejected_reason = [<Invalid number>]`
+- When `setDraftFilters({ rejected: [<No>] })` runs, and separately `setDraftFilters({ rejected: null })`
+- Then `getDraftFilters().rejected_reason` is `null` in both cases
+
+#### Scenario: Switching Rejected off drops the reason from the applied set
+- Given applied `rejected = 'true'` and `rejected_reason = 'Invalid number'` (the reload shape)
+- When the Rejected toggle is switched off (`setFilters` with `rejected: null`)
+- Then the applied filters carry no `rejected_reason` and no orphan `Invalid Number` chip survives (the toggle itself never chips)
+
+#### Scenario: Picking providers clears the provider type
+- Given the lead-hub draft with `provider_types = [<Digital ADS>]`
+- When `setDraftFilters({ providers: [<p1>] })` runs
+- Then `provider_types` is `null` and `providers` holds `p1`; clearing providers again leaves `provider_types` null (no resurrection)
+
+#### Scenario: Entities without rules are untouched
+- Given the `leads` store with any draft holding unrelated keys
+- When `setDraftFilters` and `setFilters` run
+- Then the pure utils return the input object identity unchanged and no key is nulled
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts` · unit · `search-filters.store.spec.ts` · unit
+
+### Requirement: Hub type options include restored values outside the fetched list
+The top bar SHALL fetch hub types through `LeadsService.getHubtypes()` exactly once for entity `lead-hub` and never for another entity, and its option list SHALL union in any raw `hub_type_include`/`hub_type_exclude` values the store still holds as strings, so a deep-linked hub type absent from the 60-day list is neither dropped from the select nor from the request.
+
+#### Scenario: Lead Hub mount fetches hub types once
+- Given the panel mounted for `lead-hub`
+- When it initializes
+- Then `getHubtypes` is called exactly once and the options are built with `value = _id = chipsLabel = label = <hub type>`; for `leads`, `orders`, `automatch`, `issues` it is never called
+
+#### Scenario: A deep-linked hub type outside the list survives
+- Given the store hydrated from `{ hub_type_include: 'address_mismatch' }` and a fetched list `['auto_published', 'more_info']`
+- When the hub type options compute
+- Then they contain `address_mismatch` alongside the two fetched values, and once the select resolves the restored value `getAppliedResult().hub_type_include` is still `address_mismatch`
+
+_Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit
+
+### Requirement: City population renders as a numeric section with its own chip
+The modal SHALL render the `population_from` section as a single number input whose box metrics match the range sections' inputs, a typed value SHALL hydrate as a number, SHALL surface as exactly one chip reading `City population from: <n>` (thousands-separated), and removing that chip SHALL null the key.
+
+#### Scenario: Typing a population writes the draft as a number
+- Given the lead-hub modal
+- When the user types `50000` into the City population input
+- Then `getDraftFilters().population_from` is the number `50000`, and clearing the input sets it to `null`
+
+#### Scenario: The population chip builds and removes cleanly
+- Given filters `{ population_from: 50000, state: 'GA' }` (and separately the reload shape `population_from: '50000'`)
+- When the chips build
+- Then exactly two chips render, `Georgia` and `City population from: 50,000` (no bare `50000` raw chip), and removing the population chip yields `population_from: null`
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · `search-filters.utils.spec.ts` · unit
+
+### Requirement: The filter card yields to the pinned compact bar without a layout jump
+While the compact bar is pinned, the filter card SHALL keep its natural height in the document flow and hide BOTH its inputs block and its selected-filters chip band in place (`visibility`, never `display: none` or unmounting), so no chip or "Remove" control can rest behind the fixed bar, the card's height does not change at the pin instant, and the More Filters dialog hosted inside `app-filters` stays mounted and reachable from the compact bar's Filters button. The card SHALL drop its surface (transparent, no shadow) while pinned, matching the search row's placeholder.
+
+#### Scenario: Pinned card hides its content in place
+- Given the panel with one applied filter and `isCompact()` true
+- When it renders
+- Then `[data-testid=filter-card]` carries `search-filters__container--filter-placeholder`, `.search-filters__filters` and `.search-filters__selected-filters` carry their `--pinned` modifiers, `app-filters` and `app-selected-filters` are still present in the DOM, and `app-filters` no longer receives a `hideTopBar` input
+
+#### Scenario: Unpinned card is unchanged
+- Given the same panel with `isCompact()` false
+- When it renders
+- Then none of the three modifiers is present and the card renders exactly as today
+
+#### Scenario: No chip rests behind the bar and the height holds
+- Given `/leads?state=GA` at 375px
+- When the page is scrolled past the pin point and on through the next 150px
+- Then the compact bar is visible, the `Georgia` chip's Remove button is not visible at any scroll position, the filter card's bounding height is the same (±1px) before and after the pin, and the compact Filters button still opens the More Filters dialog
+
+#### Scenario: Every host is covered
+- Given `/auto-match?state=GA` (admin) and `/my-leads` with a filter applied, at 375px
+- When each is scrolled past its pin point
+- Then no chip or top-bar control is visible under the bar and the card does not collapse
+
+_Provenance:_ ISTL-7691 · `search-filters.component.spec.ts` · unit · verify · e2e-routed (not yet authored) · running app /leads?state=GA @375, .claude/e2e/search-filters/ · verify · running app /auto-match?state=GA (admin) + /my-leads @375
+
+### Requirement: Results-bar toggles come from the entity config
+The results bar SHALL offer the toggles of `config.toggleOptions` when the entity defines them and the LeadFeed set otherwise; switching a toggle on SHALL apply `[{ …option, value: 'true' }]` and off SHALL apply `null`. Like the LeadFeed toggles, a config toggle SHALL never surface as a selected-filter chip nor count in `Selected (n)` or the badges. Extends the living results-bar toggle behaviour of `/leads`.
+
+#### Scenario: LeadFeed keeps its toggles
+- Given the store configured for `leads`
+- When the results bar renders
+- Then it offers exactly the LeadFeed toggle set
+
+#### Scenario: Lead Hub offers Rejected leads only
+- Given the store configured for `lead-hub`
+- When Rejected leads is switched on and then off
+- Then the toggle list is `[rejected]` and `setFilters` receives `{ rejected: [{ …option, value: 'true' }] }` then `{ rejected: null }`
+
+#### Scenario: A config toggle never chips or counts
+- Given the store configured for `lead-hub` with `rejected` on (option array, and separately the raw `'true'`)
+- When the selected filters and the count are read
+- Then no Rejected chip exists and `getSelectedFiltersCount()` does not include it, while `leads` behaves exactly as before
+
+_Provenance:_ ISTL-7691 · `filters-bottom.component.spec.ts` · unit · `search-filters.store.spec.ts` · unit
+
+### Requirement: The All filters button follows an optional entity credential
+When `config.allFiltersCredential` is set, the desktop, mobile and sticky-bar All filters buttons SHALL render only for a user holding it; without the button the desktop selects SHALL share the whole row and the mobile bar SHALL show every desktop quick filter, stacked. Absent the credential key every user keeps the button. Related to the living "Admin filters section" (admin-only content absent from the DOM), but gated per credential.
+
+#### Scenario: Customer on My tickets has no All filters
+- Given the `issues` panel for a user without `issues_list`
+- When it renders on desktop, on a phone and pinned as the sticky bar
+- Then no All filters button is present and the phone bar shows Product Category, Status and Autorefund
+
+#### Scenario: Support user keeps All filters
+- Given the `issues` panel for a user holding `issues_list`
+- When it renders
+- Then the desktop and mobile All filters buttons are present
+
+#### Scenario: Entities without the key are unchanged
+- Given `canOpenAllFilters` for a config without `allFiltersCredential`
+- When it is called with no credentials
+- Then it returns true
+
+_Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · verify · manual · `search-filters.utils.spec.ts` · unit
+
+### Requirement: The search hint advertises what the backend searches for the user's role
+The classic search hint and the "?" popover SHALL list `config.searchHintWords`, or `config.adminSearchHint.words` when the user holds `adminSearchHint.credential`. AutoMatch: `program name` for everyone; `subscriptions_list` adds user name, email, phone, tag, program ID (autobuy.controller.js). Issues: subject, description, ticket ID, comment for everyone; `issues_list` adds user name, email, phone, tag (controllers/issues.js).
+
+#### Scenario: AutoMatch hint per role
+- Given the `automatch` search box for a user without and separately with `subscriptions_list`
+- When it renders
+- Then the advertised words are `[program name]` and `[program name, user name, email, phone, tag, program ID]` respectively
+
+#### Scenario: Issues hint per role
+- Given the `issues` search box for a user without and separately with `issues_list`
+- When it renders
+- Then the advertised words are `[subject, description, ticket ID, comment]` and that list plus `user name, email, phone, tag`
+
+_Provenance:_ ISTL-7691 · `filters-search.component.spec.ts` · unit
+
+### Requirement: The sticky compact bar spans the viewport when the sidebar is an overlay
+At viewport widths up to 1199px, where the sidebar is an off-canvas overlay, the pinned compact bar SHALL start at the left edge of the viewport regardless of the sidebar's current or animating position.
+
+#### Scenario: Bar is full width after shrinking the window
+- Given `/issues` loaded at 1440px and then resized to 531px
+- When the page is scrolled until the compact bar pins
+- Then the bar's left edge is at 0 and it spans the viewport width
+
+_Provenance:_ ISTL-7691 · verify · running app /issues 1440→531
+
+### Requirement: The search row SHALL switch to its phone layout only at or below 767px
+The `filters-search` row (mode toggle + search box) SHALL use its phone layout — toggle stacked above the search box in the loose row, icon-only segments inside the pinned compact bar, and the `simple` search box — only at viewport widths of 767px or less, and its tablet single-row layout (214px toggle beside the `advanced` search box) from 768px up to 991px, so that at every width the row agrees with the rest of the module's `≤767` phone ladder and the pinned compact bar's Filters button sits on one line with the search box.
+
+#### Scenario: 768px keeps the advanced search box
+- Given the search component rendered for the `leads` entity with the viewport width at 768px
+- When the row renders (and again after a resize event to 768px)
+- Then the `istl-search` is in `advanced` mode — the prefix "Search" button is present — not in `simple` mode
+
+#### Scenario: 767px keeps the simple search box
+- Given the same component with the viewport width at 767px
+- When the row renders
+- Then the `istl-search` is in `simple` mode — no prefix "Search" button — exactly as today
+
+#### Scenario: Pinned bar at 768px is one row
+- Given `/leads` at 768px in classic mode, scrolled until the compact bar pins
+- When the bar renders
+- Then the search box, the Classic/AI mode toggle and the `Filters` button share one row — the Filters button's vertical centre lies within the search box's vertical extent and the toggle's top equals the search box's top (±1px) — and the Filters button is not positioned between a tabs row and a search row
+
+#### Scenario: Pinned bar at 769px and 767px is unchanged
+- Given `/leads` pinned at 769px and separately at 767px
+- When each bar renders
+- Then at 769px the bar's layout metrics (one row, toggle width 214px, Filters button beside the search box) are identical to 768px; and at 767px the phone bar is unchanged — one row with icon-only mode segments (segment labels hidden), the compact Filters button hidden in favour of the floating `Filter` pill (`mobileFloatingActions` on `/leads`)
+
+#### Scenario: Loose search row follows the same boundary
+- Given `/leads` un-pinned at 767, 768 and 769px
+- When the search row renders
+- Then at 767px the mode toggle sits ABOVE the search box (column); at 768px and 769px the toggle sits BESIDE the search box on one row at 214px wide, with the advanced search box — 768 and 769 identical
+
+#### Scenario: A host without the mode toggle is unaffected
+- Given `/my-leads` (no AI toggle) at 768px, pinned
+- When the bar renders
+- Then the search box and the Filters button share one row as before, with no visual change
+
+_Provenance:_ ISTL-7767 · `filters-search.component.spec.ts` · unit · `search-filters.spec.ts` · e2e · verify · running app /my-leads 768px pinned

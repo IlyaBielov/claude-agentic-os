@@ -1,0 +1,203 @@
+{
+  "env": {
+    "PLAYWRIGHT_MCP_CONFIG": "/home/ilya/WebstormProjects/ispeedtolead/.claude/e2e/cli.config.json"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(bash .claude/scripts/jira/jira-get.sh:*)",
+      "Bash(bash .claude/scripts/jira/jira-fetch.sh:*)",
+      "Bash(bash .claude/scripts/jira/jira-attachments.sh:*)",
+      "Bash(bash .claude/scripts/jira/jira-key.sh:*)",
+      "Bash(bash .claude/scripts/jira/research-report.sh:*)",
+      "Bash(bash .claude/scripts/e2e.sh:*)",
+      "Bash(bash .claude/scripts/be-status.sh:*)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:angular.dev)",
+      "WebFetch(domain:vitest.dev)",
+      "WebFetch(domain:claude.ai)",
+      "Read(//home/ilya/**)",
+      "Skill(artifact-design)",
+      "Artifact",
+      "mcp__claude_ai_Figma__get_screenshot",
+      "mcp__claude_ai_Figma__get_metadata",
+      "Bash(npm install:*)",
+      "Bash(npm ci *)",
+      "Bash(npm run *)",
+      "Bash(npm view *)",
+      "Bash(npm prune *)",
+      "Bash(npm -v)",
+      "Bash(npx ng *)",
+      "Bash(npx eslint *)",
+      "Bash(npx playwright *)",
+      "Bash(gh pr *)",
+      "Bash(gh api *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git fetch origin main --quiet)",
+      "Bash(git branch --list *)",
+      "Bash(bash .claude/scripts/*)",
+      "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/*)",
+      "Bash(bash .claude/skills/angular-unit-testing/scripts/*)",
+      "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/*)",
+      "Bash(bash /tmp/claude-1000/*)",
+      "Bash(bash -n *)",
+      "Bash(node --check *)",
+      "Bash(node -e *)",
+      "Bash(python3 -c *)",
+      "Bash(chmod +x .claude/*)",
+      "Bash(chmod +x /home/ilya/WebstormProjects/ispeedtolead/.claude/*)",
+      "Bash(echo *)",
+      "Bash(ls *)",
+      "Bash(cat .worktrees/.ports)",
+      "Bash(command -v *)",
+      "Bash(jobs -l)",
+      "Bash(lsof *)",
+      "Bash(claude mcp *)",
+      "Bash(curl -s http://localhost:*)",
+      "Bash(pkill -f 'ng test')",
+      "Bash(pkill -9 -f 'ng test')",
+      "Bash(pkill -f 'ms-playwright/chromium')",
+      "Bash(pkill -9 -f 'ms-playwright/chromium')",
+      "Bash(cd *)",
+      "Bash(playwright-cli *)",
+      "mcp__claude_ai_Slack__slack_read_channel",
+      "mcp__claude_ai_Slack__slack_read_file",
+      "mcp__claude_ai_Slack__slack_search_public_and_private",
+      "Bash(gh run *)",
+      "mcp__mongodb__find",
+      "mcp__mongodb__insert-many",
+      "mcp__webstorm__search_symbol",
+      "mcp__webstorm__get_symbol_info",
+      "mcp__webstorm__analyze_calls",
+      "mcp__webstorm__get_file_problems",
+      "mcp__webstorm__lint_files",
+      "mcp__webstorm__search_regex",
+      "mcp__webstorm__search_text",
+      "mcp__webstorm__search_file",
+      "mcp__webstorm__read_file",
+      "mcp__webstorm__list_directory_tree",
+      "mcp__webstorm__get_all_open_file_paths",
+      "mcp__webstorm__get_project_modules",
+      "mcp__webstorm__get_project_dependencies",
+      "mcp__webstorm__get_run_configurations",
+      "mcp__webstorm__git_status"
+    ],
+    "deny": [
+      "Bash(cat *.jira-creds*)",
+      "Bash(cat *.istl-creds*)",
+      "Bash(cat *.env*)",
+      "mcp__mongodb__drop-database",
+      "mcp__mongodb__drop-collection",
+      "mcp__mongodb__drop-index",
+      "mcp__mongodb__delete-many",
+      "mcp__mongodb__rename-collection",
+      "mcp__webstorm__apply_patch",
+      "mcp__webstorm__create_new_file",
+      "mcp__webstorm__reformat_file",
+      "mcp__webstorm__rename_refactoring",
+      "mcp__webstorm__configure_python_interpreter",
+      "mcp__webstorm__execute_terminal_command",
+      "mcp__webstorm__execute_run_configuration",
+      "mcp__webstorm__execute_tool",
+      "mcp__webstorm__build_project",
+      "mcp__webstorm__run_inspection_kts",
+      "mcp__webstorm__execute_sql_query",
+      "mcp__webstorm__cancel_sql_query",
+      "mcp__webstorm__fetch_query_result",
+      "mcp__webstorm__list_recent_sql_queries",
+      "mcp__webstorm__create_database_connection",
+      "mcp__webstorm__edit_database_connection",
+      "mcp__webstorm__test_database_connection",
+      "mcp__webstorm__list_database_connections",
+      "mcp__webstorm__list_database_schemas",
+      "mcp__webstorm__list_schema_objects",
+      "mcp__webstorm__list_schema_object_kinds",
+      "mcp__webstorm__get_database_object_description",
+      "mcp__webstorm__introspect_schema",
+      "mcp__webstorm__preview_table_data"
+    ],
+    "ask": [
+      "mcp__mongodb__insert-many",
+      "mcp__mongodb__update-many",
+      "mcp__mongodb__create-collection",
+      "mcp__mongodb__create-index"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/dangerous-actions-blocker.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/secrets-read-blocker.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/phase-launch-guard.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/verification-gate.sh"
+          },
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/spec-nudge.sh"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-resume-start.sh"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "prompt_input_exit|logout|clear|other",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-handoff-end.sh",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/statusline.sh",
+    "padding": 1,
+    "refreshInterval": 1
+  }
+}

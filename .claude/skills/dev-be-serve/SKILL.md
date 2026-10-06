@@ -1,0 +1,52 @@
+---
+name: dev-be-serve
+description: Start the SHARED local backend (legacy BE :3000 v1 + NestJS monorepo :3001 v2, against stl-dev) that the FE worktrees serve against in the local env. Thin wrapper over scripts/be-serve.sh — idempotent, HTTP-health-probed, flock-guarded, safe to re-run. Use PROACTIVELY when the work needs the local backend up and it is down; bring it up instead of blocking on the user. ⛔ NEVER substitute --remote-dev for a down local backend — that flag is strict user opt-in, never an agent fallback.
+argument-hint: "[--be] [--mono] [--swagger] [--sync]"
+---
+
+# /dev-be-serve — bring up the shared local backend
+
+Runs in MAIN context. Starts the **one** local backend pair that stands behind **every** FE worktree
+when it serves the `local` env (the `/dev-serve` default): legacy BE on `:3000` (v1 `/api`) + the
+NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** Mongo. These are
+**shared singletons, not per-worktree** — start them once and all worktrees use them.
+
+## Flags
+- **(none)** — start BOTH (idempotent: a service already listening is left running).
+- **`--be`** — start only the legacy BE (`:3000`).
+- **`--mono`** — start only the monorepo (`:3001`, docker compose).
+- **`--swagger`** — bring up the swagger-ui docs container (`:8080`, `http://localhost:8080/swagger`).
+  **Opt-in and additive** (2026-08-27): the docs UI isn't driven during FE work, so it was removed from
+  the monorepo's `dev/services.config.json` → `infra` list and the default run no longer starts it. Pass
+  this flag ONLY when the user asks for the API docs — never as a fix for something else, and never on
+  your own initiative. `--swagger` alone starts just the docs container, leaving the backend as it is.
+- **`--sync`** — fast-forward the BE + monorepo repos first (`be-sync.sh`) so local doesn't serve
+  a version behind remote dev. FF-only; a diverged repo is reported, never force-updated.
+
+## Steps
+1. **Start in the BACKGROUND** — `bash .claude/scripts/be-serve.sh [flags]` with
+   `run_in_background: true`. The monorepo's first docker build can take minutes; never block on it.
+   The script is idempotent and detaches each service with `setsid` (own session, logfile under `.worktrees/.be/`, lock fd closed), so ending the background task does not take the backend down.
+2. **Report** each service per `CLAUDE.md § Output style` (ports in `code`, `🟢` up · `🟠` still
+   booting · `🟤` skipped/couldn't start). If a service reports `🟤 …env missing` or
+   `🟤 docker not reachable`, relay that verbatim — it's a real prerequisite the user must fix (the
+   `.env` files are hook-blocked for the agent (`secrets-read-blocker.sh`); only the user can create them).
+3. **Readiness** — after kicking it off, you may poll `bash .claude/scripts/be-status.sh` to confirm
+   `:3000`/`:3001` came up before telling the user a worktree is ready to serve. The status line's
+   `local BE` row also flips 🟤→🟢 on the next render.
+4. **Refresh the BE API index** — once `:3001` is answering, run `bash .claude/scripts/claude-be-index.sh`
+   (it enumerates services from the monorepo checkout and probes the live gateway — no swagger needed)
+   to pull each live service's OpenAPI into `project.db` (`be_endpoints`/`be_schemas` + the FE↔BE
+   `contract` view), so structural BE questions and drift checks use the backend you just started. Skips
+   itself cleanly if the BE isn't up yet; report its one-line summary (services · endpoints). Query with
+   `claude-db.sh {be-stats|be-endpoints|be-schema|contract}`.
+
+## Reliability
+- **A down swagger is NOT a problem to solve.** `:8080` off is its resting state — `be-status.sh`
+  says `off (opt-in)` and the status row hides it entirely. Do not start it to "complete" the stack,
+  and never report it as a failure.
+- Never double-start: the script no-ops a port that's already listening.
+- If the monorepo doesn't reach `:3001` in a reasonable time, report the log tail
+  (`.worktrees/.be/mono.log`) and move on — don't loop.
+- Prerequisites are the user's: BE `.env` (MONGO_URI→stl-dev + secrets) and the monorepo's
+  per-service `apps/*/.env` + `dev/services.config.json`. The skill never reads or writes them.

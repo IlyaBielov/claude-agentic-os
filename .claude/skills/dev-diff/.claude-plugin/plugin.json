@@ -1,0 +1,1 @@
+{ "name": "dev-diff", "version": "0.1.0", "description": "Live diff pane for the git repo Claude last edited (ticket worktrees included), not just the session cwd", "types": "./types/index.d.ts" }

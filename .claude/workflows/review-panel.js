@@ -1,0 +1,336 @@
+export const meta = {
+  name: 'review-panel',
+  description: 'Fan out Angular FE review into parallel dimensions over a pre-computed diff bundle, adversarially refute the blocking findings, return ranked findings for a human gate',
+  whenToUse: 'Step 7 (Review) of the /dev-* flow, or /dev-review standalone, on a non-trivial diff — replaces the single-reviewer pass with a panel + adversarial verification. The main loop still holds the gate.',
+  phases: [
+    { title: 'Review', detail: 'one adversarial finder per dimension, in parallel, over the shared bundle' },
+    { title: 'Refute', detail: 'ONE clean-prior refuter judges the blocking + security findings; everything else is surfaced as unrefuted, never dropped' },
+  ],
+}
+
+// ── args ────────────────────────────────────────────────────────────────────
+// { bundle:  ABSOLUTE path to the dir written by `.claude/scripts/review-bundle.sh` (REQUIRED),
+//   worktree: absolute repo path (for reading UNCHANGED files the bundle doesn't carry),
+//   base: git ref the bundle was cut against (display only), extensions: e.g. ["ts","html"],
+//   hasSpecsRed / hasSpecTamper / hasScenarios: booleans — do evidence/specsRed.md, specTamper.md,
+//   scenarios.md exist,
+//   capabilitySpec: ABSOLUTE path to .claude/specs/<capability>/spec.md (may not exist yet),
+//   scope: one-line human description of what changed }
+//
+// WHY A BUNDLE. Measured over 24 real runs: the panel spent 8.6M tokens on refuters that killed
+// 12% of findings, and every finder independently re-ran the same three `git diff`s, re-read the
+// same rule files and re-hunted the same sources — 248 Bash calls and ~28.7M cache-read tokens a
+// run, ~17x duplicated. The bundle is that shared work done ONCE, deterministically, for 0 tokens.
+const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
+if (!A.bundle) {
+  throw new Error(
+    'review-panel: `bundle` arg is required. Run first (costs ~0 tokens, prints 5 short lines):\n' +
+    '  bash .claude/scripts/review-bundle.sh <worktree> <base> <outdir> [verify=<path> specsRed=<path> scenarios=<path>]\n' +
+    'then pass BUNDLE=… as `bundle` and EXTS=… as `extensions`.',
+  )
+}
+const BUNDLE = A.bundle
+const WORKTREE = A.worktree || ''
+const BASE = A.base || 'origin/main'
+const CAPABILITY_SPEC = A.capabilitySpec || ''
+const SCOPE = A.scope || 'the current change'
+
+// FAIL OPEN on extensions: if the caller didn't pass them, run every dimension. Skipping a
+// dimension on a guess would surface as a confident "clean" review — the worst failure direction.
+const EXTS = (Array.isArray(A.extensions) ? A.extensions : String(A.extensions || '').split(/[\s,]+/))
+  .map(e => String(e).replace(/^\./, '').toLowerCase()).filter(Boolean)
+
+// ── the shared preamble every agent gets ───────────────────────────────────
+// Its whole job is to STOP re-derivation. The old prompt told each finder to run three git
+// diffs itself; that instruction is now an explicit prohibition.
+const BUNDLE_BRIEF =
+  `Everything you need is PRE-COMPUTED in the bundle at ${BUNDLE}. Read ${BUNDLE}/MANIFEST.md FIRST — ` +
+  `it indexes the rest:\n` +
+  `  • ${BUNDLE}/diff.patch — THE COMPLETE DIFF. It already unions committed + staged + unstaged work ` +
+  `(cut as \`git diff <merge-base ${BASE}>\`), so it is the whole change in one file.\n` +
+  `  • ${BUNDLE}/sources/<relative path> — the FULL current text of every changed file.\n` +
+  `  • ${BUNDLE}/rules/ — the project rule files that bind to THIS diff. They are authoritative and ` +
+  `OVERRIDE any framework or skill default; a diff that follows a framework default but violates a ` +
+  `rule is a finding.\n` +
+  `  • ${BUNDLE}/evidence/ — ticket artifacts, when the ticket has them.\n\n` +
+  `⛔ Do NOT run \`git diff\`, \`git status\` or \`git log\`, and do NOT re-read a rule or a changed ` +
+  `file from the worktree — all of it is already in the bundle, and re-deriving it is the single ` +
+  `largest waste in this workflow. If diff.patch is EMPTY, say so plainly instead of reporting a ` +
+  `clean review.\n` +
+  (WORKTREE
+    ? `Only files NOT in the diff are missing from the bundle — read those from ${WORKTREE}/<path> when ` +
+      `you genuinely need surrounding context.\n`
+    : '') +
+  `BUDGET: you should reach a verdict in roughly 8 tool calls. Read diff.patch, read the sources and ` +
+  `rules you actually need, then answer. Spend turns on JUDGEMENT, not on re-discovery.`
+
+const FINDER_CONTEXT =
+  `You are reviewing ${SCOPE} in the Angular FE repo.\n\n${BUNDLE_BRIEF}\n\n` +
+  `Flag problems IN or CAUSED BY the diff. Be adversarial: assume there is a bug until proven otherwise. ` +
+  `A real bug you meet in code the diff touches or calls that already existed before this change is ` +
+  `severity "pre-existing" — never "blocking", whatever its weight; do not go hunting for them beyond ` +
+  `the code you read anyway.` +
+  (A.hasVerify
+    ? `\n\nRUNTIME EVIDENCE: this change was already exercised against the running app — the report is at ` +
+      `${BUNDLE}/evidence/verify.md. Read it. Use it to GROUND any claim about runtime behavior (what ` +
+      `renders, what the network call actually sent, what the console showed) instead of inferring it ` +
+      `from the diff, and flag anything the diff implies that the runtime report contradicts. It is ` +
+      `evidence of what DID happen on the paths that were driven — never treat it as proof that an ` +
+      `undriven path is correct, and never downgrade a finding merely because verify passed.`
+    : '')
+
+// Model tier per finder: correctness / rxjs-signals / security need open-ended reasoning, so they
+// inherit the reviewer agent's opus. The rest judge the diff against EXPLICIT written checklists
+// (rule files / a baseline diff), where sonnet loses nothing.
+const DIMENSIONS = [
+  { key: 'correctness', prompt: 'Logic errors, unhandled edge cases, wrong async/RxJS control flow (races, wrong operator), signal/change-detection mistakes, off-by-one, null/undefined paths.' },
+  { key: 'rxjs-signals', prompt: 'Per rules/async-signals.md: leaked/unsubscribed streams, bare .subscribe without takeUntilDestroyed, nested subscribes, an effect() that writes a signal (should be computed), missing async pipe/toSignal, resource()/httpResource pulled into a component.' },
+  { key: 'security', prompt: 'Unsanitized HTML/innerHTML, injection, secrets in code, unsafe URLs, missing DTO→viewmodel mapping leaking backend shapes, raw HttpClient in a component.' },
+  { key: 'a11y', model: 'sonnet', prompt: 'Per rules/accessibility.md: interactive controls keyboard-reachable/operable with a visible focus ring, dynamic changes announced, correct roles/labels, and a data-testid on interactive/verified nodes.' },
+  { key: 'rules-conformance', model: 'sonnet', prompt: `Per the rule files in the bundle: SCSS+BEM px-only (no Tailwind/em/rem/calc where px is used), typed reactive forms only (no ngModel/Signal Forms), Angular 22 conventions (no @Input/@Output/@HostListener decorators, no *ngIf/*ngFor, inject() not constructor, OnPush, class/style not ngClass/ngStyle, no NG8113 unused imports), NgRx Signal Store for shared state, naming/structure, WHY-not-WHAT comments. Tokens: when ${BUNDLE}/evidence/hexAudit.md exists, every row whose hex already has a CSS token is a non-blocking finding (use the first token listed; rules/figma.md § Tokens) unless the source shows a legitimate exception (a token definition, an SVG/asset colour that must stay literal); a new colour with no token is a question, not a finding.` },
+  { key: 'ui-parity', model: 'sonnet', prompt: 'Per rules/component-patterns.md: for every template branch rendering alternate states of one slot (@if/@else, @switch value-vs-empty/error), mentally render BOTH — mismatched effective box heights, or elements that should read as one group but are separate flex children, are findings.' },
+  { key: 'spec-quality', model: 'sonnet', prompt: 'Per rules/tdd-bdd.md and the angular-unit-testing skill — for CHANGED *.spec.ts files ONLY (if none changed, return no findings): (1) Regression contract — each spec would FAIL if the behavior under test were deleted; a spec that only asserts values you stubbed in (certifying the fake, not the unit) or a toBeTruthy()/"should work" shell is a finding. (2) Faking discipline — fakes are TYPED SUBSETS of the real dep (Mocked<T>/Pick/satisfies Partial), never `as any`; over-broad fakes that re-implement the dependency logic, and untyped fakes that can silently drift, are findings; a spec should assert BOTH the produced result AND the collaborator call (toHaveBeenCalledWith). (3) An expect() INSIDE a subscribe/callback (vacuous pass if the stream never emits) is a finding — results are captured then asserted OUTSIDE. (4) Every error-capable stream needs its unhappy-path spec, not just the happy one. (5) Coverage integrity — a /* v8 ignore */ or /* istanbul ignore */ comment that masks REAL logic, or filler tests added only to lift the number, is a BLOCKING finding (gaming the denominator); an ignore is legitimate ONLY for a genuinely undriveable framework artifact, each justified in-line.' },
+]
+// specTamper.md exists even when the Specs step was skipped: it then guards main's existing specs.
+if (A.hasSpecsRed || A.hasSpecTamper) {
+  DIMENSIONS.push({
+    key: 'spec-tamper',
+    model: 'sonnet',
+    effort: 'low',   // a literal two-text comparison — reasoning depth buys nothing here
+    prompt: `Per agents/reviewer.md (conformance checks — spec-tamper): if ${BUNDLE}/evidence/specTamper.md exists, it is the DETERMINISTIC diff of every changed spec against its reference — the frozen RED copy, else its origin/main version (spec-tamper.sh); a change the human already accepted at the implement gate was re-frozen and no longer appears. Start from it: judge each TAMPERED? and CHANGED hunk (a real weakening — moved inputs, a looser fixture, a dropped each-row — or a fix the contract needed?) and do not re-derive what it already lists. Otherwise read the RED report at ${BUNDLE}/evidence/specsRed.md (the spec-author's account of the red run), then compare it against the CURRENT spec files (in diff.patch and sources/). Any assertion that was WEAKENED, REMOVED, or .skip/.only-ped since the red run is a BLOCKING finding — the implementer moved the goalposts. Also flag any acceptance-criterion scenario with NO covering spec.`,
+  })
+}
+if (A.hasScenarios) {
+  DIMENSIONS.push({
+    key: 'spec-delta',
+    model: 'sonnet',
+    prompt: `Per agents/reviewer.md (conformance checks — delta-conformance): the contract at ${BUNDLE}/evidence/scenarios.md is a DELTA — "## ADDED / ## MODIFIED / ## REMOVED Requirements" — against the living capability spec${CAPABILITY_SPEC ? ` at ${CAPABILITY_SPEC} IF that file exists (if it is absent, this is a fresh all-ADDED seed for a new capability)` : ' (no capability spec path was provided — treat as a fresh all-ADDED seed)'}. Read both when the living spec exists. BLOCKING findings: (1) any MODIFIED/REMOVED requirement whose name is NOT present in the living spec (a phantom edit — the merge-back would STOP); (2) the diff SILENTLY REGRESSES an existing living-spec requirement that the delta did not declare as MODIFIED/REMOVED. Non-blocking: an ADDED requirement that DUPLICATES behavior the living spec already covers (reuse). If the living spec file is absent, the phantom-edit and regression checks are moot — still flag duplicated intent if scenarios repeat each other, and verify every delta section uses the "## ADDED/MODIFIED/REMOVED Requirements" + "### Requirement:" block shape the merge-back needs.`,
+  })
+}
+
+const FINDINGS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    dimension: { type: 'string' },
+    findings: {
+      type: 'array',
+      maxItems: 12,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          severity: { type: 'string', enum: ['blocking', 'non-blocking', 'pre-existing'] },
+          file: { type: 'string' },
+          line: { type: 'number' },
+          summary: { type: 'string' },
+          rationale: { type: 'string' },
+          failingInput: { type: 'string' },
+          suggestedFix: { type: 'string' },
+        },
+        required: ['severity', 'file', 'summary', 'rationale'],
+      },
+    },
+  },
+  required: ['dimension', 'findings'],
+}
+
+const BATCH_VERDICT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    verdicts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          index: { type: 'number' },
+          isReal: { type: 'boolean' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          reasoning: { type: 'string' },
+        },
+        required: ['index', 'isReal', 'reasoning'],
+      },
+    },
+  },
+  required: ['verdicts'],
+}
+
+const shortFile = f => String(f || '').replace(/^.*?\/(src\/)/, '$1')
+
+// Deterministic dedupe. Keyed on the NORMALIZED path — finders mix absolute worktree paths with
+// repo-relative ones for the same file, and keying on the raw string showed one defect four times.
+// With a line number, file:line IS the identity (two distinct defects on one line is rarer than
+// four wordings of one defect); without one, fall back to the normalized summary.
+const normSummary = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const keyOf = f => f.line ? `${shortFile(f.file)}:${f.line}` : `${shortFile(f.file)}|${normSummary(f.summary).slice(0, 80)}`
+function dedupe(arr) {
+  const m = new Map()
+  for (const f of arr) {
+    const k = keyOf(f)
+    if (!m.has(k)) { m.set(k, { ...f, dimensions: [f.dimension] }); continue }
+    const e = m.get(k)
+    if (!e.dimensions.includes(f.dimension)) e.dimensions.push(f.dimension)
+    // keep the most informative wording + the strongest severity of the merged copies
+    if ((f.rationale || '').length > (e.rationale || '').length) { e.rationale = f.rationale; e.summary = f.summary }
+    if (!e.failingInput && f.failingInput) e.failingInput = f.failingInput
+    if (!e.suggestedFix && f.suggestedFix) e.suggestedFix = f.suggestedFix
+    if (f.severity === 'blocking') e.severity = 'blocking'
+  }
+  return [...m.values()]
+}
+
+const bullet = f =>
+  `- \`${shortFile(f.file)}${f.line ? ':' + f.line : ''}\` — ${f.summary}` +
+  ` → ${f.rationale}` +
+  (f.failingInput ? ` → **failing input:** ${f.failingInput}` : '') +
+  (f.suggestedFix ? ` → **fix:** ${f.suggestedFix}` : '') +
+  ` _[${(f.dimensions || [f.dimension]).join(', ')}]_`
+
+phase('Review')
+
+// Stage-0 used to be a haiku "which extensions changed?" agent — measured at 36k tokens a run to
+// answer a question `git diff --name-only` answers for free. The caller now passes `extensions`
+// from the bundle script's stdout. FAIL OPEN: no extensions → every dimension runs.
+let activeDimensions = DIMENSIONS
+const skippedDims = []
+if (EXTS.length) {
+  if (!EXTS.some(e => /^(html|scss|css)$/.test(e))) skippedDims.push('a11y', 'ui-parity')
+  if (!EXTS.includes('ts')) skippedDims.push('rxjs-signals')   // no stream/signal code; correctness always runs
+  if (skippedDims.length) {
+    activeDimensions = DIMENSIONS.filter(d => !skippedDims.includes(d.key))
+    log(`Diff touches only [${EXTS.join(', ')}] — skipping ${skippedDims.join(' + ')}.`)
+  }
+}
+log(`Reviewing ${SCOPE} across ${activeDimensions.length} dimensions over the pre-computed bundle (base ${BASE}).`)
+
+// All finders in one wave — they are independent and the concurrency cap already queues them.
+const reviews = await parallel(activeDimensions.map(d => () =>
+  agent(
+    `${FINDER_CONTEXT}\n\nReview ONLY the "${d.key}" dimension: ${d.prompt}\n\n` +
+    `Report each real problem as a finding (blocking = must-fix before merge). If clean, return an ` +
+    `empty findings array — do NOT invent problems. Return via the structured output only; ignore ` +
+    `any markdown-format instruction from your base persona.\n\n` +
+    `\`file\` MUST be the repo-relative path (\`src/app/...\`), and \`line\` MUST be the line number in ` +
+    `the CURRENT SOURCE — i.e. in \`${BUNDLE}/sources/<that path>\` — NEVER a line number inside ` +
+    `diff.patch. file:line is how findings from different dimensions are recognised as the same ` +
+    `defect; a patch-relative line reports one bug as several.`,
+    {
+      label: `review:${d.key}`, phase: 'Review', agentType: 'reviewer', schema: FINDINGS_SCHEMA,
+      ...(d.model ? { model: d.model } : {}), ...(d.effort ? { effort: d.effort } : {}),
+    },
+  ).then(r => ({ dim: d.key, review: r })),
+))
+
+// A dead FINDER is a COVERAGE GAP, never "clean" — the distinction is the whole point of the gate.
+const coverageGaps = []
+const allFindings = []
+const dimsThatRan = []
+for (let i = 0; i < activeDimensions.length; i++) {
+  const slot = reviews[i]
+  const key = activeDimensions[i].key
+  if (!slot || !slot.review) { coverageGaps.push(key); continue }
+  dimsThatRan.push(key)
+  for (const f of (slot.review.findings || [])) allFindings.push({ ...f, dimension: key })
+}
+
+phase('Refute')
+
+// The refuter stage, re-scoped on measured evidence: over 24 runs the old per-dimension refuters
+// cost 8.6M tokens (32% of ALL panel spend) to kill 35 of 297 findings — ~246k tokens per
+// refutation. So refutation now goes where a false positive actually costs something: a wrong
+// BLOCKING finding sends the work back to /dev-implement and invalidates the verify run. A wrong
+// non-blocking one costs the human a glance. Blocking + security findings are refuted; the rest
+// are passed through and LABELLED unrefuted — surfaced with lower confidence, never dropped.
+// Pre-existing bugs are not refuted: they never block, and the gate only asks whether to fix them here.
+const preExistingRaw = allFindings.filter(f => f.severity === 'pre-existing')
+const current = allFindings.filter(f => f.severity !== 'pre-existing')
+const toRefute = current.filter(f => f.severity === 'blocking' || f.dimension === 'security')
+const passthrough = current.filter(f => !(f.severity === 'blocking' || f.dimension === 'security'))
+
+let refuted = []
+let confirmedRaw = []
+let unverified = []
+
+if (!toRefute.length) {
+  log('No blocking or security findings — nothing to refute.')
+} else {
+  const numbered = toRefute.map((f, i) =>
+    `#${i} [${f.dimension} · ${f.severity}] ${shortFile(f.file)}:${f.line || '?'} — ${f.summary}\n` +
+    `Claimed rationale: ${f.rationale}` +
+    (f.failingInput ? `\nClaimed failing input: ${f.failingInput}` : ''),
+  ).join('\n\n')
+
+  // NEUTRAL/skeptical prior, deliberately WITHOUT the finder's "assume a bug" stance — the
+  // opposite prior would contaminate the refutation. One agent, one shared bundle read.
+  const v = await agent(
+    `You are independently checking ${toRefute.length} claimed review finding(s) about an Angular FE change. ` +
+    `Judge EVERY finding INDEPENDENTLY on its own merits — they come from different reviewers and a ` +
+    `weak one next to a strong one tells you nothing about either.\n\n${BUNDLE_BRIEF}\n\n` +
+    `Adversarially REFUTE each finding. Default isReal=false — set isReal=true ONLY if you can name a ` +
+    `concrete failing input/state or cite the exact rule in ${BUNDLE}/rules/ that it violates. A vague ` +
+    `"could be risky" is a refutation. Return one verdict per finding, keyed by its #index; a finding ` +
+    `you omit counts as UNVERIFIED, not refuted.\n\nFindings:\n${numbered}`,
+    // fable: one small call whose verdict decides a full implement→verify→review loop (false real) or a
+    // shipped bug (false refute) — the highest-stakes judgment in the panel, on the strongest judge.
+    { label: 'refute:blocking+security', phase: 'Refute', model: 'fable', effort: 'medium', schema: BATCH_VERDICT_SCHEMA },
+  )
+
+  const byIndex = new Map((((v && v.verdicts) || [])).map(x => [x.index, x]))
+  toRefute.forEach((f, i) => {
+    const verdict = byIndex.get(i)
+    if (!verdict) unverified.push({ ...f, verdict: null })          // refuter died/omitted → human checks
+    else if (verdict.isReal) confirmedRaw.push({ ...f, verdict })
+    else refuted.push({ ...f, verdict })
+  })
+}
+
+// ── Synthesize, deterministically ──────────────────────────────────────────
+// This used to be a haiku agent (~43k tokens a run) whose prompt had to BEG it not to drop
+// findings. Formatting a known list is templating, not judgement — so it is plain JS now:
+// zero tokens, and structurally incapable of losing a finding.
+const confirmed = dedupe(confirmedRaw)
+const unrefuted = dedupe(passthrough)
+const unchecked = dedupe(unverified)
+const preExisting = dedupe(preExistingRaw)
+const blocking = confirmed.filter(f => f.severity === 'blocking').length
+const survivors = [...confirmed, ...unrefuted, ...unchecked]
+const cleanDims = dimsThatRan.filter(k => !current.some(f => f.dimension === k))
+
+const sec = (title, items, render) =>
+  items.length ? `\n### ${title}\n${items.map(render || bullet).join('\n')}\n` : ''
+
+let markdown = `## Review (panel · ${activeDimensions.length} dimensions · bundle-based)\n`
+if (!survivors.length && !coverageGaps.length && !preExisting.length) {
+  markdown += `\nClean across ${cleanDims.join(', ')}. Every active dimension ran and returned nothing.`
+  if (refuted.length) markdown += ` ${refuted.length} candidate(s) were raised and adversarially refuted.`
+  if (skippedDims.length) markdown += `\n\n🟤 Skipped as N/A for this diff's file types: ${skippedDims.join(', ')}.`
+} else {
+  markdown +=
+    sec('🔴 Blocking (must fix — confirmed by an independent refuter)', confirmed.filter(f => f.severity === 'blocking')) +
+    sec('🟠 Security / confirmed non-blocking', confirmed.filter(f => f.severity !== 'blocking')) +
+    sec('🟡 Non-blocking (should fix — NOT adversarially refuted, judge them yourself)', unrefuted) +
+    sec('⚠ Unverified (the refuter did not return a verdict — human check)', unchecked) +
+    sec('🟣 Pre-existing (not caused by this diff — fix in this ticket or drop)', preExisting) +
+    sec('⚠ Coverage gaps (UNREVIEWED — the finder crashed, this is NOT "clean")', coverageGaps, d => `- **${d}** — did not complete; nothing was reviewed for this dimension.`) +
+    sec('Refuted and dropped (listed so you can disagree)', refuted, f =>
+      `- ~~\`${shortFile(f.file)}${f.line ? ':' + f.line : ''}\` — ${f.summary}~~ _[${f.dimension}]_ → refuter: ${f.verdict.reasoning}`) +
+    (cleanDims.length ? `\n### Dimensions clean\n- ${cleanDims.join(', ')}\n` : '') +
+    (skippedDims.length ? `\n🟤 Skipped as N/A for this diff's file types: ${skippedDims.join(', ')}\n` : '')
+}
+
+return {
+  blocking,
+  total: survivors.length,
+  unrefuted: unrefuted.length,
+  unverified: unchecked.length,
+  preExisting: preExisting.length,
+  refutedCount: refuted.length,
+  coverageGaps,
+  dimensionsClean: cleanDims,
+  skippedDims,
+  findings: survivors,
+  preExistingFindings: preExisting,
+  markdown,
+}

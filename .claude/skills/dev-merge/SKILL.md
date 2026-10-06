@@ -1,0 +1,201 @@
+---
+name: dev-merge
+description: "Step 10 of 10 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
+argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
+---
+
+# /dev-merge — step 10 of 10 (Merge)  🔒 GATE
+
+In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
+rule. Standalone (a bare branch, no work dir) it skips state.md.
+
+The ticket's LAST step: step 8 opened the PR, step 9 told the team what changed, and this lands the
+code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
+blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
+step 10 for a day without anything being wrong. After it, the ticket leaves the flow:
+`/dev-spec-sync <KEY>` folds the delta into the living spec and tears the caches down.
+
+Runs in MAIN context. Wraps `.claude/scripts/merge-to-dev.sh` with the human gate. This is the
+canonical way to land a merged/approved feature PR into `dev` when the GitHub button won't (stale
+"CONFLICTING" cache, or a merge that needs to be done from the CLI).
+
+
+**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve report-back --if-pending` — running this command IS the user's approval of step 9 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). A skipped or declined FE-Impact (`report-back skipped (…)`) answers
+`SKIP: report-back skipped` — never approve it another way. Ticket flow only.
+
+## The strong rule (absolute — the whole reason this exists)
+- **ONLY feature INTO dev. NEVER dev into a feature. NEVER rebase a feature onto dev.** The script
+  has no code path that mutates the feature branch — it can only advance `dev` on origin. Direction
+  is structurally guaranteed, matching CLAUDE.md git-flow rule 3.
+- **Real git decides conflicts, not GitHub.** GitHub's `mergeable: CONFLICTING` is frequently a stale
+  cache; the script does a REAL merge in an isolated worktree with **aggressive rename detection**, so
+  dev-side renames (`lead-details` → `lead-details-old`, `lead-comps` → `lead-comps-old`, …) are followed
+  automatically by git.
+- **Smart, but only auto-resolves the provably-mechanical case.** Merges are this repo's chronic pain
+  point, so the tool CATEGORIZES every conflict — but auto-resolves **ONLY the root `package-lock.json`**
+  (regenerated from the cleanly-merged `package.json` via `npm install --package-lock-only`, never
+  hand-merged). Everything else stops for a human — a nested, yarn or pnpm lock included (listed under
+  CONTENT as a lock that is not auto-resolvable).
+- **On a non-mechanical conflict: STOP and TELL THE USER.** It categorizes (LOCK / MANIFEST / RENAME /
+  CONTENT), pinpoints each file, shows the CONTENT hunks, and exits `3`. It never auto-resolves content,
+  never unions `package.json` on its own, never picks a side, never touches the feature branch.
+  **Surface it and let the user decide** — do not work around it.
+- **The merge is the integration point, so the merge is what gets verified (2026-09-10, user rule).**
+  A main-based feature has never run dev's suite: pr-ci does not dispatch while GitHub thinks the PR is
+  CONFLICTING (stale cache — the usual state of a main-cut branch), and the ticket worktree's full suite
+  is main's (~308 specs), not dev's (~780). So `--push` builds the merge commit and, BEFORE pushing, runs
+  `tsc` + `npm run test:ci` on the MERGED tree — exactly what dev-ci would run after the push. Green →
+  push. Red → **exit 4**, the merge worktree is KEPT at `.worktrees/.merge/<KEY>/` and the failures are
+  fixed THERE, in the merge commit: `--push --continue` folds the working-tree fixes into that same merge
+  commit (amend keeps both parents, so GitHub still marks the PR merged), re-verifies and pushes. ⛔ Never
+  a fix commit on the feature branch, never `main` merged into the feature, never a second branch — dev
+  gets ONE green merge commit and the branch stays untouched. Case that made the rule: PR #825
+  (ISTL-7517) — pr-ci red on the first head (spec stub without the new `bonusVerdictStale` input), fixed
+  by an extra branch commit + a `main`-into-feature merge, pr-ci never re-ran, merged on faith.
+  Deps for the merged tree come from a checkout/worktree with the same `package-lock.json` (symlinked),
+  else one `npm ci --force` cached under `.worktrees/.merge/.deps/<lock-sha>/`. Whole check ≈ 1.5 min.
+
+## Flow
+1. **Resolve + verify BEFORE the gate (always first).** Run (long: ~1.5 min; 600 s timeout):
+   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --verify`  — the dry-run analysis, then, on a clean or
+   lock-only merge, it builds the merge commit and runs the merged-tree checks (`tsc` + `test:ci`) with NO
+   push; the worktree is kept, so the gate shows a VERIFIED tree and `--push --continue` ships it without
+   re-testing (2026-10-05: verification used to run after the approval, so a red tree surfaced only once
+   the human had already said «merge»). Nothing leaves the machine before the gate. A kept merge worktree
+   from an earlier run → the script stops and says so: a red one with fixes goes on with `--verify --continue`
+   (step 3, exit 4 loop); a green one with no fixes → `--abandon`, then re-run.
+   - A `<KEY>` (e.g. `ISTL-7352`) resolves to the origin branch carrying that exact KEY under any prefix
+     (`ISTL-735` never matches `ISTL-7352`); a branch whose work is already in `main` (released) is not a
+     candidate. If **more than one** branch matches → the script STOPS and lists them; **present them and
+     ask the user which** (never auto-pick).
+   - It prints the exact merge (`origin/<feature> <sha> → origin/dev <sha>`), then one of:
+     - `🟢 already contained` — feature is already in dev; nothing to merge. Report and stop. dev only
+       ever receives a feature→dev merge commit: a change dev still needs goes on the feature branch
+       (commit · push) and is re-merged. (`--apply` here is refused, exit 3 — the old «dev-only
+       commit» path was removed because it committed straight to dev.)
+     - `🟢 clean merge` … `🟢 merged tree GREEN — not pushed (--verify)` (exit 0) — safe to push. Go to step 2.
+     - `🟢 only package-lock.json conflicts` … GREEN (exit 0) — the lock was regenerated in the kept merge
+       commit. Tell the user, then go to step 2.
+     - exit `4` (red merged tree) / `5` (deps failed) — handled exactly as in step 3, but BEFORE any merge
+       gate: present the red / deps selector, fix in the kept worktree, re-check with
+       `--verify --continue` (no push). Only a green tree reaches the step-2 gate.
+     - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
+       script printed, and the options as the `merge — conflicts` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`:
+       author rebases the feature onto latest `origin/main` + re-push, then re-run; or resolve together;
+       or stop). Do NOT proceed to `--push`. NEVER resolve by merging dev into
+       the feature.
+1b. **Freeze check — Slack, in the same message as the `--verify` call** (parallel tool calls; 2026-10-05, the user's pick).
+   A dev freeze is announced in chat, never in git: «в dev нічого не мержіть до кінця робочого дня,
+   перезбираю його» (Dmytro, #99-technical, 2026-09-30). Read `slack_read_channel`,
+   `channel_id: C06AM15QW66` (#99-technical), `oldest: <now − 24 h, unix>`, `limit: 30`,
+   `response_format: "concise"` (no reactions / thread metadata — a freeze is in the text), and look
+   for a human post that stops merges into dev (`не мержіть`, `не мержити`, `нічого не мержіть`,
+   `don't merge`, `freeze`, `перезбираю dev`, `reset --hard origin/dev`). A later post by the same
+   person, or a reply in its thread, that lifts it («можна мержити», «dev готовий») cancels it.
+   - Active freeze → the gate in step 2 carries `🔴 заборона мержу в dev: <автор>, <час>, «<цитата>»`
+     as its first line and `Стоп, не мержити` becomes the recommended first option. The user may
+     still merge — it is their call, never the agent's.
+   - A post that is only a merge procedure (e.g. the `git reset --hard origin/dev` recipe) is a
+     `🔵` line in the gate, not a freeze.
+   - Slack unavailable → `🔵 Slack недоступний — заборону мержу не перевірено` in the gate; never block on it.
+2. **GATE: confirm the merge.** Show the user the clean / lock-auto result and get explicit approval to push —
+   the `merge` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`; the exact `<feature> <sha> → dev <sha>` line,
+   the lock-regenerated note and the step-1 result «merged tree verified green: tsc + test:ci, <n> specs» IN the question).
+   `Merge → dev` → `bash .claude/scripts/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
+   gate PRECEDES its done — `rules/state-machine.md` § The state machine; a re-merge of an already-merged
+   branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"`,
+   then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
+   moved by the next run anyway (a red one with hand fixes is kept, see step 3).
+3. **Push — the verified tree.** On approval run:
+   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push --continue` — it pushes the commit step 1 verified
+   («already verified green at this exact commit — not re-running»). If `origin/dev` advanced during the gate it
+   stops (exit 3, «origin/dev advanced since this merge was built»): `--abandon`, then
+   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push` (600 s timeout) with the SAME resolution flags —
+   it rebuilds on the new tip and re-verifies before pushing; the approval stands (same branch, same choices).
+   The merge is computed in a **detached** worktree at `origin/dev` under `.worktrees/.merge/<KEY>/` (the
+   user's main checkout and the feature branch are never touched); `package-lock.json`-only conflicts are
+   auto-regenerated; then the MERGED tree is verified (`tsc` app+spec + `npm run test:ci`) and only a green
+   tree is pushed to the `dev` ref. If it reports the lock was regenerated, note it as a CI/dep sanity-check
+   item. GitHub marks the PR merged shortly after. Exit codes:
+   - `0` — pushed (the worktree is removed). Report per step 4.
+   - `3` — a non-mechanical conflict, or dev advanced mid-merge. Conflicts → the `merge — conflicts` selector;
+     dev advanced → just re-run, it re-checks against the new tip.
+   - **`4` — MERGED TREE RED, nothing pushed, worktree kept.** The script prints the failing specs and the
+     first errors (full log `.worktrees/.merge/<KEY>.log`). This is the fix-in-the-merge loop:
+     a. Present the `merge — red merged tree` selector (`rules/phase-report.md`): `Виправити в merge-коміті`
+        (recommended) · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`.
+     b. On «Виправити»: diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
+        input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
+        behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` (spawn `implementer` with that path,
+        the failing output and the rule «make the merged tree green without weakening any assertion — a
+        fixture/stub update is a fix, a deleted or `.skip`-ped test is not»). ⛔ Never edit the feature
+        worktree or branch for this, never commit inside the merge worktree (the script amends).
+     c. Re-run `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push --continue` — it folds the
+        working-tree fixes into the merge commit, re-verifies, pushes. Still red → back to (a); it never
+        loops on its own. `--abandon` drops the kept worktree if the user stops — it needs only the
+        KEY (works offline and after origin deleted the feature branch). `--continue` never stages
+        `node_modules`.
+     A second `--push` without `--continue` while a kept worktree exists is refused (exit 3) — the script
+     never discards a fix silently.
+     Any `--continue` run that does not end in a successful push (parent moved, markers left, push
+     rejected, Ctrl-C) keeps the worktree and its fixes.
+   - **`5` — DEPS FAILED, nothing verified or pushed, worktree kept.** `node_modules` for the merged tree
+     could not be installed (`npm ci` failed or no lock; log `.worktrees/.merge/<KEY>.log.npm`). This is
+     an environment problem, not a red tree: present the `merge — deps failed` selector
+     (`Виправити npm → --push --continue` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`,
+     the `npm ci` error IN the question), fix npm with the user, then re-run `--push --continue`.
+   Exit 3/4/5 leave the held `merge gate` standing (`approve merge` → `ALREADY`), so the retry needs no
+   new line; `--abandon` → `… line "note: merge gate: abandoned — <why>"`.
+   - `--skip-tests` exists as the documented escape hatch (say why in the report); `--verify` (step 1) runs the
+     checks with no push (the green worktree is kept and `--push --continue` ships it without re-testing).
+   - Parallel sessions: a per-KEY lock makes a second run on the same ticket wait (≤ 15 min); different
+     tickets merge concurrently (the deps cache has its own lock), and the slower push is rejected by origin
+     (exit 3, dev advanced) — re-run it.
+4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state
+   (`gh pr view <n> --json state,mergedAt`). In the ticket flow write
+   **Зроблено** / **Лишилось** in the `Далі` question per `rules/phase-report.md`, and append to `work/<KEY>/state.md` — the gate
+   line is already there from step 2:
+   ```
+   merge done: <ISO> · agents:0 · PR #<n> → dev <sha>
+   ```
+   (via `bash .claude/scripts/state-log.sh <KEY> line "merge done: …"`.)
+   Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
+   were folded into the merge commit (list the files — they are part of what landed on dev).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like
+   "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
+   historical `state.md` files contain that phrase in unrelated sentences.
+   `▸ Next: /dev-spec-sync <KEY>` (as the `Далі` selector, `rules/phase-report.md § The selector`) — outside the 10 steps: it folds the delta into the living
+   capability spec and then removes BOTH `work/<KEY>/` and the worktree.
+
+## Human-approved resolution flags (all land INSIDE the merge commit)
+Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names
+exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`
+(newline-separated, `#` comments) for `--take-*` / `--rm`.
+
+| Flag | Settles | Effect in the merge commit |
+|---|---|---|
+| `--take-feature <path>` | a CONTENT or modify/delete conflict | feature side wholesale (missing on that side → deleted) |
+| `--take-dev <path>` | same | dev side wholesale — a main-based sweep meeting a dev that moved on |
+| `--resolve <path>=<file>` | a CONTENT / MANIFEST / modify/delete conflict | `<file>` is the final content (a union neither side has) |
+| `--rm <path>` | a modify/delete (or content) conflict | the path is deleted — the agreed outcome is «the file goes» |
+| `--apply <path>=<file>` | a path that merged CLEANLY but whose auto-union is wrong | `<file>` replaces it (amended into the clean merge / staged before a conflicted one is committed) |
+
+A path in both `--take-dev` and `--take-feature` is refused. The flags BUILD a merge, so they are
+refused together with `--continue` — after a red verify, edit the files in the kept worktree instead.
+No flag ever writes a commit of its own to dev or touches the feature branch.
+
+## Notes
+- Target defaults to `dev`; override with `--dev <branch>` only if the team's integration branch differs.
+  `--dev` must name an integration branch (`dev|develop|development|master|staging|stage|release|release_<v>`)
+  — `main` or a feature is refused (exit 2), and an integration branch as the SOURCE is refused (exit 3).
+- An unreachable origin during KEY resolution exits 2 with `cannot reach origin` — never read it as
+  «no branch carries the KEY».
+- The `dangerous-actions-blocker` hook forbids *cutting a branch* from dev — this tool does not do that;
+  the transient detached worktree is the sanctioned feature→dev merge, and the script's internal git
+  commands are not the ad-hoc commands the hook guards against.
+- A **dev-side rename** merged this way (main-based feature edits landing on dev's renamed paths) is
+  expected and correct; flag it as a post-merge dev-CI watch item in the report per CLAUDE.md.
+- **Re-merging the SAME branch is normal, not a smell.** Per ONE BRANCH PER TICKET (CLAUDE.md rule 3),
+  a post-merge fix lands as extra commits on the branch that was already merged, so this tool runs on
+  it again — the earlier `--no-ff` merge is recorded in dev's history, so the second merge carries only
+  the new commits. Never "clean it up" by rebasing the branch onto main or cutting a fresh one; that is
+  what turns a trivial re-merge into a conflict on every future run.
