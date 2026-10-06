@@ -1,0 +1,53 @@
+Proprietary License — All Rights Reserved
+
+Copyright (c) 2026 Ilya Bielov. All rights reserved.
+
+1. Ownership
+
+   This repository contains "claude-agentic-os" (the "Software"): the agents, skills, rules, hooks,
+   scripts, workflows, and their documentation. The Software was designed and written by Ilya Bielov
+   and is his sole property. It is a general-purpose framework, adapted in this repository to a
+   specific project.
+
+2. Project data is not part of the Software
+
+   Some files describe a specific client project: product behavior specs, domain knowledge, team
+   identities, and environment details ("Project Data"). Project Data stays the confidential property
+   of its owner. It is not licensed by this document, and it must be kept confidential under that
+   owner's terms.
+
+   Ilya Bielov keeps the right to reuse, adapt, and license the Software in any other project, with
+   the Project Data removed.
+
+3. Permitted use
+
+   A person to whom Ilya Bielov has personally granted access to this repository (a "Collaborator")
+   may view, run, and modify the Software, only for the project it is adapted to and only while that
+   access lasts.
+
+4. Restrictions
+
+   Without the prior written permission of Ilya Bielov, no one may:
+
+   a. publish, distribute, sublicense, sell, or otherwise disclose the Software or any part of it, in
+      source or any other form, publicly or to any third party;
+   b. copy the Software, or any work derived from it, into another repository, project, product, or
+      organization;
+   c. use the Software, or any work derived from it, for any purpose other than the one in section 3;
+   d. remove or change this license or any copyright notice.
+
+   These restrictions also apply to modified versions and substantial portions of the Software.
+
+5. Termination
+
+   The permission in section 3 ends automatically when access to the repository is revoked, or when
+   any term of this license is breached. On termination, the Collaborator must stop using the Software
+   and delete every copy they hold.
+
+6. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. IN NO EVENT
+   SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR
+   ITS USE.
+
+Requests for permission: Ilya Bielov — https://github.com/IlyaBielov
