@@ -10,6 +10,7 @@
 #   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round]
 #                                                                       → "<token> gate: approved <ISO>"
 #   state-log.sh <KEY|path> start                                       → "run start: <ISO>"
+#   state-log.sh <KEY|path> begin <token>                               → "<token> started: <ISO>"
 #   state-log.sh <KEY|path> line "<one line of state grammar>"          → verbatim, grammar-checked
 #   state-log.sh <KEY|path> status [token]                              → "<token> <status>" per token
 #   state-log.sh <KEY|path> show [n]                                    → tail -n (default 5)
@@ -32,6 +33,9 @@
 #     action — clear the previous gate" of every phase uses it, so it never invents a gate.
 #   - `--at <ISO>` records when the human actually answered (phase-times.sh counts that gap as USER WAIT);
 #     HH:MM without seconds is normalized to HH:MM:00.
+# begin — the phase command's first action: the board (status line, dev-diff pane) shows <token> as the
+#   step in flight until its done/skipped. No round effect (lib/state-machine.awk ignores it). A repeat
+#   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):
 #   note: <free text> · run start: <ISO> · spec-sync done: <ISO> · <token> done[ (<verdict>)]: <ISO>[ · …]
 #   · <token> skipped (<reason>): <ISO>. A gate approval never goes through `line`; a non-note line may
@@ -47,7 +51,7 @@ WS="$(cd "$_here/../.." && pwd)"
 . "$_here/lib/ws.sh"
 SM_LIB="$_here/lib/state-machine.awk"
 ARG=${1:-}; CMD=${2:-}
-[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '9,15p' "${BASH_SOURCE[0]}"; exit 1; }
+[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '9,16p' "${BASH_SOURCE[0]}"; exit 1; }
 shift 2
 
 KEY_RE='^[A-Z][A-Z0-9]+-[0-9]+$'
@@ -137,6 +141,17 @@ case "$CMD" in
   start)
     lock; append "run start: $(now)"
     ;;
+  begin)
+    TOKEN=${1:-}
+    case " $TOKENS " in
+      *" $TOKEN "*) [ "$TOKEN" != analyze ] || { echo "REFUSED: analyze is a sub-step of plan — begin plan"; exit 2; };;
+      *) echo "REFUSED: unknown token '$TOKEN' — tokens are frozen: ${TOKENS/analyze /}"; exit 2;;
+    esac
+    lock
+    last=$(grep -vE '^([[:space:]]*$|#|note:|run start:)' "$STATE" 2>/dev/null | tail -n 1)
+    if [[ "$last" == "$TOKEN started: "* ]]; then echo "ALREADY: $TOKEN is the step in flight — nothing appended"; echo "$last"; exit 0; fi
+    append "$TOKEN started: $(now)"
+    ;;
   line)
     TEXT=${1:-}
     [ -n "$TEXT" ] || { echo "usage: state-log.sh <KEY> line \"<text>\""; exit 1; }
@@ -171,5 +186,5 @@ case "$CMD" in
     tail -n "${1:-5}" "$STATE"
     ;;
   *)
-    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | line \"<text>\" | status [token] | show [n]"; exit 1;;
+    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
 esac

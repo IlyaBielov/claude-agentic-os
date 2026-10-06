@@ -2,8 +2,9 @@
 # claude-be-index.sh — index the LOCAL backend's live API contract into .claude/project.db.
 #
 # Thin wrapper over claude-be-index.py, which discovers the services from the monorepo checkout, fetches
-# each one's OpenAPI from the live gateway (:3001/api/v2/<svc>/doc-json) in parallel and rebuilds the be_*
-# tables. Needs the local BE up (/dev-be-serve); a down BE is a clean no-op with a message.
+# each one's OpenAPI from the live gateway (:3001/api/v2/<svc>/doc-json) in parallel and refreshes the be_*
+# tables per service: a compose-listed service that didn't answer is named and its earlier rows are kept
+# (meta be_stale_services). Needs the local BE up (/dev-be-serve); a down BE is a clean no-op with a message.
 #
 # Usage:  claude-be-index.sh        (paths/ports overridable via ISTL_MONO_DIR / ISTL_MONO_PORT)
 set -euo pipefail

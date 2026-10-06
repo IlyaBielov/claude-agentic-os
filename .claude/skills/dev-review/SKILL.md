@@ -22,7 +22,7 @@ still goes to the SEPARATE reviewer invocation, never self-reviewed inline.
 
 **First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the user's approval of step 6 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ticket flow only. Exception: a `pending` round whose
 last `verify done` is `FAIL` is never approved here — STOP and re-present the verify gate (its loop-back
-is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds.
+is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (c) Proceeding → `bash .claude/scripts/state-log.sh <KEY> begin review` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
 
 ## Scope resolution
 - `$0` = ticket KEY → review the worktree `.worktrees/<KEY>` diff vs `origin/main`.

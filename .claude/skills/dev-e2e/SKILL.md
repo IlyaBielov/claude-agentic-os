@@ -15,7 +15,7 @@ input to the step-7 panel, so review findings are grounded in observed behavior 
 from the diff. The trade: a blocking review finding sends the work back to step 5 and stales this run
 too — on the re-loop re-drive only the scenarios the fix touches, not the whole pass (step 3b is how).
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the user's approval of step 5's scope (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ticket flow (Mode 1) only.
+**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the user's approval of step 5's scope (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin verify` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow (Mode 1) only.
 
 **MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario** (`rules/tdd-bdd.md`): those
 scenarios' ONLY certification is here, so skipping leaves the visual half of the contract proven by

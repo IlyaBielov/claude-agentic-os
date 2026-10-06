@@ -150,10 +150,11 @@ count_tests() {         # $1 = capability
 
 check_deps() { [[ -d "$E2E_DIR/node_modules/@playwright/test" ]]; }
 
-check_backend() {       # v1, v2 and search-service must answer HTTP (be-lib's own health probe), and the
+check_backend() {       # v1, v2 and search-service must be READY (be-lib's readiness routes), and the
   [[ "${E2E_IGNORE_BE:-0}" == "1" ]] && return 0      # monorepo's rabbit bus must accept TCP (no HTTP there)
   ( . "$ROOT/.claude/scripts/be-lib.sh" >/dev/null 2>&1 || exit 1
-    backend_healthy "$BE_PORT" /api && backend_healthy "$MONO_PORT" /api/v2 && backend_healthy "$SEARCH_PORT" / \
+    backend_healthy "$BE_PORT" "$BE_HEALTH_PATH" && backend_healthy "$MONO_PORT" "$MONO_HEALTH_PATH" \
+      && backend_healthy "$SEARCH_PORT" "$SEARCH_HEALTH_PATH" \
       && port_listening "$RABBIT_PORT" )
 }
 

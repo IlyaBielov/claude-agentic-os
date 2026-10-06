@@ -24,11 +24,12 @@
 #     Everything else is builtins (bash regex for the stdin JSON, printf -v, REPLY-style helpers).
 #   - Phase/gate come from the frozen state.md grammar only (`^<token> (done|gate: approved|skipped)`,
 #     rules/phase-report.md); `note:` / `run start:` lines are free text and never move a ticket.
-#     The CURRENT phase is the LAST token line's phase (not the furthest ever reached), so a loop-back
-#     (Review → Blocking → /dev-implement) shows Implement again; `analyze` is ignored (/dev-plan writes it
-#     after workspace). 🔒 = the last token line is `<gated token> done` whose round is `pending` per
-#     lib/state-machine.awk — the very program `state-log.sh approve/status` runs, so the board and a
-#     resume agree by construction (rules/state-machine.md § The state machine).
+#     The CURRENT phase is the LAST token line's phase (not the furthest ever reached), `<token> started`
+#     (state-log.sh begin, every phase command's first action) included, so a loop-back
+#     (Review → Blocking → /dev-implement) shows Implement again; `analyze done` (/dev-plan's scout pass)
+#     shows Plan in flight, unless the board is already on Plan. 🔒 = the last token line is
+#     `<gated token> done` whose round is `pending` per lib/state-machine.awk — the very program
+#     `state-log.sh approve/status` runs, so the board and a resume agree by construction (rules/state-machine.md § The state machine).
 #   - Colour = ROLE, brightness = LOUDNESS: cyan = clickable, grey = name, plum = git ref, green = up now,
 #     periwinkle = this session's ticket, AMBER = act now (and nothing else), red = danger, dim = context
 #     or finished history. No two adjacent cells share a hue. `--legend` is the user-facing reference.
@@ -792,6 +793,12 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     if (match($0, /PR #[0-9]+/)) pr[k] = substr($0, RSTART + 4, RLENGTH - 4)
     if (l ~ /^spec-sync done/) { cur[k] = 11; kind[k] = "done"; ctok[k] = ""; synced[k] = 1; next }
     kd = sm_feed(k, $0); tok = SM_TOK                     # rounds + gates: lib/state-machine.awk (= state-log.sh)
+    if (match(l, /^[a-z-]+ started:/)) {                 # state-log.sh begin: the step in flight
+      tok = substr(l, 1, index(l, " ") - 1)
+      if (tok in rank) { cur[k] = rank[tok]; kind[k] = "active"; ctok[k] = tok }
+      next }
+    if (tok == "analyze" && kd == "done" && ctok[k] != "plan") {   # the /dev-plan scout pass: Plan is under way
+      cur[k] = rank["plan"]; kind[k] = "active"; ctok[k] = "plan"; next }
     if (kd == "" || !(tok in rank)) next                  # run start · analyze · prose
     cur[k] = rank[tok]; kind[k] = kd; ctok[k] = tok       # the LAST token line is the current phase
   }
@@ -801,6 +808,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       k = K[i]; b = cur[k] + 0; t = ctok[k]
       if (kind[k] == "done" && (t in gated) && sm_status(k, t) == "pending") g = "gate"   # 🔒: reported, not approved
       else if (kind[k] == "skipped") g = "skipped"        # 🟤 (dim): certify / verify / report-back skipped
+      else if (kind[k] == "active") g = "active"          # started, not yet reported
       else if (b >= 8) g = "done"                         # commit&PR / impact / merge / synced
       else if (kind[k] == "gate") g = "approved"
       else g = "active"

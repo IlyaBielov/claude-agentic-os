@@ -311,9 +311,22 @@ const refresh = async ($: EngineInterface) => {
   await update($, snapAtom, () => ({ ...snap, ticket }))
 }
 
+// The workspace root from wherever the session stands. A session started inside a
+// worktree, or moved by a Bash `cd`, has a cwd below the root: /w/.worktrees/ISTL-7 → /w.
+export const rootOf = (cwd: string) => /^(.*?)\/(?:\.worktrees|\.claude)(?:\/|$)/.exec(cwd)?.[1] ?? cwd
+
+// rootOf, then up the tree to the dir that holds .claude/work (a cwd inside a main checkout).
+const wsRoot = async ($: EngineInterface) => {
+  const root = rootOf(await $.session.cwd())
+  for (let d = root; d !== ''; d = d.slice(0, d.lastIndexOf('/'))) {
+    if ((await $.fs.stat(`${d}/.claude/work`).catch(() => null)) !== null) return d
+  }
+  return root
+}
+
 // A ticket without a worktree yet: the card from work/<KEY>/, no files.
 const ticketOnly = async ($: EngineInterface, key: string) => {
-  const root = await $.session.cwd()
+  const root = await wsRoot($)
   const ticket = await ticketInfo($, root, key, null, '', [])
   const at = await $.clock.now()
   await update($, snapAtom, () => ({ repo: '', branch: '', base: 'head' as DiffBase, files: [], error: '', at, ticket }))
@@ -352,13 +365,21 @@ export const typedPhaseKey = (text: string): string | null => {
 
 // A ticket KEY → its worktree's toplevel, or null when it has none.
 const worktreeOf = async ($: EngineInterface, key: string) => {
-  const root = await $.session.cwd()
+  const root = await wsRoot($)
   return (await git($, `${root}/.worktrees/${key}`, ['rev-parse', '--show-toplevel']))?.trim() ?? null
+}
+
+// The tab says whose board it is: the KEY, else the repo.
+const paneTitle = async ($: EngineInterface) => {
+  const key = (await read($, keyAtom)) ?? ''
+  const repo = await read($, repoAtom)
+  return key !== '' ? key : repo !== '' ? label(repo) : 'Ticket'
 }
 
 const openPane = async ($: EngineInterface, isAsked: boolean) => {
   await update($, openAtom, () => true)
-  const opening = $.ui.open({ id: PANE, title: 'Diff' })
+  // Opening an open id only retitles it, so a switch to another ticket renames the tab.
+  const opening = $.ui.open({ id: PANE, title: await paneTitle($) })
   if (isAsked) await opening.catch(() => undefined)
   else void opening.catch(() => undefined)
 }
@@ -530,7 +551,7 @@ export const register: Register = on => {
       await update($, baseChosenAtom, () => true)
     } else if (/^[A-Z][A-Z0-9]+-\d+$/.test(arg)) {
       // A ticket with no worktree yet still has its card.
-      const root = await $.session.cwd()
+      const root = await wsRoot($)
       const top = await git($, `${root}/.worktrees/${arg}`, ['rev-parse', '--show-toplevel'])
       await update($, repoAtom, () => top?.trim() ?? '')
       await update($, keyAtom, () => arg)

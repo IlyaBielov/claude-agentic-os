@@ -3,7 +3,7 @@ import type { Finding, GatePart, PullRequest, SpecMark, TicketPhase } from '../t
 // Reads a ticket's work/<KEY>/ artifacts the way statusline.sh does, so the pane
 // and the status line never disagree about a ticket's phase or its 🔒.
 
-// Board order; `analyze` is a sub-step of Plan and never moves the board.
+// Board order; `analyze` is a sub-step of Plan: its done shows Plan in flight (never 🔒).
 const RANK: Record<string, number> = {
   research: 1, workspace: 2, plan: 3, certify: 4, implement: 5,
   verify: 6, review: 7, ship: 8, 'report-back': 9, merge: 10,
@@ -20,7 +20,8 @@ const PRE = new Set(['ship', 'merge'])
 
 // The round semantics of scripts/lib/state-machine.awk, ported: a `<t> done` opens a
 // round, `<t> gate: approved` pairs with it, a board phase's done/skip closes every
-// later round (a loop-back). The current phase is the LAST token line.
+// later round (a loop-back). The current phase is the LAST token line,
+// a `<t> started` included.
 export const parsePhase = (stateMd: string): TicketPhase | null => {
   const open = new Map<string, boolean>()
   const paired = new Map<string, boolean>()
@@ -39,6 +40,11 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
     if (lower.startsWith('spec-sync done')) { isSynced = true; continue }
     const [t = '', w2 = '', w3 = ''] = lower.split(/\s+/)
     if (!TOKENS.has(t)) continue
+    // `<t> started` (state-log.sh begin): the step in flight, no round effect.
+    if (w2 === 'started:') {
+      if (t in RANK) { cur = t; kind = 'active' }
+      continue
+    }
     let kd: string
     if (w2.startsWith('done')) kd = 'done'
     else if (w2 === 'gate:' && w3 === 'approved') kd = 'gate'
@@ -56,6 +62,7 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
       held.set(t, true)
     }
     if (t in RANK) { cur = t; kind = kd }
+    else if (t === 'analyze' && kd === 'done' && cur !== 'plan') { cur = 'plan'; kind = 'active' }
   }
   if (isSynced) return { token: 'spec-sync', label: 'Synced', step: 11, isGate: false }
   if (cur === '') return null

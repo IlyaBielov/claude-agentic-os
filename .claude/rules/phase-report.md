@@ -288,7 +288,7 @@ selector.
   with the reason. Rest of the formatting: `CLAUDE.md § Output style`.
 
 ## `state.md` — written only by `state-log.sh`
-`bash .claude/scripts/state-log.sh <KEY> start | line "<text>" | approve <token> [--if-pending | --next-round |
+`bash .claude/scripts/state-log.sh <KEY> start | begin <token> | line "<text>" | approve <token> [--if-pending | --next-round |
 --at <ISO>] | status [token]` is the ONLY writer; it refuses any line outside the grammar and prints the
 accepted forms. Frozen tokens: `research · analyze · workspace · plan · certify · implement · verify ·
 review · ship · report-back · merge`. The full grammar, round semantics (ship / merge: the gate precedes

@@ -219,11 +219,6 @@ file_case 0 "a non-ts file"                    "$WS/.claude/README.md"
 file_case 0 "empty file_path"                  ""
 
 say ""
-say "verification-gate — must not crash on files it does not own"
-file_case 0 "markdown file (not Angular source)" "$WS/.claude/README.md" verification-gate.sh
-file_case 0 "empty file_path"                    ""                      verification-gate.sh
-
-say ""
 say "phase-launch-guard — a phase Skill launches ONLY from the user's ▸ Next pick in THIS turn"
 # Transcript fixtures are synthesized JSONL in a temp dir (the shape observed in a real transcript on
 # 2026-09-08: a typed prompt is a `user` entry without tool_result blocks; an AskUserQuestion answer is

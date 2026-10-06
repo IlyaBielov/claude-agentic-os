@@ -16,7 +16,8 @@ Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — repo
 3. **0-unit plan** (the spec map has ZERO `unit` scenarios) and `state-log.sh <KEY> status certify` is
    `none` or `closed` → `bash .claude/scripts/state-log.sh <KEY> line "certify skipped (0 unit scenarios): <ISO>"`;
 4. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the
-   user's approval of step 4 (`SKIP: certify skipped|approved` = nothing to clear).
+   user's approval of step 4 (`SKIP: certify skipped|approved` = nothing to clear);
+5. `bash .claude/scripts/state-log.sh <KEY> begin implement` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line) — after the precondition below holds.
 
 **Precondition** (after the first action): `state-log.sh <KEY> status` shows `plan approved` and
 `certify approved` or `certify skipped`. Anything else (`plan pending` after a rejected plan,
@@ -85,8 +86,8 @@ it returns, append `closed: implement done <ISO>` under that fix-list round.
 spec is itself wrong it STOPS and reports — the contract is fixed with the human, never quietly by the
 implementer. Adding *new* specs is fine; gutting existing ones is a BLOCKING finding at step 7.
 
-It runs lint + the affected specs until green; the `verification-gate` hook lints each edited file
-automatically. Before returning it runs its pre-handoff self-check (spec-integrity diff vs
+It runs lint + the affected specs until green (no per-edit lint hook: the self-check below, `/dev-push`
+lint-parity, husky lint-staged and CI cover it). Before returning it runs its pre-handoff self-check (spec-integrity diff vs
 `specs.red.md` + eslint/prettier auto-fix on its own changed files) so review round 1 doesn't burn on
 mechanical findings — the reviewer still re-checks everything independently.
 

@@ -12,7 +12,7 @@ Nothing to report (a ticket with no team-facing impact) → mark the step `🟤 
 `bash .claude/scripts/state-log.sh <KEY> line "report-back skipped (no team impact): <ISO>"`.
 
 **First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve ship --if-pending` — running this command IS the user's approval of step 8 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ship's gate normally precedes its done (`SKIP: ship approved`); this only
-catches an older done-first round. Ticket flow only.
+catches an older done-first round. (c) `bash .claude/scripts/state-log.sh <KEY> begin report-back` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow only.
 
 Runs in MAIN context. Build the
 FE-impact summary (for QA · BE · PM) and attach it to the Jira issue. Deterministic fields are

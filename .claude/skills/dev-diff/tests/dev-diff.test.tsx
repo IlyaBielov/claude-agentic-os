@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { ago, fitHunks, flagFiles, parseDiff, phaseKey, typedPhaseKey } from '../hooks/register'
+import { ago, fitHunks, flagFiles, parseDiff, phaseKey, rootOf, typedPhaseKey } from '../hooks/register'
 import { gateOf, isPlanned, parseConflicts, parseServe, parseFixRound, parseOpenQuestions, parsePhase, parsePort, parsePr, parseReview, parseTamper, parseTitle, parseVerify, scopeTokens } from '../hooks/ticket'
 import { commonDir, firstChangedLine, fit, layoutFiles, ratioBar, sizeBar, step } from '../hooks/layout'
 import type { DiffFile, TicketInfo } from '../types'
@@ -117,6 +117,26 @@ test('a typed /dev-<phase> KEY switches the pane to that worktree', async ($, on
   on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
   await $.prompt.submit({ text: '/dev-implement ISTL-7' } as never)
   expect(await paneShows($, 'ISTL-7')).toBe(true)
+})
+
+test('a session standing inside a worktree still finds the ticket and its worktree', async ($, on) => {
+  mock.clock(on)
+  on('session.cwd', async () => ({ value: '/w/.worktrees/ISTL-7' }) as never)
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  answerGit(on, cwd => (cwd === '/w/.worktrees/ISTL-7' ? cwd : null))
+
+  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
+  await $.prompt.submit({ text: '/dev-specs ISTL-7' } as never)
+  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: /no worktree yet/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
+})
+
+test('the workspace root is cut from a cwd below it', () => {
+  expect(rootOf('/w/.worktrees/ISTL-7')).toBe('/w')
+  expect(rootOf('/w/.worktrees/ISTL-7/src/app')).toBe('/w')
+  expect(rootOf('/w/.claude/scripts')).toBe('/w')
+  expect(rootOf('/w')).toBe('/w')
 })
 
 test('a new session opens nothing until a /dev-* command names a ticket', async ($, on) => {
@@ -269,8 +289,13 @@ describe('ticket artifacts', () => {
     expect(parsePhase('review done: a\nreview gate: approved b\nimplement done: c')).toEqual({ token: 'implement', label: 'Implement', step: 5, isGate: true })
     // ship: the gate comes before the done, so a done after it is not waiting
     expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Commit & PR', step: 8, isGate: false })
-    // notes and analyze never move the board
+    // notes never move the board; analyze moves it to Plan in flight, but never past a Plan already there
     expect(parsePhase('plan done: a\nanalyze done: b\nnote: verify done c')).toEqual({ token: 'plan', label: 'Plan', step: 3, isGate: true })
+    expect(parsePhase('workspace done: a\nrun start: b\nanalyze done: c')).toEqual({ token: 'plan', label: 'Plan', step: 3, isGate: false })
+    // a started step is the one in flight, until its own done reports (and may wait on a gate)
+    expect(parsePhase('plan done: a\nplan gate: approved b\ncertify started: c')).toEqual({ token: 'certify', label: 'Specs', step: 4, isGate: false })
+    expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Commit & PR', step: 8, isGate: false })
+    expect(parsePhase('certify started: a\ncertify done: b')).toEqual({ token: 'certify', label: 'Specs', step: 4, isGate: true })
     expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Synced', step: 11, isGate: false })
     expect(parsePhase('note: only prose')).toBe(null)
   })
@@ -652,4 +677,17 @@ test('research before a worktree shows the ticket card, and the diff joins once 
   await $.tool.call({ tool: 'Skill', skill: 'dev-workspace', args: 'ISTL-11' } as never)
   expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /no worktree yet/ })).toBeFalsy()
+})
+
+test('the tab is named by the ticket KEY, or by the repo outside a ticket', async ($, on) => {
+  mock.clock(on)
+  const titles: string[] = []
+  on('session.cwd', async () => ({ value: '/w' }) as never)
+  on('ui.open', async (_$, e) => { titles.push(String((e as { title?: string }).title)); return { value: { isPlaced: true } } as never })
+  answerGit(on, cwd => (cwd.startsWith('/w/.worktrees/ISTL-12') ? '/w/.worktrees/ISTL-12' : cwd.startsWith('/w') ? '/w' : null))
+  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
+
+  await $.tool.call({ tool: 'Edit', file_path: '/w/CLAUDE.md', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/w/.worktrees/ISTL-12/src/a.ts', old_string: 'a', new_string: 'b' } as never)
+  expect(titles).toEqual(['w', 'ISTL-12'])
 })

@@ -20,8 +20,12 @@ NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** M
   the monorepo's `dev/services.config.json` → `infra` list and the default run no longer starts it. Pass
   this flag ONLY when the user asks for the API docs — never as a fix for something else, and never on
   your own initiative. `--swagger` alone starts just the docs container, leaving the backend as it is.
-- **`--sync`** — fast-forward the BE + monorepo repos first (`be-sync.sh`) so local doesn't serve
-  a version behind remote dev. FF-only; a diverged repo is reported, never force-updated.
+- **`--sync`** — fast-forward the BE + monorepo repos first (`be-sync.sh`, inside the start lock) so
+  local doesn't serve a version behind remote dev. FF-only and **`dev` only**: a checkout on another
+  branch or a diverged one is `NEEDS-DECISION` and left untouched — relay it, never switch or reset it
+  yourself. nodemon reloads the BE on its own; when `package-lock.json` moved in the pulled range the
+  report says `npm ci` is needed — relay that too. Never add `--sync` on your own: the script only
+  prints a `🟠 … behind origin/dev — /dev-be-serve --sync` hint; pulling is the user's call.
 
 ## Steps
 1. **Start in the BACKGROUND** — `bash .claude/scripts/be-serve.sh [flags]` with
@@ -31,6 +35,13 @@ NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** M
    booting · `🟤` skipped/couldn't start). If a service reports `🟤 …env missing` or
    `🟤 docker not reachable`, relay that verbatim — it's a real prerequisite the user must fix (the
    `.env` files are hook-blocked for the agent (`secrets-read-blocker.sh`); only the user can create them).
+   Also relay, without acting on them, the 🟠 lines it prints next to a running stack:
+   - `… behind origin/dev — /dev-be-serve --sync` (local refs, no fetch) — the user decides on the pull;
+   - `monorepo containers — k/n running; not serving: <name> — Exited (1) … · <last log line>` — report
+     only, never `docker compose up` it: a container that crashed on its own config (its env file is
+     user-owned) crashes again;
+   - `nodemon is alive … but :3000 is unbound — the app crashed` — no second nodemon is started;
+   - `listening … but /api/settings/version isn't answering — Mongo not connected?`.
 3. **Readiness** — after kicking it off, you may poll `bash .claude/scripts/be-status.sh` to confirm
    `:3000`/`:3001` came up before telling the user a worktree is ready to serve. The status line's
    `local BE` row also flips 🟤→🟢 on the next render.
@@ -38,14 +49,20 @@ NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** M
    (it enumerates services from the monorepo checkout and probes the live gateway — no swagger needed)
    to pull each live service's OpenAPI into `project.db` (`be_endpoints`/`be_schemas` + the FE↔BE
    `contract` view), so structural BE questions and drift checks use the backend you just started. Skips
-   itself cleanly if the BE isn't up yet; report its one-line summary (services · endpoints). Query with
+   itself cleanly if the BE isn't up yet; report its one-line summary (services · endpoints) and every
+   `⚠ <svc>: OpenAPI did not answer` line — that service's earlier rows are kept and marked stale
+   (`be-stats` shows them), so a missing contract match on it is not proof of drift. Query with
    `claude-db.sh {be-stats|be-endpoints|be-schema|contract}`.
 
 ## Reliability
 - **A down swagger is NOT a problem to solve.** `:8080` off is its resting state — `be-status.sh`
   says `off (opt-in)` and the status row hides it entirely. Do not start it to "complete" the stack,
   and never report it as a failure.
-- Never double-start: the script no-ops a port that's already listening.
+- Never double-start: the script no-ops a port that's already listening, and refuses to start a
+  second nodemon beside one that survived an app crash.
+- Readiness is a probe on a route that proves the app (`be-lib.sh` § HTTP readiness): v1
+  `/api/settings/version` (needs Mongo), v2 and search-service `/health/ready` — not the API base,
+  whose catch-all 404 answers even with no DB behind it.
 - If the monorepo doesn't reach `:3001` in a reasonable time, report the log tail
   (`.worktrees/.be/mono.log`) and move on — don't loop.
 - Prerequisites are the user's: BE `.env` (MONGO_URI→stl-dev + secrets) and the monorepo's

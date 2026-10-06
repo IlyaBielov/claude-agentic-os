@@ -3,41 +3,60 @@
 # ticket whose BE landed on dev can be un-runnable locally). Fetch + FAST-FORWARD ONLY — never merge
 # or rebase; a diverged repo (local commits) is reported as NEEDS-DECISION and left untouched, mirroring
 # the FE worktree freshness guard. Never touches uncommitted work. Always exits 0.
+#
+# Only `dev` is fast-forwarded (2026-10-06): the local BE stands in for the shared dev environment, so
+# a checkout on any other branch is someone's deliberate choice (a BE ticket, a bisect) — fast-forwarding
+# it to its own upstream would be wrong, switching it would be worse. → NEEDS-DECISION, untouched.
+# Untracked files don't block the ff (`--untracked-files=no`): git refuses on its own if one would be
+# overwritten, and a stray log/dump in the repo must not freeze the BE at an old commit forever.
+#
+# After a ff: the legacy BE runs under nodemon, which reloads on a source change by itself — no restart
+# hint. What nodemon can NOT pick up is a dependency change, so when package-lock.json moved in the
+# fast-forwarded range the report says `npm ci` is needed. The monorepo's containers run ECR images
+# (services.config.json mode `ecr`), not this checkout: a ff changes nothing they execute.
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/be-lib.sh"
 
-sync_repo() {  # <name> <dir> <running-port>
-  local name="$1" dir="$2" runport="${3:-}" br up ffd=0
+SYNC_BRANCH="dev"
+
+sync_repo() {  # <name> <dir> <restart hint for after `npm ci`>
+  local name="$1" dir="$2" after="${3:-}" br up old ffd=0 locks
   [ -d "$dir/.git" ] || { echo "🟤 $name: not a git repo at $dir — skipped"; return; }
-  if [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
+  br="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  if [ "$br" != "$SYNC_BRANCH" ]; then
+    echo "🟠 $name: on '${br:-?}', not '$SYNC_BRANCH' — NEEDS-DECISION: switch it yourself (git -C \"$dir\" switch $SYNC_BRANCH); not fast-forwarded"
+    return
+  fi
+  if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     echo "🟠 $name: uncommitted changes — skipped (won't touch your work)"; return
   fi
   # GIT_TERMINAL_PROMPT=0 → fail fast instead of hanging on a credential prompt.
-  GIT_TERMINAL_PROMPT=0 git -C "$dir" fetch --quiet 2>/dev/null || { echo "🟠 $name: fetch failed (offline / auth) — skipped"; return; }
-  br="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-  up="$(git -C "$dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" \
-    || { echo "🟡 $name: '$br' has no upstream — skipped"; return; }
-  if [ "$(git -C "$dir" rev-parse HEAD)" = "$(git -C "$dir" rev-parse "$up")" ]; then
+  GIT_TERMINAL_PROMPT=0 git -C "$dir" fetch --quiet origin 2>/dev/null || { echo "🟠 $name: fetch failed (offline / auth) — skipped"; return; }
+  up="origin/$SYNC_BRANCH"
+  git -C "$dir" rev-parse -q --verify "refs/remotes/$up" >/dev/null 2>&1 \
+    || { echo "🟡 $name: no $up after fetch — skipped"; return; }
+  old="$(git -C "$dir" rev-parse HEAD)"
+  if [ "$old" = "$(git -C "$dir" rev-parse "$up")" ]; then
     echo "🟢 $name: '$br' up to date"
   elif git -C "$dir" merge-base --is-ancestor HEAD "$up" 2>/dev/null; then
-    if git -C "$dir" merge --ff-only "$up" --quiet; then echo "🟢 $name: '$br' fast-forwarded → $up"; ffd=1
-    else echo "🟠 $name: '$br' fast-forward to $up FAILED (a tracked file would be overwritten?) — NEEDS-DECISION: not touched"; fi
+    if git -C "$dir" merge --ff-only "$up" --quiet; then
+      echo "🟢 $name: '$br' fast-forwarded → $up ($(git -C "$dir" rev-list --count "$old..HEAD") commits)"; ffd=1
+    else echo "🟠 $name: '$br' fast-forward to $up FAILED (a file would be overwritten?) — NEEDS-DECISION: not touched"; fi
   else
     echo "🟠 $name: '$br' diverged from $up (local commits) — NEEDS-DECISION: rebase/reset yourself; not touched"
   fi
-  # A git ff updates the SOURCE, not the RUNNING process. nodemon hot-reloads the BE, but the
-  # monorepo's docker containers keep executing the OLD images until restarted/re-pulled — so a
-  # green "fast-forwarded" would be silent drift. Warn when the service is currently up.
-  if (( ffd )) && [ -n "$runport" ] && port_listening "$runport"; then
-    echo "   ⚠ $name is running on :$runport with the OLD code — restart to pick up the pull:"
-    echo "     BE:  bash .claude/scripts/be-stop.sh --be && /dev-be-serve --be    ·    monorepo:  (cd \"$dir\" && npm run restart)   (ecr-mode: re-pull images)"
+  if (( ffd )); then
+    locks="$(git -C "$dir" diff --name-only "$old" HEAD -- 'package-lock.json' '**/package-lock.json' 2>/dev/null | tr '\n' ' ')"
+    if [ -n "$locks" ]; then
+      echo "   🟠 $name: ${locks% } changed in the pulled range — run npm ci in $dir${after:+, then $after}"
+    fi
   fi
 }
 
 # the two repos are independent — fetch them in parallel, print each one's lines in a fixed order
 T1="$(mktemp)"; T2="$(mktemp)"; trap 'rm -f "$T1" "$T2"' EXIT
-sync_repo "legacy BE" "$BE_DIR"   "$BE_PORT"   >"$T1" 2>&1 &
-sync_repo "monorepo"  "$MONO_DIR" "$MONO_PORT" >"$T2" 2>&1 &
+sync_repo "legacy BE" "$BE_DIR"   "restart the BE (be-stop.sh --be && /dev-be-serve --be) — nodemon doesn't watch node_modules" >"$T1" 2>&1 &
+sync_repo "monorepo"  "$MONO_DIR" "" >"$T2" 2>&1 &
 wait
 cat "$T1" "$T2"
 exit 0

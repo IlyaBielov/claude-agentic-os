@@ -23,7 +23,7 @@ trap 'rc=$?; echo; echo "ERROR: worktree-setup failed (rc $rc) at line $LINENO: 
 
 KEY="${1:?usage: worktree-setup.sh <TICKET-KEY> [slug]}"
 SLUG="${2:-}"
-PULL_STATUS="ok"   # ok | skipped-dirty | critical-diverged — reflected in the final line
+PULL_STATUS="ok"   # ok | skipped-dirty | ff-failed | critical-diverged — reflected in the final line
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/lib/ws.sh"
 . "$SDIR/lib/git-branch.sh"
@@ -204,7 +204,7 @@ elif [ "$CB_DECISION" = "RESURRECT" ]; then
   echo "  Resurrecting it at the tip that was merged ($(git -C "$REPO" rev-parse --short "$CB_REF")) — NOT cutting a new branch from $DEF (that would lose the shipped work)."
   name_guard
   dry_exit "RESURRECT $PICK at $(git -C "$REPO" rev-parse --short "$CB_REF")"
-  git -C "$REPO" worktree add "$WT" -b "$PICK" "$CB_REF"
+  git -C "$REPO" worktree add --no-track "$WT" -b "$PICK" "$CB_REF"
 else   # NEW — always from origin/$DEF
   case "$CB_REASON" in
     released) echo "→ ONE-BRANCH rule (released): $KEY's work is already in $DEF_BARE — its old branch is finished."
@@ -215,7 +215,9 @@ else   # NEW — always from origin/$DEF
   name_guard
   echo "→ creating NEW branch $PICK from origin/$DEF + worktree"
   dry_exit "NEW $PICK from origin/$DEF"
-  git -C "$REPO" worktree add "$WT" -b "$PICK" "origin/$DEF"
+  # --no-track: cut FROM origin/main, never tracking it — an @{u} of origin/main makes a bare
+  # push/pull/status talk to main. The real upstream (origin/<branch>) is set by /dev-push's `push -u`.
+  git -C "$REPO" worktree add --no-track "$WT" -b "$PICK" "origin/$DEF"
 fi
 
 # Keep the branch fresh (user rule: always pull) — runs for BOTH paths, so re-attaching
@@ -223,6 +225,11 @@ fi
 # pre-existing worktree dir. SAFE cases auto-resolve; CRITICAL cases only report —
 # the caller/user decides (never auto-merge/rebase). A just-created worktree is at
 # origin/$DEF so BEHIND=0 and this is a no-op line.
+# A DIRTY tree is still fast-forwarded: nothing is committed before step 8, so refusing on any
+# uncommitted change stopped every /dev-push pre-flight. `merge --ff-only` is itself the safety check —
+# git refuses, and changes nothing (HEAD, index, files), when an incoming commit touches a locally
+# modified/staged file or would overwrite an untracked one; unrelated local changes are carried over.
+# Only that refusal is skipped-dirty, naming the overlapping files.
 CUR="$(git -C "$WT" branch --show-current 2>/dev/null || echo '?')"
 BEHIND="$(git -C "$WT" rev-list --count "HEAD..origin/$DEF")"
 AHEAD="$(git -C "$WT" rev-list --count "origin/$DEF..HEAD")"
@@ -245,15 +252,34 @@ if [ "$SHIPPED" = "1" ]; then
   echo "  Behind origin/$DEF by $BEHIND — that is EXPECTED and fine. Commit the fix on top, then re-merge with /dev-merge $KEY."
 elif [ "$BEHIND" = "0" ]; then
   echo "✓ already up to date with origin/$DEF (local commits: $AHEAD)"
-elif [ -n "$(git -C "$WT" status --porcelain)" ]; then
-  PULL_STATUS="skipped-dirty"
-  echo "⚠ PULL SKIPPED: origin/$DEF moved by $BEHIND but the worktree has uncommitted changes — commit/stash first, then re-run"
-elif git -C "$WT" merge --ff-only "origin/$DEF" >/dev/null 2>&1; then
-  echo "→ fast-forwarded $CUR by $BEHIND commit(s) to origin/$DEF ($(git -C "$WT" log --oneline -1))"
+elif FFOUT="$(LC_ALL=C git -C "$WT" merge --ff-only "origin/$DEF" 2>&1)"; then
+  KEPT=""; [ -n "$(git -C "$WT" status --porcelain)" ] && KEPT=" — uncommitted changes kept (the incoming commits do not touch them)"
+  echo "→ fast-forwarded $CUR by $BEHIND commit(s) to origin/$DEF ($(git -C "$WT" log --oneline -1))$KEPT"
+elif [ "$AHEAD" = "0" ]; then
+  # no local commits → a fast-forward was possible, so git refused over the working tree. It lists the
+  # files TAB-indented (LC_ALL=C pins the wording); an empty list = some other failure (e.g. index.lock).
+  OVERLAP="$(printf '%s\n' "$FFOUT" | sed -n 's/^\t//p' | sort -u | paste -sd' ' - || true)"
+  if [ -n "$OVERLAP" ]; then
+    PULL_STATUS="skipped-dirty"
+    echo "⚠ PULL SKIPPED: origin/$DEF moved by $BEHIND and its commits touch file(s) with uncommitted/untracked changes here: $OVERLAP"
+    echo "  git refused the fast-forward and changed nothing. Decide per file (commit, or set the local change aside), then re-run."
+  else
+    PULL_STATUS="ff-failed"
+    echo "⚠ PULL FAILED: origin/$DEF moved by $BEHIND but the fast-forward failed: $(printf '%s\n' "$FFOUT" | grep -E '^(fatal|error):' | head -1 || true)"
+  fi
 else
   PULL_STATUS="critical-diverged"
   echo "⚠ CRITICAL — NEEDS USER DECISION: branch has $AHEAD local commit(s) (none in $DEV_BRANCH yet) and origin/$DEF moved by $BEHIND."
   echo "  Only option: rebase onto origin/$DEF (may conflict). Merging $DEF INTO a feature branch is FORBIDDEN by project rules. NOT rebasing automatically."
+fi
+
+# Stacked tickets — informational, never a gate: commits in origin/$DEF..HEAD whose subject leads with
+# ANOTHER ticket's [KEY] ride along into this ticket's PR and its dev merge. Sometimes on purpose (a
+# ticket stacked on its prerequisite branch), so it is only said out loud — never a surprise at ship.
+OTHER="$(git -C "$WT" log --format=%s "origin/$DEF..HEAD" 2>/dev/null \
+  | sed -nE 's/^\[([A-Z][A-Z0-9]*-[0-9]+)\].*/\1/p' | grep -vxF "$KEY" || true)"
+if [ -n "$OTHER" ]; then
+  echo "⚠ branch carries $(grep -c . <<<"$OTHER") commit(s) of $(sort -u <<<"$OTHER" | paste -sd, - | sed 's/,/, /g') — they ship with this ticket's PR/merge (informational, not a gate)"
 fi
 
 # Node version sanity (engines is advisory — warn, don't fail)
