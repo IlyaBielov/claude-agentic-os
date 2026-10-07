@@ -1,6 +1,6 @@
 ---
 name: dev-merge
-description: "Step 10 of 10 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 10 of 10 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
 ---
 
@@ -44,7 +44,7 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
   A main-based feature has never run dev's suite: pr-ci does not dispatch while GitHub thinks the PR is
   CONFLICTING (stale cache — the usual state of a main-cut branch), and the ticket worktree's full suite
   is main's (~308 specs), not dev's (~780). So `--push` builds the merge commit and, BEFORE pushing, runs
-  `tsc` + `npm run test:ci` on the MERGED tree — exactly what dev-ci would run after the push. Green →
+  `tsc` + eslint on the files the merge changed + `npm run test:ci` on the MERGED tree — exactly what dev-ci would run after the push. Green →
   push. Red → **exit 4**, the merge worktree is KEPT at `.worktrees/.merge/<KEY>/` and the failures are
   fixed THERE, in the merge commit: `--push --continue` folds the working-tree fixes into that same merge
   commit (amend keeps both parents, so GitHub still marks the PR merged), re-verifies and pushes. ⛔ Never
@@ -54,11 +54,15 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
   by an extra branch commit + a `main`-into-feature merge, pr-ci never re-ran, merged on faith.
   Deps for the merged tree come from a checkout/worktree with the same `package-lock.json` (symlinked),
   else one `npm ci --force` cached under `.worktrees/.merge/.deps/<lock-sha>/`. Whole check ≈ 1.5 min.
+- **A pushed merge that left dev's lint red (2026-10-07, ISTL-7700).** The one dev-only commit:
+  `merge-to-dev.sh <KEY> --format-dev <path|@list>… [--push]` — prettier only, only paths that KEY's merge
+  commit changed, eslint-checked, one `[KEY] style(merge)` commit. The dry-run diff goes in the gate's
+  `preview`; `--push` only after the user's pick, like the Merge gate.
 
 ## Flow
 1. **Resolve + verify BEFORE the gate (always first).** Run (long: ~1.5 min; 600 s timeout):
    `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --verify`  — the dry-run analysis, then, on a clean or
-   lock-only merge, it builds the merge commit and runs the merged-tree checks (`tsc` + `test:ci`) with NO
+   lock-only merge, it builds the merge commit and runs the merged-tree checks (`tsc` + eslint + `test:ci`) with NO
    push; the worktree is kept, so the gate shows a VERIFIED tree and `--push --continue` ships it without
    re-testing (2026-10-05: verification used to run after the approval, so a red tree surfaced only once
    the human had already said «merge»). Nothing leaves the machine before the gate. A kept merge worktree
@@ -100,7 +104,7 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
    - Slack unavailable → `🔵 Slack недоступний — заборону мержу не перевірено` in the gate; never block on it.
 2. **GATE: confirm the merge.** Show the user the clean / lock-auto result and get explicit approval to push —
    the `merge` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`; the exact `<feature> <sha> → dev <sha>` line,
-   the lock-regenerated note and the step-1 result «merged tree verified green: tsc + test:ci, <n> specs» IN the question).
+   the lock-regenerated note and the step-1 result «merged tree verified green: tsc + lint + test:ci, <n> specs» IN the question).
    `Merge → dev` → `bash .claude/scripts/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
    gate PRECEDES its done — `rules/state-machine.md` § The state machine; a re-merge of an already-merged
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"`,
@@ -114,7 +118,7 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
    it rebuilds on the new tip and re-verifies before pushing; the approval stands (same branch, same choices).
    The merge is computed in a **detached** worktree at `origin/dev` under `.worktrees/.merge/<KEY>/` (the
    user's main checkout and the feature branch are never touched); `package-lock.json`-only conflicts are
-   auto-regenerated; then the MERGED tree is verified (`tsc` app+spec + `npm run test:ci`) and only a green
+   auto-regenerated; then the MERGED tree is verified (`tsc` app+spec + eslint on the changed files + `npm run test:ci`) and only a green
    tree is pushed to the `dev` ref. If it reports the lock was regenerated, note it as a CI/dep sanity-check
    item. GitHub marks the PR merged shortly after. Exit codes:
    - `0` — pushed (the worktree is removed). Report per step 4.

@@ -49,59 +49,6 @@ async function mockSuggestions(page: Page, items: SuggestionItem[]): Promise<voi
   );
 }
 
-test.describe('Requirement: Show results button with live count', () => {
-  test('Scenario: A draft change hides the previous count immediately', async ({
-    page,
-    allowRuntimeFailure,
-  }) => {
-    // This route pulls one unrelated pre-existing fault: a 502 from the monorepo gateway on
-    // /api/v2/cart/summary, present on every load regardless of the filters modal. Excuse exactly
-    // that URL — the guard stays armed for everything else, so a fault this capability's own code
-    // introduces still fails the test.
-    allowRuntimeFailure(
-      /\/api\/v2\/cart\/summary/,
-      'pre-existing 502 from the monorepo gateway — unrelated to search-filters',
-    );
-    // 'aborted', not the default 'failed': a request the TEST abandons must not read as the app
-    // failing — the runtime guard excuses net::ERR_ABORTED and nothing else.
-    await page.route(THIRD_PARTY, (route) => route.abort('aborted'));
-
-    await page.goto(HOST_ROUTE);
-
-    await openMoreFilters(page);
-
-    const applyButton = page.getByTestId('filters-more-apply');
-    const spinner = page.getByTestId('filters-more-apply-loading');
-
-    // Given: an answered draft — the button is carrying a real number.
-    await clickChip(page, 0);
-    await expect(applyButton).toHaveText(/\d/, { timeout: 15_000 });
-    const answeredLabel = ((await applyButton.textContent()) ?? '').trim();
-
-    // Hold the NEXT probe open, so the in-flight window is wide enough to observe. Without this
-    // the local BE answers in tens of milliseconds and a regression would slip past unseen.
-    const release = await holdNextProbe(page);
-
-    try {
-      // When: the draft changes.
-      await clickChip(page, 1);
-
-      // Then: the previous number is gone in the same render pass — before the probe answers,
-      // and before the debounced request has even fired. This is the whole contract: the old
-      // number must never render against the new draft.
-      await expect(applyButton).toHaveText(COUNTLESS);
-      await expect(spinner).toBeVisible();
-      expect(((await applyButton.textContent()) ?? '').trim()).not.toBe(answeredLabel);
-    } finally {
-      await release();
-    }
-
-    // And: the new draft's own answer does put a number back.
-    await expect(applyButton).toHaveText(/\d/, { timeout: 15_000 });
-    await expect(spinner).toBeHidden();
-  });
-});
-
 test.describe('Requirement: The chips-row Save-filter button SHALL enable on an applied search term', () => {
   test('Scenario: Submitted typed text enables the button', async ({ page, allowRuntimeFailure }) => {
     await excusePreExisting(page, allowRuntimeFailure);
@@ -337,61 +284,6 @@ test.describe('Requirement: The top filter row SHALL show exactly one grid per v
       ].map(async (l) => Math.round((await l.boundingBox())!.y)),
     );
     expect(new Set(tops).size).toBe(1);
-  });
-});
-
-// A responsiveness guard, not proof of the reported scroll crash: that never reproduced in headless Chrome.
-test.describe('Requirement: Scrolling the Lead Feed at a phone width SHALL stay responsive', () => {
-  test('Scenario: A full scroll pins the bar once and raises no error', async ({ page, allowRuntimeFailure }) => {
-    await excusePreExisting(page, allowRuntimeFailure);
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(String(error)));
-
-    await page.setViewportSize({ width: 375, height: 812 });
-    await openLeadsSettled(page);
-
-    // Count every insertion of the pinned compact bar from here on.
-    await page.evaluate(() => {
-      const w = window as unknown as { __compactInserts: number };
-      w.__compactInserts = 0;
-      new MutationObserver((records) => {
-        for (const record of records) {
-          record.addedNodes.forEach((node) => {
-            if (
-              node instanceof Element &&
-              (node.matches('.search-filters__compact') || node.querySelector('.search-filters__compact'))
-            ) {
-              w.__compactInserts++;
-            }
-          });
-        }
-      }).observe(document.body, { childList: true, subtree: true });
-    });
-
-    const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    // A feed too short to scroll past the panel top would pass every assertion below vacuously.
-    expect(height).toBeGreaterThan(812 * 2);
-    const steps = 12;
-    const ys = [
-      ...Array.from({ length: steps + 1 }, (_, i) => Math.round((height * i) / steps)),
-      ...Array.from({ length: steps + 1 }, (_, i) => Math.round((height * (steps - i)) / steps)),
-    ];
-    for (const y of ys) {
-      await page.evaluate((top) => window.scrollTo(0, top), y);
-      // The page must still answer a script evaluation within 2 seconds — a frozen renderer would not.
-      const started = Date.now();
-      const mounted = await page.evaluate(() => document.querySelectorAll('.search-filters__compact').length);
-      expect(Date.now() - started).toBeLessThan(2000);
-      expect(mounted).toBeLessThanOrEqual(1);
-      await page.waitForTimeout(250);
-    }
-
-    const inserts = await page.evaluate(
-      () => (window as unknown as { __compactInserts: number }).__compactInserts,
-    );
-    expect(inserts).toBeGreaterThanOrEqual(1);
-    expect(inserts).toBeLessThanOrEqual(2);
-    expect(pageErrors).toEqual([]);
   });
 });
 

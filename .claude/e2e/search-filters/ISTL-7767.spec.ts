@@ -3,9 +3,9 @@ import type { Page } from '@playwright/test';
 import { boxOf, compactBar, excusePreExisting, openLeadsSettled } from './search-filters.helpers.js';
 
 /**
- * PENDING — ISTL-7746's tests for the search-filters capability, authored before its PR is merged.
- * Runs only under `e2e.sh run search-filters --key ISTL-7746`; /dev-spec-sync ISTL-7746 promotes it to
- * `ISTL-7746.spec.ts` in the same step that folds the delta into `.claude/specs/search-filters/spec.md`.
+ * PENDING — ISTL-7767's tests for the search-filters capability, authored before its PR is merged.
+ * Runs only under `e2e.sh run search-filters --key ISTL-7767`; /dev-spec-sync ISTL-7767 promotes it to
+ * `ISTL-7767.spec.ts` in the same step that folds the delta into `.claude/specs/search-filters/spec.md`.
  * MODIFIED «Scrolling the Lead Feed at a phone width SHALL stay responsive» is carried whole: promotion
  * replaces that describe by name, as spec-sync replaces the requirement.
  */

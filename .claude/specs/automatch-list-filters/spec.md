@@ -105,3 +105,48 @@ Turning "Use ZIPs" on in the modal SHALL clear the draft's State and County with
 - Then no dialog opens, the modal's State/County sections disappear, the ZIP input appears, the Georgia chip above the list is still present, and after typing `30301` and "Show results" the request carries `zips=30301` and no `states`
 
 _Provenance:_ ISTL-7691 · verify · running app /auto-match modal
+
+### Requirement: County section follows the drafted State on AutoMatch
+The AutoMatch More Filters modal SHALL render the County section only while the draft holds at least one State (and ZIP mode is off), and clearing every State SHALL clear a drafted or applied county — so a county can never ride a request without its state; the `/leads` modal keeps rendering County unconditionally.
+
+#### Scenario: County hidden until a state is picked
+- Given the AutoMatch modal with an empty draft (no State, Status may be applied from the top bar)
+- When it renders
+- Then `filters-field-state` is present and `filters-field-county_slugs` is absent
+
+#### Scenario: Picking a state in the modal reveals County
+- Given the AutoMatch modal with `filters-field-county_slugs` absent
+- When the draft gains `state: 'GA'`
+- Then the County section renders with the counties narrowed to Georgia, and it disappears again when ZIP mode is turned on
+
+#### Scenario: Clearing State drops the drafted county
+- Given an AutoMatch draft `{ state: [GA], county_slugs: [c1] }`
+- When the state is cleared
+- Then `county_slugs` is `null` in the resulting filters, while a lead-hub `rejected_reason` under `rejected: 'true'` is still kept (the value-matching rule is unchanged)
+
+#### Scenario: QA path — Status applied, no State, County absent
+- Given `/auto-match` as `ilya-admin` with Status = Not active applied and no State
+- When the user opens All filters
+- Then no County section is shown; after picking State = Georgia the County section appears under State, and "Show results" sends `states=GA` with no `county`
+
+#### Scenario: Leads modal still shows County without a state
+- Given the `/leads` modal with an empty draft
+- When it renders
+- Then State and County sections are both present, exactly as today
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `search-filters.utils.spec.ts` · unit · ISTL-7691 · `search-filters.store.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e
+
+### Requirement: Use ZIPs hint
+The Use ZIPs section SHALL carry a keyboard-focusable (i) trigger whose project tooltip reads `Filter by an explicit list of ZIP codes. Replaces State and County selection.`, shown on hover and on focus, and rendered only where the Use ZIPs section itself renders (`subscriptions_list` holders).
+
+#### Scenario: Hint shows on hover and focus
+- Given the AutoMatch modal for a `subscriptions_list` user
+- When the user focuses (or hovers) the (i) button inside `filters-field-use_zips`
+- Then an element with `role="tooltip"` carrying the exact hint text is attached and the button's `aria-describedby` points at it; on blur/leave it is removed
+
+#### Scenario: Hint sits in the section title without changing its height
+- Given the open AutoMatch modal at 1440px
+- When the Use ZIPs section title renders
+- Then the (i) sits right of the "Use ZIPs" text in the same row, the row is the same height as the State / Auto restart section titles, the icon is grey, and the tooltip matches the legacy copy on QA screenshot #4
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · verify · running app /auto-match modal @1440 vs QA screenshot #4

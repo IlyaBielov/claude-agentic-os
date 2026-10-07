@@ -33,7 +33,7 @@ export const COUNTLESS = /^\s*Show results\s*$/;
 export const THIRD_PARTY = /(hs-scripts\.com|speed-to-lead-test\.s3\.amazonaws\.com)/;
 
 /** The leads-list request the search box drives on /leads. */
-export const LEADS_LIST = /\/leads\/all\?/;
+export const LEADS_LIST = /\/leads\/all(\?|$)/;
 
 export const compactBar = (page: Page) => page.locator('.search-filters__compact');
 
