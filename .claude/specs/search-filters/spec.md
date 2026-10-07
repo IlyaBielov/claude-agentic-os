@@ -114,10 +114,13 @@ its edits are a DRAFT and do not reach the leads request until "Show results" pr
 the modal (top-panel selects, results-bar toggles, chip removal, saved filters, search) the rule is
 unchanged — those still apply immediately. The chips above the lead list keep describing the APPLIED
 query, never the draft, so "shown as selected" stays true of everything the page displays.
+
 #### Scenario: Modal edits do not reach the request until applied
 - Given the More Filters modal open over a list of N leads · When the user ticks two chips · Then no leads request fires, the list still shows N, and the chips above the list are unchanged — only the footer's live count updates
+
 #### Scenario: Dismissing keeps the draft but not the query
 - Given unapplied modal edits · When the user closes with X / overlay / Esc · Then the applied query is untouched, and reopening the modal restores the pending selection
+
 #### Scenario: Outside controls still apply immediately
 - Given a pending unapplied draft · When the user changes the top-panel State select · Then that change applies at once and the stale draft is dropped rather than silently promoted with it
 
@@ -372,17 +375,20 @@ _Provenance:_ ISTL-7455 · verify · running app `/leads` saved-filters block �
 ### Requirement: Classic search tooltip copy
 The Classic-mode "How Search works?" tooltip SHALL describe the full searchable category set:
 `Search by one category at a time: city, county, state, ZIP, property type, seller motivation, occupancy, tag or DealPredictor rating.`
-followed by `Need multiple filters? Use AI mode` — rendered from a single source (the driver.js popover),
-with no duplicate tooltip markup carrying stale copy.
+followed by `Need multiple filters? Use AI mode` — rendered from a single source (the in-house `app-hint-popover` opened by the `?` suffix button of `istl-search`, fed by the consumer's `hintHtml`), with no duplicate tooltip markup carrying stale copy.
+_Was: the same copy rendered through the driver.js highlight popover._
 
-#### Scenario: Info button opens the tooltip with the new copy
-- Given the LeadFeed search field in Classic mode on desktop (advanced istl-search)
+#### Scenario: Info button opens the popover with the copy
+- Given the LeadFeed search field in Classic mode on desktop (advanced `istl-search`)
 - When the user clicks the info (`?`) suffix button
-- Then the highlight popover is invoked with a description containing the exact new category sentence and
-  the "Need multiple filters? Use AI mode" line, and the old "county, city, property type, or seller
-  motivation" wording appears nowhere
+- Then a dialog opens containing the exact category sentence and «Need multiple filters? Use AI mode», the old «county, city, property type, or seller motivation» wording appears nowhere
 
-_Provenance:_ ISTL-7401 · verify · `/leads` desktop Classic — info (`?`) suffix button → driver.js popover copy
+#### Scenario: The `?` button toggles the host's own popover
+- Given `IstlSearchComponent` rendered with `hintHtml = '<b>Search by city</b>'`
+- When the `?` button is clicked
+- Then a dialog containing «Search by city» opens; a second click closes it
+
+_Provenance:_ ISTL-7700 · `istl-search.component.spec.ts` · unit · `ISTL-7700.spec.ts` · e2e
 
 ### Requirement: Lead price sort labels
 The "Sort by" price options SHALL be labeled `Lead price: Low to high` and `Lead price: High to low` on
@@ -490,10 +496,13 @@ _Provenance:_ ISTL-7393 · verify · `/leads` `search-filters-sort-select` — c
 
 ### Requirement: More Filters modal layout
 The More-Filters modal SHALL render as "More Filters" with a sticky header (title + close pill) and sticky three-button footer, an internally scrolling two-column body on desktop (≥1200px, **1350px** wide) and tablet (768–1199px, 700px), and a full-width single-column sheet on mobile (<768px), matching the Figma frames while the page behind it does not scroll.
+
 #### Scenario: Desktop layout matches Figma
 - Given the LeadFeed at 1440px · When "More Filters" opens the modal · Then layout, spacing, section order, icons, colors and typography match the desktop Figma frame, the body scrolls internally, header/footer stay pinned, and the page behind does not scroll
+
 #### Scenario: Tablet and mobile restack
 - Given the modal at 768px and 375px · When it renders · Then tablet keeps the two-column grid at 700px width; mobile stacks left column then right, and the footer restacks to two rows (Save + Reset, then full-width Show results)
+
 #### Scenario: Trigger button reads "More Filters"
 - Given the top filter panel on desktop and on mobile · When it renders · Then the modal-opening button reads **"More Filters"** (not "All filters"), matching the modal's own `<h2>` title, and its accessible name says "More filters" too
 
@@ -541,12 +550,16 @@ Every enum-backed filter section SHALL render as an inline group of checkbox chi
 dropdowns) died with the sections themselves on 2026-08-13 — see the layout requirement's note. The one
 remaining `istl-select` in the template belongs to the admin-only Providers section, which is outside AC2's
 "enum filter sections" scope and predates this ticket.
+
 #### Scenario: Chip toggles selection
 - Given the "Selling urgency" section with no selection · When the user clicks the "ASAP" chip and then the "1 month" chip · Then both chips show the selected style and the form control holds both option values
+
 #### Scenario: Chips are real keyboard-operable checkboxes
 - Given a rendered chip group · When the user tabs to a chip and presses Space · Then the underlying checkbox toggles, the visible state updates, and the input has an associated label
+
 #### Scenario: Options come from the enums cache
 - Given an enums cache whose `sell_fast` enum carries an extra value · When the modal renders · Then the extra value appears as a chip (no hardcoded option list)
+
 #### Scenario: Hidden filter values stay hidden
 - Given the `repairs` enum containing the admin-only 'No renovation needed: move-in ready' value · When the Repair scope group renders · Then that raw value is not rendered as a chip (HIDDEN_LEAD_FILTER_VALUES preserved)
 
@@ -554,12 +567,16 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip gro
 
 ### Requirement: Range sections with two-way inputs and slider
 The four range sections (Lead price, Square footage, Lot size, Years of ownership) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max.
+
 #### Scenario: Input drives handle and back
 - Given the Square footage section · When the user types 1000 into Min · Then the lower slider handle moves to 1000; when the user drags the upper handle to 3000, the Max input reads 3000
+
 #### Scenario: Swap on blur
 - Given Min 4000 and Max 1000 typed · When the Max input blurs · Then the values swap to Min 1000 / Max 4000
+
 #### Scenario: Clamp to bounds
 - Given Years of ownership (bounds 0…50+) · When the user types 99 into Max and blurs · Then the value clamps to the upper bound
+
 #### Scenario: Empty range is no filter
 - Given a range section with both inputs cleared · When the form emits · Then no range param is present in the store filters and no selected-filter chip renders for it
 
@@ -567,10 +584,13 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, range se
 
 ### Requirement: Range selections serialize to the unchanged request contract
 A range selection SHALL produce the exact request params the current modal produces: Lead price as numeric `price_min`/`price_max`, and Square footage / Lot size / Years of ownership as the covered set of enum bucket values on `lead_details[square]` / `lot_size_range` / `lead_details[owned_years]`, semicolon-joined — with handles and inputs snapping to bucket edges so every expressible selection has an exact payload.
+
 #### Scenario: Square footage bucket mapping
 - Given Square footage Min 0 / Max 1000 · When the filter is applied · Then the request carries `lead_details[square]` = `'0 - 500;500 - 1000'` and no numeric square params
+
 #### Scenario: Lead price stays numeric
 - Given Lead price Min 150 / Max 835 · When the filter is applied · Then the request carries `price_min=150` and `price_max=835`, exactly as today
+
 #### Scenario: Same selection, same payload
 - Given a selection expressible in the old modal (e.g. two seller motivations + a state + owned-years buckets) · When the leads request fires · Then its query params are identical to the pre-redesign request for that selection
 
@@ -578,37 +598,21 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` network capture
 
 ### Requirement: Modal selections and selected-filter chips stay in two-way sync
 Selections made in the modal SHALL appear as selected-filter chips above the lead list, and removing a chip there SHALL deselect the corresponding option in the modal — including Status, which is simultaneously editable from the top panel and shares one store as the single source of truth.
+
 #### Scenario: Chip removal unchecks the modal
 - Given "Owner occupied" selected in the modal · When the user removes its chip above the lead list · Then reopening the modal shows the "Owner occupied" chip unselected
+
 #### Scenario: Top panel and modal share Status
 - Given a Status picked in the top panel's Status select · When the modal opens · Then that Status chip is selected in the modal; deselecting it in the modal clears it from the top panel select
+
 #### Scenario: State/County survive a modal round-trip after removal
 - Given "Alabama" picked in the top panel's State select · When the user opens the modal, toggles a chip and clicks Show results · Then `state=AL` is still present in the request — the modal keeps the control it no longer renders
 
 _Provenance:_ ISTL-7405 · verify · running app `/leads` chips row + modal
 
 ### Requirement: Show results button with live count
-The primary footer button SHALL read "Show {N} results" where N is the live, thousands-separated count of
-leads matching the current selection, updating (debounced) as filters change; clicking it SHALL apply the
-filters and close the modal. N SHALL be rendered only once a count probe has ANSWERED for the current draft
-— while no probe has answered, the button SHALL carry no number at all rather than fall back to the applied,
-unfiltered total. A count that answered for a SUPERSEDED draft is no answer at all: the moment the draft
-changes, the previous number SHALL disappear immediately (the loading spinner takes the glyph slot) and
-SHALL never render against the new draft — a number may reappear without a new probe only when the draft
-returns to a query whose answer is already held. The footer's result-driven disabled state SHALL follow the
-same rule: a superseded count never drives the zero-result disable of "Show results". Whenever a number
-IS rendered on the button, the button SHALL be enabled — a visible count that refuses the click reads as
-broken — so a draft that merely matches what is already applied no longer disables it; only a draft with
-nothing to act on (no count and no change) or a draft whose own count is 0 SHALL disable it — and
-pressing it on an unchanged draft SHALL close the modal WITHOUT re-promoting the query, so the list
-keeps its page. While a count is being fetched for the current draft the button SHALL be DISABLED —
-it becomes pressable only once that draft's own answer has landed, so a click can never be aimed at a
-figure that is still settling. A probe that resolves without a number (a failed request) ends the
-loading state like any other answer and SHALL NOT leave the footer permanently unusable.
-Separately, the display rule SHALL NOT reach the analytics payload: the count reported
-to the dataLayer SHALL be the last real count observed, never a hardcoded 0 standing in for "not yet
-answered". While the modal is CLOSED the footer SHALL carry no loading state at all — no spinner, no
-`aria-busy` — and any queued choice event SHALL be flushed on close rather than outliving its session.
+The primary footer button SHALL read "Show {N} results" where N is the live, thousands-separated count of leads matching the current selection, updating (debounced) as filters change; clicking it SHALL apply the filters and close the modal. N SHALL be rendered only once a count probe has ANSWERED for the current draft — while no probe has answered, the button SHALL carry no number at all rather than fall back to the applied, unfiltered total. A count that answered for a SUPERSEDED draft is no answer at all: the moment the draft changes, the previous number SHALL disappear immediately (the loading spinner takes the glyph slot) and SHALL never render against the new draft — a number may reappear without a new probe only when the draft returns to a query whose answer is already held. The footer's result-driven disabled state SHALL follow the same rule: a superseded count never drives the zero-result disable of "Show results". Whenever a number IS rendered on the button, the button SHALL be enabled — a visible count that refuses the click reads as broken — so a draft that merely matches what is already applied no longer disables it; only a draft with nothing to act on (no count and no change) or a draft whose own count is 0 SHALL disable it — and pressing it on an unchanged draft SHALL close the modal WITHOUT re-promoting the query, so the list keeps its page. While a count is being fetched for the current draft the button SHALL be DISABLED — it becomes pressable only once that draft's own answer has landed, so a click can never be aimed at a figure that is still settling. A probe that resolves without a number (a failed request) ends the loading state like any other answer and SHALL NOT leave the footer permanently unusable. Separately, the display rule SHALL reach the analytics payload only as ABSENCE, never as a stand-in number: `filter_apply_click` SHALL carry `leads_found` only when the CURRENT draft's own probe has answered with a number (that number, a real 0 included) and SHALL omit the property entirely otherwise — never a hardcoded 0 and never a count that answered a different draft. While the modal is CLOSED the footer SHALL carry no loading state at all — no spinner, no `aria-busy`.
+_Was: the count reported to the dataLayer was "the last real count observed" for ANY draft (`lastKnownCount`), with a hardcoded 0 when no count had ever been observed; and the chip choice was queued and flushed on close as a `filter_applied` carrying that best-effort count._
 
 #### Scenario: Count formats and updates
 - Given a selection matching 112452 leads · When the count arrives · Then the button reads "Show 112,452 results"; toggling another chip refetches (debounced) and the label updates
@@ -640,11 +644,11 @@ answered". While the modal is CLOSED the footer SHALL carry no loading state at 
 #### Scenario: An unchanged draft closes without re-running the query
 - Given the list on page 3 with filters applied, and the modal reopened with nothing changed so "Show {N} results" is enabled · When the user presses it · Then the modal closes, the analytics click is still reported, and NO filter promotion happens — the list stays on page 3 and issues no new request
 
-#### Scenario: The reported count is never a stand-in zero
-- Given a probe that has answered N for some draft at least once on this page · When an apply or a choice event fires while the CURRENT draft has no answer of its own — including right after the modal was closed and reopened · Then the dataLayer event carries N, the last real count observed, and 0 is reported only when no count has ever been observed at all
+#### Scenario: The reported count is the draft's own answer or absent
+- Given the current draft's probe answered 112452 · When "Show results" is pressed · Then `filter_apply_click` carries `leads_found: 112452` · And given a draft whose own probe has NOT answered (a fresh selection, a draft moved on from an answered one, or a modal closed and reopened with no new answer) · When the apply is reported · Then `filter_apply_click` carries no `leads_found` key at all — not 0, and not a count that answered a different draft · And given a draft whose own probe answered 0 · When the apply is reported · Then `leads_found: 0` IS present (a real zero is a result)
 
 #### Scenario: A closed modal carries no loading state
-- Given filters applied and the modal closed, with the dialog still mounted but hidden · When more than the debounce window has passed · Then the footer shows no spinner and no `aria-busy`, nothing is animating inside the hidden dialog, and any choice queued before the close has already been reported
+- Given filters applied and the modal closed, with the dialog still mounted but hidden · When more than the debounce window has passed · Then the footer shows no spinner and no `aria-busy`, and nothing is animating inside the hidden dialog
 
 #### Scenario: A superseded zero-count does not keep Show results disabled
 - Given a draft whose probe answered 0, with "Show results" disabled as a zero-result draft · When the user changes the draft and the NEW draft's probe answers a non-zero count · Then "Show results" is enabled — the stale zero never bars the new draft; it stays disabled only for the in-flight window and then again only if the new draft's own answer is 0
@@ -652,11 +656,10 @@ answered". While the modal is CLOSED the footer SHALL carry no loading state at 
 #### Scenario: The button is not pressable while the count is loading
 - Given an open modal whose current draft has no answer yet — a fresh selection, or a draft just changed — with the spinner in the glyph slot · When the user aims at "Show results" · Then it is DISABLED, and it becomes enabled only when that draft's own count lands · And when the probe resolves with no number at all, the loading state still ends and the button becomes pressable rather than trapping the user
 
-_Provenance:_ ISTL-7542 · `filters-more.component.spec.ts` + `search-filters.store.spec.ts` · unit · `search-filters.spec.ts` · e2e · verify running app `/my-leads` More Filters footer (leads marketplace not driven live — legacy lead-search service unavailable; merged PRs #804, #807)
+_Provenance:_ ISTL-7542 · `filters-more.component.spec.ts` + `search-filters.store.spec.ts` · unit · `search-filters.spec.ts` · e2e · verify running app `/my-leads` More Filters footer (leads marketplace not driven live — legacy lead-search service unavailable; merged PRs #804, #807) · ISTL-7683 · `filters-more.component.spec.ts` + `search-filters-datalayer.service.spec.ts` · unit · `ISTL-7683.spec.ts` · e2e
 
 ### Requirement: Empty-state footer
 When nothing is selected in the modal, all footer action buttons SHALL be disabled and the primary button SHALL read "Show results" with no count — where "nothing selected" counts only real filters: the technical `sort_field`/`sort_direction`/`search` keys never make the footer read a selection. "Reset all filters" is gated on selection alone, never on the result count. Enabling the footer and revealing the count are SEPARATE events: a first selection enables all three buttons immediately, while the number waits for the count probe.
-
 
 #### Scenario: Nothing selected
 - Given the modal with zero selections
@@ -682,6 +685,7 @@ _Provenance:_ ISTL-7542 · verify · running app `/leads` + `/my-leads` More Fil
 
 ### Requirement: Reset all filters
 The "Reset all filters" footer button SHALL clear every selection in the modal, reset the ranges to their default bounds, and return the footer to the empty state.
+
 #### Scenario: Full reset
 - Given chips and ranges selected · When the user clicks "Reset all filters" · Then all chips deselect, all four ranges return to their bounds, the selected-filter chips above the list clear, and the footer is disabled again
 
@@ -689,8 +693,10 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer
 
 ### Requirement: Save filters from the modal footer
 The "Save filters" footer button SHALL open the existing save-filters flow; applying a saved filter SHALL pre-select the matching chips and ranges when the modal is reopened.
+
 #### Scenario: Save opens the existing flow
 - Given an active selection · When the user clicks "Save filters" · Then the existing save-filters dialog opens (store `openSaveFilters`), and after saving the set appears in the "Saved filters" list
+
 #### Scenario: Saved filter pre-selects chips
 - Given a saved filter with motivations and a price range · When the user applies it and opens the modal · Then the matching chips are selected and the price range inputs/slider show the saved values
 
@@ -698,8 +704,10 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer, s
 
 ### Requirement: Modal close behavior preserves the selection
 The modal SHALL close on the X button, on overlay click and on Esc, preserving the current selection across open/close within the session.
+
 #### Scenario: Esc closes, selection survives
 - Given selections made in the open modal · When the user presses Esc · Then the modal closes, the selections remain applied, and reopening shows them intact
+
 #### Scenario: Overlay click closes
 - Given the open modal · When the user clicks the dimmed overlay · Then the modal closes the same way as X
 
@@ -800,7 +808,6 @@ no saved-filter affordance anywhere in the module.
 - Given an applied filter on `/leads` so the chips row renders
 - When the user clicks "Save filter"
 - Then the save-filter flow opens exactly as before this ticket
-
 
 > ⚠ `/dev-spec-sync` replaces a MODIFIED requirement **as a whole block**, by name — it does not union
 > scenarios. Every block below is therefore a **superset**: it carries forward verbatim every scenario
@@ -1225,7 +1232,7 @@ The classic filter row SHALL keep both its desktop and its mobile grid mounted, 
 _Provenance:_ ISTL-7730 · `search-filters.spec.ts` · e2e (phone 375/480 + desktop 1280 grid visibility; the phone test proven red against the pre-fix rule) · `filters.component.spec.ts` · unit (reuse — both `filters-more-control` wrappers mounted) · verify · running app `/leads` and `/my-leads` at 375px
 
 ### Requirement: Scrolling the Lead Feed at a phone width SHALL stay responsive
-Scrolling `/leads` at ≤767px SHALL pin the compact bar once per crossing of the panel top, SHALL raise no page error, and SHALL leave the page horizontally unscrollable, so the feed never freezes under scroll.
+Scrolling `/leads` at ≤767px SHALL pin the compact bar at most once per crossing of the pin point (the band itself is the requirement «The compact bar pins and unpins with a hysteresis band»), SHALL raise no page error, and SHALL leave the page horizontally unscrollable, so the feed never freezes under scroll.
 
 #### Scenario: A full scroll pins the bar once and raises no error
 - Given `/leads` at 375×812 logged in as a wholesaler, scrolled to the top · When the user scrolls to the bottom and back in steps over ~10 seconds · Then `.search-filters__compact` is mounted at least once and at most twice in total (one pin, one unpin), no `pageerror`/console error is emitted, and the page still answers a script evaluation within 2 seconds at every step
@@ -1233,7 +1240,7 @@ Scrolling `/leads` at ≤767px SHALL pin the compact bar once per crossing of th
 #### Scenario: The filter card does not overflow the phone viewport
 - Given `/leads` at 375px · When the filter card renders · Then `document.documentElement.scrollWidth` equals the viewport width — the row never pushes the page into horizontal scroll
 
-_Provenance:_ ISTL-7730 · `search-filters.spec.ts` · e2e (full scroll at 375×812: compact mounts 1–2, zero page errors — a responsiveness guard; it passed on the pre-fix build too, so it does not certify the reported crash) · verify · running app `/leads` at 375px incl. iPhone emulation with touch (judgment-only for the overflow check). The QA-recorded scroll crash was not reproduced and is out of this requirement — its fix is a separate ticket.
+_Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e (full scroll at 375×812 with the pin band: compact mounts 1–2, zero page errors) · ISTL-7730 · verify · running app `/leads` at 375px incl. iPhone emulation with touch (judgment-only for the overflow check)
 
 ### Requirement: Entity schemas for Automatch and Issues
 The search-filters module SHALL resolve a per-entity schema for `automatch` and `issues` — a desktop top bar (automatch: State + Status, two fields sharing the row; issues: Product Category + Status + Autorefund) plus the All filters button (issues: only for `issues_list`), a mobile bar (one field, or the whole desktop set stacked when All filters is hidden), no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, empty default filters, raw-value labels for every enum key, and page-owned query params ignored — while the `leads` and `orders` schemas SHALL remain byte-identical to today.
@@ -1569,3 +1576,330 @@ The `filters-search` row (mode toggle + search box) SHALL use its phone layout �
 - Then the search box and the Filters button share one row as before, with no visual change
 
 _Provenance:_ ISTL-7767 · `filters-search.component.spec.ts` · unit · `search-filters.spec.ts` · e2e · verify · running app /my-leads 768px pinned
+
+### Requirement: More Filters chip choices are reported as filter_choice_selected
+The More Filters modal SHALL report each chip choice the user makes while the modal is open as a `filter_choice_selected` custom event carrying `filter_name` (the `lead_details[...]` prefix stripped), `filter_value` and `filter_type: 'predefined'`, emitted at click time and carrying NO `leads_found` property at all; the modal SHALL never emit an event named `filter_applied` — that name is reserved for the list response of an actually applied filter set.
+
+#### Scenario: A chip click reports the choice without a count
+- Given the More Filters modal is open on a draft whose count probe has not answered · When the user ticks the `Show resurrected` chip · Then exactly one `filter_choice_selected` event is emitted at once with `filter_name: 'resurrected'`, `filter_value: 'true'`, `filter_type: 'predefined'`, and its `event_properties` has no `leads_found` key — and no event named `filter_applied` is emitted by the modal
+
+#### Scenario: A lead_details key reports its bare name
+- Given the open modal · When the user ticks a `Selling urgency` chip (form key `lead_details[sell_fast]`) · Then the event's `filter_name` is `sell_fast` and `filter_value` is the chosen option's raw value
+
+#### Scenario: Hydration and de-selection report nothing
+- Given the modal is CLOSED and a saved filter / deep link writes `resurrected = 'true'` through the form · When the form value settles · Then no `filter_choice_selected` is emitted · And given the modal is open with `resurrected` ticked · When the user unticks it (the key goes empty) · Then no event is emitted for the de-selection
+
+#### Scenario: A later draft's count never re-emits an earlier choice
+- Given a choice was reported and the modal closed · When the modal is reopened on a new draft and that draft's probe answers · Then no additional `filter_choice_selected` is emitted for the earlier choice
+
+_Provenance:_ ISTL-7683 · `search-filters-datalayer.service.spec.ts` + `filters-more.component.spec.ts` · unit · `ISTL-7683.spec.ts` · e2e
+
+### Requirement: Filter events carry the host entity's analytics category
+Every event the search-filters datalayer emits (`filter_choice_selected`, `filter_apply_click`, `filter_applied`, `filter_reset`, `date_filter_applied`) SHALL carry `event_category` resolved from the active entity config — `leadfeed` for the leads entity, `my_crm` for the orders entity (`/my-leads`), `lead_hub` for `lead-hub`, `automatch` for `automatch`, `my_tickets` for `issues`, and `other` for an entity whose config declares no category — never a hardcoded surface name, so MyCRM filter events are distinguishable from LeadFeed's and stay in the same category as MyCRM's page-view events.
+
+#### Scenario: LeadFeed filters report leadfeed
+- Given the store configured for the leads entity · When any of the five events is emitted · Then its `event_properties.event_category` is `leadfeed`
+
+#### Scenario: /my-leads filters report my_crm
+- Given the store configured for the orders entity (`/my-leads` mounts `<app-search-filters entity="orders">`) · When the user applies a filter from More Filters and the orders response lands · Then the `filter_applied` event (and the `filter_apply_click` before it) carries `event_category: 'my_crm'`, and no event from that flow carries `leadfeed`
+
+#### Scenario: Lead Hub, AutoMatch and My Tickets report their own categories
+- Given the store configured for `lead-hub`, `automatch` or `issues`, with the datalayer service provided next to the page's own store · When a filter event is emitted · Then `event_category` is `lead_hub`, `automatch` or `my_tickets` respectively
+
+#### Scenario: An entity without a category reports other
+- Given an entity config that declares no analytics category · When a filter event is emitted · Then `event_category` is `other`, never `leadfeed`
+
+_Provenance:_ ISTL-7683 · `search-filters-datalayer.service.spec.ts` · unit · `ISTL-7683.spec.ts` · e2e
+
+### Requirement: filter_applied is reported from the list response for every filtered request
+Both hosts SHALL emit `filter_applied` from the list RESPONSE of every request that a USER filter change triggered (a filter control, a search term, a saved filter or deep link applied on load, or the More Filters "Show results"), that carries at least one filter value and is not a page change — including a request promoted by the More Filters modal's "Show results" and including a response with zero results, where `leads_found` SHALL be the real `0` (LeadFeed additionally `exclusive_leads_found: 0`). A change to ONLY `sort_field`/`sort_direction` is NOT a user filter change: the request it triggers SHALL still fire (one request, the new sort) but SHALL emit no `filter_applied` on either host. On LeadFeed "the filters changed" SHALL be judged by the store's own sort-stripped query identity (`queryKey`) without the company context, compared with the last filter set whose request was ANSWERED; the identity also ignores the admin-only volatile Publish Date window, so an admin's Publish Date edit alone reports `date_filter_applied` only, and a sort that supersedes a still-loading filter request, or follows a failed one, reports that filter once. A request error SHALL emit nothing, and neither SHALL a refetch the user did not trigger by changing a filter (a realtime lead refresh, a company-context switch) — including after a filter request that failed or was superseded. The modal no longer reports `filter_applied` itself, so no response is skipped to avoid a double count.
+
+#### Scenario: A sort-only change on /leads reports nothing
+- Given `/leads` with `State = Alabama` applied and its single `filter_applied` (`filter_value` AL, `leads_found: N`) already emitted · When the user picks `Oldest first` in the Sort by select · Then exactly one leads request fires carrying `sort_field=published_date&sort_direction=asc`, the list re-orders, and the `dataLayer` holds no additional `filter_applied` — the count of `filter_applied` events since page load is still 1
+
+#### Scenario: A filter change still reports once after a sort change
+- Given the state of the previous scenario (State AL applied, sort changed, one `filter_applied` so far) · When the user adds `Alaska` in the State select · Then the response emits exactly one more `filter_applied` with `filter_value` covering AL and AK and `leads_found` = the new total — a sort pick never swallows the next real change
+
+#### Scenario: An admin Publish Date change reports date_filter_applied only
+- Given `/leads` as an admin with a filter applied · When the admin changes the Publish Date range in the bottom bar · Then one leads request fires with the new window, `date_filter_applied` is emitted with its `date_range_days`, and no `filter_applied` is emitted for that response (the window is a volatile default key, outside the sort-stripped identity)
+
+#### Scenario: A modal-promoted apply is reported from the response
+- Given filters chosen in More Filters on `/my-leads` · When the user presses "Show results" and the orders response lands with N results · Then exactly one `filter_applied` is emitted with `filters_count` = the selected-filter count and `leads_found: N`, after the `filter_apply_click` of the same click
+
+#### Scenario: An empty LeadFeed result reports leads_found 0
+- Given `/leads` with a State filter applied and a nonsense search term, so the response has no docs · When the empty response lands · Then one `filter_applied` is emitted with `leads_found: 0`, `exclusive_leads_found: 0`, the applied `filter_name`/`filter_value`, `event_category: 'leadfeed'`, and the empty state renders as before
+
+#### Scenario: A search-only empty result is reported like any filtered request
+- Given `/leads` with no filter values set and only a nonsense search term (the search term counts as a filter value, exactly as on the non-empty path) · When the empty response lands · Then one `filter_applied` is emitted with `leads_found: 0`, `exclusive_leads_found: 0`, `search_term` set and empty `filter_name` / `filter_value`
+
+#### Scenario: A page change reports nothing
+- Given `/leads` with filters applied and results on several pages · When the user moves to page 2 · Then no `filter_applied` is emitted for that response
+
+#### Scenario: A background refetch reports nothing
+- Given `/leads` with a filter applied and its single `filter_applied` already emitted (or the filter request having failed) · When the list refetches without a user filter change (a realtime lead refresh or a company-context switch) · Then no `filter_applied` is emitted for that response
+
+_Provenance:_ ISTL-7683 · `ISTL-7683.spec.ts` · e2e · verify · running app `/leads` empty, page-change, refetch, sort-only, filter-after-sort and admin Publish Date paths
+
+### Requirement: Mobile bars hide on scroll down and return on scroll up
+Below 1200px (outside a webview) the fixed mobile header SHALL slide out of view on a scroll down and back on a scroll up, and at or below 767px the bottom nav SHALL do the same; the bars SHALL stay visible within 60px of the page top, on a page too short to scroll, after a navigation, while a dialog, bottom sheet, mobile sidebar, header dropdown, driver.js tour or the on-screen keyboard is open — including when such a layer opens while the bars are already hidden — and SHALL NOT toggle on an iOS rubber-band position outside the page or on a scripted jump longer than the viewport. Desktop (≥1200px) SHALL be unchanged.
+
+#### Scenario: Scroll down hides and scroll up shows
+- Given `/leads` at a phone width scrolled below the near-top zone · When the user scrolls 300px down and then 20px up · Then `body.bars-hidden` is set after the down move and removed after the up move
+
+#### Scenario: Near the top the bars are always visible
+- Given the bars hidden · When the page is scrolled to within 60px of the top · Then `body.bars-hidden` is removed
+
+#### Scenario: An open layer keeps the bars visible
+- Given a dialog scroll block, a bottom sheet, the mobile sidebar, a driver.js tour, an open header dropdown or a focused text field with the keyboard open · When the user scrolls down · Then `body.bars-hidden` is never set
+
+#### Scenario: An overlay opening while the bars are hidden brings them back
+- Given the bars hidden mid-feed · When `istl-sheet-open` / `driver-active` lands on `body`, or `cdk-global-scrollblock` on `html`, with no scroll event at all · Then `body.bars-hidden` is removed on the next frame; and after the service is destroyed a later class change changes nothing
+
+#### Scenario: Desktop and webview never hide
+- Given a viewport ≥1200px, or a webview · When the user scrolls down · Then `body.bars-hidden` is never set
+
+#### Scenario: Overscroll and scripted jumps do not toggle
+- Given the bars hidden at the end of the page · When the position reports past the page end and comes back 30px · Then the bars stay hidden; and a one-frame jump longer than the viewport changes nothing either way
+
+_Provenance:_ ISTL-7767 · `hide-on-scroll.service.spec.ts` · unit
+
+### Requirement: Elements pinned to the bars ride with them
+While the bars are hidden, the pinned compact filters bar SHALL be translated up by exactly the header's fixed height so its top sits at the viewport top with no gap and no overlap, and at ≤767px the floating Sort/Filter pill SHALL be translated down until it fully leaves the viewport together with the bottom nav; both SHALL return with the bars. Keyboard focus landing on a bar or on a riding control SHALL bring the bars back; pointer focus SHALL NOT.
+
+#### Scenario: Compact bar rides with the header without a gap
+- Given `/leads` at 375×812 scrolled until the compact bar is pinned · When the user scrolls 120px further down · Then the header's bounding bottom is ≤0 and `.search-filters__compact`'s bounding top is 0 (±1px); when the user scrolls 40px up the header's bottom is back at 60px and the bar's top at 60px (±1px)
+
+#### Scenario: Floating pill rides with the bottom nav
+- Given the same page with the pill mounted · When the bars hide · Then the pill's bounding top is ≥ the viewport height (off screen) and it is back 8px above the nav when the bars show
+
+#### Scenario: Keyboard focus on a riding control brings the bars back
+- Given `/leads` at 375×812 with the bars hidden · When the keyboard (Tab / Shift+Tab) moves focus onto the Sort or Filter button of the pill · Then `body.bars-hidden` is removed, the pill is on screen and the focused button shows a 2px `:focus-visible` outline; and focus moved by keyboard onto a control outside the bars and their riding elements leaves the bars hidden
+
+#### Scenario: Pointer focus on a bar control does not reveal
+- Given the bars hidden · When a bottom-nav link receives focus without `:focus-visible` (a tap) · Then `body.bars-hidden` stays set; and while a bar control is keyboard-focused a further scroll down does not hide the bars
+
+_Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e · `hide-on-scroll.service.spec.ts` · unit (pointer focus)
+
+### Requirement: The bars ignore direction changes shorter than their hide and show distances
+The hide-on-scroll service SHALL hide the bars only once the page has moved at least 40px down from the lowest position seen since they were last shown, and SHALL show them only once it has moved at least 16px up from the highest position seen since they were last hidden, so a back-and-forth inside those distances never toggles them, while a slow continuous scroll still accumulates to the distance.
+
+#### Scenario: A back-and-forth under the hide distance keeps the bars
+- Given the bars shown with the scroll anchored at 500px · When the position goes 525 → 505 → 530 → 510 → 535 · Then `body.bars-hidden` is never set
+
+#### Scenario: A slow scroll still hides once the distance adds up
+- Given the bars shown with the scroll anchored at 500px · When the position advances in 8px steps · Then the bars are still shown at 532px and hidden at 540px
+
+#### Scenario: A move up shorter than the show distance keeps them hidden
+- Given the bars hidden at 800px · When the position goes to 788px, and separately to 785px · Then `body.bars-hidden` is still set one pixel short of the distance and removed at exactly 16px up
+
+#### Scenario: After showing, the same small move down does not re-hide
+- Given the bars hidden at 800px · When the position goes to 780px and then back to 800px · Then the bars are shown after 780 and still shown at 800
+
+_Provenance:_ ISTL-7767 · `hide-on-scroll.service.spec.ts` · unit
+
+### Requirement: The compact bar pins and unpins with a hysteresis band
+The compact bar SHALL pin only once the 24px sentinel at the panel top has fully left the viewport through its top edge, SHALL unpin only once the sentinel's top is back at or below the viewport top, and SHALL keep its current state while the sentinel straddles the top edge; a sentinel below the fold SHALL always resolve to unpinned. The sentinel SHALL add no height to the page flow.
+
+#### Scenario: Fully above the viewport pins
+- Given an observer entry that is not intersecting with `boundingClientRect.top` below `rootBounds.top` · When the next state is resolved from either previous state · Then it is pinned
+
+#### Scenario: Below the fold never pins
+- Given an entry that is not intersecting with its top at or below `rootBounds.top` · When resolved from either previous state · Then it is unpinned
+
+#### Scenario: Straddling the top edge keeps the current state
+- Given an intersecting entry whose top is above `rootBounds.top` · When resolved from pinned · Then it stays pinned; and when resolved from unpinned it stays unpinned
+
+#### Scenario: Back in view unpins
+- Given an intersecting entry whose top is at or below `rootBounds.top` (also with `rootBounds` null) · When resolved from pinned · Then it is unpinned
+
+#### Scenario: Jiggling at the pin point flickers nothing
+- Given `/leads` at 375×812 scrolled so the sentinel's top sits exactly at the viewport top · When the position alternates ±16px around that point eight times · Then `.search-filters__compact` is inserted at most once, `body.bars-hidden` changes at most once, and no page error is emitted
+
+#### Scenario: A deliberate scroll past the pin point still pins and hides
+- Given the same page 100px above the pin point with the bars shown · When the user scrolls 200px down, then 60px up, then back above the pin point by 60px · Then the compact bar is pinned and the bars hidden after the down move, the bars shown after the up move, and the compact bar unpinned at the end
+
+#### Scenario: Touch drags at the pin point
+- Given iPhone emulation with touch on `/leads` · When the agent performs short alternating touch drags (≈20px) around the pin point · Then neither the compact bar nor the bars flicker; the real-device check (inertia, iOS URL bar) is handed to QA
+
+_Provenance:_ ISTL-7767 · `compact-pin.utils.spec.ts` · unit · `ISTL-7767.spec.ts` · e2e · verify · running app `/leads` iPhone emulation with touch drags (real device handed to QA)
+
+### Requirement: Applying filters from the modal brings the user back to the results
+After «Show results» in the All filters modal on `/leads`, the list SHALL scroll up to the start of the results (below the fixed header and the compact bar) once the new results arrive, but only when that start is above the visible area — it SHALL never scroll down. An apply that does not change the filters, and any filter change made outside the modal, SHALL NOT trigger this scroll.
+
+#### Scenario: Show results in the modal scrolls up to the results
+- Given `/leads` scrolled far below the start of the list · When the user changes a filter in the All filters modal and presses «Show results» · Then after the results load the start of the list sits just below the header and the compact bar
+
+#### Scenario: A modal apply that changes nothing does not count as a modal apply
+- Given the store's draft apply counter in sync with the list · When `applyDraft` runs with filters equal to the current ones · Then the counter does not move, so the next unrelated filter apply is not treated as coming from the modal; and the first real apply after such a no-op one counts exactly once
+
+_Provenance:_ ISTL-7767 · `search-filters.store.spec.ts` · unit · verify · running app `/leads` 375×812, All filters → Show results
+
+### Requirement: Hint popover anchors and dismisses
+The shared `app-hint-popover` SHALL render, while `open` is true, an overlay anchored below its origin (flipping above when there is no room), in one of two modes — `dialog` (Help / Info opened by the user): `role="dialog"`, focus moves into it and returns to the opener on close; `passive` (onboarding hints): `role="status"`, no focus steal, and a click on the origin reaches the origin and keeps the hint open — with a title, projected body, a × close button and an optional dismiss button, and SHALL emit `dismissed` on ×, on the dismiss button, on Escape and on an outside click.
+
+#### Scenario: Open popover shows title, body and the dismiss button
+- Given a host with `open = true`, `title = 'AI mode'`, `dismissLabel = 'Got it'` and projected body text
+- When it renders
+- Then a dialog labelled «AI mode» containing the body text and a «Got it» button is in the overlay container
+
+#### Scenario: Closed popover renders nothing
+- Given the same host with `open = false`
+- When it renders
+- Then no dialog exists in the overlay container
+
+#### Scenario: Close-only variant has no dismiss button
+- Given `dismissLabel = null`
+- When the popover opens
+- Then the × close button is present and no «Got it» button exists
+
+#### Scenario: Every dismiss path emits once
+- Given an open popover
+- When the user clicks «Got it», or ×, or presses Escape, or clicks outside the popover
+- Then `dismissed` is emitted exactly once per action
+
+_Provenance:_ ISTL-7700 · `hint-popover.component.spec.ts` · unit
+
+### Requirement: Onboarding hints show once per browser
+The `SearchFiltersStore` SHALL open the AI-input hint (`ai-highlight-input`) and the save-filter hint (`ai-highlight-save-filter`) only for an authenticated user whose browser has not stored `'1'` under that key, SHALL store `'1'` the moment a hint opens, and SHALL hold at most one open hint (`openHint`).
+
+#### Scenario: First visit opens the hint and remembers it
+- Given an authenticated user and no `ai-highlight-input` key
+- When `requestHint('ai-input')` is called
+- Then `openHint()` is `'ai-input'` and `localStorage['ai-highlight-input']` is `'1'`
+
+#### Scenario: A remembered hint stays closed
+- Given an authenticated user with `ai-highlight-save-filter = '1'`
+- When `requestHint('save-filter')` is called
+- Then `openHint()` stays `null` and the key is unchanged
+
+#### Scenario: Guests get no hint
+- Given `isAuth()` is false and no keys
+- When `requestHint('ai-input')` is called
+- Then `openHint()` stays `null` and no key is written
+
+#### Scenario: Dismiss closes and a repeat request does not reopen
+- Given the AI-input hint is open
+- When `dismissHint()` runs and then `requestHint('ai-input')` runs again
+- Then `openHint()` is `null` after both
+
+#### Scenario: AI-input hint appears on the leads page once
+- Given `ilya-wholesaler@` on `/leads` in AI mode with both keys cleared
+- When the page renders
+- Then a hint «AI mode» with «Create AI filters» and «Got it» is anchored under the AI input; a click into the AI input puts the caret there; after «Got it» and a reload it does not reappear
+
+#### Scenario: Save-filter hint appears after the first AI filter
+- Given the same user, keys cleared, AI mode on
+- When a filter is selected so the Save button renders
+- Then the «Save filters» hint anchors under the Save button and «Got it» closes it; the «Hide/···» chips row and the Save button keep their size and position
+
+_Provenance:_ ISTL-7700 · `search-filters.store.spec.ts` · unit · `ISTL-7700.spec.ts` · e2e · verify · /leads AI mode, save-filter hint
+
+### Requirement: Driver.js is not shipped
+The application SHALL NOT depend on `driver.js`: no package dependency, no `driver.*` source or stylesheet, no Driver CSS in any built file; the four former hints SHALL be provided by `app-hint-popover` with the previous look (#111727 background, 12px radius, gradient title, red 40px «Got it», ≤ 300px wide).
+
+#### Scenario: Dependency and sources are gone
+- Given the finished branch
+- When `grep -n driver package.json`, `ls src/app/modules/driver-js src/assets/scss/_driver-js.scss`, and `grep -n 'uploadcare\|leaflet\|driver' src/styles.scss` run
+- Then all three print nothing / not found, and the lock diff touches only `driver.js`
+
+#### Scenario: Built output carries no Driver CSS and the hint keeps the look
+- Given a production build and the baseline `hint-*.png`
+- When `grep -l driver-popover dist/stl/browser/*` runs and the AI-input hint is opened on `/leads`
+- Then grep finds nothing and the popover matches the baseline look (bg, radius, title gradient, red button, width at 1440 and 390)
+
+_Provenance:_ ISTL-7700 · verify · package.json and source greps, production build grep, /leads hint look vs baseline
+
+### Requirement: AI search help popover
+The AI search Help (`?`) button SHALL toggle a close-only hint popover reading «How AI search works?» with the explanation and the example query, on desktop and on mobile.
+
+#### Scenario: Help click opens and × closes
+- Given `AiSearchActionComponent` with an empty query and no results list
+- When the Help button is clicked
+- Then a dialog containing «How AI search works?» and «I want 2 bath 2 beds leads in TX» opens with no «Got it» button; × closes it
+
+#### Scenario: Help popover fits the phone layout
+- Given `/leads` at 390px in AI mode
+- When Help is tapped
+- Then the popover is fully inside the viewport (pushed, ≤ 300px wide) and closes on an outside tap
+
+_Provenance:_ ISTL-7700 · `ai-search-action.component.spec.ts` · unit · verify · /leads at 390px
+
+### Requirement: Uploadcare styles travel with the file uploader
+The `FileUploaderComponent` SHALL inject the Uploadcare "regular" stylesheet into the document while it is rendered (`ViewEncapsulation.None`), SHALL NOT ship the "minimal" stylesheet, and SHALL expose no unscoped rules of its own.
+
+#### Scenario: Rendering the uploader injects the regular stylesheet and nothing generic
+- Given a document whose `<style>` elements contain no Uploadcare vendor rule (e.g. `uc-simple-btn`)
+- When `FileUploaderComponent` is rendered with `theme: 'light'`
+- Then the component uses `ViewEncapsulation.None`, the document's style text contains vendor `uc-*` rules unscoped (no `[_ngcontent-`/`[_nghost-`), and no unscoped rule whose selector is exactly `.header`
+
+#### Scenario: Uploader is styled in issue-create, homepage2-edit and affiliation2-w8
+- Given `ilya-wholesaler@` on `/issue-create` (light) and an account reaching homepage2-edit / affiliation2-w8 (dark)
+- When each uploader renders and its modal opens
+- Then `uc-simple-btn` / `uc-drop-area` are visible with height > 0 and a border, dark-theme classes apply, no unstyled custom element or popup
+
+_Provenance:_ ISTL-7700 · `file-uploader.component.spec.ts` · unit · verify · /issue-create, homepage2-edit, affiliation2-w8
+
+### Requirement: Leaflet styles travel with map components
+A `LeafletStylesComponent` carrier SHALL inject `leaflet.css` into the document while rendered (`ViewEncapsulation.None`), and every component that creates a Leaflet map SHALL render it.
+
+#### Scenario: Rendering the carrier injects leaflet.css
+- Given a document whose style text has no `.leaflet-container` rule
+- When `LeafletStylesComponent` is rendered
+- Then it uses `ViewEncapsulation.None` and the document's style text contains `.leaflet-container` and `.leaflet-tile`
+
+#### Scenario: Lead card map on /leads renders styled tiles
+- Given `ilya-wholesaler@` on `/leads` with a lead that has `city_details`
+- When the lead card map is shown
+- Then `.leaflet-container` has `overflow: hidden` and at least one `.leaflet-tile-loaded` is visible
+
+#### Scenario: Maps in comping, chat and order-modal-lead stay styled
+- Given routes/dialogs hosting `comping-item`/`comping-single`, `chat`, `order-modal-lead`
+- When each map renders
+- Then tiles, marker and zoom controls are positioned as on `origin/main`
+
+_Provenance:_ ISTL-7700 · `leaflet-styles.component.spec.ts` · unit · `ISTL-7700.spec.ts` · e2e · verify · comping, chat, order-modal-lead maps
+
+### Requirement: Global stylesheet shrinks and still builds
+The built global stylesheet SHALL contain no Uploadcare, Leaflet or Driver.js rule and be at least 90 KB smaller than before this ticket, with no `anyComponentStyle` warning, and the `dealspeed` configuration SHALL build.
+
+#### Scenario: Production global CSS shrinks on every route
+- Given `perf.sh before` on the untouched tree
+- When `perf.sh after` + `compare` run on the finished branch
+- Then initial CSS (`styles-*.css`) is ≥ 90 KB smaller raw, carries no `uc-`/`.leaflet-`/`.driver-` rule, and the build logs no `anyComponentStyle` warning
+
+#### Scenario: DealSpeed configuration still builds
+- Given the finished branch
+- When `ng build --configuration dealspeed` runs
+- Then it exits 0
+
+_Provenance:_ ISTL-7700 · verify · perf.sh compare, dealspeed build
+
+### Requirement: Event balance packages stylesheet is template-scoped
+The `event-balance-packages.component.scss` SHALL contain only rules whose selectors the templates or TS the page actually renders use, be ≤ 100 KB, reference no Webflow CDN `url()`, and render the page identically to its pre-change state.
+
+#### Scenario: File size and dead Webflow artefacts
+- Given the finished branch
+- When `wc -c`, `grep -c 'cdn.prod.website-files.com'` and the `#w-node-` ids are listed
+- Then size ≤ 102 400 bytes, the CDN count is 0, and every remaining `#w-node-` id occurs in a template the page renders (none from the unrendered dead sections)
+
+#### Scenario: Every class the templates and TS use keeps its rule
+- Given the class tokens from `event-balance-packages/**/*.{html,ts}`
+- When each is looked up in the purged file, the section/component scss files and the known global utilities
+- Then zero tokens are unexplained (incl. `pricing-feature-mm`, `text-block-733`, `pricing-bg_mem_ind`, `opened`)
+
+#### Scenario: Page renders identically on desktop and mobile
+- Given the step-0 baseline screenshots (1440×900, 390×844) and the temp `packages-event` route
+- When the finished page is screenshotted the same way as `ilya-wholesaler@`
+- Then no layout difference (grid, spacing, backgrounds, footer dark theme)
+
+#### Scenario: Unused CSS on the page ≤ 30 %
+- Given the temp route and CDP CSS coverage
+- When the page is loaded and scrolled to the bottom at desktop width
+- Then unused bytes of the component stylesheet ≤ 30 %
+
+#### Scenario: Chunk CSS size recorded
+- Given a production build with the temp route
+- When the chunk containing `pricing-card-mm-mem` is located
+- Then its size is recorded (before: not bundled — route disabled on `origin/main`)
+
+_Provenance:_ ISTL-7700 · verify · /packages-event temp route, CSS coverage, size and token checks

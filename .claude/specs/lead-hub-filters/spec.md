@@ -32,14 +32,19 @@ The `/lead-hub` page SHALL render the search-filters module in place of its Mate
 _Provenance:_ ISTL-7691 · verify · e2e-routed (not yet authored) · running app /auto-match @1440 vs /my-leads · verify · e2e-routed (not yet authored) · running app /issues @1440 · verify · e2e-routed (not yet authored) · running app /lead-hub @1440 vs /leads admin · verify · e2e-routed (not yet authored) · running app /auto-match @375 · verify · e2e-routed (not yet authored) · running app /issues @375 · verify · e2e-routed (not yet authored) · running app /lead-hub @375 · verify · e2e-routed (not yet authored) · running app /lead-hub modal @1440 · verify · running app /auto-match scrolled · verify · running app /lead-hub scrolled
 
 ### Requirement: Chips label QualityHub values with human labels
-Selected-filter chips for `verifying_by`, `orders_before_ressurection`, `provider_types`, `trusted_form`, `abandoned`, `summary`, `multifamily` and `hub_type_include`/`hub_type_exclude` SHALL read the option labels whether the value was picked or arrived as a raw deep-link string; `rejected` is the results-bar toggle and never chips.
+Selected-filter chips for `verifying_by`, `orders_before_ressurection`, `provider_types`, `trusted_form`, `abandoned`, `summary`, `multifamily` and `hub_type_include`/`hub_type_exclude` SHALL read the option labels whether the value was picked or arrived as a raw deep-link string; `rejected` is the results-bar toggle and never chips. Inside the modal the Trusted form record and Abandoned options SHALL read the bare `Yes` / `No` under their own section titles, while their chips above the list keep `Trusted form record: Yes` / `Abandoned: Yes`.
 
 #### Scenario: Raw values resolve through the label table
 - Given the lead-hub store hydrated with `{ rejected: 'true', verifying_by: 'false', orders_before_ressurection: 'null', provider_types: 'digital_ads', summary: 'true', hub_type_include: 'auto_published' }`
 - When the chips build
 - Then they read `Not in work`, `Without orders`, `Digital ADS`, `With transcript`, `auto_published`, no Rejected chip exists, and none shows `TRUE`/`NULL`
 
-_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
+#### Scenario: Trusted form record and Abandoned options in the modal
+- Given the lead-hub modal open
+- When the Trusted form record and Abandoned sections render and `Yes` is picked in each
+- Then their options read `Yes` and `No` (not `Trusted form record: Yes` / `Abandoned: Yes`), Verifying By / Orders / Transcript keep their full option labels, and the chips above the list read `Trusted form record: Yes` and `Abandoned: Yes`
+
+_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit · ISTL-7691 · `filters-more.component.spec.ts` · unit
 
 ### Requirement: QualityHub request payload is unchanged by the redesign
 A given selection SHALL produce the same `/leads/admin` query params as before — except that the four removed filters (`chat_has_response`, `chat_has_unread_messages`, `chat_last_message_from_seller`, `resurrected_from`) are never sent: `state`, `hub_type_include`, `hub_type_exclude`, `providers`, `rejected_reason` comma-joined; `verifying_by` as `true`/`false`/the user id; boolean-like filters as `true`/`false` strings; `orders_before_ressurection` as `true`/`null`; `multifamily` and `provider_types` single values; `provider_types` omitted whenever providers are present; `rejected_reason` omitted unless `rejected` is true; `published` always sent, `true` only when `hub_type_include` contains `auto_published`; `rejected` always sent, `false` when nothing is selected; `ids` passed through; `sortField`/`sortValue` page-owned; `search` trimmed; `population_from` last.
