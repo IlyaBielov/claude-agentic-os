@@ -2,6 +2,7 @@
 # merge-to-dev.sh <KEY | feature-branch> [--push | --verify] [--continue | --abandon] [--skip-tests] [--dev <branch>]
 #                 [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]...
 #                 [--rm <path|@list>]... [--apply <path>=<file>]...
+# merge-to-dev.sh <KEY | feature-branch> --format-dev <path|@list>... [--push]
 #
 # Professional, SAFE feature→dev merge for the Agentic OS. Merges are the project's chronic pain
 # point (dev-side *-old renames, dependency/lock-file migrations, AB-duplicated cards), so this tool
@@ -25,11 +26,15 @@
 #      must reach dev goes on the feature branch and is re-merged). Everything a human decides goes INTO
 #      the merge commit: --take-feature / --take-dev / --resolve / --rm settle conflicted paths, --apply
 #      corrects a cleanly-merged path, --push --continue folds hand fixes in after a red verify.
+#      ONE exception (2026-10-07, user-approved): --format-dev repairs formatting the KEY's own pushed
+#      merge left behind — prettier only, only paths that merge commit touched, one `style` commit.
 #   ── THE MERGE IS THE INTEGRATION POINT, SO IT IS VERIFIED BEFORE IT IS PUSHED (2026-09-10, user
 #      rule). A main-based feature never ran dev's test suite: pr-ci does not dispatch while GitHub
 #      thinks the PR is CONFLICTING, and the ticket worktree's suite is main's (308 specs), not
-#      dev's (780+). So `--push` builds the merge commit, then runs `tsc` + `npm run test:ci` ON THE
-#      MERGED TREE (exactly what dev-ci would run after the push) and pushes only when green.
+#      dev's (780+). So `--push` builds the merge commit, then runs `tsc` + eslint on the files the
+#      merge changed + `npm run test:ci` ON THE MERGED TREE (what dev-ci runs after the push) and
+#      pushes only when green. The lint step joined 2026-10-07: the ISTL-7700 merge edited dev-side
+#      specs while resolving and left prettier errors that turned dev-ci's lint job red.
 #      Red → the merge worktree is KEPT at .worktrees/.merge/<KEY>/ (exit 4) so the failures are
 #      fixed IN THE MERGE COMMIT — `--push --continue` folds the working-tree fixes into that same
 #      merge commit (amend keeps both parents, so GitHub still marks the PR merged), re-verifies and
@@ -81,11 +86,15 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 #   but whose auto-union is semantically wrong (e.g. both sides registered the same route). The file's
 #   content replaces that path INSIDE the merge commit (clean merge → amended in; conflicted merge →
 #   staged before the commit). Never a separate commit; refused when the feature is already in dev.
+# --format-dev <path>  (repeatable): the feature is ALREADY merged and its merge commit left these
+#   paths failing prettier (dev-ci lint red). Runs prettier --write on them in a detached worktree at
+#   origin/dev; every path must be one that merge commit changed, and the result must touch nothing
+#   else and pass eslint. Dry-run shows the diff; --push lands ONE `[KEY] style(merge)` commit on dev.
 #
-# LIST FORM: --take-dev, --take-feature and --rm also accept `@<file>` — a newline-separated list of
+# LIST FORM: --take-dev, --take-feature, --rm and --format-dev also accept `@<file>` — a newline-separated list of
 #   repo-relative paths (blank lines and `#` comments ignored). A sweep-scale merge decides hundreds
 #   of paths by one rule, and 300 repeated flags on a command line is how a typo silently drops one.
-ARG=""; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=()
+ARG=""; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
 
 # read_list <@file|path> — echo one path per line (expands the @file form)
 read_list() {
@@ -123,6 +132,8 @@ while [ $# -gt 0 ]; do
     --dev)  shift; DEV="${1:-}"; [ -n "$DEV" ] || die "--dev needs a branch name" ;;
     --rm) shift; [ -n "${1:-}" ] || die "--rm needs a repo-relative path or @list-file"
           while IFS= read -r p; do [ -n "$p" ] && RM_PATHS+=("$p"); done < <(read_list "$1") ;;
+    --format-dev) shift; [ -n "${1:-}" ] || die "--format-dev needs a repo-relative path or @list-file"
+                  while IFS= read -r p; do [ -n "$p" ] && FORMAT_PATHS+=("$p"); done < <(read_list "$1") ;;
     --apply) shift; [[ "${1:-}" == *=* ]] || die "--apply needs <repo-relative-path>=<content-file>"
              AP="${1%%=*}"; AF="${1#*=}"
              [ -n "$AP" ] && [ -n "$AF" ] || die "--apply needs <repo-relative-path>=<content-file>"
@@ -137,17 +148,20 @@ while [ $# -gt 0 ]; do
                [ -n "$RP" ] && [ -n "$RF" ] || die "--resolve needs <repo-relative-path>=<resolved-file>"
                [ -f "$RF" ] || die "--resolve: no such file: $RF"
                RESOLVE_PATHS+=("$RP"); RESOLVE_FILES+=("$RF") ;;
-    -*)     die "unknown flag: $1  (usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]...)" ;;
+    -*)     die "unknown flag: $1  (usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push])" ;;
     *)      [ -z "$ARG" ] && ARG="$1" || die "unexpected extra arg: $1" ;;
   esac; shift
 done
-[ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]..."
+[ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push]"
 [ "$DO_PUSH" -eq 1 ] && [ "$DO_VERIFY" -eq 1 ] && die "--push and --verify are exclusive (--push already verifies)"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_ABANDON" -eq 1 ] && die "--continue and --abandon are exclusive"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_PUSH" -eq 0 ] && [ "$DO_VERIFY" -eq 0 ] && die "--continue needs --push (ship the fixed merge) or --verify (re-check it)"
 # the resolution flags BUILD a merge; --continue reuses a built one — they would be silently ignored there
 [ "$DO_CONTINUE" -eq 1 ] && [ $(( ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} )) -gt 0 ] \
   && die "--continue folds the kept worktree's edits into its merge commit; --take-*/--resolve/--rm/--apply apply only when a merge is built — edit the files in the kept worktree instead, or --abandon and rebuild with the flags"
+# --format-dev repairs an ALREADY pushed merge — it builds no merge, so every merge-building flag is a contradiction
+[ "${#FORMAT_PATHS[@]}" -gt 0 ] && [ $(( DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} )) -gt 0 ] \
+  && die "--format-dev takes only --push (and --dev): it formats an already-merged feature's paths on $DEV, it builds no merge"
 
 # ── Discover the Angular repo at runtime (no hardcoded path; ambiguity is an error) ─────────────
 REPO="$(fe_repo)" || exit 2
@@ -282,8 +296,26 @@ prune_deps() {   # keep the newest 2 lock caches; never one a merge worktree sti
   done < <(ls -1dt "$MERGE_ROOT"/.deps/*/ 2>/dev/null | sed 's#/$##')
 }
 
-run_checks() {   # tsc (app + spec) + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
-  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + npm run test:ci …"
+run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first parent = origin/$DEV — dev-ci runs
+  # `npm run lint` over the whole tree; the delta is what this merge can break, and dev may be red on its own.
+  local files=() n rc
+  mapfile -t files < <(git -C "$SCRATCH" diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- '*.ts' '*.html')
+  n="${#files[@]}"
+  [ "$n" -gt 0 ] || { echo "   lint: no .ts/.html changed vs $DEV"; return 0; }
+  ( cd "$SCRATCH" && npx eslint --quiet -- "${files[@]}" ) >"$LOG.lint" 2>&1; rc=$?
+  cat "$LOG.lint" >>"$LOG"
+  if [ "$rc" -ne 0 ]; then
+    echo "🔴 eslint FAILED on the $n file(s) the merge changed — dev-ci's lint job would go red:"
+    strip_ansi <"$LOG.lint" | grep -E '^/|error' | sed "s#$SCRATCH/##" | head -30 | sed 's/^/   /'
+    echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --push --continue"
+    rm -f "$LOG.lint"; return 1
+  fi
+  rm -f "$LOG.lint"
+  echo "   lint ($n file(s) the merge changed): clean"
+}
+
+run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
+  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci …"
   ensure_deps || return 2
   : >"$LOG"
   local cfg rc i red=0 cfgs=() pids=()
@@ -302,6 +334,7 @@ run_checks() {   # tsc (app + spec) + the CI test script, on the MERGED tree; fu
   done
   [ "$red" -eq 0 ] || return 1
   echo "   tsc app+spec: clean"
+  run_lint || return 1
   if grep -q '"test:ci"' "$SCRATCH/package.json" 2>/dev/null; then
     ( cd "$SCRATCH" && npm run test:ci ) >>"$LOG" 2>&1; rc=$?
   else
@@ -388,13 +421,66 @@ if [ "$DO_CONTINUE" -eq 1 ]; then
     done < <(git -C "$SCRATCH" status --porcelain | sed -E 's/^.{3}//; s/^.* -> //')
     echo "→ folding working-tree fixes into the merge commit (amend keeps both parents — GitHub still sees the PR as merged):"
     git -C "$SCRATCH" status --porcelain | sed 's/^/   /'
-    git -C "$SCRATCH" add -A -- . ':!node_modules' && git -C "$SCRATCH" -c core.hooksPath=/dev/null commit -q --amend --no-edit || die "could not amend the merge commit"
+    # An exclude pathspec naming the gitignored node_modules symlink makes `git add` exit 1
+    # («paths are ignored»), so add plainly and unstage the symlink in case an ignore rule missed it.
+    git -C "$SCRATCH" add -A -- . && git -C "$SCRATCH" rm -rq --cached --ignore-unmatch -- node_modules \
+      && git -C "$SCRATCH" -c core.hooksPath=/dev/null commit -q --amend --no-edit || die "could not amend the merge commit"
     rm -f "$GREEN_MARK" 2>/dev/null
   else
     echo "   no working-tree changes in $MERGE_DIR since the last run."
   fi
   echo "          continuing kept merge commit $(git -C "$SCRATCH" rev-parse HEAD | cut -c1-12)"
   verify_then_ship ""
+fi
+
+# ── --format-dev: prettier on paths the feature's own PUSHED merge left unformatted (the one dev-only commit) ─
+if [ "${#FORMAT_PATHS[@]}" -gt 0 ]; then
+  [[ "$FEATURE" =~ ([A-Z]+-[0-9]+) ]] || die "--format-dev needs a feature branch carrying a Jira KEY (the commit is [KEY] style(merge))"
+  FK="${BASH_REMATCH[1]}"
+  git -C "$REPO" merge-base --is-ancestor "origin/$FEATURE" "origin/$DEV" \
+    || stop "origin/$FEATURE is not in origin/$DEV yet — format it INSIDE the merge: --verify, fix in the kept worktree, --push --continue."
+  # the merge that brought the feature tip in = the oldest first-parent merge of dev descending from that tip
+  FMERGE="$(git -C "$REPO" rev-list --first-parent --merges --ancestry-path "origin/$FEATURE..origin/$DEV" | tail -1)"
+  [ -n "$FMERGE" ] && git -C "$REPO" merge-base --is-ancestor "origin/$FEATURE" "$FMERGE^2" 2>/dev/null \
+    || stop "cannot find the merge commit that brought origin/$FEATURE into origin/$DEV — fix it by hand with the user."
+  FM_SHORT="$(cut -c1-9 <<<"$FMERGE")"
+  for f in "${FORMAT_PATHS[@]}"; do
+    git -C "$REPO" diff --name-only "$FMERGE^1" "$FMERGE" | grep -qxF -- "$f" \
+      || stop "$f was not changed by the $FK merge $FM_SHORT — --format-dev only repairs what that merge left behind."
+    git -C "$REPO" cat-file -e "origin/$DEV:$f" 2>/dev/null || stop "$f does not exist in origin/$DEV."
+  done
+  SCRATCH="$MERGE_DIR"; mkdir -p "$MERGE_ROOT"
+  cleanup() { discard_merge_worktree; }
+  trap cleanup EXIT
+  git -C "$REPO" worktree add --detach "$SCRATCH" "origin/$DEV" >/dev/null 2>&1 || die "could not create a worktree at $SCRATCH (origin/$DEV)"
+  ensure_deps || die "no node_modules for origin/$DEV (log: $LOG.npm) — nothing formatted"
+  echo "→ prettier --write on ${#FORMAT_PATHS[@]} path(s) the $FK merge $FM_SHORT touched …"
+  ( cd "$SCRATCH" && npx prettier --write -- "${FORMAT_PATHS[@]}" ) >"$LOG" 2>&1 || die "prettier failed (log: $LOG)"
+  CHANGED="$(git -C "$SCRATCH" status --porcelain | sed -E 's/^.{3}//' | grep -vxF node_modules)"
+  [ -n "$CHANGED" ] || { echo "🟢 already prettier-clean on origin/$DEV ($DEV_SHA) — nothing to commit."; exit 0; }
+  while IFS= read -r f; do
+    printf '%s\n' "${FORMAT_PATHS[@]}" | grep -qxF -- "$f" || stop "prettier changed $f, which was not listed — refusing a wider commit."
+  done <<<"$CHANGED"
+  git -C "$SCRATCH" --no-pager diff --stat | sed 's/^/   /'
+  git -C "$SCRATCH" --no-pager diff --no-color | head -120
+  if [ "$DO_PUSH" -eq 0 ]; then echo "   dry-run — re-run with --push to commit this on $DEV (eslint-checked first)."; exit 0; fi
+  FILES_TXT="$(printf '%s\n' "${FORMAT_PATHS[@]}" | sed 's#.*/##' | paste -sd, - | sed 's/,/, /g')"
+  git -C "$SCRATCH" add -- "${FORMAT_PATHS[@]}" \
+    && git -C "$SCRATCH" -c core.hooksPath=/dev/null commit -q -F - <<EOF || die "could not commit the formatting fix"
+[$FK] style(merge): prettier on files the $DEV merge left unformatted
+
+The merge of $FEATURE into $DEV ($FM_SHORT) edited these files while resolving it and left them failing prettier, which turned the $DEV lint job red. Formatting only, no behavior change: $FILES_TXT.
+
+Jira: https://ispeedtolead.atlassian.net/browse/$FK
+EOF
+  : >>"$LOG"
+  run_lint || stop "eslint is still red on the formatted paths — not prettier-only; fix it with the user."
+  NEW_SHA="$(git -C "$SCRATCH" rev-parse HEAD | cut -c1-12)"
+  echo "→ pushing the formatting commit to origin/$DEV …"
+  git -C "$SCRATCH" push origin "HEAD:$DEV" 2>&1 | sed 's/^/   /'
+  [ "${PIPESTATUS[0]}" -eq 0 ] || stop "push to origin/$DEV rejected (dev advanced). Re-run — it re-formats against the new tip."
+  echo "🟢 formatted: origin/$DEV  $DEV_SHA → $NEW_SHA   ([$FK] style(merge), ${#FORMAT_PATHS[@]} file(s), eslint clean)."
+  exit 0
 fi
 
 if git -C "$REPO" merge-base --is-ancestor "origin/$FEATURE" "origin/$DEV"; then
