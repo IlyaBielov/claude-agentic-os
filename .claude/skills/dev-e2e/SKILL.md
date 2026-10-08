@@ -305,8 +305,8 @@ is forbidden (`rules/tdd-bdd.md`: never weaken a contract to make it pass).
   serves Playwright UI mode detached and prints `READY: <url>`: the test tree (capability › Requirement ›
   Scenario — the spec's names), a run button per test, the live browser, a trace per step. Offer it
   when the user wants to watch, at a `heal` (seeing the step that broke beats reading the error), or
-  when deciding REGRESSION vs STALE together. It is not recorded and it HOLDS the run lock while open
-  (agents' `run` waits) — `e2e.sh ui-stop` when done. `report` opens the last run's HTML report.
+  when deciding REGRESSION vs STALE together. It is not recorded and it HOLDS its serve's run lock while open
+  (a `run` on the same serve waits) — `e2e.sh ui-stop` when done. `report [--key K]` opens that slot's last HTML report.
 - `run --all --key <KEY> --diff` — the Commit & PR gate's run (`/dev-push`): every capability, and
   only a NEW red fails it. KNOWN = red on another tree too, listed with its age for the gate.
 - `baseline <capability>` — re-approve visual snapshots after an intended design change. One

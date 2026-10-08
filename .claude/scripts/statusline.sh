@@ -439,7 +439,7 @@ fi
 # the scan state plus the byte offset/line count reached; a tick whose size+mtime match costs nothing,
 # a growing transcript costs only its new complete lines. Ticket ladder, most explicit first:
 # (1) the last invoked `/dev-<cmd> <KEY>` · (2) the last Edit/Write into `.worktrees/<KEY>/` · (3) the last
-# Edit/Write into `work/<KEY>/`. The same rule the dev-diff pane follows (register.tsx `tool.call`): WORK on a
+# Edit/Write into `work/<KEY>/`. The same rule the dev-hud pane follows (register.tsx `tool.call`): WORK on a
 # ticket claims it, LOOKING never does — a session that only reads another ticket's files (an audit, a
 # cross-check, a `git -C .worktrees/<KEY> log`) is not that ticket's session (2026-10-06).
 _mused=" "; _mlive=""; _mfail=" "; _mpend=" "; _minflight=""; STKEY=""

@@ -9,11 +9,13 @@ const RANK: Record<string, number> = {
   verify: 6, review: 7, ship: 8, 'report-back': 9, merge: 10,
 }
 const LABEL: Record<string, string> = {
-  research: 'Research', workspace: 'Workspace', plan: 'Plan', certify: 'Specs', implement: 'Implement',
-  verify: 'Verify', review: 'Review', ship: 'Commit & PR', 'report-back': 'Impact', merge: 'Merge',
+  research: 'Дослідження', workspace: 'Середовище', plan: 'План', certify: 'Специ', implement: 'Реалізація',
+  verify: 'Перевірка', review: "Рев'ю", ship: 'Коміт і PR', 'report-back': 'FE-Impact', merge: 'Мерж',
 }
 const TOKENS = new Set([...Object.keys(RANK), 'analyze'])
 const GATED = new Set(['research', 'plan', 'certify', 'implement', 'verify', 'review', 'ship', 'report-back', 'merge'])
+// Research's gate is conditional (only on signals), so the status line never paints it 🔒.
+const LOCKED = new Set([...GATED].filter(t => t !== 'research'))
 const BOARD = new Set(['plan', 'certify', 'implement', 'verify', 'review', 'ship', 'report-back', 'merge'])
 // ship / merge: the human OKs the outward action before it reports done.
 const PRE = new Set(['ship', 'merge'])
@@ -21,7 +23,7 @@ const PRE = new Set(['ship', 'merge'])
 // The round semantics of scripts/lib/state-machine.awk, ported: a `<t> done` opens a
 // round, `<t> gate: approved` pairs with it, a board phase's done/skip closes every
 // later round (a loop-back). The current phase is the LAST token line,
-// a `<t> started` included.
+// a `<t> started` included; `spec-sync done` is a token line too, so a later one moves past it.
 export const parsePhase = (stateMd: string): TicketPhase | null => {
   const open = new Map<string, boolean>()
   const paired = new Map<string, boolean>()
@@ -33,11 +35,10 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
   }
   let cur = ''
   let kind = ''
-  let isSynced = false
   for (const line of stateMd.split('\n')) {
     const lower = line.trim().toLowerCase()
     if (lower === '' || lower.startsWith('#') || lower.startsWith('note:')) continue
-    if (lower.startsWith('spec-sync done')) { isSynced = true; continue }
+    if (lower.startsWith('spec-sync done')) { cur = 'spec-sync'; kind = 'done'; continue }
     const [t = '', w2 = '', w3 = ''] = lower.split(/\s+/)
     if (!TOKENS.has(t)) continue
     // `<t> started` (state-log.sh begin): the step in flight, no round effect.
@@ -64,9 +65,9 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
     if (t in RANK) { cur = t; kind = kd }
     else if (t === 'analyze' && kd === 'done' && cur !== 'plan') { cur = 'plan'; kind = 'active' }
   }
-  if (isSynced) return { token: 'spec-sync', label: 'Synced', step: 11, isGate: false }
+  if (cur === 'spec-sync') return { token: 'spec-sync', label: 'Синхронізовано', step: 11, isGate: false }
   if (cur === '') return null
-  const isGate = kind === 'done' && GATED.has(cur) && open.get(cur) === true && paired.get(cur) !== true && held.get(cur) !== true
+  const isGate = kind === 'done' && LOCKED.has(cur) && open.get(cur) === true && paired.get(cur) !== true && held.get(cur) !== true
   return { token: cur, label: LABEL[cur] ?? cur, step: RANK[cur] ?? 0, isGate }
 }
 
@@ -79,30 +80,67 @@ export const parseTitle = (ticketMd: string, key: string): string => {
 
 const EXT = '(?:ts|tsx|js|mjs|html|scss|css|json)'
 const PATH_RE = new RegExp(`[\\w.@/-]+\\.${EXT}\\b`, 'g')
+// A quoted path of any kind (`a/b/c.js.map`, `img/x.png:4`): the plan names assets too, by a bare
+// name as well (`logo.png`); the fix list and the scenarios only by a path.
+const ANY_RE = /`(\/?[\w.@-]+(?:\/[\w.@-]+)+\.\w+)(?::[\d,–-]+)?`/g
+const ANY_NAME_RE = /`(\/?[\w.@-]+(?:\/[\w.@-]+)*\.\w+)(?::[\d,–-]+)?`/g
+// A quoted folder, `a/b/` or a glob `a/b/**`.
+const DIR_RE = /`(\/?(?:…\/|\.\.\.\/)?[\w.@-]+(?:\/[\w.@-]+)*\/)(?:\*{1,2})?`/g
 // Sections that argue about the change rather than name its files.
 const NOT_SCOPE = new Set(['Decisions', 'Risks', 'Measurement', 'Open', 'Brief', 'Index'])
+// A line naming what must stay as it is.
+const KEEP_RE = /untouched|keep-list/i
 
-// Every file and folder the plan's scope names: plan.md up to its Brief (not
-// Decisions / Risks / Measurement / Open questions, not a "Files to read"
-// context line), plus whatever the open fix round and the scenarios' spec map
-// name. Folders come back with a trailing '/'.
-export const scopeTokens = (planMd: string, others: readonly string[]): string[] => {
-  const kept: string[] = []
-  let isIn = true
-  for (const line of planMd.split('\n')) {
-    const h = /^#{2,3}\s+(?:Plan:.*|(\w+))/.exec(line)
-    if (h !== null) { isIn = h[1] === undefined || !NOT_SCOPE.has(h[1]); continue }
-    if (isIn && !/^\s*-\s*Files to read/i.test(line)) kept.push(line)
-  }
-  const text = [kept.join('\n'), ...others].join('\n')
+// `/abs/.worktrees/ISTL-1/src/a.ts` and `/src/a.ts` name the repo's `src/a.ts`.
+const repoPath = (t: string) => t.replace(/^.*\/\.worktrees\/[^/]+\//, '').replace(/^\/+/, '')
+
+const pathsIn = (raw: string, any = ANY_RE): string[] => {
+  const text = raw
     // `x.component.{ts,scss}` · `x.component.ts|.html` · `x.component.ts` + `.scss`: one path per extension
     .replace(/([\w.@/-]+)\.\{([\w.,]+)\}/g, (_m, stem: string, exts: string) => exts.split(',').map(x => `${stem}.${x}`).join(' '))
     .replace(new RegExp(`([\\w.@/-]+)\\.(${EXT})((?:\\|\\.${EXT})+)`, 'g'), (_m, stem: string, ext: string, more: string) =>
       [`${stem}.${ext}`, ...more.split('|').filter(x => x !== '').map(x => `${stem}${x}`)].join(' '))
     .replace(new RegExp(`([\\w.@/-]+)\\.(${EXT})\` \\+ \`\\.(${EXT})\``, 'g'), (_m, stem: string, a: string, b: string) => `${stem}.${a} ${stem}.${b}`)
-  const dirs = [...text.matchAll(/`((?:…\/|\.\.\.\/)?[\w.@-]+(?:\/[\w.@-]+)*\/)`/g)]
-    .map(m => `${(m[1] ?? '').replace(/^(?:…|\.\.\.)\//, '')}`)
-  return [...new Set([...(text.match(PATH_RE) ?? []), ...dirs])]
+  const files = [...(text.match(PATH_RE) ?? []), ...[...text.matchAll(any)].map(m => m[1] ?? '')]
+  const dirs = [...text.matchAll(DIR_RE)].map(m => (m[1] ?? '').replace(/^(\/?)(?:…|\.\.\.)\//, '$1'))
+  return [...files, ...dirs].map(repoPath).filter(t => t !== '')
+}
+
+// Every file and folder the plan's scope names: plan.md up to its Brief (not
+// Decisions / Risks / Measurement / Open questions, not a "Files to read"
+// context line), plus whatever the open fix round and the scenarios' spec map
+// name. Folders come back with a trailing '/'. What the plan's Out of scope list or an
+// untouched / keep-list line names comes back as `!path`: it cuts into a planned folder.
+export const scopeTokens = (planMd: string, others: readonly string[]): string[] => {
+  const kept: string[] = []
+  const barred: string[] = []
+  let isIn = true
+  let isOut = false
+  let outIndent = -1
+  for (const line of planMd.split('\n')) {
+    const h = /^#{2,3}\s+(.*)$/.exec(line)
+    if (h !== null) {
+      const title = h[1] ?? ''
+      isIn = /^Plan:/.test(title) || !NOT_SCOPE.has(/^\w+/.exec(title)?.[0] ?? '')
+      isOut = /^out of scope/i.test(title)
+      outIndent = -1
+      continue
+    }
+    if (!isIn || line.trim() === '' || /^\s*-\s*Files to read/i.test(line)) continue
+    const indent = /^\s*/.exec(line)?.[0].length ?? 0
+    // `- Out of scope:` and every line indented under it.
+    if (outIndent >= 0 && indent > outIndent) { barred.push(line); continue }
+    outIndent = -1
+    const out = /^(\s*)(?:[-*]|\d+[.)])\s+(?:\*\*)?out of scope/i.exec(line)
+    if (out !== null) outIndent = out[1]?.length ?? 0
+    if (out !== null || isOut || KEEP_RE.test(line)) barred.push(line)
+    else kept.push(line)
+  }
+  return [...new Set([
+    ...pathsIn(kept.join('\n'), ANY_NAME_RE),
+    ...pathsIn(others.join('\n')),
+    ...pathsIn(barred.join('\n'), ANY_NAME_RE).map(t => `!${t}`),
+  ])]
 }
 
 const baseOf = (p: string) => p.slice(p.lastIndexOf('/') + 1)
@@ -112,16 +150,25 @@ const dirOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')))
 // says "module imports + tag"; the tag lives in the template).
 const unitOf = (p: string) => /^(.+)\.(?:component|module)\.(?:ts|html|scss|css)$/.exec(baseOf(p))?.[1] ?? null
 
+const named = (p: string, t: string) => !t.endsWith('/') && (t.includes('/') ? p === t || p.endsWith(`/${t}`) : baseOf(p) === t)
+const inside = (p: string, t: string) => t.endsWith('/') && `/${dirOf(p)}/`.includes(`/${t}`)
+
 // A full path, a path tail, a bare file name, a folder, or the same Angular unit
-// the plan names. A spec counts as planned when the file it covers is.
+// the plan names. A spec counts as planned when the file it covers is. A barred
+// path only cuts into a folder, and only a narrower one than the planned folder:
+// a file the plan names itself stays planned.
 export const isPlanned = (path: string, tokens: readonly string[]): boolean => {
-  const hit = (p: string) =>
-    tokens.some(t => {
-      if (t.endsWith('/')) return `/${dirOf(p)}/`.includes(`/${t}`)
-      if (t.includes('/') ? p === t || p.endsWith(`/${t}`) : baseOf(p) === t) return true
-      const unit = unitOf(t)
-      return unit !== null && unit === unitOf(p) && (!t.includes('/') || dirOf(p).endsWith(dirOf(t)))
-    })
+  const yes = tokens.filter(t => !t.startsWith('!'))
+  const no = tokens.filter(t => t.startsWith('!')).map(t => t.slice(1))
+  const hit = (p: string) => {
+    if (yes.some(t => named(p, t))) return true
+    const unit = unitOf(p)
+    if (unit !== null && yes.some(t => unitOf(t) === unit && (!t.includes('/') || dirOf(p).endsWith(dirOf(t))))) return true
+    if (no.some(t => named(p, t))) return false
+    const deepest = (ts: string[]) => Math.max(-1, ...ts.filter(t => inside(p, t)).map(t => t.length))
+    const planned = deepest(yes)
+    return planned >= 0 && deepest(no) < planned
+  }
   return hit(path) || (/\.spec\.ts$/.test(path) && hit(path.replace(/\.spec\.ts$/, '.ts')))
 }
 
@@ -177,52 +224,87 @@ export const lastRound = (md: string): { n: number; head: string; body: string }
   return { n: Number(/^## round (\d+)/.exec(head)?.[1] ?? 0), head, body: nl === -1 ? '' : last.slice(nl + 1) }
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+import { uk } from './words'
 
-// `- 🟡 dim · \`src/a.ts:111\` — text` · `- \`src/a.ts:86\` — text` · `- FAILED · … · \`src/b.scss\` — text`
-const findingOf = (item: string, level: Finding['level']): Finding | null => {
-  const m = /`([^`\s]+?\.[a-z]+)(?::(\d+))?[^`]*`/.exec(item)
-  if (m === null) return null
-  const dash = item.indexOf(' — ', m.index)
-  return {
-    path: m[1] ?? '',
-    line: m[2] === undefined ? null : Number(m[2]),
-    level,
-    text: (dash === -1 ? item.slice(m.index + m[0].length) : item.slice(dash + 3)).trim(),
+
+// The quoted path wins (`src/a.component.ts:111`); else the first bare `path.ext[:line]` of a source kind.
+const QUOTED_RE = /`([^`\s:]+\.[a-z]+)(?![\w.{])(?::(\d+))?[^`]*`/
+const BARE_RE = new RegExp(`(?:^|[\\s(«])([\\w@][\\w.@/-]*\\.${EXT})(?!\\w)(?::(\\d+))?`)
+// An item's own dot, else the heading's: 🔴 must fix · 🟡 🟠 should · 🟣 🔵 🟤 pre-existing or FYI.
+const DOT: Record<string, Finding['level']> = { '🔴': 'red', '🟠': 'amber', '🟡': 'amber', '🟣': 'dim', '🔵': 'dim', '🟤': 'dim' }
+const ITEM_RE = /^(?:- |\d+[.)] |(?=🔴|🟠|🟡|🟣|🔵|🟤))\s*(🔴|🟠|🟡|🟣|🔵|🟤)?/u
+
+// The first ` — ` outside brackets and code: the one that splits an item's title from its text.
+const topDash = (s: string): number => {
+  let depth = 0
+  let isCode = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === '`') isCode = !isCode
+    else if (isCode) continue
+    else if (c === '(') depth++
+    else if (c === ')') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && s.startsWith(' — ', i)) return i
   }
+  return -1
+}
+
+// `- 🟡 dim · \`src/a.ts:111\` — text` · `- FAILED · … · \`src/b.scss\` — text` ·
+// `- a.spec.ts:376 — text` · `🟠 1. Title — a.component.scss:54-58 (why)`: the text is what the
+// dash leads to, or the title before it when the path comes after.
+const findingOf = (item: string, level: Finding['level']): Finding | null => {
+  const m = QUOTED_RE.exec(item) ?? BARE_RE.exec(item)
+  if (m === null) return null
+  const at = m.index + m[0].indexOf(m[1] ?? '')
+  const dash = topDash(item)
+  const text = dash === -1 ? item.slice(m.index + m[0].length).replace(/^[-–]\d+/, '')
+    : dash < at ? item.slice(0, dash).replace(/^(?:- )?\s*(?:🔴|🟠|🟡|🟣|🔵|🟤)?\s*(?:\d+[.)]\s*)?/u, '')
+    : item.slice(dash + 3)
+  return { path: m[1] ?? '', line: m[2] === undefined ? null : Number(m[2]), level, text: text.trim() }
 }
 
 // fix-list.md: a round stays open until its `closed:` line.
 export const parseFixRound = (md: string) => {
   const round = lastRound(md)
   if (round === null) return null
-  const items = round.body.split('\n').filter(l => /^- /.test(l) && !/^- done-by/.test(l))
+  const items = round.body.split('\n').filter(l => /^(?:- |\d+[.)] )/.test(l) && !/^- done-by/.test(l))
   return {
     n: round.n,
     from: /from (\S+)/.exec(round.head)?.[1] ?? '',
     isOpen: !/^closed:/m.test(round.body),
     count: items.length,
     findings: items
-      .map(l => findingOf(l, /^- (?:🔴|FAILED)/.test(l) ? 'red' : 'amber'))
+      .map(l => findingOf(l, /^- FAILED/.test(l) ? 'red' : DOT[ITEM_RE.exec(l)?.[1] ?? ''] ?? 'amber'))
       .filter((f): f is Finding => f !== null),
   }
 }
 
-// review.md, last round: `… · 1 blocking / 25 non-blocking …` and one `- \`path:line\` — text` per finding,
-// its level from the heading above it.
+// A heading's level: its dot, else its words. Sections that only report what is fine name no findings.
+const headingLevel = (title: string): Finding['level'] | null => {
+  if (/\b(?:clean|verified)\b/i.test(title)) return null
+  const dot = DOT[/^(\S+)/.exec(title)?.[1] ?? '']
+  if (dot !== undefined) return dot
+  if (/pre-existing/i.test(title)) return 'dim'
+  if (/non-blocking|\bnits?\b|should/i.test(title)) return 'amber'
+  return /blocking|must/i.test(title) ? 'red' : 'dim'
+}
+
+// review.md, last round: `… · 1 blocking / 25 non-blocking …` and one item per finding — a
+// `- ` bullet, a `🟠 1.` paragraph — its level from its own dot, else the heading above it.
+// A head without the tally: counted from the findings.
 export const parseReview = (md: string) => {
   const round = lastRound(md)
   if (round === null) return null
   const counts = /(\d+) blocking \/ (\d+) non-blocking/.exec(round.head)
   const findings: Finding[] = []
-  let level: Finding['level'] = 'amber'
+  let level: Finding['level'] | null = 'amber'
   for (const line of round.body.split('\n')) {
-    const h = /^### (\S+)/.exec(line)
-    if (h !== null) { level = h[1] === '🔴' ? 'red' : h[1] === '🟡' ? 'amber' : 'dim'; continue }
-    if (/^- `/.test(line)) {
-      const f = findingOf(line, level)
-      if (f !== null) findings.push(f)
-    }
+    const h = /^#{3,4}\s+(.*)$/.exec(line)
+    if (h !== null) { level = headingLevel(h[1] ?? ''); continue }
+    const item = ITEM_RE.exec(line)
+    if (item === null || level === null) continue
+    const f = findingOf(line, DOT[item[1] ?? ''] ?? level)
+    if (f !== null) findings.push(f)
   }
   return {
     n: round.n,
@@ -232,11 +314,12 @@ export const parseReview = (md: string) => {
   }
 }
 
-// verify.md, last round: the verdict, the acceptance rows ticked, the e2e tally.
+// verify.md, last round: the verdict (`### Verdict (round 2): PASS …` · `### Verdict: PARTIAL-PASS — 7/8`),
+// the acceptance rows ticked, the e2e tally.
 export const parseVerify = (md: string) => {
   const round = lastRound(md)
   if (round === null) return null
-  const verdict = /^### Verdict:\s*(PASS|FAIL)/m.exec(round.body)?.[1] ?? null
+  const verdict = /^### Verdict[^:\n]*:\s*(PARTIAL-PASS|PASS|FAIL|PARTIAL)/m.exec(round.body)?.[1] ?? null
   const ticked = (round.body.match(/^- \[x\]/gm) ?? []).length
   const rows = ticked + (round.body.match(/^- \[ \]/gm) ?? []).length
   const e2e = /(\d+) passed \/ (\d+) failed/.exec(round.body)
@@ -262,7 +345,7 @@ export const gateOf = (phase: TicketPhase | null, docs: Docs): { gate: GatePart[
   if (phase === null) return none
   const fix = parseFixRound(docs.fix)
   // An open fix round is what Implement owes, whatever phase sent it back.
-  const owed = fix !== null && fix.isOpen ? { findings: fix.findings, findingsFrom: `fix round ${fix.n}` } : null
+  const owed = fix !== null && fix.isOpen ? { findings: fix.findings, findingsFrom: `раунд виправлень ${fix.n}` } : null
   switch (phase.token) {
     case 'plan': {
       const q = parseOpenQuestions(docs.plan)
@@ -270,34 +353,34 @@ export const gateOf = (phase: TicketPhase | null, docs: Docs): { gate: GatePart[
       return {
         ...none,
         gate: q.open > 0
-          ? [{ text: `${plural(q.open, 'open question')} block implementation`, level: 'red' }]
-          : [{ text: `${plural(q.total, 'open question')} answered`, level: 'ok' }],
+          ? [{ text: `${uk(q.open, 'відкрите питання', 'відкриті питання', 'відкритих питань')} блокує реалізацію`, level: 'red' }]
+          : [{ text: `${uk(q.total, 'питання', 'питання', 'питань')} з відповіддю`, level: 'ok' }],
       }
     }
     case 'implement': {
-      if (fix === null) return { ...none, gate: [{ text: 'first pass, from the plan', level: 'dim' }] }
+      if (fix === null) return { ...none, gate: [{ text: 'перший прохід, за планом', level: 'dim' }] }
       return {
         gate: [
-          { text: `fix round ${fix.n}`, level: fix.isOpen ? 'amber' : 'ok' },
-          { text: fix.from !== '' ? `from ${fix.from}` : '', level: 'dim' },
-          { text: `${plural(fix.count, 'item')} ${fix.isOpen ? 'to do' : 'done'}`, level: fix.isOpen ? 'amber' : 'ok' },
+          { text: `раунд виправлень ${fix.n}`, level: fix.isOpen ? 'amber' : 'ok' },
+          { text: fix.from !== '' ? `з ${fix.from}` : '', level: 'dim' },
+          { text: `${uk(fix.count, 'пункт', 'пункти', 'пунктів')} ${fix.isOpen ? 'до виправлення' : 'виправлено'}`, level: fix.isOpen ? 'amber' : 'ok' },
         ].filter(p => p.text !== '') as GatePart[],
         // At the implement gate the round is already closed: its items are what the diff should answer.
         findings: fix.findings,
-        findingsFrom: `fix round ${fix.n}${fix.isOpen ? '' : ' (done)'}`,
+        findingsFrom: `раунд виправлень ${fix.n}${fix.isOpen ? '' : ', виправлено'}`,
       }
     }
     case 'verify': {
       const v = parseVerify(docs.verify)
       if (v === null) return { ...none, ...owed }
-      const level = v.verdict === 'PASS' ? 'ok' : v.verdict === 'FAIL' ? 'red' : 'dim'
+      const level = v.verdict === 'PASS' ? 'ok' : v.verdict === 'FAIL' ? 'red' : v.verdict === null ? 'dim' : 'amber'
       return {
         ...none,
         ...owed,
         gate: [
-          { text: `verify round ${v.n}`, level: 'dim' },
-          { text: v.verdict ?? 'running', level },
-          ...(v.rows > 0 ? [{ text: `${v.ticked}/${v.rows} criteria`, level: v.ticked === v.rows ? 'ok' : 'amber' } as GatePart] : []),
+          { text: `перевірка, раунд ${v.n}`, level: 'dim' },
+          { text: v.verdict ?? 'триває', level },
+          ...(v.rows > 0 ? [{ text: `${v.ticked} з ${v.rows} критеріїв`, level: v.ticked === v.rows ? 'ok' : 'amber' } as GatePart] : []),
           ...(v.e2e !== null ? [{ text: `e2e ${v.e2e.passed}/${v.e2e.passed + v.e2e.failed}`, level: v.e2e.failed === 0 ? 'ok' : 'amber' } as GatePart] : []),
         ],
       }
@@ -307,12 +390,12 @@ export const gateOf = (phase: TicketPhase | null, docs: Docs): { gate: GatePart[
       if (r === null) return { ...none, ...owed }
       return {
         gate: [
-          { text: `review round ${r.n}`, level: 'dim' },
-          { text: `${r.blocking} blocking`, level: r.blocking > 0 ? 'red' : 'ok' },
-          { text: `${r.other} non-blocking`, level: r.other > 0 ? 'amber' : 'ok' },
+          { text: `рев'ю, раунд ${r.n}`, level: 'dim' },
+          { text: uk(r.blocking, 'блокуючий', 'блокуючі', 'блокуючих'), level: r.blocking > 0 ? 'red' : 'ok' },
+          { text: uk(r.other, 'неблокуючий', 'неблокуючі', 'неблокуючих'), level: r.other > 0 ? 'amber' : 'ok' },
         ],
         findings: owed?.findings ?? r.findings,
-        findingsFrom: owed?.findingsFrom ?? `review round ${r.n}`,
+        findingsFrom: owed?.findingsFrom ?? `рев'ю, раунд ${r.n}`,
       }
     }
     default:

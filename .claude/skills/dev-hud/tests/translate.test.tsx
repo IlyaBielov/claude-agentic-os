@@ -110,7 +110,7 @@ test('the pane shows the criteria in Ukrainian once translated, the original on 
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
   await time.advance(400)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   // the model is down: the English text stays, and no retry hammers it
   expect(asked).toEqual(['Drafts', 'Editing a draft program saves as today.'])
   expect(await ui.find({ type: 'Button', label: /^Editing a draft program/ } as never)).toBeTruthy()

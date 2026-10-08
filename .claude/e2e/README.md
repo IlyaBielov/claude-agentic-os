@@ -88,11 +88,15 @@ never copy it out of the workspace.
 |---|---|---|---|
 | `<capability>/*.spec.ts` | the suite | `/dev-e2e author` | never automatic |
 | `<capability>/__screenshots__/` | approved visual baselines | `e2e.sh baseline` (human-approved) | never automatic |
-| `.artifacts/results/` | traces + screenshots of failed suite runs | `e2e.sh run` | `e2e.sh prune` |
-| `.artifacts/html/` | last HTML report | `e2e.sh run` | overwritten each run |
+| `.artifacts/runs/<slot>/results/` | traces + screenshots of failed suite runs; slot = `--key`, else `localhost-<port>` | `e2e.sh run` | `e2e.sh prune` |
+| `.artifacts/runs/<slot>/html/` · `run.log` | that slot's last HTML report (`e2e.sh report [--key K]`) and live run log; `.artifacts/run.log` links the newest | `e2e.sh run` | overwritten per slot |
 | `.artifacts/cli/` | `playwright-cli` snapshots, console logs, screenshots | the verify agent, `--annotate` | `e2e.sh prune` |
 | `.state/localhost-<port>/<role>.json` | login storageState per origin, **shared** by the suite's fixtures and the verify agent's `state-save`/`state-load` | both | ages out (`E2E_STATE_MAX_AGE_H`) |
-| `.last-run.json` | when each capability last ran, and how | `e2e.sh run` | — |
+| `.last-run.json` | when each capability last ran, and how — folded under a short `e2e-record` lock | `e2e.sh run` | — |
+
+Runs against **different serves run in parallel** (2026-10-08): the run lock is per origin
+(`istl-locks/e2e-run-localhost-<port>.lock`), so only two runs on the same serve queue — and the
+waiting one prints `WAITING: <holder> …` at once instead of hanging silently.
 
 `cli.config.json` here is the `playwright-cli` profile. The CLI would normally look only at
 `<cwd>/.playwright/cli.config.json`; instead `settings.local.json` sets `PLAYWRIGHT_MCP_CONFIG` to this
@@ -100,4 +104,4 @@ file for every Bash call in a Claude session (agents included), which is what ro
 `.artifacts/cli/`. In your own terminal export the same variable, or the CLI runs on defaults and
 litters `.playwright-cli/` under the cwd. Still run it from the workspace root — that is the one cwd
 where a fallback cannot land inside a git worktree. `.playwright-mcp/` was the
-old Playwright MCP's output — the MCP is gone; browser driving is the CLI (`CLAUDE.md § Agentic OS map`).
+old Playwright MCP's output — the MCP is gone; browser driving is the CLI (`rules/os-internals.md` § Agentic OS map).

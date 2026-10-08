@@ -37,6 +37,12 @@ An interrupted run that left 12 honest verdicts on disk is a success. A run that
 and reported nothing is a total loss — it costs the whole run again.
 
 ## The capability suite comes BEFORE anything you drive by hand
+**Every `e2e.sh run` is ONE plain foreground Bash call with `timeout: 600000`** — never
+`run_in_background`, never a `sleep`/`tail`/`grep` loop over its log. The run lock is per serve, so it
+waits only behind another run on YOUR port; a `WAITING: <holder> …` line means queued, not hung —
+the call returns on its own (exit 3 after `E2E_LOCK_WAIT`). Your verdicts go into `verify.md` BEFORE
+any confirmation re-run, and a confirmation re-run is optional: skip it rather than wait. (ISTL-7707,
+2026-10-08: an agent polled a queued run's log for 25 min after its verdict was already written.)
 In the ticket flow the caller has already run `e2e.sh run <capability>` for this round and hands you
 its result — record it under `### e2e suite` and do NOT run it again. Only when no result was handed
 over (an ad-hoc run) and `.claude/e2e/<capability>/` exists, start with

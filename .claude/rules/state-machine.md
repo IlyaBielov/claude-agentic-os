@@ -33,7 +33,7 @@ run start: <ISO>
 
 **Phase-start line** — `bash .claude/scripts/state-log.sh <KEY> begin <token>`, the first action of every
 phase command (after its `start` and its `approve <prev> --if-pending`). The board — status line and the
-`dev-diff` pane — shows that step as the one in flight until its `done` / `skipped`; it has no round
+`dev-hud` pane — shows that step as the one in flight until its `done` / `skipped`; it has no round
 effect, and a repeat while it is already the last phase line appends nothing:
 ```
 <token> started: <ISO>
@@ -48,7 +48,7 @@ Tokens are FROZEN and machine-read — display labels moved, tokens did not:
 `research · analyze · workspace · plan · certify · implement · verify · review · ship · report-back · merge`
 - `certify` → the "Specs" step (`/dev-specs`) · `ship` → "Commit & PR" (`/dev-push`) ·
   `report-back` → "FE-Impact" (`/dev-impact`) · `analyze` → logged by `/dev-plan`'s scout pre-pass;
-  the board (status line, `dev-diff` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
+  the board (status line, `dev-hud` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
   `merge done:` / `merge gate:` — loose prose like "merged to dev" is deliberately unmatched.
 
 Variants:

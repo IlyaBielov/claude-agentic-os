@@ -31,11 +31,18 @@ const foreignPending = key
   ? new RegExp(`/(?!${key}\\.pending\\.)[^/]+\\.pending\\.spec\\.ts$`)
   : /\.pending\.spec\.ts$/;
 
+/**
+ * Where this run writes traces, the HTML report and the raw JSON: `e2e.sh` hands each run SLOT its own
+ * directory (`.artifacts/runs/<KEY | localhost-<port>>`), so runs against different serves never share a
+ * path and need no common lock. A bare `npx playwright test` falls back to `.artifacts/`.
+ */
+const ART = process.env.E2E_ARTIFACTS || resolve(HERE, '.artifacts');
+
 export default defineConfig({
   testDir: HERE,
   testMatch: '**/*.spec.ts',
   testIgnore: ['**/node_modules/**', '**/fixtures/**', foreignPending],
-  outputDir: resolve(HERE, '.artifacts/results'),
+  outputDir: resolve(ART, 'results'),
   snapshotPathTemplate: '{testDir}/{testFileDir}/__screenshots__/{arg}{ext}',
 
   // The local BE is shared with every other worktree and with the team's dev data.
@@ -59,8 +66,8 @@ export default defineConfig({
 
   reporter: [
     ['list'],
-    ['json', { outputFile: resolve(HERE, '.artifacts/last-run.raw.json') }],
-    ['html', { outputFolder: resolve(HERE, '.artifacts/html'), open: 'never' }],
+    ['json', { outputFile: resolve(ART, 'last-run.raw.json') }],
+    ['html', { outputFolder: resolve(ART, 'html'), open: 'never' }],
   ],
 
   use: {

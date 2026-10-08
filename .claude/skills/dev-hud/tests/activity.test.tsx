@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { bounce, checkStage, clock, doneBar, estimate, expandVars, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, taskOutputOf, verdictOf, visibleRuns } from '../hooks/activity'
-import { NO_PROGRESS } from '../hooks/activity'
+import { bounce, checkStage, clock, doneBar, estimate, expandVars, isAbandoned, isRealRun, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, taskOutputOf, verdictOf, visibleRuns } from '../hooks/activity'
+import { checkSummary, NO_PROGRESS, shortCommand, toolName, toolTally, toolWhat } from '../hooks/activity'
+import { uk } from '../hooks/words'
 import type { Run } from '../types'
 
 const PATHS = { root: '/w', xdg: '/run' }
@@ -13,7 +14,7 @@ describe('runs a command starts', () => {
     const [specs] = runsOfCommand('bash /w/.claude/scripts/fe-check.sh ISTL-7 tsc src/a.spec.ts src/b.spec.ts', PATHS)
     expect(specs?.steps).toEqual(['tsc', 'test'])
     const [one] = runsOfCommand('fe-check.sh ISTL-7 test src/a.spec.ts', PATHS)
-    expect(one?.label).toBe('unit · 1 spec')
+    expect(one?.label).toBe('unit · 1 спек')
   })
 
   test("/dev-push's pre-flight: the full suite and the whole e2e suite, each with its own log", () => {
@@ -25,7 +26,7 @@ describe('runs a command starts', () => {
     ].join('\n')
     const runs = runsOfCommand(cmd, PATHS)
     expect(runs.map(r => [r.kind, r.key, r.label, r.log, r.suffix])).toEqual([
-      ['unit', 'ISTL-7', 'unit · full suite', '/run/istl-logs/ISTL-7/ship-suite.log', ':unit'],
+      ['unit', 'ISTL-7', 'unit · весь набір', '/run/istl-logs/ISTL-7/ship-suite.log', ':unit'],
       ['e2e', 'ISTL-7', 'e2e · --all · diff', '/w/.claude/e2e/.artifacts/runs/ISTL-7/run.log', ':e2e'],
     ])
   })
@@ -39,7 +40,7 @@ describe('runs a command starts', () => {
   test('a runner named inside a quoted pattern or message starts nothing; a quoted script path still runs', () => {
     expect(runsOfCommand('pgrep -fa "ng test|e2e.sh run" | grep -v pgrep', PATHS)).toEqual([])
     expect(runsOfCommand("grep -E 'e2e.sh run --all' /run/x.log; echo \"fe-check.sh ISTL-7 done\"", PATHS)).toEqual([])
-    expect(runsOfCommand('bash "/w/.claude/scripts/fe-check.sh" ISTL-7 test "src/a.spec.ts"', PATHS)[0]).toMatchObject({ key: 'ISTL-7', label: 'unit · 1 spec' })
+    expect(runsOfCommand('bash "/w/.claude/scripts/fe-check.sh" ISTL-7 test "src/a.spec.ts"', PATHS)[0]).toMatchObject({ key: 'ISTL-7', label: 'unit · 1 спек' })
   })
 
   test('shell variables expand the way the runbooks write them', () => {
@@ -61,10 +62,10 @@ describe('logs', () => {
     expect(parseVitest('\u001b[46m RUN \u001b[49m v4.1.11 /w\n   × fails one\n').stage).toBe('running specs')
     expect(parseVitest(' RUN  v4.1.11 /w\n   × fails one\n').failed).toBe(1)
     const ok = parseVitest(' RUN  v4\n\n Test Files  112 passed (112)\n      Tests  1248 passed (1248)\n')
-    expect(ok).toMatchObject({ isOver: true, passed: 1248, failed: 0, total: 1248, summary: '1248 passed' })
+    expect(ok).toMatchObject({ isOver: true, passed: 1248, failed: 0, total: 1248, summary: '1248 пройшло' })
     const red = parseVitest(' Test Files  1 failed | 11 passed (12)\n      Tests  3 failed | 40 passed | 2 skipped (45)\n')
-    expect(red).toMatchObject({ isOver: true, failed: 3, total: 45, summary: '3 failed in 1 file · 40 passed' })
-    expect(parseVitest('✘ [ERROR] TS2304: Cannot find name\n')).toMatchObject({ isOver: true, summary: 'build failed · 1 error' })
+    expect(red).toMatchObject({ isOver: true, failed: 3, total: 45, summary: '3 впало у 1 файлі · 40 пройшло' })
+    expect(parseVitest('✘ [ERROR] TS2304: Cannot find name\n')).toMatchObject({ isOver: true, summary: 'збірка впала · 1 помилка' })
   })
 
   test('playwright: the count, the last test, the footer', () => {
@@ -83,7 +84,7 @@ describe('logs', () => {
     expect(parsePlaywright(log.split('\n').slice(0, 2).join('\n')).progress.stage).toBe('signing in')
     const over = parsePlaywright(`${log}\n# exit 1\n`)
     expect(over.exitCode).toBe(1)
-    expect(over.progress.summary).toBe('1 failed · 1 passed')
+    expect(over.progress.summary).toBe('1 впало · 1 пройшло')
   })
 
   test('the verdict a finished call printed', () => {
@@ -123,8 +124,8 @@ describe('bars and clocks', () => {
   test('clocks and ages read short', () => {
     expect(clock(75_000)).toBe('1:15')
     expect(clock(3_725_000)).toBe('1:02:05')
-    expect(since(4_000)).toBe('4s')
-    expect(since(90_000)).toBe('1m 30s')
+    expect(since(4_000)).toBe('4 с')
+    expect(since(90_000)).toBe('1 хв 30 с')
   })
 
   test('a quiet log is slow, then stuck; a build is allowed longer', () => {
@@ -177,8 +178,15 @@ const world = (on: any, repo: string, files: Record<string, string>, mtimes: Rec
   })
 }
 
-const mountPane = ($: any) =>
-  $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } })
+const mountFolded = ($: any) =>
+  $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } })
+// The runs and the subagents start folded to one line each; these tests read them opened.
+const mountPane = async ($: any) => {
+  const ui = await mountFolded($)
+  if (await ui.find({ type: 'Button', key: 'tests-fold' })) await ui.press({ key: 'tests-fold' })
+  if (await ui.find({ type: 'Button', key: 'agents-fold' })) await ui.press({ key: 'agents-fold' })
+  return ui
+}
 
 test('a foreground fe-check shows its steps and a clock while it runs, then its result', async ($, on) => {
   const time = mock.clock(on, { now: 1_700_000_000_000 })
@@ -193,7 +201,11 @@ test('a foreground fe-check shows its steps and a clock while it runs, then its 
 
   const call = $.tool.call({ tool: 'Bash', command: 'bash /w/.claude/scripts/fe-check.sh ISTL-20 tsc lint test' } as never)
   await time.advance(2_000)
-  const ui = await mountPane($)
+  // folded: the run in one line, with its clock
+  const ui = await mountFolded($)
+  expect(await ui.find({ type: 'Text', text: '✓ tsc' })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /0:02/ })).toBeTruthy()
+  await ui.press({ key: 'tests-fold' })
   expect(await ui.find({ type: 'Text', text: 'fe-check · tsc lint test' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: '✓ tsc' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /lint$/ })).toBeTruthy()
@@ -201,7 +213,7 @@ test('a foreground fe-check shows its steps and a clock while it runs, then its 
 
   release({ result: { stdout: '🟢 tsc\n🟢 lint\n🟢 test\nRESULT: PASS in 3 s', stderr: '', interrupted: false } })
   await call
-  expect(await ui.find({ type: 'Text', text: /passed/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /усе зелене/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /fe-check · tsc lint test/ })).toBeTruthy()
 })
 
@@ -226,7 +238,7 @@ test('a backgrounded e2e run counts its tests from the run log, waits on the loc
   await $.tool.call({ tool: 'Bash', command: 'bash .claude/scripts/e2e.sh run --all --key ISTL-21 --diff', run_in_background: true } as never)
   await time.advance(2_000)
   const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /waiting for the e2e lock · ISTL-21 1\/40 runs/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /чекає черги e2e · ISTL-21 1\/40 ще йде/ })).toBeTruthy()
 
   // the lock is ours: the log is rewritten with our header
   files[RUN] = [
@@ -242,10 +254,17 @@ test('a backgrounded e2e run counts its tests from the run log, waits on the loc
   expect(await ui.find({ type: 'Text', text: ' ✗1' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: 'Two' })).toBeTruthy()
 
+  // the footer says exit 1, but --diff has not judged the red yet: not a failure
   files[RUN] = `${files[RUN]}\n  ✓   3 [chromium] › a › Three (1s)\n  ✓   4 [chromium] › a › Four (1s)\n# exit 1\n`
-  files['/tmp/t/b7.output'] = 'DIFF new-red=0 known-red=1\n'
   await time.advance(2_000)
-  expect(await ui.find({ type: 'Text', text: /new red 0 · known red 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /4\/4/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 впало/ })).toBeFalsy()
+
+  // its one red was red elsewhere too: the run passes
+  files['/tmp/t/b7.output'] = 'DIFF new-red=0 known-red=1\n  🟠 KNOWN  a › Two — red on ISTL-9 too\nPASS (diff)  --all — no NEW red\n'
+  await time.advance(2_000)
+  expect(await ui.find({ type: 'Text', text: /нових червоних 0 · відомих 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: '✓ ' })).toBeTruthy()
 })
 
 test('a background task notification ends a run whose log never said so', async ($, on) => {
@@ -261,9 +280,9 @@ test('a background task notification ends a run whose log never said so', async 
   await $.tool.call({ tool: 'Bash', command: 'cd /w/.worktrees/ISTL-22 && npx ng test --no-watch', run_in_background: true } as never)
   await time.advance(1_000)
   const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: 'unit · full suite' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'unit · весь набір' })).toBeTruthy()
   await $.prompt.submit({ text: '<task-notification>\n<task-id>b8</task-id>\n<status>killed</status>\n</task-notification>', origin: { kind: 'task-notification' } } as never)
-  expect(await ui.find({ type: 'Text', text: /stopped/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /зупинено/ })).toBeTruthy()
 })
 
 test('a subagent shows while it works: its type, its tool calls, its clock', async ($, on) => {
@@ -278,9 +297,94 @@ test('a subagent shows while it works: its type, its tool calls, its clock', asy
 
   await $.agent.spawn({ prompt: 'go', subagentType: 'implementer', description: 'Fix round 1' } as never)
   await $.tool.call({ tool: 'Read', file_path: '/w/a.ts', agentId: 'ag1' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/w/src/b.ts', old_string: 'x', new_string: 'y', agentId: 'ag1' } as never)
   await time.advance(5_000)
-  const ui = await mountPane($)
+  // folded: who, its clock, what it does
+  const ui = await mountFolded($)
   expect(await ui.find({ type: 'Text', text: 'implementer' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /1 tool · thinking 5s/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: '0:05' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /0:05/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /перед тим/ })).toBeFalsy()
+  await ui.press({ key: 'agents-fold' })
+  expect(await ui.find({ type: 'Text', text: 'Fix round 1' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /зараз\s+думає 5 с/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /перед тим\s+Edit\s+b\.ts/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^\s+Read\s+a\.ts$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /усього\s+2 виклики\s+Edit 1 · Read 1$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /змінив\s+b\.ts/ })).toBeTruthy()
+})
+
+test('a tool call told in a few words', () => {
+  expect(toolWhat('Bash', { command: 'bash /home/me/w/.claude/scripts/e2e.sh run coupon-club-landing --key ISTL-7\nmore' })).toBe('bash e2e.sh run coupon-club-landing --key ISTL-7')
+  expect(toolWhat('Bash', { command: 'git diff', description: 'Show the fix delta' })).toBe('Show the fix delta')
+  expect(shortCommand('W=/home/me/.worktrees/ISTL-7/src/app/pages/a; git -C $W diff --stat')).toBe('git -C $W diff --stat')
+  expect(shortCommand('W=/x && cd /x/y && cat "/x/y/a.ts"')).toBe('cat "a.ts"')
+  expect(toolWhat('Read', { file_path: '/w/src/app/a.component.ts' })).toBe('a.component.ts')
+  expect(toolWhat('Grep', { pattern: 'ngOnInit', path: '/w/src' })).toBe('«ngOnInit» у src')
+  expect(toolWhat('Skill', { skill: 'dev-e2e', args: 'ISTL-7' })).toBe('dev-e2e ISTL-7')
+  expect(toolWhat('mcp__mongodb__find', { collection: 'x' })).toBe('')
+  expect(toolWhat('Bash', { command: 'x'.repeat(200) }).length).toBe(80)
+  expect(toolName('mcp__claude_ai_Atlassian__getJiraIssue')).toBe('getJiraIssue')
+  expect(toolTally({ Read: 2, Bash: 5, Edit: 2 })).toBe('Bash 5 · Edit 2 · Read 2')
+})
+
+describe('what a command really runs', () => {
+  test('a runner inside a heredoc body is data, not a run', () => {
+    const commit = "git commit -F - <<'EOF'\nfix: fe-check.sh ISTL-7 test, e2e.sh run search-filters --key ISTL-7.\nEOF"
+    expect(runsOfCommand(commit, PATHS)).toEqual([])
+    expect(runsOfCommand("cat > SKILL.md <<'EOF'\nnpx ng test --no-watch\nEOF\nbash .claude/scripts/fe-check.sh ISTL-7 tsc", PATHS).map(r => r.kind)).toEqual(['check'])
+  })
+
+  test('the e2e scope stands anywhere among the flags; --url picks its origin slot', () => {
+    const [r] = runsOfCommand('bash .claude/scripts/e2e.sh run --key ISTL-7 search-filters --grep Smoke', PATHS)
+    expect([r?.label, r?.sig, r?.log]).toEqual(['e2e · search-filters', 'e2e:search-filters', '/w/.claude/e2e/.artifacts/runs/ISTL-7/run.log'])
+    const [u] = runsOfCommand('bash .claude/scripts/e2e.sh run static-assets --url http://localhost:4204', PATHS)
+    expect(u?.log).toBe('/w/.claude/e2e/.artifacts/runs/localhost-4204/run.log')
+    expect(runsOfCommand('e2e.sh run --key ISTL-7. x', PATHS)[0]?.key).toBe('')
+  })
+
+  test("RESULT: is fe-check's verdict only", () => {
+    expect(verdictOf('e2e', 'RESULT: PASS in 3 s\nFAIL  search-filters')).toBe('fail')
+    expect(verdictOf('e2e', 'RESULT: FAIL (test) in 3 s')).toBeNull()
+  })
+
+  test('a run that lost its call is given up on: foreground past the Bash ceiling, background long silent', () => {
+    const fg = run({ state: 'running', endedAt: null, startedAt: 0 })
+    expect(isAbandoned(fg, 600_000)).toBe(false)
+    expect(isAbandoned(fg, 700_000)).toBe(true)
+    const bg = run({ state: 'running', endedAt: null, startedAt: 0, task: 'b1', progress: { ...NO_PROGRESS, liveAt: 1_000_000 } })
+    expect(isAbandoned(bg, 1_500_000)).toBe(false)
+    expect(isAbandoned(bg, 2_300_000)).toBe(true)
+  })
+})
+
+test('a refused call is not run: a stale log never gives it a verdict', async ($, on) => {
+  const time = mock.clock(on, { now: 1_700_000_400_000 })
+  mock.store(on)
+  const LOG = '/run/istl-logs/ISTL-24/ship-suite.log'
+  world(on, '/w/.worktrees/ISTL-24', { [LOG]: ' Test Files  1 failed (1)\n      Tests  1 failed (1)\n' }, { [LOG]: time.now() - 86_400_000 })
+  on('tool.call', async (_$, e) => (e.tool === 'Bash' ? { deny: 'no' } : { result: { text: 'ok' } }) as never)
+  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
+  await $.prompt.submit({ text: '/dev-push ISTL-24' } as never)
+  await $.tool.call({ tool: 'Bash', command: `( cd /w/.worktrees/ISTL-24 && npx ng test --no-watch ) >"${LOG}" 2>&1` } as never)
+  const ui = await mountPane($)
+  expect(await ui.find({ type: 'Text', text: /не запускався/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 впало/ })).toBeFalsy()
+})
+
+test('a runner named in prose is no run, and one an older version recorded so is hidden', () => {
+  expect(runsOfCommand('echo "x" && e2e.sh run ` ended', PATHS)).toEqual([])
+  expect(runsOfCommand('see e2e.sh run `: for details', PATHS)).toEqual([])
+  const junk = run({ id: 'j', kind: 'e2e', sig: 'e2e:`', label: 'e2e · `' })
+  const real = run({ id: 'r', kind: 'e2e', sig: 'e2e:static-assets', label: 'e2e · static-assets' })
+  expect([isRealRun(junk), isRealRun(real)]).toEqual([false, true])
+  expect(visibleRuns([junk, real], 'ISTL-7').map(r => r.id)).toEqual(['r'])
+})
+
+test("Ukrainian counts and fe-check's own account of a failure", () => {
+  expect([1, 2, 5, 11, 21, 22, 112].map(n => uk(n, 'файл', 'файли', 'файлів'))).toEqual([
+    '1 файл', '2 файли', '5 файлів', '11 файлів', '21 файл', '22 файли', '112 файлів',
+  ])
+  expect(checkSummary('🔴 lint\nRESULT: FAIL (lint test) in 40 s', '5 пройшло')).toBe('не пройшло: lint, test · 5 пройшло')
+  expect(checkSummary('RESULT: TIMEOUT (test) after 540 s', '')).toBe('тайм-аут на test')
+  expect(checkSummary('RESULT: PASS in 3 s', '')).toBe('усе зелене')
 })

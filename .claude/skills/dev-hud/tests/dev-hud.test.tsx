@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { ago, fitHunks, flagFiles, parseDiff, phaseKey, rootOf, typedPhaseKey } from '../hooks/register'
+import { ago, artifactKey, fitHunks, flagFiles, mergeDiff, parseDiff, parseNameStatus, parseNumstat, phaseKey, rootOf, transcriptKey, typedPhaseKey } from '../hooks/register'
 import { gateOf, isPlanned, parseConflicts, parseServe, parseFixRound, parseOpenQuestions, parsePhase, parsePort, parsePr, parseReview, parseTamper, parseTitle, parseVerify, scopeTokens } from '../hooks/ticket'
 import { commonDir, firstChangedLine, fit, layoutFiles, ratioBar, sizeBar, step } from '../hooks/layout'
 import type { DiffFile, TicketInfo } from '../types'
@@ -32,6 +32,34 @@ describe('parseDiff', () => {
     ])
     expect(files[0]?.hunks).toBe('@@ -1,2 +1,2 @@\n keep\n-old\n+new')
   })
+
+  test('a deleted binary and an irreversible delete are D, not M', async () => {
+    const raw = [
+      'diff --git a/img/1 b/img/1',
+      'deleted file mode 100644',
+      'index 3f2..000',
+      'Binary files a/img/1 and /dev/null differ',
+      'diff --git a/huge.svg b/huge.svg',
+      'deleted file mode 100644',
+      'index 9a1..000',
+      '',
+    ].join('\n')
+    expect(parseDiff(raw).map(f => [f.path, f.status])).toEqual([['img/1', 'D'], ['huge.svg', 'D']])
+  })
+
+  test('the file list and counts come from name-status + numstat, hunks from the body', async () => {
+    const names = parseNameStatus('M\0src/a.ts\0D\0Order/Step 3/house.svg\0D\0img/1\0')
+    const counts = parseNumstat('1\t1\tsrc/a.ts\0' + '0\t9\tOrder/Step 3/house.svg\0' + '-\t-\timg/1\0')
+    const files = mergeDiff(parseDiff(RAW).slice(0, 1), names, counts)
+    expect(files.map(f => [f.path, f.status, f.added, f.removed, f.isBinary])).toEqual([
+      ['src/a.ts', 'M', 1, 1, false],
+      ['Order/Step 3/house.svg', 'D', 0, 9, false],
+      ['img/1', 'D', 0, 0, true],
+    ])
+    expect(files[0]?.hunks).toBe('@@ -1,2 +1,2 @@\n keep\n-old\n+new')
+    // foreign output (a mock, a failed call) leaves the parsed diff as is
+    expect(mergeDiff(parseDiff(RAW), parseNameStatus(RAW), parseNumstat(RAW))).toEqual(parseDiff(RAW))
+  })
 })
 
 describe('fitHunks', () => {
@@ -53,7 +81,7 @@ describe('fitHunks', () => {
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`pane shows the edited repo's diff on ${surface}`, async ($, on) => {
-    mock.clock(on)
+    const time = mock.clock(on)
     const repo = '/w/.worktrees/ISTL-1'
     let launched: readonly string[] = []
     on('env.get', async () => ({ value: '/home/me' }) as never)
@@ -70,17 +98,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
     await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'old', new_string: 'new' } as never)
+    await time.advance(400)
 
-    const ui = await $.ui.mount({ plugin: 'dev-diff', surface, component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } as never })
-    expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
+    const ui = await $.ui.mount({ plugin: 'dev-hud', surface, component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } as never })
+    expect(await ui.find({ type: 'Text', text: /2 файли/ })).toBeTruthy()
     // two small files: every diff is inline under the list
     expect(await ui.find({ type: 'Code', text: /\+new/ })).toBeTruthy()
     // a row opens the file view (root files list first); next wraps around
     await ui.press({ key: 'f:src/a.ts' })
-    expect(await ui.find({ type: 'Text', text: '2 of 2' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '2 з 2' })).toBeTruthy()
     expect(await ui.find({ type: 'Code', text: /\+new/ })).toBeTruthy()
     await ui.press({ key: 'next' })
-    expect(await ui.find({ type: 'Text', text: '1 of 2' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '1 з 2' })).toBeTruthy()
     expect(await ui.find({ type: 'Code', text: /-bye/ })).toBeTruthy()
     // o hands the file to the IDE at its first changed line
     await ui.press({ key: 'ide' })
@@ -104,12 +133,12 @@ const answerGit = (on: Parameters<Parameters<typeof test>[1] & ((...a: never[]) 
   })
 
 const paneShows = async ($: any, text: string) => {
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } })
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } })
   return (await ui.find({ type: 'Text', text })) !== undefined
 }
 
 test('a typed /dev-<phase> KEY switches the pane to that worktree', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   on('session.cwd', async () => ({ value: '/w' }) as never)
   on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
   answerGit(on, cwd => (cwd.startsWith('/w/.worktrees/') ? cwd : null))
@@ -119,17 +148,119 @@ test('a typed /dev-<phase> KEY switches the pane to that worktree', async ($, on
   expect(await paneShows($, 'ISTL-7')).toBe(true)
 })
 
-test('a session standing inside a worktree still finds the ticket and its worktree', async ($, on) => {
+test('an artifact written in work/<KEY>/ keeps the ticket, never the OS repo it sits in', async ($, on) => {
+  const time = mock.clock(on)
+  on('session.cwd', async () => ({ value: '/w' }) as never)
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  // the root is a repo too (the Agentic OS); work/ is ignored in it
+  on('process.run', async (_$: unknown, e: { argv: readonly string[] }) => {
+    const cwd = e.argv[2] ?? ''
+    const args = e.argv.slice(3).join(' ')
+    const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (args === 'rev-parse --show-toplevel') return ok(cwd.startsWith('/w/.worktrees/ISTL-7') ? '/w/.worktrees/ISTL-7\n' : '/w\n')
+    if (args.startsWith('check-ignore') && args.includes('/w/scratch/')) return ok('/w/scratch/x.md\n')
+    if (args.startsWith('diff HEAD')) return ok(RAW)
+    return ok('')
+  })
+  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
+
+  await $.tool.call({ tool: 'Write', file_path: '/w/.claude/work/ISTL-7/plan.md', content: 'x' } as never)
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: 'ISTL-7' })).toBeTruthy()
+  // an ignored file elsewhere in the root moves nothing
+  await $.tool.call({ tool: 'Write', file_path: '/w/scratch/x.md', content: 'x' } as never)
+  await time.advance(400)
+  expect(await ui.find({ type: 'Text', text: 'ISTL-7' })).toBeTruthy()
+})
+
+test('an edit in the OS repo mid-ticket leaves the board on the ticket; /dev-hud <path> shows the repo', async ($, on) => {
+  const time = mock.clock(on)
+  on('session.cwd', async () => ({ value: '/w' }) as never)
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  on('command.run', async () => ({ text: '' }) as never)
+  answerGit(on, cwd => (cwd.startsWith('/w/.worktrees/ISTL-7') ? '/w/.worktrees/ISTL-7' : '/w'))
+  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
+  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
+
+  await $.prompt.submit({ text: '/dev-e2e ISTL-7' } as never)
+  // the verify agent writes the ticket's pending test into the suite, tracked by the root repo
+  await $.tool.call({ tool: 'Write', file_path: '/w/.claude/e2e/cap/ISTL-7.pending.spec.ts', content: 'x' } as never)
+  await time.advance(400)
+  expect(await paneShows($, 'ISTL-7')).toBe(true)
+
+  const out = await $.command.run({ command: 'dev-hud', args: '.' } as never)
+  expect((out as { text: string }).text).toBe('Панель: w, порівняння з HEAD.')
+  // a bare /dev-hud keeps the repo the person picked
+  const again = await $.command.run({ command: 'dev-hud', args: '' } as never)
+  expect((again as { text: string }).text).toBe('Панель: w, порівняння з HEAD.')
+  expect((await $.command.run({ command: 'dev-hud', args: 'ISTL-7' } as never) as { text: string }).text).toBe('Панель: ISTL-7, порівняння з HEAD.')
+})
+
+const leftOnRoot = (on: any) => {
+  on('session.cwd', async () => ({ value: '/w' }) as never)
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  on('command.register', async () => ({ value: undefined }) as never)
+  on('command.run', async () => ({ text: '' }) as never)
+  on('session.start', async () => ({ cwd: '/w' }) as never)
+  answerGit(on, cwd => (cwd.startsWith('/w/.worktrees/ISTL-7') ? '/w/.worktrees/ISTL-7' : '/w'))
+  on('session.messages', async () => ({
+    value: [
+      { role: 'user', text: '<command-name>/dev-research</command-name> <command-args>ISTL-7</command-args>', toolUses: [] },
+      { role: 'assistant', text: '', toolUses: [{ tool_use_id: 't1', tool: 'Skill', input: { skill: 'dev-plan', args: 'ISTL-7' } }] },
+      { role: 'assistant', text: '', toolUses: [{ tool_use_id: 't2', tool: 'Write', input: { file_path: '/w/.claude/work/ISTL-7/plan.md' } }] },
+    ],
+  }) as never)
+  // what the module before this one left: the OS repo, no ticket, no session ticket;
+  // the first write of the repo replaces it
+  let isLeft = true
+  on('state.get', async (_$: unknown, e: unknown, next: (e: unknown) => unknown) => {
+    if (isLeft && (e as { key: string }).key === 'repo') return { value: { value: '/w', version: 1 } } as never
+    return next(e)
+  })
+  on('state.set', async (_$: unknown, e: unknown, next: (e: unknown) => unknown) => {
+    if ((e as { key: string }).key === 'repo') isLeft = false
+    return next(e)
+  })
+}
+
+test('a pane an older module left on the OS repo mid-ticket goes back to the ticket on reload', async ($, on) => {
   mock.clock(on)
+  leftOnRoot(on)
+  await $.session.start({ cwd: '/w' } as never)
+  expect(await paneShows($, 'ISTL-7')).toBe(true)
+})
+
+test('a bare /dev-hud takes a pane that drifted onto the OS repo back to the session ticket', async ($, on) => {
+  mock.clock(on)
+  leftOnRoot(on)
+  const out = await $.command.run({ command: 'dev-hud', args: '' } as never)
+  expect((out as { text: string }).text).toBe('Панель: ISTL-7, порівняння з HEAD.')
+  expect(await paneShows($, 'ISTL-7')).toBe(true)
+})
+
+test('the transcript names the session ticket by work only, newest first', () => {
+  const user = (text: string) => ({ role: 'user', text, toolUses: [] })
+  const use = (tool: string, input: Record<string, unknown>) => ({ role: 'assistant', text: '', toolUses: [{ tool, input }] })
+  expect(transcriptKey([user('/dev-research ISTL-1'), use('Skill', { skill: 'dev-plan', args: 'ISTL-2' })])).toBe('ISTL-2')
+  expect(transcriptKey([use('Skill', { skill: 'dev-plan', args: 'ISTL-2' }), use('Edit', { file_path: '/w/.worktrees/ISTL-3/src/a.ts' })])).toBe('ISTL-3')
+  expect(transcriptKey([user('/dev-plan ISTL-2'), use('Write', { file_path: '/w/.claude/work/ISTL-4/plan.md' })])).toBe('ISTL-4')
+  // a question, a read, the wrap-up and an OS edit name nothing
+  expect(transcriptKey([user('/dev-plan ISTL-2'), user('а що з ISTL-9?'), use('Read', { file_path: '/w/.claude/work/ISTL-9/plan.md' }), use('Skill', { skill: 'dev-exit', args: 'ISTL-9' }), use('Edit', { file_path: '/w/.claude/rules/x.md' })])).toBe('ISTL-2')
+  expect(transcriptKey([user('hi')])).toBe(null)
+})
+
+test('a session standing inside a worktree still finds the ticket and its worktree', async ($, on) => {
+  const time = mock.clock(on)
   on('session.cwd', async () => ({ value: '/w/.worktrees/ISTL-7' }) as never)
   on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
   answerGit(on, cwd => (cwd === '/w/.worktrees/ISTL-7' ? cwd : null))
 
   on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
   await $.prompt.submit({ text: '/dev-specs ISTL-7' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
-  expect(await ui.find({ type: 'Text', text: /no worktree yet/ })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: /worktree ще нема/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /2 файли/ })).toBeTruthy()
 })
 
 test('the workspace root is cut from a cwd below it', () => {
@@ -140,7 +271,7 @@ test('the workspace root is cut from a cwd below it', () => {
 })
 
 test('a new session opens nothing until a /dev-* command names a ticket', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   let opened = 0
   on('session.cwd', async () => ({ value: '/w' }) as never)
   on('ui.open', async () => { opened++; return { value: { isPlaced: true } } as never })
@@ -162,7 +293,7 @@ test('a new session opens nothing until a /dev-* command names a ticket', async 
 })
 
 test('a clean tree with commits on the branch shows the whole branch', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-3'
   on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
   on('process.run', async (_$, e) => {
@@ -178,13 +309,14 @@ test('a clean tree with commits on the branch shows the whole branch', async ($,
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } as never })
-  expect(await ui.find({ type: 'Text', text: 'whole branch' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 80, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: 'уся гілка' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /2 файли/ })).toBeTruthy()
 })
 
 test('a worktree that is gone closes the pane', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-4'
   let isGone = false
   let closed = 0
@@ -196,11 +328,12 @@ test('a worktree that is gone closes the pane', async ($, on) => {
   on('command.run', async () => ({ text: '' }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
+  await time.advance(400)
   isGone = true
-  const out = await $.command.run({ command: 'dev-diff', args: '' } as never)
-  expect((out as { text: string }).text).toBe('That worktree is gone.')
+  const out = await $.command.run({ command: 'dev-hud', args: '' } as never)
+  expect((out as { text: string }).text).toBe('Цього worktree вже нема.')
   expect(closed).toBe(1)
-  expect(await paneShows($, /Nothing to diff yet/ as never)).toBe(true)
+  expect(await paneShows($, /Поки нема чого показати/ as never)).toBe(true)
 })
 
 describe('phase keys', () => {
@@ -212,6 +345,13 @@ describe('phase keys', () => {
     expect(phaseKey('dev-spec-sync', '')).toBe(null)
     expect(phaseKey('dev-exit', 'ISTL-7')).toBe(null)
     expect(phaseKey('playwright-cli', 'ISTL-7')).toBe(null)
+  })
+
+  test('a ticket artifact names its ticket, not the OS repo it sits in', () => {
+    expect(artifactKey('/w/.claude/work/ISTL-7/plan.md')).toBe('ISTL-7')
+    expect(artifactKey('/w/.claude/work/ISTL-7/attachments/INDEX.md')).toBe('ISTL-7')
+    expect(artifactKey('/w/.claude/rules/tdd-bdd.md')).toBe(null)
+    expect(artifactKey('/w/.worktrees/ISTL-7/src/app/a.ts')).toBe(null)
   })
 
   test('a typed command, raw or in its command-name form; never a mention', async () => {
@@ -283,20 +423,20 @@ describe('bars', () => {
 
 describe('ticket artifacts', () => {
   test('phase is the last token line; 🔒 while its done waits for a gate', async () => {
-    expect(parsePhase('implement done: x\n')).toEqual({ token: 'implement', label: 'Implement', step: 5, isGate: true })
-    expect(parsePhase('implement done: x\nimplement gate: approved y\nrun start: z')).toEqual({ token: 'implement', label: 'Implement', step: 5, isGate: false })
+    expect(parsePhase('implement done: x\n')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: true })
+    expect(parsePhase('implement done: x\nimplement gate: approved y\nrun start: z')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: false })
     // a loop-back from review re-opens implement and closes the review round
-    expect(parsePhase('review done: a\nreview gate: approved b\nimplement done: c')).toEqual({ token: 'implement', label: 'Implement', step: 5, isGate: true })
+    expect(parsePhase('review done: a\nreview gate: approved b\nimplement done: c')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: true })
     // ship: the gate comes before the done, so a done after it is not waiting
-    expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Commit & PR', step: 8, isGate: false })
+    expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
     // notes never move the board; analyze moves it to Plan in flight, but never past a Plan already there
-    expect(parsePhase('plan done: a\nanalyze done: b\nnote: verify done c')).toEqual({ token: 'plan', label: 'Plan', step: 3, isGate: true })
-    expect(parsePhase('workspace done: a\nrun start: b\nanalyze done: c')).toEqual({ token: 'plan', label: 'Plan', step: 3, isGate: false })
+    expect(parsePhase('plan done: a\nanalyze done: b\nnote: verify done c')).toEqual({ token: 'plan', label: 'План', step: 3, isGate: true })
+    expect(parsePhase('workspace done: a\nrun start: b\nanalyze done: c')).toEqual({ token: 'plan', label: 'План', step: 3, isGate: false })
     // a started step is the one in flight, until its own done reports (and may wait on a gate)
-    expect(parsePhase('plan done: a\nplan gate: approved b\ncertify started: c')).toEqual({ token: 'certify', label: 'Specs', step: 4, isGate: false })
-    expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Commit & PR', step: 8, isGate: false })
-    expect(parsePhase('certify started: a\ncertify done: b')).toEqual({ token: 'certify', label: 'Specs', step: 4, isGate: true })
-    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Synced', step: 11, isGate: false })
+    expect(parsePhase('plan done: a\nplan gate: approved b\ncertify started: c')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: false })
+    expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
+    expect(parsePhase('certify started: a\ncertify done: b')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: true })
+    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Синхронізовано', step: 11, isGate: false })
     expect(parsePhase('note: only prose')).toBe(null)
   })
 
@@ -362,7 +502,7 @@ describe('ticket artifacts', () => {
 
   test('flags: a touched RED spec first, then files outside the plan; lockfiles never', async () => {
     const ticket: TicketInfo = {
-      key: 'ISTL-5', title: '', phase: null, port: null, pr: null, gh: '', jira: '', gate: [], findings: [], findingsFrom: '', serve: null, git: null, conflicts: ['src/a.ts'], devFetchedAt: null,
+      key: 'ISTL-5', title: '', phase: null, port: null, pr: null, gh: '', jira: '', gate: [], findings: [], findingsFrom: '', serve: null, git: null, conflicts: ['src/a.ts'], devFetchedAt: null, acs: [], acSource: '', acExtras: [],
       scope: ['src/a.ts'],
       specs: [
         { path: 'src/a.spec.ts', level: 'red', word: 'TAMPERED?', note: 'tests 3→2' },
@@ -381,7 +521,7 @@ describe('ticket artifacts', () => {
 })
 
 test('a ticket worktree shows its phase, links and the scope check', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-5'
   const files: Record<string, string> = {
     '/w/.claude/work/ISTL-5/ticket.md': '# ISTL-5 — Fix the thing\n',
@@ -410,21 +550,26 @@ test('a ticket worktree shows its phase, links and the scope check', async ($, o
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   expect(await ui.find({ type: 'Text', text: /Fix the thing/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /Implement\s+5\/10\s+🔒 waits on you/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Реалізація\s+5\/10\s+🔒 чекає на тебе/ })).toBeTruthy()
   expect(await ui.find({ type: 'Link', href: 'http://localhost:4209' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Link', href: 'https://github.com/o/r/pull/12' } as never)).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /1 outside the plan/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 поза планом/ })).toBeTruthy()
+  // «Підсумок» names the rows and the file outside the plan
+  expect(await ui.find({ type: 'Text', text: 'Підсумок' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^План\s*$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: ': gone.ts' })).toBeTruthy()
   // gone.ts is not in the plan: f narrows the list to it
   await ui.press({ key: 'flagged' })
-  expect(await ui.find({ type: 'Text', text: /showing 1 flagged of 2/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /показано 1 позначених з 2/ })).toBeTruthy()
   await ui.press({ key: 'f:gone.ts' })
-  expect(await ui.find({ type: 'Text', text: /not named in plan.md/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /не названий у plan.md/ })).toBeTruthy()
 })
 
 test('a hot reload over a snapshot an older version kept draws instead of throwing', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-6'
   let opened = 0
   on('ui.open', async () => { opened++; return { value: { isPlaced: true } } as never })
@@ -512,26 +657,26 @@ describe('gate line and findings', () => {
   test('each phase shows its own gate; an open fix round is what Implement owes', async () => {
     const docs = { plan: '', fix: FIX, verify: VERIFY, review: REVIEW }
     const at = (token: string) => gateOf({ token, label: '', step: 0, isGate: true }, docs)
-    expect(at('implement').gate.map(p => p.text)).toEqual(['fix round 2', 'from review', '3 items to do'])
-    expect(at('implement').findingsFrom).toBe('fix round 2')
+    expect(at('implement').gate.map(p => p.text)).toEqual(['раунд виправлень 2', 'з review', '3 пункти до виправлення'])
+    expect(at('implement').findingsFrom).toBe('раунд виправлень 2')
     // closed at the implement gate: still the items the diff should answer
     const done = gateOf({ token: 'implement', label: '', step: 0, isGate: true }, { ...docs, fix: FIX + '\nclosed: x' })
-    expect(done.gate.map(p => p.text)).toEqual(['fix round 2', 'from review', '3 items done'])
-    expect([done.findingsFrom, done.findings.length]).toEqual(['fix round 2 (done)', 2])
+    expect(done.gate.map(p => p.text)).toEqual(['раунд виправлень 2', 'з review', '3 пункти виправлено'])
+    expect([done.findingsFrom, done.findings.length]).toEqual(['раунд виправлень 2, виправлено', 2])
     expect(at('verify').gate.map(p => [p.text, p.level])).toEqual([
-      ['verify round 2', 'dim'], ['FAIL', 'red'], ['2/3 criteria', 'amber'], ['e2e 19/21', 'amber'],
+      ['перевірка, раунд 2', 'dim'], ['FAIL', 'red'], ['2 з 3 критеріїв', 'amber'], ['e2e 19/21', 'amber'],
     ])
     // review shows its own findings once no fix round is open
     const closed = gateOf({ token: 'review', label: '', step: 0, isGate: true }, { ...docs, fix: FIX + '\nclosed: x' })
-    expect(closed.gate.map(p => p.text)).toEqual(['review round 2', '1 blocking', '2 non-blocking'])
-    expect([closed.findingsFrom, closed.findings.length]).toEqual(['review round 2', 3])
+    expect(closed.gate.map(p => p.text)).toEqual(["рев'ю, раунд 2", '1 блокуючий', '2 неблокуючі'])
+    expect([closed.findingsFrom, closed.findings.length]).toEqual(["рев'ю, раунд 2", 3])
     expect(at('ship').gate).toEqual([])
     expect(gateOf(null, docs).findings).toEqual([])
   })
 })
 
 test('findings mark their files and open the IDE at their line', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-8'
   let launched: readonly string[] = []
   const files: Record<string, string> = {
@@ -558,9 +703,10 @@ test('findings mark their files and open the IDE at their line', async ($, on) =
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
-  expect(await ui.find({ type: 'Text', text: /review round 1/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /1 on files outside the diff/ })).toBeTruthy()
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: /рев'ю, раунд 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 у файлах поза диффом/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /●1/ })).toBeTruthy()
   await ui.press({ key: 'f:src/a.ts' })
   expect(await ui.find({ type: 'Text', text: 'breaks the thing' })).toBeTruthy()
@@ -582,12 +728,12 @@ describe('git, serve and dev', () => {
   })
 
   test('ages read short', async () => {
-    expect([ago(90_000), ago(5 * 3_600_000), ago(3 * 86_400_000), ago(-5)]).toEqual(['1m', '5h', '3d', '0m'])
+    expect([ago(90_000), ago(5 * 3_600_000), ago(3 * 86_400_000), ago(-5)]).toEqual(['1 хв', '5 год', '3 дн', '0 хв'])
   })
 })
 
 test('near the merge: conflicts with dev, unpushed commits and the serve show', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-9'
   const files: Record<string, string> = {
     '/w/.claude/work/ISTL-9/state.md': 'review done: a\nreview gate: approved b\nship gate: approved c\n',
@@ -616,20 +762,21 @@ test('near the merge: conflicts with dev, unpushed commits and the serve show', 
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   expect(probed).toBeGreaterThan(0)
-  expect(await ui.find({ type: 'Text', text: /2 files conflict with dev/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /\+1 outside the diff/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: '2 unpushed' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /2 файли конфліктують з dev/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /\+1 поза диффом/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: '2 не запушено' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /main \+21/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /localhost:4210 stopped/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /localhost:4210 зупинено/ })).toBeTruthy()
   // gone.ts is in the diff and conflicts: it is flagged first
   await ui.press({ key: 'f:gone.ts' })
-  expect(await ui.find({ type: 'Text', text: /conflicts with origin\/dev/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /конфлікт з origin\/dev/ })).toBeTruthy()
 })
 
 test('far from the merge the dev check does not run', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-10'
   let probed = 0
   on('fs.read', async (_$, e) => {
@@ -645,11 +792,64 @@ test('far from the merge the dev check does not run', async ($, on) => {
   })
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
+  await time.advance(400)
   expect(probed).toBe(0)
 })
 
+test('criteria split by origin: the ticket, what we added, what the person decided; deferred ones apart', async ($, on) => {
+  const time = mock.clock(on)
+  const repo = '/w/.worktrees/ISTL-8'
+  const files: Record<string, string> = {
+    '/w/.claude/work/ISTL-8/ticket.md': '# ISTL-8 — Assets\n### Acceptance criteria\n1. Folder shrinks.\n\n2. No 404 on key pages.\n\n3. CloudFront has no 404 after a week.\n\n7. AI asset is at most 200 KB.\n',
+    '/w/.claude/work/ISTL-8/state.md': 'verify done: a\n',
+    '/w/.claude/work/ISTL-8/plan.md': '### Scope\n- `src/a.ts` — the change\n- AC1 → this round: commit 1\n- AC2 → this round: smoke\n- AC3 → post-release: logs only after a week\n- AC7 → later: step 4 owns sphere.gif\n### Decisions\n',
+    '/w/.claude/work/ISTL-8/scenarios.md': [
+      '## Spec map',
+      '| Requirement · Scenario | AC | Route | Target | Assert via |',
+      '|---|---|---|---|---|',
+      '| Assets · Folder size after cleanup | AC1* — ≤ 12 MB, our number | verify·manual | du | x |',
+      '| Smoke · Smoke pages request no missing image asset | AC2 | verify·e2e · Smoke pages request no missing image asset | app | x |',
+      '| Assets · Keep-list entries are never reported | own — risk: logo.png is the push icon | verify·manual | x | x |',
+      '| Phone · Phone image stays small | user — answered at the plan gate | verify·manual | x | x |',
+    ].join('\n'),
+    '/w/.claude/work/ISTL-8/verify.md': '## round 1 · t\n### Acceptance criteria\n- [x] Folder size after cleanup — PASS\n- [x] Smoke pages request no missing image asset — PASS\n- [x] Keep-list entries are never reported — PASS\n- [ ] Phone image stays small — FAILED: 180 KB\n### Verdict: FAIL\n',
+  }
+  on('env.get', async (_$, e) => ({ value: (e as { name: string }).name === 'XDG_RUNTIME_DIR' ? '/run' : '/home/me' }) as never)
+  on('fs.read', async (_$, e) => {
+    const text = files[e.path]
+    if (text === undefined) throw new Error('ENOENT')
+    return { value: text } as never
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  answerGit(on, cwd => (cwd.startsWith(repo) ? repo : null))
+  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
+
+  await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 120, placement: 'dock' } as never })
+  // the head counts this round's ticket criteria only; the rest by origin
+  expect(await ui.find({ type: 'Text', text: /відкладено 2/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /наші 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /твої 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', label: 'З тікета'.padEnd(14) } as never)).toBeTruthy()
+  // a section's head: how many, the tally, what it is
+  expect(await ui.find({ type: 'Text', text: /^\s+4\s+▰+▱*\s+.*· 2 відкладено\s+критерії з тікета$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /тікет не просить, додали самі$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /після релізу/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /крок 4/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /✎ наше: ≤ 12 MB, our number/ })).toBeTruthy()
+  // no gap is raised for what the plan put off
+  expect(await ui.find({ type: 'Text', text: /питання до плану/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /risk: logo.png is the push icon/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /↳ 180 KB/ })).toBeTruthy()
+  await ui.press({ key: 'axb:own:Keep-list entries are never reported' })
+  expect(await ui.find({ type: 'Text', text: /Тікет цього не просить/ })).toBeTruthy()
+  await ui.press({ key: 'acgb:own' })
+  expect(await ui.find({ type: 'Button', key: 'axb:own:Keep-list entries are never reported' } as never)).toBeFalsy()
+})
+
 test('research before a worktree shows the ticket card, and the diff joins once Workspace makes it', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   let hasTree = false
   const files: Record<string, string> = {
     '/w/.claude/work/ISTL-11/ticket.md': '# ISTL-11 — Lead filters return false empty\n',
@@ -668,19 +868,20 @@ test('research before a worktree shows the ticket card, and the diff joins once 
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.prompt.submit({ text: '/dev-research ISTL-11' } as never)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   expect(await ui.find({ type: 'Text', text: /Lead filters return false empty/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /no worktree yet/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /worktree ще нема/ })).toBeTruthy()
   expect(await ui.find({ type: 'Link', href: 'https://ispeedtolead.atlassian.net/browse/ISTL-11' } as never)).toBeTruthy()
 
   hasTree = true
   await $.tool.call({ tool: 'Skill', skill: 'dev-workspace', args: 'ISTL-11' } as never)
-  expect(await ui.find({ type: 'Text', text: /2 files/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /no worktree yet/ })).toBeFalsy()
+  await time.advance(400)
+  expect(await ui.find({ type: 'Text', text: /2 файли/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /worktree ще нема/ })).toBeFalsy()
 })
 
 test('the tab is named by the ticket KEY, or by the repo outside a ticket', async ($, on) => {
-  mock.clock(on)
+  const time = mock.clock(on)
   const titles: string[] = []
   on('session.cwd', async () => ({ value: '/w' }) as never)
   on('ui.open', async (_$, e) => { titles.push(String((e as { title?: string }).title)); return { value: { isPlaced: true } } as never })
@@ -688,6 +889,101 @@ test('the tab is named by the ticket KEY, or by the repo outside a ticket', asyn
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.tool.call({ tool: 'Edit', file_path: '/w/CLAUDE.md', old_string: 'a', new_string: 'b' } as never)
+  await time.advance(400)
   await $.tool.call({ tool: 'Edit', file_path: '/w/.worktrees/ISTL-12/src/a.ts', old_string: 'a', new_string: 'b' } as never)
+  await time.advance(400)
   expect(titles).toEqual(['w', 'ISTL-12'])
+})
+
+describe('the formats real tickets write', () => {
+  test('a quoted path keeps its whole extension and its line', async () => {
+    const r = parseReview('## round 1 — a · 0 blocking / 1 non-blocking\n### 🟡 Non-blocking\n- 🟡 dim · `src/x/a.component.ts:111` — text')
+    expect(r?.findings).toEqual([{ path: 'src/x/a.component.ts', line: 111, level: 'amber', text: 'text' }])
+  })
+
+  test('review: dot-led bullets and numbered paragraphs, bare path:line, a head without the tally', async () => {
+    const bullets = parseReview([
+      '## round 1 — a · panel',
+      '### Non-blocking (should fix)',
+      '- 🟡 istl-select.component.spec.ts:376 — fake typed as any',
+      '- 🟣 filters.component.scss:12 — pre-existing',
+    ].join('\n'))
+    expect(bullets?.findings).toEqual([
+      { path: 'istl-select.component.spec.ts', line: 376, level: 'amber', text: 'fake typed as any' },
+      { path: 'filters.component.scss', line: 12, level: 'dim', text: 'pre-existing' },
+    ])
+    const paragraphs = parseReview([
+      '## round 1 — a · single reviewer',
+      'Blocking: none.',
+      '',
+      '🔴 1. Dropdown paints over the bar — search-filters.component.scss:54-58 (removed `__x`). Fix: `a { b }` — never on the card.',
+      '🟡 filters.component.scss:125-127 stale comment (frozen RED spec — note only)',
+      '',
+      'Verified OK: spec.md:1455, lint CLEAN',
+      '### Dimensions clean',
+      '- a.component.ts:1 — fine',
+    ].join('\n'))
+    expect(paragraphs?.findings).toEqual([
+      { path: 'search-filters.component.scss', line: 54, level: 'red', text: 'Dropdown paints over the bar' },
+      { path: 'filters.component.scss', line: 125, level: 'amber', text: 'stale comment (frozen RED spec — note only)' },
+    ])
+    expect([paragraphs?.blocking, paragraphs?.other]).toEqual([1, 1])
+    // the heading's words give the level when the item has no dot
+    expect(parseReview('## round 1\n### Blocking\n- a.ts:3 — x\n### Pre-existing\n- b.ts:4 — y')?.findings.map(f => f.level)).toEqual(['red', 'dim'])
+  })
+
+  test('fix list: an item without backticks still marks its file', async () => {
+    const f = parseFixRound([
+      '## round 1 — from review · a',
+      '- 🟠 src/app/x/search-filters.component.scss (card block, where `__pinned` used to be) — an open list paints over the bar',
+      '- 🔴 src/app/lead-hub/lead-hub.component.ts:30 and :85 — leaked provider',
+    ].join('\n'))
+    expect(f?.findings).toEqual([
+      { path: 'src/app/x/search-filters.component.scss', line: null, level: 'amber', text: 'an open list paints over the bar' },
+      { path: 'src/app/lead-hub/lead-hub.component.ts', line: 30, level: 'red', text: 'leaked provider' },
+    ])
+  })
+
+  test('verify: a round-tagged verdict and PARTIAL-PASS, amber on the gate', async () => {
+    expect(parseVerify('## round 2 · x\n### Verdict (round 2): PASS for row 6\n')?.verdict).toBe('PASS')
+    const partial = '## round 1 · x\n### Verdict: PARTIAL-PASS — 7/8\n'
+    expect(parseVerify(partial)?.verdict).toBe('PARTIAL-PASS')
+    const g = gateOf({ token: 'verify', label: '', step: 0, isGate: true }, { plan: '', fix: '', verify: partial, review: '' })
+    expect(g.gate[1]).toEqual({ text: 'PARTIAL-PASS', level: 'amber' })
+  })
+
+  test("research's gate is conditional: its done is never 🔒, as on the status line", async () => {
+    expect(parsePhase('research done: a\n')).toEqual({ token: 'research', label: 'Дослідження', step: 1, isGate: false })
+  })
+
+  test('spec-sync done is a token line: a later one moves the board past it', async () => {
+    expect(parsePhase('merge done: a\nspec-sync done: b\nimplement started: c')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: false })
+    expect(parsePhase('merge done: a\nspec-sync done: b\nrun start: c\nnote: x')?.token).toBe('spec-sync')
+  })
+
+  test('scope: what the plan keeps out or untouched cuts into a planned folder', async () => {
+    const plan = [
+      '### Scope',
+      '- Files to modify:',
+      '  - `src/assets/img/**` (deletions only) · `src/assets/js/ckeditor5/ckeditor.js.map` deleted',
+      '  - `/home/u/ws/.worktrees/ISTL-1/src/app/a.service.ts` · `/src/app/b.ts`',
+      '- Out of scope (the implement gate judges drift against this line):',
+      '  - The deferred set, kept untouched: `src/assets/img/christmas/**`, `icons/android-chrome-512x512.png`',
+      '  - The asset COPY of `src/assets/js/ckeditor5/`',
+      '- `c.component.ts` — back in scope',
+      '### Steps',
+      '1. Keep-list (array in the script): `icons/` (PWA), `logo.png`',
+    ].join('\n')
+    const tokens = scopeTokens(plan, [])
+    expect(tokens).toContain('src/app/a.service.ts')
+    expect(tokens).toContain('src/app/b.ts')
+    expect(tokens).toContain('c.component.ts')
+    expect(isPlanned('src/assets/img/old-banner.png', tokens)).toBe(true)
+    expect(isPlanned('src/assets/js/ckeditor5/ckeditor.js.map', tokens)).toBe(true)
+    expect(isPlanned('src/assets/img/christmas/5.jpg', tokens)).toBe(false)
+    expect(isPlanned('src/assets/img/icons/android-chrome-512x512.png', tokens)).toBe(false)
+    expect(isPlanned('src/assets/icons/foo.svg', tokens)).toBe(false)
+    expect(isPlanned('src/assets/img/logo.png', tokens)).toBe(false)
+    expect(isPlanned('src/app/c.component.html', tokens)).toBe(true)
+  })
 })

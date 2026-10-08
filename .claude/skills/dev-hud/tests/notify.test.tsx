@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { parsePlaywright, parseVitest, vitestFailures } from '../hooks/activity'
-import { channels, parseMode, questionLine, runNote, waitLine } from '../hooks/notify'
+import { channels, gateNote, hungAgentNote, hungRunNote, parseMode, questionLine, runNote, toastText, waitLine } from '../hooks/notify'
 import type { Run } from '../types'
 
 const run = (over: Partial<Run>): Run => ({
@@ -24,21 +24,42 @@ describe('what to tell, and where', () => {
     expect(channels('gate', 'off', 90_000)).toEqual({ toast: false, desktop: false, sound: false })
   })
 
-  test('a failed run names its failing tests; a pass its tally; a stopped one is no news', () => {
-    expect(runNote(run({ progress: { ...run({}).progress, failures: ['Mobile bottom bar', 'Desktop pinning', 'Third'] } }), 79_000)).toEqual({
-      level: 'red', text: 'e2e · coupon-club-landing: 2 впало · 9 пройшло · Mobile bottom bar, Desktop pinning … · 1:19',
+  test('a run reads as a message: what happened, then the numbers, the failing tests, where', () => {
+    const failures = ['Mobile bottom bar', 'Desktop pinning', 'Third', 'Fourth']
+    expect(runNote(run({ progress: { ...run({}).progress, failures } }), 79_000)).toEqual({
+      level: 'red',
+      title: 'Тести e2e впали',
+      lines: ['2 впало, 9 пройшло', 'Впали: Mobile bottom bar, Desktop pinning, Third і ще 1', 'coupon-club-landing · 1:19'],
     })
-    expect(runNote(run({ state: 'pass', progress: { ...run({}).progress, summary: '1076 пройшло' } }), 61_000)).toEqual({ level: 'green', text: 'e2e · coupon-club-landing: 1076 пройшло · 1:01' })
-    expect(runNote(run({ state: 'timeout' }), 540_000)?.text).toMatch(/: тайм-аут · 9:00$/)
+    // fe-check: which step failed, in words
+    const check = run({ kind: 'check', label: 'fe-check · tsc lint test', steps: ['tsc', 'lint', 'test'], progress: { ...run({}).progress, summary: 'не пройшло: test · 5 впало у 1 файлі · 6 пройшло', failures: ['keeps geo'] } })
+    expect(runNote(check, 66_000)).toEqual({
+      level: 'red', title: 'Перевірка коду: не пройшли юніт-тести', lines: ['5 впало у 1 файлі, 6 пройшло', 'Впали: keeps geo', 'типи, лінт, юніт-тести · 1:06'],
+    })
+    expect(runNote(run({ kind: 'unit', label: 'unit · full suite', state: 'pass', progress: { ...run({}).progress, summary: '1076 пройшло' } }), 61_000)).toEqual({
+      level: 'green', title: 'Юніт-тести пройшли', lines: ['1076 пройшло', 'full suite · 1:01'],
+    })
+    expect(runNote(run({ state: 'timeout' }), 540_000)?.title).toBe('Тести e2e: не встигли за відведений час')
     expect(runNote(run({ state: 'stopped' }), 1000)).toBe(null)
+    expect(toastText('red', 'ISTL-7', { title: 'Тести e2e впали', lines: ['2 впало'] })).toBe('🔴 ISTL-7 · Тести e2e впали\n2 впало')
+  })
+
+  test('a hang says who is silent, how long, and what to do', () => {
+    expect(hungRunNote(run({ kind: 'check', label: 'fe-check · test', steps: ['test'] }), 400_000)).toEqual({
+      title: 'Перевірка коду не подає ознак життя 6 хв', lines: ['Схоже, процес завис. Подивись у панелі або перерви його (Esc).', 'юніт-тести'],
+    })
+    const agent = { id: 'a', type: 'implementer', description: 'Implement step 3', startedAt: 0, endedAt: null, status: 'running', tools: 3, tool: 'Bash', isInTool: false, toolAt: 0 }
+    expect(hungAgentNote(agent, 420_000)).toEqual({ title: 'Агент implementer мовчить 7 хв', lines: ['Завдання: Implement step 3', 'Останнє, що робив: Bash'] })
   })
 
   test('a gate is told by its question line, not its report', () => {
     const q = { questions: [{ header: 'Скоуп', question: 'Рішення 1 з 2. Лишити?' }, { header: 'План', question: 'ISTL-7 · План готовий\n\nГотово\n🟢 план — 6 кроків\n\nЗатверджуємо план і 9 сценаріїв?\nПісля цього сценарії стають контрактом.' }] }
     expect(questionLine(q)).toEqual({ header: 'План', text: 'Затверджуємо план і 9 сценаріїв?' })
     expect(questionLine(null)).toEqual({ header: '', text: '' })
-    expect(waitLine('ISTL-7', 'План', 30_000)).toBe('🔒 ISTL-7 чекає на тебе · щойно · План')
-    expect(waitLine('ISTL-7', 'План', 12 * 60_000)).toBe('🔒 ISTL-7 чекає на тебе 12 хвилин · План')
+    expect(gateNote('План', 'Затверджуємо план?')).toEqual({ title: 'Чекаю на твоє рішення', lines: ['Затверджуємо план?', 'Крок: План'] })
+    expect(gateNote('План', 'Затверджуємо план?', 16 * 60_000).title).toBe('Досі чекаю на твоє рішення · 16 хвилин')
+    expect(waitLine('ISTL-7', 'План', 30_000)).toBe('🔒 ISTL-7 · чекаю на твоє рішення (План)')
+    expect(waitLine('ISTL-7', 'План', 12 * 60_000)).toBe('🔒 ISTL-7 · чекаю на твоє рішення (План) · 12 хвилин')
   })
 
   test('the mode command', () => {
@@ -85,23 +106,30 @@ test('a question waits on the person: a toast, the desktop and a sound when away
   await time.advance(5 * 60_000)
   const asked = $.tool.call({ tool: 'AskUserQuestion', questions: [{ header: 'План', question: 'ISTL-7 · План готовий\n\nЗатверджуємо план?', options: [] }] } as never)
   await time.advance(100)
-  expect(toasts).toEqual(['🔒 ISTL-7 · План: Затверджуємо план?'])
+  expect(toasts).toEqual(['🔒 ISTL-7 · Чекаю на твоє рішення\nЗатверджуємо план?\nКрок: План'])
   // away five minutes: the desktop and the speaker too
   expect(desktop.map(a => a[0])).toEqual(['notify-send', 'paplay'])
-  expect(desktop[0]?.slice(-2)).toEqual(['🔒 ISTL-7', 'План: Затверджуємо план?'])
-  expect(status.at(-1)).toBe('🔒 ISTL-7 чекає на тебе · щойно · План')
+  expect(desktop[0]?.slice(-2)).toEqual(['🔒 ISTL-7 · Чекаю на твоє рішення', 'Затверджуємо план?\nКрок: План'])
+  expect(status.at(-1)).toBe('🔒 ISTL-7 · чекаю на твоє рішення (План)')
   await time.advance(3 * 60_000)
-  expect(status.at(-1)).toBe('🔒 ISTL-7 чекає на тебе 3 хвилини · План')
+  expect(status.at(-1)).toBe('🔒 ISTL-7 · чекаю на твоє рішення (План) · 3 хвилини')
   // a reminder after 15 minutes
   await time.advance(13 * 60_000)
-  expect(toasts.at(-1)).toBe('🔒 ISTL-7 · досі чекає · План: Затверджуємо план?')
+  expect(toasts.at(-1)).toBe('🔒 ISTL-7 · Досі чекаю на твоє рішення · 15 хвилин\nЗатверджуємо план?\nКрок: План')
 
   answer({ result: { text: 'Затвердити' } })
   await asked
   expect(status.at(-1)).toBe(undefined)
-  const ui = await $.ui.mount({ plugin: 'dev-diff', surface: 'terminal', component: 'Pane', requestId: 'dev-diff', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
-  expect(await ui.find({ type: 'Text', text: 'Події' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: 'досі чекає · План: Затверджуємо план?' })).toBeTruthy()
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
+  // the feed starts folded to its latest event
+  expect(await ui.find({ type: 'Button', key: 'feed-fold' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'Досі чекаю на твоє рішення · 15 хвилин' })).toBeTruthy()
+  // the folded line marks it answered too
+  expect(await ui.find({ type: 'Text', text: '  ✓ відповів' })).toBeTruthy()
+  // opened, the question stays in the feed, marked answered
+  await ui.press({ key: 'feed-fold' })
+  expect(await ui.find({ type: 'Text', text: 'Досі чекаю на твоє рішення · 15 хвилин' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: '✓ відповів' })).toBeTruthy()
 })
 
 test('at the terminal a failed run is a toast with its tests; in off mode the feed alone', async ($, on) => {
@@ -119,13 +147,13 @@ test('at the terminal a failed run is a toast with its tests; in off mode the fe
   on('command.run', async () => ({ text: '' }) as never)
 
   // the person just typed: no desktop
-  expect(((await $.command.run({ command: 'dev-diff', args: 'notify' } as never)) as { text: string }).text).toMatch(/^Сповіщення — важливі/)
+  expect(((await $.command.run({ command: 'dev-hud', args: 'notify' } as never)) as { text: string }).text).toMatch(/^Сповіщення — важливі/)
   await $.tool.call({ tool: 'Bash', command: 'bash /w/.claude/scripts/fe-check.sh ISTL-7 tsc' } as never)
   await time.advance(100)
-  expect(toasts).toEqual([expect.stringMatching(/^🔴 ISTL-7 · fe-check · tsc: /)])
+  expect(toasts).toEqual(['🔴 ISTL-7 · Перевірка коду не пройшла\nтипи'])
   expect(desktop.filter(d => d === 'notify-send')).toEqual([])
 
-  await $.command.run({ command: 'dev-diff', args: 'notify off' } as never)
+  await $.command.run({ command: 'dev-hud', args: 'notify off' } as never)
   await time.advance(60_000)
   await $.tool.call({ tool: 'Bash', command: 'bash /w/.claude/scripts/fe-check.sh ISTL-7 lint' } as never)
   await time.advance(100)

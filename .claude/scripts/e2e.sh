@@ -16,7 +16,8 @@
 #   e2e.sh ui [<capability> | --all] [--key KEY] [--port N] # Playwright UI mode in YOUR browser (detached):
 #                                                          #   the test tree, run/watch any test, live view, traces
 #   e2e.sh ui-stop                                         # close it (releases the run lock it holds)
-#   e2e.sh report [--port N]                               # the last run's HTML report (detached; every test + trace)
+#   e2e.sh report [--key KEY] [--port N]                   # a run's HTML report (detached; every test + trace) —
+#                                                          #   that KEY's last run, else the newest run of any slot
 #   e2e.sh doctor [--key KEY | --url URL]                  # deps, browser, creds, backend, serve
 #   e2e.sh install                                         # deps + browser
 #   e2e.sh prune [--days N]                                # drop run artifacts older than N days (14)
@@ -31,9 +32,12 @@
 # --diff (the Commit & PR gate): exit 0 when every red test was already red on another tree (KNOWN,
 # listed with its age), exit 1 on any NEW red — a red the ticket introduced, or its own pending test.
 #
-# Layout (everything the browser layer produces lives HERE, since 2026-09-08):
-#   .claude/e2e/.artifacts/results/  suite traces + screenshots of failed tests (playwright outputDir)
-#   .claude/e2e/.artifacts/html/     last HTML report            .artifacts/cli/  playwright-cli snapshots/logs
+# Layout (everything the browser layer produces lives HERE, since 2026-09-08; per run SLOT since
+# 2026-10-08 — slot = the --key, else the origin `localhost-<port>`):
+#   .claude/e2e/.artifacts/runs/<slot>/results/  suite traces + screenshots of failed tests (playwright outputDir)
+#   .claude/e2e/.artifacts/runs/<slot>/html/     that slot's last HTML report   .artifacts/cli/  playwright-cli snapshots/logs
+#   .claude/e2e/.artifacts/runs/<slot>/run.log   that slot's current / last run (`# e2e` header, `# exit` footer), read
+#                                                live by dev-hud; .artifacts/run.log is a symlink to the newest one
 #   .claude/e2e/.state/localhost-<port>/<role>.json  login storageState, shared by the suite AND the
 #   verify agent's playwright-cli sessions (per origin — a :4204 token is dead on :4201).
 #   .claude/e2e/cli.config.json  the playwright-cli profile, reached via PLAYWRIGHT_MCP_CONFIG (settings.local.json env).
@@ -49,8 +53,10 @@ RUNS_FILE="$E2E_DIR/.last-run.json"
 UI_PORT=""                       # set by `ui`: cmd_run then serves UI mode instead of running
 UI_PID_FILE="$E2E_DIR/.artifacts/ui.pid"
 UI_LOG="$E2E_DIR/.artifacts/ui.log"
-RAW_FILE="$E2E_DIR/.artifacts/last-run.raw.json"
-LOCK_FILE="$(lock_path e2e-run)"
+RAW_FILE=""                      # set by use_slot: <slot>/last-run.raw.json
+LOCK_FILE=""                     # set by use_slot: one run lock per ORIGIN (serve), not per workspace
+RECORD_LOCK="$(lock_path e2e-record)"   # the short critical section around .last-run.json
+ART_DIR=""                       # set by use_slot: .artifacts/runs/<slot>
 E2E_LOCK_WAIT="${E2E_LOCK_WAIT:-900}"
 
 c_red=$'\033[31m'; c_grn=$'\033[32m'; c_yel=$'\033[33m'; c_dim=$'\033[2m'; c_bld=$'\033[1m'; c_rst=$'\033[0m'
@@ -180,31 +186,52 @@ check_backend() {       # v1, v2 and search-service must be READY (be-lib's read
       && port_listening "$RABBIT_PORT" )
 }
 
-# ---------------------------------------------------------------- run lock
+# ---------------------------------------------------------------- run slot + lock
 #
-# .artifacts/ and .state/ are shared by EVERY worktree, and every role signs in as the same
-# ilya-* account. Two runs at once therefore break each other two ways:
-#   - they write the same trace/zip/report paths, which surfaces as ENOENT on a trace file;
-#   - the second one's fresh login invalidates the token the first is already using, dropping
-#     it on the signup screen mid-test — a failure that reads exactly like an FE regression.
-# Neither is a fact about the app, so runs are serialized workspace-wide.
-acquire_run_lock() {
+# Until 2026-10-08 one workspace-wide lock serialized EVERY run: a 15-min `--all --diff` at one
+# ticket's Commit & PR held up every other session's verify (ISTL-7707 waited behind ISTL-7691). What
+# two runs actually share, and how each is now kept apart:
+#   - output paths (traces, zips, the HTML report, the raw JSON) → one directory per SLOT
+#     (.artifacts/runs/<KEY | localhost-<port>>/), handed to playwright.config.ts as E2E_ARTIFACTS;
+#   - login state → .state/ was already keyed by origin (ISTL-7542). Sessions of the same ilya-*
+#     account on two origins do not evict each other: login JWTs are stateless and only
+#     force_auth_date (password set/change flows) revokes them — ispeedtolead-be controllers/auth.js
+#     login + middlewear/passport.js, checked 2026-10-08;
+#   - .last-run.json → folded under its own short lock (RECORD_LOCK), never the whole run.
+# What still serializes: two runs against the SAME serve (one origin, one browser-state cache, the UI
+# mode on it) — the lock is per origin.
+use_slot() {            # $1 = base URL, $2 = key ("" = none) → ART_DIR / RAW_FILE / LOCK_FILE / E2E_ARTIFACTS
+  local origin
+  origin="$(printf '%s' "$1" | sed -E 's#^[a-z]+://##; s#/.*$##; s#[^A-Za-z0-9]+#-#g')"
+  ART_DIR="$E2E_DIR/.artifacts/runs/${2:-$origin}"
+  RAW_FILE="$ART_DIR/last-run.raw.json"
+  LOCK_FILE="$(lock_path "e2e-run-$origin")"
+  mkdir -p "$ART_DIR"
+  export E2E_ARTIFACTS="$ART_DIR"
+}
+
+acquire_run_lock() {    # $1 = what this run is, for the holder line another run prints while it waits
   command -v flock >/dev/null 2>&1 || {
-    warn "flock unavailable — running WITHOUT the workspace e2e lock; a concurrent run may corrupt this one"
+    warn "flock unavailable — running WITHOUT the e2e run lock; a concurrent run on this serve may corrupt this one"
     return 0
   }
   exec 9>"$LOCK_FILE"
-  if flock -n 9; then return 0; fi
-  say "${c_dim}⏳ another e2e run holds the workspace lock (shared .artifacts/ + .state/) - waiting up to ${E2E_LOCK_WAIT}s${c_rst}"
-  flock -w "$E2E_LOCK_WAIT" 9 || die \
-    "timed out after ${E2E_LOCK_WAIT}s waiting for the e2e run lock ($LOCK_FILE) - another run is still going (E2E_LOCK_WAIT= raises the wait)" 3
+  if ! flock -n 9; then
+    # One line, at once, naming the holder: a caller that sees it knows it is queued, not hung.
+    say "WAITING: $(cat "$LOCK_FILE.holder" 2>/dev/null || echo 'another run') holds the e2e lock for this serve - waiting up to ${E2E_LOCK_WAIT}s"
+    flock -w "$E2E_LOCK_WAIT" 9 || die \
+      "timed out after ${E2E_LOCK_WAIT}s waiting for the e2e run lock ($LOCK_FILE) - another run on this serve is still going (E2E_LOCK_WAIT= raises the wait)" 3
+  fi
+  printf '%s · pid %s · since %s\n' "$1" "$$" "$(date +%H:%M:%S)" >"$LOCK_FILE.holder"
 }
 
 # ---------------------------------------------------------------- run record
 
 record_run() {          # $1 scope · $2 exit · $3 url · $4 grep · $5 key · $6 diff(0|1) → prints the diff, returns its verdict
   command -v python3 >/dev/null || return "$2"
-  python3 "$ROOT/.claude/scripts/e2e-record.py" fold "$RUNS_FILE" "$RAW_FILE" "$1" "$2" "$3" "$4" "$5" "$6"
+  # runs on other serves fold into the same file: serialize only this read-modify-write (fd 8)
+  ( command -v flock >/dev/null 2>&1 && { exec 8>"$RECORD_LOCK"; flock -w 120 8 || true; }
+    python3 "$ROOT/.claude/scripts/e2e-record.py" fold "$RUNS_FILE" "$RAW_FILE" "$1" "$2" "$3" "$4" "$5" "$6" )
 }
 
 # ---------------------------------------------------------------- commands
@@ -280,6 +307,7 @@ cmd_run() {
   [[ ${#files[@]} -gt 0 ]] || die "no spec files for '$scope' — author some with /dev-e2e author" 2
 
   base="$(resolve_base_url "$url" "$key")"
+  use_slot "$base" "$key"
 
   if ! check_backend; then
     warn "⚠ local backend is down or degraded — every API-backed assertion would fail for the WRONG reason."
@@ -301,7 +329,7 @@ cmd_run() {
   [[ "$npend" -gt 0 ]] && say "${c_dim}  + $npend pending file(s) of $key (unmerged work — they run only under --key $key)${c_rst}"
   [[ "$superseded" != "[]" ]] && say "${c_dim}  superseded by $key's delta (skipped in promoted files): $superseded${c_rst}"
 
-  acquire_run_lock
+  acquire_run_lock "${key:-${base#*://}} ${scope}$([[ "$diff" == "1" ]] && printf ' --diff')"
 
   if [[ -n "$UI_PORT" ]]; then serve_ui "${files[@]}"; return $?; fi
 
@@ -313,7 +341,13 @@ cmd_run() {
   args+=("${files[@]}")
 
   rm -f "$RAW_FILE"   # a run that crashes before reporting must not fold in the previous run's verdict
-  (cd "$E2E_DIR" && PLAYWRIGHT_HTML_OPEN=never npx playwright "${args[@]}") || code=$?
+  # run.log: this run's output with a header and an exit footer, so a reader outside the call (the
+  # dev-hud pane) can show its progress live. Written under the slot's run lock: it is always the holder's.
+  local run_log="$ART_DIR/run.log"
+  printf '# e2e %s key=%s started=%s\n' "$scope" "$key" "$(date +%s)" >"$run_log"
+  ln -sfn "runs/${ART_DIR##*/}/run.log" "$E2E_DIR/.artifacts/run.log"   # newest run, for a reader with no key
+  (cd "$E2E_DIR" && PLAYWRIGHT_HTML_OPEN=never npx playwright "${args[@]}") 2>&1 | tee -a "$run_log" || code=$?
+  printf '# exit %s\n' "$code" >>"$run_log"
   if [[ "$diff" == "1" ]]; then
     local dcode=0
     record_run "$scope" "$code" "$base" "$grep_re" "$key" 1 || dcode=$?
@@ -330,7 +364,7 @@ cmd_run() {
   if [[ $code -eq 0 ]]; then
     say "${c_grn}PASS${c_rst}  $scope"
   else
-    say "${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: $E2E_DIR/.artifacts/html/index.html)${c_rst}"
+    say "${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: $ART_DIR/html/index.html)${c_rst}"
     say "${c_dim}a red test is two different facts — a real regression, or a stale selector.${c_rst}"
     say "${c_dim}diagnose before you touch it: /dev-e2e heal ${scope/#--all/<capability>}${c_rst}"
   fi
@@ -339,9 +373,10 @@ cmd_run() {
 
 # UI mode is for a HUMAN to watch: the test tree with every capability/requirement/scenario, a run
 # button per test, the live browser view, and the trace of each step. It is not a verdict, so nothing
-# is recorded. It runs detached (the shell that started it returns at once) and KEEPS the run lock
-# fd: while it is open, `e2e.sh run` from agents waits (E2E_LOCK_WAIT) — the UI shares .artifacts/
-# and .state/ exactly like a run does. Close it with `e2e.sh ui-stop`.
+# is recorded. It runs detached (the shell that started it returns at once) and KEEPS its serve's run
+# lock fd: while it is open, an `e2e.sh run` against the SAME serve waits (E2E_LOCK_WAIT) — the UI shares
+# that slot's artifacts and that origin's .state/ exactly like a run does; other serves run freely.
+# Close it with `e2e.sh ui-stop`.
 serve_ui() {            # $@ = spec files; env already exported by cmd_run
   if [[ -f "$UI_PID_FILE" ]] && kill -0 "$(cat "$UI_PID_FILE")" 2>/dev/null; then
     say "UI already open: $(grep -oE 'http://[^ ]+' "$UI_LOG" | tail -1) (e2e.sh ui-stop closes it)"; return 0
@@ -369,9 +404,12 @@ cmd_ui_stop() {
   say "UI closed (pid $pid) — the run lock is free"
 }
 
-cmd_report() {          # $1 = port
-  [[ -f "$E2E_DIR/.artifacts/html/index.html" ]] || die "no HTML report yet — run something first" 2
-  ( cd "$E2E_DIR" && exec setsid nohup npx playwright show-report .artifacts/html --host 127.0.0.1 --port "$1" ) \
+cmd_report() {          # $1 = port, $2 = key ("" = the newest report of any slot)
+  local html=""
+  if [[ -n "$2" ]]; then html="$E2E_DIR/.artifacts/runs/$2/html"
+  else html="$(ls -1dt "$E2E_DIR"/.artifacts/runs/*/html 2>/dev/null | head -1 || true)"; fi
+  [[ -n "$html" && -f "$html/index.html" ]] || die "no HTML report yet${2:+ for $2} — run something first" 2
+  ( cd "$E2E_DIR" && exec setsid nohup npx playwright show-report "$html" --host 127.0.0.1 --port "$1" ) \
     >"$E2E_DIR/.artifacts/report.log" 2>&1 &
   local i
   for i in $(seq 1 20); do port_listening "$1" && break; sleep 0.5; done
@@ -382,7 +420,7 @@ cmd_report() {          # $1 = port
 cmd_prune() {           # $1 = days
   local days="$1" dir n before after
   [[ "$days" =~ ^[0-9]+$ ]] || die "--days wants a whole number, got '$days'" 2
-  for dir in "$E2E_DIR/.artifacts/cli" "$E2E_DIR/.artifacts/results"; do
+  for dir in "$E2E_DIR/.artifacts/cli" "$E2E_DIR/.artifacts/results" "$E2E_DIR"/.artifacts/runs/*/results; do
     [[ -d "$dir" ]] || continue
     before=$(du -sh "$dir" 2>/dev/null | cut -f1)
     n=$(find "$dir" -mindepth 1 -mtime +"$days" | wc -l)
@@ -447,7 +485,7 @@ case "$CMD" in
     UI_PORT="${PORT:-9330}"
     cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" 0 "$GREP" 0 0 ;;
   ui-stop) cmd_ui_stop ;;
-  report)  cmd_report "${PORT:-9331}" ;;
+  report)  cmd_report "${PORT:-9331}" "$KEY" ;;
   doctor)  cmd_doctor "$URL" "$KEY" ;;
   install) cmd_install ;;
   prune)   cmd_prune "$DAYS" ;;

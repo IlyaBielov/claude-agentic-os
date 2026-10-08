@@ -42,13 +42,30 @@ const redirectIn = (text: string, vars: Readonly<Record<string, string>>) => {
   return target === '' || target.startsWith('/dev/') ? '' : expandVars(target, vars)
 }
 
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+import { uk } from './words'
 
 // A runner named inside a quoted string is a pattern or a message, not a run:
 // `pgrep -fa "ng test|e2e.sh run"`, `grep -E 'e2e.sh run' x.log`. Blank those strings (same length,
 // so offsets still point into the command); a quoted script path (`"$W/fe-check.sh"`) stays.
+// A heredoc body is data too (a commit message, a SKILL.md being written): blank it the same way.
 const maskQuoted = (command: string) =>
-  command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, s => (/\.(?:sh|spec\.ts)["']$/.test(s) ? s : s[0] + ' '.repeat(s.length - 2) + s[0]))
+  command
+    .replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*\n)([\s\S]*?)(\n[ \t]*\3[ \t]*(?:\n|$))/g, (_m, open: string, _q: string, _w: string, body: string, close: string) =>
+      `${open}${body.replace(/[^\n]/g, ' ')}${close}`)
+    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, s => (/\.(?:sh|spec\.ts)["']$/.test(s) ? s : s[0] + ' '.repeat(s.length - 2) + s[0]))
+
+const KEY_ONLY = new RegExp(`^${KEY}$`)
+// A capability folder or --all: anything else (a backtick, a colon) came from prose, not a run.
+const SCOPE_RE = /^(?:--all|[a-z0-9][a-z0-9-]*)$/
+const e2eScope = (rest: string) => {
+  const args = rest.split(/\s+/).filter(a => a !== '').map(a => a.replace(/^["']|["']$/g, ''))
+  return args.find((a, i) => !a.startsWith('-') && !/^\d*>/.test(a) && !/^\d*>/.test(args[i - 1] ?? '') && !E2E_VALUED.has(args[i - 1] ?? '')) ?? '--all'
+}
+// e2e.sh run's flags that take a value: the scope is the first word that is neither.
+const E2E_VALUED = new Set(['--key', '--url', '--grep', '--port'])
+
+// e2e.sh's run slot for a keyless run: the origin of --url, as its use_slot() spells it.
+const originSlot = (url: string) => url.replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').replace(/[^A-Za-z0-9]+/g, '-')
 
 /** The runs a Bash command starts: fe-check.sh, e2e.sh run, a bare ng test; [] for anything else. */
 export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
@@ -68,7 +85,7 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
     out.push({
       kind: 'check',
       key,
-      label: isTestOnly ? `unit · ${specs.length > 0 ? plural(specs.length, 'spec') : 'affected specs'}` : `fe-check · ${steps.join(' ')}`,
+      label: isTestOnly ? `unit · ${specs.length > 0 ? uk(specs.length, 'спек', 'спеки', 'спеків') : 'зачеплені спеки'}` : `fe-check · ${steps.join(' ')}`,
       sig: `check:${steps.join('+')}`,
       steps,
       log: `${paths.xdg}/istl-check/${key}`,
@@ -83,7 +100,7 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
     out.push({
       kind: 'unit',
       key: new RegExp(`\\.worktrees/(${KEY})`).exec(raw)?.[1] ?? KEY_RE.exec(raw)?.[1] ?? '',
-      label: `unit · ${isFull ? 'full suite' : 'some specs'}`,
+      label: `unit · ${isFull ? 'весь набір' : 'частина спеків'}`,
       sig: `unit:${isFull ? 'full' : 'some'}`,
       steps: [],
       log: redirectIn(after, vars),
@@ -92,20 +109,23 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
   }
 
   const e2e = /e2e\.sh\s+run\b([^;&|\n]*)/.exec(command)
-  if (e2e !== null) {
-    const args = (e2e[1] ?? '').split(/\s+/).filter(a => a !== '')
-    const scope = args[0] !== undefined && !args[0].startsWith('-') && !args[0].startsWith('>') ? args[0] : '--all'
-    const keyAt = args.indexOf('--key')
-    const key = keyAt === -1 ? '' : (args[keyAt + 1] ?? '')
+  if (e2e !== null && SCOPE_RE.test(e2eScope(e2e[1] ?? ''))) {
+    const args = (e2e[1] ?? '').split(/\s+/).filter(a => a !== '').map(a => a.replace(/^["']|["']$/g, ''))
+    const scope = e2eScope(e2e[1] ?? '')
+    const valueOf = (flag: string) => (args.includes(flag) ? (args[args.indexOf(flag) + 1] ?? '') : '')
+    const key = KEY_ONLY.test(valueOf('--key')) ? valueOf('--key') : ''
+    const url = valueOf('--url')
     out.push({
       kind: 'e2e',
       key,
       label: `e2e · ${scope}${args.includes('--diff') ? ' · diff' : ''}`,
       sig: `e2e:${scope}`,
       steps: [],
-      // e2e.sh writes each run SLOT's log (the --key, else the origin) — a keyless run reads the
-      // `.artifacts/run.log` link to the newest one
-      log: key !== '' ? `${paths.root}/.claude/e2e/.artifacts/runs/${key}/run.log` : `${paths.root}/.claude/e2e/.artifacts/run.log`,
+      // e2e.sh writes each run SLOT's log: the --key, else the origin of --url; with neither it picks
+      // the serve itself, and only the `.artifacts/run.log` link to the newest slot is left to read.
+      log: key !== '' || url !== ''
+        ? `${paths.root}/.claude/e2e/.artifacts/runs/${key !== '' ? key : originSlot(url)}/run.log`
+        : `${paths.root}/.claude/e2e/.artifacts/run.log`,
       suffix: out.length > 0 ? ':e2e' : '',
     })
   }
@@ -130,9 +150,23 @@ export const stripAnsi = (text: string) => text.replace(/\u001b\[[0-9;?]*[A-Za-z
 const count = (text: string, word: string) => Number(new RegExp(`(\\d+) ${word}`).exec(text)?.[1] ?? 0)
 
 /** The Angular unit-test builder's log (Vitest): build, run, then the `Test Files` / `Tests` summary. */
+// `× describe > name 12ms` while it runs, `FAIL  src/a.spec.ts > describe > name` in the summary: the test's own name.
+export const vitestFailures = (log: string): string[] => {
+  const out: string[] = []
+  for (const m of log.matchAll(/^\s*(?:×|FAIL)\s+(.+?)\s*$/gm)) {
+    const parts = (m[1] ?? '').replace(/\s+\d+(?:\.\d+)?\s*m?s$/, '').split(' > ')
+    // `FAIL  src/a.spec.ts` alone names a file, not a test.
+    if (parts.length < 2 && /\.spec\.ts\b/.test(parts[0] ?? '')) continue
+    const name = (parts[parts.length - 1] ?? '').trim()
+    if (name !== '' && !out.includes(name)) out.push(name)
+  }
+  return out
+}
+
 export const parseVitest = (raw: string): Partial<RunProgress> & { isOver: boolean } => {
   const log = stripAnsi(raw)
   const tests = /^\s*Tests\s+(.+)$/m.exec(log)?.[1]
+  const failures = vitestFailures(log)
   if (tests !== undefined) {
     const passed = count(tests, 'passed')
     const failed = count(tests, 'failed')
@@ -148,18 +182,19 @@ export const parseVitest = (raw: string): Partial<RunProgress> & { isOver: boole
       passed,
       failed,
       skipped,
+      failures,
       summary: failed > 0
-        ? `${failed} failed${failedFiles > 0 ? ` in ${plural(failedFiles, 'file')}` : ''} · ${passed} passed`
-        : `${passed} passed${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
+        ? `${failed} впало${failedFiles > 0 ? ` у ${uk(failedFiles, 'файлі', 'файлах', 'файлах')}` : ''} · ${passed} пройшло`
+        : `${passed} пройшло${skipped > 0 ? ` · ${skipped} пропущено` : ''}`,
     }
   }
   if (/✘ \[ERROR\]|Application bundle generation failed/.test(log)) {
     const errors = (log.match(/✘ \[ERROR\]/g) ?? []).length
-    return { isOver: true, stage: '', summary: `build failed${errors > 0 ? ` · ${plural(errors, 'error')}` : ''}`, failed: Math.max(1, errors) }
+    return { isOver: true, stage: '', summary: `збірка впала${errors > 0 ? ` · ${uk(errors, 'помилка', 'помилки', 'помилок')}` : ''}`, failed: Math.max(1, errors) }
   }
   // While it runs the reporter prints the failures only: `× name` per failed test.
   const failedSoFar = (log.match(/^\s*×\s/gm) ?? []).length
-  if (/^\s*RUN\s+v/m.test(log)) return { isOver: false, stage: 'running specs', failed: failedSoFar }
+  if (/^\s*RUN\s+v/m.test(log)) return { isOver: false, stage: 'running specs', failed: failedSoFar, failures }
   if (/bundle generation complete/.test(log)) return { isOver: false, stage: 'starting Vitest' }
   if (/Building/.test(log)) return { isOver: false, stage: 'building' }
   return { isOver: false, stage: 'starting' }
@@ -174,19 +209,23 @@ export const parsePlaywright = (raw: string) => {
   const status = new Map<number, string>()
   let last = ''
   let isLastFailed = false
+  const names = new Map<number, string>()
   for (const m of log.matchAll(/^\s*(✓|✘|-|ok|x)\s+(\d+)\s+(.*?)\s*$/gm)) {
     const mark = m[1] === 'ok' ? '✓' : m[1] === 'x' ? '✘' : (m[1] ?? '')
     status.set(Number(m[2]), mark)
     const name = (m[3] ?? '').replace(/\s+\((?:retry #\d+|\d[\d.]*m?s)\)/g, '')
     last = name.slice(name.lastIndexOf(' › ') + 1).replace(/^›?\s*/, '').replace(/^Scenario:\s*/, '')
+    names.set(Number(m[2]), last)
     isLastFailed = mark === '✘'
   }
+  // A retried test counts by its last attempt, as its status does.
+  const failures = [...new Set([...status].filter(([, mark]) => mark === '✘').map(([n]) => names.get(n) ?? ''))].filter(n => n !== '')
   const marks = [...status.values()]
   const passed = marks.filter(s => s === '✓').length
   const failed = marks.filter(s => s === '✘').length
   const skipped = marks.filter(s => s === '-').length
   const diff = /DIFF new-red=(\d+) known-red=(\d+)/.exec(log)
-  const stage = exit !== null ? '' : total !== null ? 'running' : /⏳ another e2e run/.test(log) ? 'waiting for the e2e lock' : /· auth /.test(log) ? 'signing in' : 'starting'
+  const stage = exit !== null ? '' : total !== null ? 'running' : /· auth /.test(log) ? 'signing in' : 'starting'
   return {
     key: head?.[2] ?? '',
     scope: head?.[1] ?? '',
@@ -201,10 +240,11 @@ export const parsePlaywright = (raw: string) => {
       skipped,
       last,
       isLastFailed,
+      failures,
       summary: diff !== null
-        ? `new red ${diff[1]} · known red ${diff[2]}`
+        ? `нових червоних ${diff[1]} · відомих ${diff[2]}`
         : exit !== null
-          ? failed > 0 ? `${failed} failed · ${passed} passed` : `${passed} passed${skipped > 0 ? ` · ${skipped} skipped` : ''}`
+          ? failed > 0 ? `${failed} впало · ${passed} пройшло` : `${passed} пройшло${skipped > 0 ? ` · ${skipped} пропущено` : ''}`
           : '',
     } satisfies Partial<RunProgress>,
   }
@@ -213,8 +253,11 @@ export const parsePlaywright = (raw: string) => {
 /** The verdict a finished call printed: fe-check's `RESULT:`, e2e.sh's `PASS` / `FAIL` / `DIFF`. */
 export const verdictOf = (kind: RunKind, text: string): RunState | null => {
   const out = stripAnsi(text)
-  const result = /^RESULT: (PASS|FAIL|TIMEOUT)/m.exec(out)?.[1]
-  if (result !== undefined) return result === 'PASS' ? 'pass' : result === 'FAIL' ? 'fail' : 'timeout'
+  // RESULT: is fe-check's own line: in `fe-check.sh … && e2e.sh run …` it is not the e2e run's verdict.
+  if (kind === 'check') {
+    const result = /^RESULT: (PASS|FAIL|TIMEOUT)/m.exec(out)?.[1]
+    return result === undefined ? null : result === 'PASS' ? 'pass' : result === 'FAIL' ? 'fail' : 'timeout'
+  }
   if (kind === 'e2e') {
     if (/^(?:PASS|PASS \(diff\))\s/m.test(out)) return 'pass'
     if (/^(?:FAIL|ERROR)\b/m.test(out)) return 'fail'
@@ -241,12 +284,21 @@ export const clock = (ms: number) => {
   return hms.map((n, i) => (i === 0 ? String(n) : String(n).padStart(2, '0'))).join(':')
 }
 
-// 4 s → 4s · 90 s → 1m 30s · 2 h → 2h
+// 4 s → 4 с · 90 s → 1 хв 30 с · 2 h → 2 год
 export const since = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return s % 60 === 0 || s >= 600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`
-  return `${Math.floor(s / 3600)}h`
+  if (s < 60) return `${s} с`
+  if (s < 3600) return s % 60 === 0 || s >= 600 ? `${Math.floor(s / 60)} хв` : `${Math.floor(s / 60)} хв ${s % 60} с`
+  return `${Math.floor(s / 3600)} год`
+}
+
+/** fe-check's own account of its end: the steps that failed, else the tests' tally. */
+export const checkSummary = (text: string, tests: string) => {
+  const m = /^RESULT: (PASS|FAIL|TIMEOUT)(?: \(([^)]*)\))?/m.exec(stripAnsi(text))
+  if (m === null) return tests
+  if (m[1] === 'FAIL') return `не пройшло: ${(m[2] ?? '').trim().split(/\s+/).join(', ')}${tests !== '' ? ` · ${tests}` : ''}`
+  if (m[1] === 'TIMEOUT') return `тайм-аут на ${m[2] ?? 'кроці'}`
+  return tests !== '' ? tests : 'усе зелене'
 }
 
 export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const
@@ -292,9 +344,26 @@ export const quietLevel = (kind: RunKind, stage: string, quietMs: number): 'ok' 
   return quietMs < limit ? 'ok' : quietMs < limit * 3 ? 'slow' : 'stuck'
 }
 
+// Bash's foreground ceiling is 600 s: a foreground run past it lost its call (a reload, a skipped hook).
+const FOREGROUND_MAX_MS = 660_000
+// A backgrounded run with no sign of life this long was killed without a notification
+// (a synchronous subagent's command ends with its final answer, and nothing says so).
+const BACKGROUND_SILENT_MS = 1_200_000
+
+/** A run that will never report its end on its own, to be closed as stopped. */
+export const isAbandoned = (run: Run, now: number) =>
+  run.state === 'running' &&
+  (run.task === '' ? now - run.startedAt > FOREGROUND_MAX_MS : now - (run.progress.liveAt ?? run.startedAt) > BACKGROUND_SILENT_MS)
+
+/**
+ * A run an older version recorded from a command that only named a runner (`e2e · \``): its
+ * kind of run is no real scope, and it would sit in the list as its own "newest result".
+ */
+export const isRealRun = (run: Run) => run.kind !== 'e2e' || SCOPE_RE.test(run.sig.slice('e2e:'.length))
+
 /** The runs to show for a ticket: every running one, then the newest result per kind of run. */
 export const visibleRuns = (runs: readonly Run[], key: string): Run[] => {
-  const mine = runs.filter(r => key === '' || r.key === '' || r.key === key)
+  const mine = runs.filter(r => isRealRun(r) && (key === '' || r.key === '' || r.key === key))
   const running = mine.filter(r => r.state === 'running')
   const seen = new Set(running.map(r => r.sig))
   const results: Run[] = []
@@ -305,3 +374,55 @@ export const visibleRuns = (runs: readonly Run[], key: string): Run[] => {
   }
   return [...running, ...results.slice(0, 3)]
 }
+
+// ── A subagent's tool calls, told in a few words ──
+/** `mcp__server__tool` → `tool`; a built-in keeps its name. */
+export const toolName = (tool: string) => (tool.startsWith('mcp__') ? tool.split('__').slice(2).join('__') || tool : tool)
+
+const WHAT_MAX = 80
+/** `W=/a/b cd /a/b && bash /x/e2e.sh run` → `bash e2e.sh run`. */
+export const shortCommand = (cmd: string) =>
+  cmd
+    .replace(/^(?:\w+=(?:'[^']*'|"[^"]*"|[^\s;&]*)(?:\s*(?:;|&&)\s*|\s+))+/, '')
+    .replace(/^cd \S+\s*(?:;|&&)\s*/, '')
+    .replace(/(?<=^|[\s=:'"(])(?:[\w.~$-]*\/)+([\w.@*-]+)/g, '$1')
+    .trim()
+/** What a call is about: the command with its paths cut to file names, the file, the pattern; '' for none. */
+export const toolWhat = (tool: string, input: Record<string, unknown>): string => {
+  const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '')
+  const base = (p: string) => p.split('/').filter(s => s !== '').pop() ?? p
+  const firstLine = (t: string) => (t.split('\n')[0] ?? '').trim()
+  const what = (() => {
+    switch (tool) {
+      case 'Bash':
+        // The caller's own words read best; else the command, its `VAR=…` prefixes dropped, its paths cut to names.
+        return firstLine(str('description')) || shortCommand(firstLine(str('command')))
+      case 'Read': case 'Edit': case 'Write': case 'MultiEdit':
+        return base(str('file_path'))
+      case 'NotebookEdit':
+        return base(str('notebook_path'))
+      case 'Grep':
+        return str('pattern') === '' ? '' : `«${str('pattern')}»${str('path') !== '' ? ` у ${base(str('path'))}` : ''}`
+      case 'Glob':
+        return str('pattern')
+      case 'Skill':
+        return [str('skill'), str('args')].filter(s => s !== '').join(' ')
+      case 'Agent':
+        return str('description')
+      case 'WebFetch':
+        return /^https?:\/\/([^/]+)/.exec(str('url'))?.[1] ?? ''
+      case 'WebSearch':
+        return str('query')
+      default:
+        return ''
+    }
+  })()
+  return what.length <= WHAT_MAX ? what : `${what.slice(0, WHAT_MAX - 1).trimEnd()}…`
+}
+
+/** The tools a subagent used, most used first: `Read 5 · Bash 3`. */
+export const toolTally = (kinds: Readonly<Record<string, number>>) =>
+  Object.entries(kinds)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => `${k} ${n}`)
+    .join(' · ')

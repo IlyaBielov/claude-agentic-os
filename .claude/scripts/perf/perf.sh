@@ -84,8 +84,15 @@ PY
   echo "→ ported '$role' login $(basename "$(dirname "$src")") → localhost-$PORT"
 done
 
-# one measurement at a time machine-wide: two concurrent builds/browsers skew each other's numbers
-exec 9>"$(lock_path perf)"; flock -n 9 || { echo "⏳ another perf run holds the lock — waiting"; flock 9; }
+# one measurement at a time machine-wide: two concurrent builds/browsers skew each other's numbers.
+# The wait is bounded and names the holder (2026-10-08): an unbounded `flock` looked like a hang.
+PERF_LOCK="$(lock_path perf)"; PERF_LOCK_WAIT="${PERF_LOCK_WAIT:-900}"
+exec 9>"$PERF_LOCK"
+if ! flock -n 9; then
+  echo "WAITING: $(cat "$PERF_LOCK.holder" 2>/dev/null || echo 'another perf run') holds the perf lock - waiting up to ${PERF_LOCK_WAIT}s"
+  flock -w "$PERF_LOCK_WAIT" 9 || { echo "FAILED: perf lock still busy after ${PERF_LOCK_WAIT}s ($(cat "$PERF_LOCK.holder" 2>/dev/null || echo '?')) - re-run later (PERF_LOCK_WAIT= raises the wait)"; exit 3; }
+fi
+printf '%s %s · pid %s · since %s\n' "$KEY" "$LABEL" "$$" "$(date +%H:%M:%S)" >"$PERF_LOCK.holder"
 
 D="$OUT/$LABEL"; mkdir -p "$D"
 for m in ${ONLY//,/ }; do rm -f "$D/$m.json"; done   # a re-run replaces only the modules it measures

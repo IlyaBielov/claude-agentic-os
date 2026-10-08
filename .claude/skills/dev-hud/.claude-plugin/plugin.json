@@ -1,0 +1,1 @@
+{"name": "dev-hud", "version": "0.1.0", "description": "The ticket's HUD for the Agentic OS: phase and gate, acceptance criteria, test runs, subagents, events and notifications, and the live diff of the ticket's worktree", "types": "./types/index.d.ts"}

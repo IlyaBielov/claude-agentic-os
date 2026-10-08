@@ -33,7 +33,7 @@
 #     action — clear the previous gate" of every phase uses it, so it never invents a gate.
 #   - `--at <ISO>` records when the human actually answered (phase-times.sh counts that gap as USER WAIT);
 #     HH:MM without seconds is normalized to HH:MM:00.
-# begin — the phase command's first action: the board (status line, dev-diff pane) shows <token> as the
+# begin — the phase command's first action: the board (status line, dev-hud pane) shows <token> as the
 #   step in flight until its done/skipped. No round effect (lib/state-machine.awk ignores it). A repeat
 #   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):
