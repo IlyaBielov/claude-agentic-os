@@ -33,7 +33,7 @@ def cfg_files():
 FILES=cfg_files()
 
 skills={os.path.basename(os.path.dirname(p)) for p in glob.glob('.claude/skills/*/SKILL.md')}
-# a mod (a plugin folder under skills/, e.g. dev-diff) registers its own /<name> command
+# a mod (a plugin folder under skills/, e.g. dev-hud) registers its own /<name> command
 mods={p.split('/')[2] for p in glob.glob('.claude/skills/*/.claude-plugin/plugin.json')}
 # every script, nested ones too (jira/, perf/, lib/); a `source …/lib/x.sh` names its basename, so it counts
 scripts={p for p in glob.glob('.claude/scripts/**/*',recursive=True)
@@ -103,7 +103,7 @@ PROACTIVE=['dev-be-serve','dev-serve','dev-figma']
 # Since 2026-09-08 a phase is launched from the user's pick in the ▸ Next selector (Skill tool), so the
 # flag that used to be the permission would make that pick a dead end; the permission is now
 # hooks/phase-launch-guard.sh (PreToolUse Skill) — and it must be WIRED, or every phase is model-chainable.
-for s in PHASES+['dev-spec-sync']:
+for s in PHASES+['dev-spec-sync','dev-retro']:
     p=f'.claude/skills/{s}/SKILL.md'
     if not os.path.exists(p): add('🔴',p,0,"phase command is MISSING"); continue
     t=read(p); fm=t.split('---')[1] if t.startswith('---') else ''
@@ -117,7 +117,7 @@ try:
 except Exception: _wired=False
 if not _wired:
     add('🔴','.claude/settings.local.json',0,"hooks/phase-launch-guard.sh is not wired as a PreToolUse `Skill` hook — with the phase commands model-invocable, nothing stops an agent from chaining phases without a human pick")
-GATED=['dev-research','dev-plan','dev-specs','dev-implement','dev-e2e','dev-review','dev-push','dev-impact','dev-merge','dev-spec-sync']
+GATED=['dev-research','dev-plan','dev-specs','dev-implement','dev-e2e','dev-review','dev-push','dev-impact','dev-merge','dev-spec-sync','dev-retro']
 for s in GATED:
     p=f'.claude/skills/{s}/SKILL.md'
     if os.path.exists(p) and 'AskUserQuestion' not in read(p):

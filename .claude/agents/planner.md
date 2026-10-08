@@ -88,7 +88,14 @@ These project rules OVERRIDE your own defaults AND any skill on conflict — not
    (b) **They only work while WebStorm is open on this project.** A failed call is NORMAL, never an
    error to report or retry: fall back to `Grep` on `istl-monorepo/` / `ispeedtolead-be/` and move on.
    Never block the plan on the IDE being up, and never tell the user to open it.
-8. Flag unknowns that need a human answer BEFORE coding starts.
+8. **Lessons from returned tickets** (`.claude/history/`, `/dev-retro`). The caller passes the
+   `history.sh lessons brief` lines for this ticket's capabilities — bugs QA brought back on earlier
+   tickets in the same area, each `L-<nnn> · <step> · <scope> — <lesson>`. Apply each one that bears on
+   this ticket (usually a scenario it would otherwise miss) and account for every one in `### Уроки`.
+   **A returned ticket's fix round** also gets its retro path: read its `## Регресійний сценарій для
+   фіксу` — that scenario is in your delta, AC cell `user — retro-<n>`, and the escape it names is the
+   first thing your plan must not repeat.
+9. Flag unknowns that need a human answer BEFORE coding starts.
 
 ## Angular focus
 - Match existing patterns — standalone components, signals, typed reactive forms, RxJS style. Don't introduce new patterns unasked.
@@ -105,7 +112,14 @@ Standard: `component-patterns.md` (you read it at start). Planner's job is to ma
 ### Scope
 - Files to modify: [paths]
 - Files to read for context: [paths]
-- Acceptance criteria → change: [criterion → file/approach]
+- Acceptance criteria — one line per criterion of the ticket, its fate first, so the board can tell
+  what this round proves from what it leaves (the `/dev-hud` pane parses `- AC<n> → <fate>: …`):
+  - AC1 → this round: [file/approach]
+  - AC3 → post-release: [why the dev cycle cannot prove it]
+  - AC7 → later: [the step or ticket that owns it]
+  - AC11 → every commit: [how — fe-check, lint-parity]
+  - AC5 → not FE: [who owns it]
+  A ticket without numbered criteria: `- AC1 «<the criterion in a few words>» → <fate>: …`.
 - Out of scope: [what this ticket deliberately leaves alone — adjacent behavior, a nearby refactor, a BE
   part; "nothing notable" only when true]. The implement gate judges drift against this line.
 
@@ -126,6 +140,11 @@ still asked as a normal dispute.
 
 ### Risks
 - <risk> → <mitigation>
+
+### Уроки
+- L-<nnn> → <the scenario / step that applies it> | не стосується — <why, one line>
+(one line per lesson the caller passed; `history.sh` counts these citations as the lesson firing.
+None passed → `- немає`)
 
 ### Measurement
 measure: needed — <one-line reason> | not needed — <one-line reason>
@@ -190,6 +209,14 @@ rather than defaulting to verify. This table is the authoritative routing + AC-t
 |-------------------------|----|-------|--------|------------|
 | <Req> · <scenario>      | AC1| unit  | `path/x.spec.ts` (store/service/component/pipe/directive) | DOM role / output / return value |
 | <Req> · <scenario>      | AC2| verify| running app @ <mockup ref> | user action → visual/state check vs Figma + a11y |
+| <Req> · <scenario>      | AC2* — <what is ours> | verify | … | … |
+| <Req> · <scenario>      | own — <why: the risk / regression it guards> | unit | … | … |
+The AC cell says where the scenario comes from, so the person can see what the ticket asked and what
+we added: `AC3` proves the ticket's criterion as written · `AC3*` proves our reading of it (a threshold,
+a page list, an edge the ticket does not state) and names what is ours after ` — ` · `own — <why>` the
+ticket does not ask for it: a risk guard, a regression of the living spec, a self-check of our tooling
+· `user — <where decided>` the person's answer at a gate or to an open question. Never tie a guard of
+ours to a criterion it does not prove: it would tick that criterion on the board.
 > If NO scenario is routed `unit`, say so — the Specs step (4, `/dev-specs`) is skipped and all scenarios prove out in verify.
 <!-- /scenarios.md -->
 

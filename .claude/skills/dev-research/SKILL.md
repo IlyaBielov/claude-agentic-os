@@ -126,6 +126,7 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
    #    so a `related:<KEY>` verdict for one would land in «Висновки без секції».
    REL=$(bash .claude/scripts/jira/jira-slice.sh <KEY> related 2>/dev/null \
          | grep -cE '^- (✓ )?\*\*[^*]+\*\* `[A-Z]+-[0-9]+`'); echo "related keys: ${REL:-0}"
+   bash .claude/scripts/history.sh show <KEY> --brief    # shipped before? → a returning ticket (A4)
    ```
    - `run start:` carries **no phase token** — the statusline greps them.
    - `claude-reseed.sh` rebuilds `.claude/project.db` from `origin/main` (~6 s, a no-op when neither
@@ -167,6 +168,21 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
      missing cache is an empty ticket.
    - The last two greps size the fan-out: how many captions are still pending, and how many related
      keys there are.
+A4. **A returning ticket.** `history: none` → nothing to do. Anything else means we shipped this ticket
+   before (`.claude/history/<KEY>/`, or a live `work/<KEY>/` with `ship done:`) and it is back — QA
+   reopened it, someone reported a bug, or new scope arrived. Then:
+   - B1 tells `jira-ticket` `returning: yes — shipped <date> (PR #<n>)`, so 3.1's critical signals are
+     weighed against the ship date: a `reopened / QA failed / QA found` comment AFTER it is a return.
+   - B2's `"<KEY>"` search also keeps hits after the ship date that describe wrong behavior (a DM from QA,
+     a chat message) — people report bugs in Slack long before Jira hears about them.
+   - In Pass D, every such report the digest or the sweep found becomes a return record,
+     `bash .claude/scripts/history.sh return <KEY> --source jira|slack|dm --by "<who>" --at <ISO>
+     --link <url> --text "<what is wrong, one line>"` (deduplicated by link, so a resume re-files nothing).
+     New scope that is not a defect («додайте ще й …») is NOT a return — leave it to the plan.
+   - D8's launch question then offers `Розібрати повернення → /dev-retro <KEY>` FIRST (recommended:
+     learning from the escape before planning the fix puts the regression scenario into the plan) and
+     `Далі → /dev-workspace <KEY>` second. `history.sh show <KEY> --brief` again after filing gives the
+     `повернень n (відкритих m)` count for the question.
 
 ### Pass B — the fan-out, ONE message
 
@@ -423,7 +439,8 @@ D7. **Log it:** append `research done: <ISO> · agents:<n>[ · captions:<n>]` to
    (`… line "research done: …"`), the file's only writer. (Shared grammar — the status line and `phase-times.sh` parse
    these.)
 D8. **Report (in the selector's launch question) + STOP** per `.claude/rules/phase-report.md` — **Зроблено**,
-   **Лишилось**, then the `▸ Next` selector (`§ The selector`: `Далі → /dev-workspace <KEY>` launches it, else STOP). Parse is done and cached, so the next step is the workspace, not a re-parse:
+   **Лишилось**, then the `▸ Next` selector (`§ The selector`: `Далі → /dev-workspace <KEY>` launches it, else STOP; a returning
+   ticket with an `open` return puts `Розібрати повернення → /dev-retro <KEY>` first, A4). Parse is done and cached, so the next step is the workspace, not a re-parse:
    `/dev-workspace <KEY>` — and name the branch it will work on (`git.md`'s `branch:`), so the user
    sees WHERE the code will land before they start it. If the digest reported node-scoped figma
    links, mention `/dev-figma` as the step before planning. **If the ticket matches

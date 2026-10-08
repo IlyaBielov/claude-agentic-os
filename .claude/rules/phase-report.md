@@ -6,20 +6,17 @@ in ONE `AskUserQuestion` call), then **STOP** unless the user picked a launch op
 next phase on your own.
 
 ## 1 — The report lives ONLY in the selector
-No board and no report text in the chat (2026-10-02, the user: «вже є статус лінія» · «у мене є
-AskUserQuestion»). The status line (`scripts/statusline.sh`) already shows each ticket's step `k/10`,
-the pending 🔒, serve, branch and PR from the same `state.md`; the phase's result goes into the
-LAUNCH question — the call's last one (§ The selector) — and nowhere else. Do not repeat it as
-markdown before or after the call. After the answer the turn ends with at most ONE line
+No board and no report text in the chat. The status line (`scripts/statusline.sh`) already shows
+each ticket's step `k/10`, the pending 🔒, serve, branch and PR from the same `state.md`; the
+phase's result goes into the LAUNCH question — the call's last one (§ The selector) — and nowhere
+else. Do not repeat it as markdown before or after the call. After the answer the turn ends with at most ONE line
 (e.g. `Зупинено · ▸ Next: /dev-e2e <KEY>`), or the next phase simply starts.
 
-Why the last question, not the first: the harness echoes the FIRST question's text flattened into
-one line above the tabs, so a report there is shown twice («прибери дублювання», 2026-10-02). The
-first question is therefore short — a dispute (§ 4), or, when there is none, the launch question
-itself, kept to the template below.
+The harness echoes the FIRST question flattened above the tabs, so the first question stays short:
+a dispute (§ 4), or, with none, the launch question itself.
 
-**Template of the launch question** — plain text (§ Markup), ≤ 900 characters, lines ≤ 90 (long
-calls failed to parse 6× in 253; median was 856, max 3352):
+**Template of the launch question** — plain text (§ Markup), ≤ 900 characters, lines ≤ 90 (longer
+calls fail to parse):
 ```
 ISTL-7698 · План готовий                       ← KEY · what happened, in words
 
@@ -48,9 +45,8 @@ Concrete, with the artifact and a number — not "done successfully".
 `🔵 serve ще компілюється — Implement можна, браузерну перевірку ні`
 
 ## 4 — **Спірне** — the gate asks about the judgement calls, not just «далі?»
-A 🔒 gate exists so the human JUDGES something (2026-10-02, the user: «щоб я бачив спірні моменти …
-а не просто клікав далі»). Over 245 answers the first option won 90–95% — a gate that offers only
-«approve» invites a rubber stamp. So before presenting a gate, the phase lists every point where it
+A 🔒 gate exists so the human JUDGES something — a gate that offers only «approve» invites a rubber
+stamp. So before presenting a gate, the phase lists every point where it
 (or its agent) made a call the user could reasonably make differently, and asks each as its OWN
 question in the same call, BEFORE the launch question:
 - one question per point (≤ 3; more → the 3 riskiest asked, the rest named in the launch question);
@@ -75,10 +71,8 @@ Where the points come from — never invented, always from the phase's own outpu
 Nothing disputable → one line `Спірного нема` in the launch question, and the call is that one
 question. ⛔ Never pad: a point the phase would not change whatever the answer is not a question.
 
-**Loop budget — a recommendation never opens a round for polish** (2026-10-06, the user: «Ми
-безкінечно щось правимо і фіксимо»; ISTL-7700 ran 8 fix rounds, ISTL-7746 7, and ~60 % of their
-items were non-blocking nits the gate itself recommended). Every fix round costs implement + scope
-+ verify + review and seeds new findings in the fix itself. So:
+**Loop budget — a recommendation never opens a round for polish.** Every fix round costs implement +
+scope + verify + review and seeds new findings in the fix itself. So:
 - the recommended (first) option of any loop-back is a fix only for a 🔴 blocking finding, a FAILED
   verify row, or a correctness defect with a user-reachable failing input; everything else is
   recommended `Лишити` and recorded;
@@ -106,15 +100,10 @@ command — the same permission; `hooks/phase-launch-guard.sh` refuses a `Skill(
 pick in the current turn (§ The selector).
 
 A **🔒 gate** is the narrower thing: the phase produced something the human must *judge*, and that
-judgement is **recorded** as `<token> gate: approved <ISO>` in `state.md`. The difference is what the
-user's next message has to contain:
-
-- **ungated step** — they read the report and run the next command. Nothing to judge: the step's own
-  scripts already stop on the only real decision (`NEEDS-DECISION` / `REFUSED`). A resume trusts the
-  artifact alone, and the ticket is not blocking anyone — pick it up whenever.
-- **🔒 gated step** — they must *answer* something (approve · reject · change). The next step must not
-  run until they do, the answer is written down so a resume knows it was given, and the statusline
-  paints the row **amber bold** because it is blocking on you.
+judgement is **recorded** as `<token> gate: approved <ISO>` in `state.md`. An **ungated step** has
+nothing to judge (its scripts stop on `NEEDS-DECISION` / `REFUSED`) and a resume trusts its artifact
+alone; a **🔒 gated step** waits for an answer (approve · reject · change), written down so a resume
+knows it was given.
 
 **Who writes `gate: approved`, and when.** The phase writes its `done` line BEFORE it presents the
 selector (ship / merge: see `rules/state-machine.md`), and the approval lands in one of two ways:
@@ -128,12 +117,9 @@ selector (ship / merge: see `rules/state-machine.md`), and the approval lands in
 ⛔ Neither is self-approval — a human typed something in both. An agent may NEVER write a
 `gate: approved` line on its own initiative, and a gate whose marker is missing is re-presented.
 
-**How the line is written — through the script, never a raw write.** Once the human has answered,
-recording it is the AGENT's work, done immediately: `bash .claude/scripts/state-log.sh <KEY> approve <token>`
-(`--at <ISO>` when the answer came earlier than now); every other line via `… start` / `… line "<text>"`
-(`line` accepts only the grammar below and REFUSES anything else); `… status [token]` reads the rounds.
-A raw `echo … >> state.md` or Edit is denied by the auto-mode classifier as self-approval — ⛔ never a
-reason to hand the append to the user.
+**How the line is written:** `bash .claude/scripts/state-log.sh <KEY> approve <token>` (`--at <ISO>`
+when the answer came earlier), right away — the agent's work, never handed to the user; every other
+line via `… start` / `… line "<text>"` (grammar-checked); `… status [token]` reads the rounds.
 
 | # | Phase | Gate |
 |---|---|---|
@@ -175,7 +161,7 @@ Qn (last)   the LAUNCH question: the gate's own options, each that continues nam
   pick changes what the next phase does.
 - **`header`** is the tab name, Ukrainian, ≤ 12 characters: the gate's step `Дослідження`
   `Середовище` `План` `Специ` `Реалізація` `Перевірка` `Рев'ю` `Коміт` / `Push і PR` (ship's Q1 / Q2)
-  `FE-Impact` `Мерж` `Спек`; `Далі` for a launch question that carries no gate; a dispute → its
+  `FE-Impact` `Мерж` `Спек` `Ретро`; `Далі` for a launch question that carries no gate; a dispute → its
   subject in one word (`Стан`, `Порожньо`, `Скоуп`). Questions outside the phase flow: one word.
 - **`preview`** for anything compact the decision is about — the commit message, a hunk, the PASS/FAIL
   list, a before/after; single-select only. `multiSelect` only for "pick any of these independent
@@ -183,13 +169,11 @@ Qn (last)   the LAUNCH question: the gate's own options, each that continues nam
 - **`description`** of each option says what happens next in ≤ 1 line (what runs, what gets written,
   what stays 🔒) — not a restatement of the label.
 
-### Writing the selector — how it reads (checked on screenshots, 2026-10-02)
-What the terminal actually renders, and what follows from it:
+### Writing the selector — how it reads
+What the terminal renders:
 - The question text is bold, line breaks are kept, and it is PLAIN TEXT: `**`, backticks, `_` and
-  `[text](url)` show up raw («скобочки шумлять в очах»). Only a bare URL is recognised — underlined
+  `[text](url)` show up raw. Only a bare URL is recognised — underlined
   and Ctrl+click-able.
-- Above the tabs the harness echoes the FIRST question flattened into one line → keep that question
-  short (§ 1).
 - With a `preview`, the labels sit in a narrow column (~20 characters) and wrap, and the option
   `description` is NOT shown → labels ≤ 20 characters (`Signal Store`, `Параметри URL`). Without a
   preview the description shows in grey under the label.
@@ -221,10 +205,8 @@ Language — literate Ukrainian, as for a colleague, not a log:
   bare URL on its own line, short ones first: `Подивитися: http://localhost:4202/leads`. The Jira
   URL of the KEY is not repeated in every question — the status line already links the ticket.
 - **Colors come ONLY from the dots.** In the selector: 🟢 готово · 🟠 увага (відкрите, наступна фаза
-  успадкує) · 🔴 помилка / FAIL · 🔵 примітка (the user chose blue over `▲` here; «now» never occurs
-  inside a selector, the status line shows it) · 🟤 пропущено з причиною. One dot per line, at its start.
-- **`preview`: markdown, the user's pick after the demo** (markdown + diff, «навіть якщо текст буде
-  більшим»). Links go here as `[text](url)` — they render as text:
+  успадкує) · 🔴 помилка / FAIL · 🔵 примітка · 🟤 пропущено з причиною. One dot per line, at its start.
+- **`preview`: markdown.** Links go here as `[text](url)` — they render as text:
 ````
 ### Рекомендую — так у плані            ← first line: what choosing this means
 **Файл:** `leads.store.ts`
@@ -243,8 +225,7 @@ A code change → a `diff` fence; a commit message → a plain fence; a PASS/FAI
 dots; a link to look at the thing → the last line. Bold only for the field names, as above.
 
 ### Other (free text) and notes
-Free text answers nothing — 12 of 245 answers were free text and almost none was an answer: they were
-instructions («Поки не роби коміти…», «Пропусти це…») or questions. So:
+Free text answers nothing — it is an instruction or a question, not an answer. So:
 - free text → never an approval, never a launch (the guard refuses it unless the text is nothing but
   a bare `/dev-<skill> <KEY>` — the same as typing the command). Record
   `… line "note: <token> gate: Other — <short>"`, do what it says if it is within this phase (answer a
@@ -289,15 +270,11 @@ selector.
 | merge — red merged tree (exit 4, worktree kept) | `Виправити в merge-коміті` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the failing specs IN the question |
 | merge — deps failed (exit 5, worktree kept) | `Виправити npm → --push --continue` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the `npm ci` error IN the question |
 | spec-sync — diff | `Застосувати diff у spec.md` · `Не застосовувати` · `Застосувати, лишити work/ і worktree` |
+| retro | (disputes, `header: Урок`) per proposed lesson: `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the exact change in `preview`; then `Записати → /dev-<next> <KEY>` (the fix round's next phase) · `Записати й зупинитися` · `Поки що зупинитися` — `skills/dev-retro/SKILL.md` |
 | e2e author (backfill of `spec.md`; a ticket's pending tests go through the verify + spec-sync gates) · heal STALE | author: `Лишити тест` · `Прибрати` — heal: `Застосувати правку локатора` · `Ні — це REGRESSION` |
 | ungated end (workspace, research without signals) | `Далі → /dev-<next>` · `Поки що зупинитися` |
 
-## Report rules
-- Write it as markdown **in your assistant message** — no Bash render step (focus mode hides mid-turn output).
-- Links, never bare text: KEY → `https://ispeedtolead.atlassian.net/browse/<KEY>`, PR → its full GitHub
-  URL, serve → `http://localhost:<port>`.
-- `🟠` = finished-with-warning, stays until the user acknowledges it. `🟤` = deliberately skipped, always
-  with the reason. Rest of the formatting: `CLAUDE.md § Output style`.
+Text outside the selector (an ad-hoc command's report) follows `CLAUDE.md § Output style`.
 
 ## `state.md` — written only by `state-log.sh`
 `bash .claude/scripts/state-log.sh <KEY> start | begin <token> | line "<text>" | approve <token> [--if-pending | --next-round |

@@ -213,6 +213,10 @@ new requirement, out of scope, breaking, regression, reopened, QA found, QA fail
 - `<7d` → 🔴 treat as active. `7–30d` → 🟠 check whether a later comment by the same author
   resolved it. `>30d` → 🟡 likely stale, show for context.
 - A live 🔴 signal ("revert — broke auth") **overrides** a merged BE status: the ticket is NOT ready.
+- The caller may say `returning: yes — shipped <date> (PR #<n>)`: we shipped this ticket before. Then a
+  defect reported AFTER that date (reopen, QA comment, a linked Bug) is a **return** — name each one in
+  the digest's `Статус` row as `повернення: <хто> <дата> — <що не так, одним рядком>`, observable
+  behavior only, no diagnosis (the main loop files it; `/dev-retro` diagnoses it). New scope is not a return.
 
 ### 3.2 Scope conflicts
 Cross-check the AC against "Notes for DEV" and any scope-lock comment. "Pure reskin, no logic" in a

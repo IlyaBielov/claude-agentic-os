@@ -26,6 +26,12 @@ Gitignored, persist after merge.
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
 
+- **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
+  `ticket.md`, `research.md`, `git.md`, `plan.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
+  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, `best-of-n.md`, the FE-IMPACT, `perf/compare.md`
+  and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
+  `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to
+  `KEEP` in `scripts/history.py`.
 - `ticket.md` is probe-first. `git.md` also carries the exact `worktree-setup.sh` command.
 - `jira-ctx-changed.sh` skips verdicts whose facts did not move.
 - `phase-times.sh <KEY>` turns `state.md` into work-vs-gate-wait telemetry.

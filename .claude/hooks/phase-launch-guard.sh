@@ -27,7 +27,7 @@ printf '%s' "$INPUT" | python3 -c '
 import sys, json, os, re
 
 PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-e2e",
-          "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync"}
+          "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync","dev-retro"}
 KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 
 def block(reason, skill, args):

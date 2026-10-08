@@ -35,8 +35,9 @@ fits the existing codebase instead of a generic default.
 
 **Who sees what**
 
-- Main session: `rules/tdd-bdd.md` and `rules/phase-report.md` (no frontmatter) and `rules/dev-db.md`
-  (`paths: ["**/*"]`) are always resident; the rest load by `paths:`.
+- Main session: `rules/phase-report.md` (no frontmatter) and `rules/dev-db.md` (`paths: ["**/*"]`)
+  are always resident; `rules/tdd-bdd.md` loads on scenarios / plans / specs / the e2e suite / the
+  rounds files; the rest load by `paths:`.
 - Subagents inherit neither this file nor the rules; they read the rule files themselves. The
   planner reads its always-set plus the binding-rule list `/dev-plan` matches from the index map
   (`agents/planner.md`); spec-author / implementer / reviewer read `tdd-bdd.md` plus the ones matching
@@ -116,6 +117,9 @@ approved work.
 - `/dev-spec-sync` is the primary teardown. Once the delta is folded into the living spec it removes
   BOTH the work dir AND the worktree; deployed truth then lives in `.claude/specs/` + the merged PR
   + Jira. It requires a clean, pushed worktree and stops otherwise.
+- Before any `rm -rf work/<KEY>/`, `history.sh archive <KEY>` snapshots a shipped round into
+  `.claude/history/<KEY>/r<N>/` (tracked): QA tests `dev` after the teardown, and a returned ticket is
+  analyzed from that snapshot.
 - `/dev-ticket-close` covers the remainder: shipped-but-unsynced tickets and spec-less worktrees.
 
 ### 3. Git flow (absolute)
@@ -141,7 +145,7 @@ approved work.
 
 ### 4. BDD → TDD → capability-spec loop
 
-Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime verify for cause
+Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for cause
 (`🟠` + reason).
 
 ## Entry points
@@ -156,6 +160,7 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 | Ad-hoc review            | `/dev-review [KEY \| --staged \| --range]`               |
 | Ad-hoc proof             | `/dev-e2e <KEY> [--criteria] [--annotate]`               |
 | Ad-hoc commit            | `/dev-push [--push]`                                     |
+| Shipped ticket came back | `/dev-retro <KEY> [link \| text]` · `<link \| text>` · `--scan` · `--stats` |
 | Durable acceptance tests | `/dev-e2e [author \| run \| heal \| baseline \| status]` · `e2e.sh coverage` |
 
 - You pick the KEY. Each report's `▸ Next` names the next command.
@@ -196,22 +201,7 @@ Owner: `rules/tdd-bdd.md` (resident). An all-`unit` ticket may skip runtime veri
 | Where is behavior proven?      | `bash .claude/scripts/spec-coverage.sh`        |
 | Before approving a Plan gate   | `bash .claude/scripts/scenarios-lint.sh <KEY>` |
 
-- **hooks-contract-test** checks both directions: must block / must not block. Run after touching
-  any hook. ⚠ Edit that file with Write/Edit — its fixtures are the commands the blocker refuses.
-- **system-doctor** finds stale advertised commands, unresolvable paths, orphans, and checks the
-  invariants: phase commands are model-invocable, `phase-launch-guard.sh` is wired as the
-  PreToolUse `Skill` hook, environment commands say `Use PROACTIVELY`, wired hooks exist,
-  advertised skills are on, and every MCP server the agents/rules call (`mcp__<server>__`) is
-  configured in `~/.claude.json` (user or this project's local scope) and not in its
-  `disabledMcpServers`. Severity by REACH: 🔴 emitted at runtime · 🟠 doc ·
-  🟤 housekeeping. Run after any rename or removal.
-- **system-doctor** also budgets the auto-memory (index ≤ 8 KB, line ≤ 200 chars, file ≤ 6 KB, every file indexed,
-  no dangling `[[links]]`). A new lesson goes INTO the matching topic file (`reference_*_traps.md`,
-  `project_open_issues.md`, …) before it earns a file of its own; a memory the repo now records is deleted.
-- **spec-coverage** compares prose (living spec) vs proof (e2e) vs unit specs per capability, by
-  name down to the scenario (`--cap <c>` for one capability's detail). It is a priority list.
-- **scenarios-lint** catches malformed delta headings (spec-sync drops those requirements
-  SILENTLY), phantom MODIFIED / REMOVED, scenario-less requirements.
+What each check covers: `rules/os-internals.md` § Health checks.
 
 ### Shipping and teardown
 
@@ -243,6 +233,11 @@ Each SKILL owns the how.
 - A scenario that resists a sound RED spec is re-routed with the user, not implemented on an
   unsound red.
 - Blocking review findings loop back to implement, max 2 rounds, then escalate.
+- **Self-improvement from returns.** A bug reported after we shipped is filed in
+  `.claude/history/<KEY>/returns.md`; `/dev-retro` finds the step it slipped through (`retro` agent,
+  from the archived round) and the user approves at most one class-level lesson per escape. Lessons
+  edit a script / agent / rule, or become a capability `brief` the planner gets for that area
+  (`history/README.md`). The system never edits its own rules without that gate.
 - `/dev-best-of-n <KEY> plan|fix` (3 blind-scored candidates) is offered, never run unasked, at two
   points only: a `[fork]` Decision at Plan, and a defect that beat one attempt with a reproducing spec.
   The skill owns the conditions; `best-of-n.sh` gives `fix` candidates their own worktrees.
@@ -251,196 +246,36 @@ Each SKILL owns the how.
 - A red full suite at step 8 goes back to implement; only a green suite is pushed.
 - PR assignee is always set; `gh api` is the fallback when `gh pr edit` fails.
 
-## Artifacts (`work/<KEY>/`)
+## Scripts, hooks, tools — what binds at runtime
 
-Gitignored, persist after merge.
+The internals (every hook, every script contract, the review panel, the `.claude/` map, project.db,
+config) live in `rules/os-internals.md`, which loads when you touch `.claude/{scripts,hooks,skills,
+agents,workflows}`; the artifact table lives in `rules/artifacts.md`, which loads on `.claude/work/**`.
+What binds on every call:
 
-| File                               | Writer            | Notes                                          |
-|------------------------------------|-------------------|------------------------------------------------|
-| `ticket.md`                        | `jira-fetch.sh`   | the single parser; refetch emits `## 🆕 Delta` |
-| `research.md`                      | `research-write.sh` | digest · user-context · analysis · slack-sweep · verdicts — five writers, one flock |
-| `git.md`                           | `git-context.sh`  | rewritten every run; carries branch DECISION   |
-| `plan.md` + `scenarios.md`         | planner           | the contract spec-sync merges back             |
-| `plan.md § Brief`                  | main loop         | rules + scout `### Index` for writing agents   |
-| `specs.red.md`                     | spec-author       | the red run, as a report                       |
-| `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
-| `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
-| `verify.md` / `design-feedback.md` | step 6            | inputs to step 7                               |
-| `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope; read by `/dev-implement` |
-| `best-of-n.md`                     | `/dev-best-of-n`  | frozen rubric · every candidate's scores · winner — only when it ran |
-| `review.md`                        | reviewer          | per `## round N`                               |
-| `state.md`                         | `state-log.sh`    | append-only state machine                      |
-| `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
-| `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
-
-- `ticket.md` is probe-first. `git.md` also carries the exact `worktree-setup.sh` command.
-- `jira-ctx-changed.sh` skips verdicts whose facts did not move.
-- `phase-times.sh <KEY>` turns `state.md` into work-vs-gate-wait telemetry.
-- The GitHub repo for link building is cached in `${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo` (re-derived from the FE origin remote when missing).
-
-## Hooks (`.claude/hooks/`, wired in `settings.local.json`)
-
-**Bash shape under auto mode:** absolute paths only; `git -C <dir>` for git. A
-`cd <dir>; grep|sed|cat <relative>` shape makes the permission layer prompt.
-
-| Hook                                                 | Does                                    |
-|------------------------------------------------------|-----------------------------------------|
-| `secrets-read-blocker.sh`                            | blocks reads of secret files            |
-| `phase-launch-guard.sh`                              | phase skill launches only from a pick   |
-| `dangerous-actions-blocker.sh`                       | blocks destructive commands             |
-| `spec-nudge.sh`                                      | non-blocking missing-spec hint          |
-| `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff     |
-
-- **secrets-read-blocker** covers `.env` / `.env.*` (except `.example`), `.jira-creds`,
-  `.istl-creds`, `*.pem`, `id_rsa`, `id_ed25519`. Text-judged, fail-open, fixtures in
-  `hooks-contract-test.sh`. Prose is not a read: a data heredoc body (`cat > f <<EOF`) and a
-  `state-log.sh … line "…"` note are skipped. A jq path like `.env` still trips it; rephrase.
-  Keep `permissions` free of `Read(**/…)` deny rules: under auto mode they force a prompt on every
-  read the permission layer cannot resolve statically.
-- **phase-launch-guard** accepts only the user's pick of an offered label naming `/dev-<phase> <KEY>`
-  (last question, this turn). Free text launches only when it is a bare command. Fail-closed, one
-  pick one launch.
-- **dangerous-actions-blocker** refuses: recursive / force rm of root or `$HOME`, force-push (lease
-  allowed), a branch cut from any integration branch or the `WORKTREE_BASE_BRANCH` override,
-  `curl | sh`, dropDatabase. Command-boundary anchored (a newline counts as a boundary), sees
-  through git's global options (`git -C <dir>`, `-c k=v`), skips data heredoc bodies but not a
-  heredoc fed to a shell. Fail-open on parse errors.
-- **No per-edit lint hook** (removed 2026-10-06: ~4.5 s per Edit, duplicated by the implementer's
-  self-check, `/dev-push` lint-parity, husky lint-staged and CI `ng lint`).
-- **session handoff** is injected when <21 days old and there is real open work.
-
-## Script contracts (`.claude/scripts/`)
-
-**`worktree-setup.sh`** — last line is the gate:
-
-- `READY:` proceed
-- `NEEDS-DECISION (…)` stop & ask
-- `REFUSED:` forbidden base
-- `ERROR:` hard failure (e.g. `npm ci --force failed (log …)`) — stop & report
-
-**`worktree-serve.sh <KEY> [--remote-dev]`** / **`worktree-stop.sh <KEY>`**
-
-- Port comes from `.worktrees/.ports` under `flock`. `.ports` is script-owned.
-- Serve detaches itself (setsid, log `.worktrees/.serves/<KEY>.log`) and returns `READY:` /
-  `STARTING:` / `FAILED:`. Call it plainly, never `run_in_background`: a task-owned serve hangs the
-  agent that launched it and dies at the background time limit.
-
-**`be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`**
-
-- Backend processes are managed only through these scripts.
-- `be-sync.sh` is ff-only; diverged → `NEEDS-DECISION`.
-- The `.env` files are user-owned and hook-blocked.
-
-**`scripts/jira/`**
-
-- Jira READS go through scripts: 0 tokens, delta-able. The Atlassian MCP is not a second reader.
-- `jira-fetch.sh` is the ONLY parser. A deterministic step belongs in it.
-- `jira-key.sh` normalizes a pasted link or key.
-- `jira-get.sh </rest/…>` is the sanctioned ad-hoc GET.
-- `jira-slice.sh` prints one `## ` slice.
-- The only WRITE is `jira-upload.sh`. A rare comment or transition goes through the Atlassian MCP
-  under a human gate, never unattended.
-
-**`state-log.sh <KEY> approve <token> [--at <ISO>] | start | begin <token> | line "<text>" | show`**
-
-- The ONLY writer of `work/<KEY>/state.md`. Allow-listed, token-validated, idempotent.
-- Record approvals through this script; a raw `echo … >> state.md` is denied by the auto-mode
-  classifier as self-approval.
-- Once the user has answered a gate, recording it is the agent's work — never handed back to the
-  user to paste.
-
-**`review-bundle.sh`**
-
-- `review-bundle.sh` pre-computes the panel's inputs once; finders never run `git diff`.
-  `--check` says FRESH / STALE because worktrees are shared with parallel sessions.
-
-**`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`. A conflict case its flags do not
-cover → extend the script; the hook stays in force.
-
-**`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]]`** — the ONLY way agents run tsc / lint /
-unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
-TIMEOUT`. Never backgrounded, never polled (`pgrep -f "ng test"` matches its own loop and hangs the phase).
-
-**`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` ·
-`spec-coverage.sh` · `claude-db.sh` · `gb.sh` · `e2e.sh`** — see their headers; the skill or rule
-that runs each one owns its usage.
-
-## Models & the review panel
-
-Models are set in each agent's frontmatter and in `~/.claude/settings.json`; read them there.
-
-**`review-panel.js`**
-
-- Finders and models are listed in the script; ONE refuter judges only blocking + security findings,
-  the rest pass through labelled `unrefuted`.
-
-**Invariants**
-
-- A dead finder is a coverage gap, not a clean result.
-- A missing refuter verdict is unverified, not refuted.
-- `extensions` fails open.
-- The workflow throws without a bundle.
-- Every dimension earned its place on measured findings; measure its cost before cutting one.
-
-## Agentic OS map (`.claude/`)
-
-`ls .claude/{skills,agents,hooks,rules,scripts,workflows}` is the inventory. What the tree does not
-tell you:
-
-**Browser driving is `playwright-cli`**, a CLI over Bash (`skills/playwright-cli/`).
-
-- Per-ticket sessions `-s=<KEY>`; never `close-all`. Run it from the workspace root.
-- Profile: `.claude/e2e/cli.config.json`, handed over by `PLAYWRIGHT_MCP_CONFIG` in
-  `settings.local.json` (`env`).
-- Snapshots go to `.claude/e2e/.artifacts/cli/`, logins to `.claude/e2e/.state/`; shared with the
-  e2e suite. `e2e.sh prune` is the housekeeping.
-
-**Mods live in `skills/` too.** `skills/dev-diff/` has no SKILL.md: it is a function-hooks plugin
-(the ticket's diff pane, `/dev-diff`) that Claude Code adopts from `.claude/skills/` in a trusted
-interactive session (`dev-diff@skills-dir`), and every save hot-reloads it in every running session —
-change a scratch copy, then move the files in (`skills/dev-diff/README.md`).
-
-**`project.db` is an INDEX.**
-
-- `bash .claude/scripts/claude-db.sh {stats|find|component|service|uses|route|endpoints|
-  be-endpoints|be-schema|be-trace|contract|sql}` instead of grep + read.
-- Verify `file:line` before editing; heed `⚠ STALE`.
-- Its BE layer comes from the running backend's OpenAPI, so it no-ops while the local BE is down.
-- The FE layer is `origin/main` — the base every ticket is cut from — read straight from git. It
-  answers who injects / imports / renders a symbol (`uses`), which component a URL shows (`route
-  /a/b/42`), and finds any exported symbol (`find`). The ticket's own changes are not in it: grep the
-  worktree, or `claude-reseed.sh --repo <worktree>` + `CLAUDE_DB=<db> claude-db.sh …` for a per-tree index.
-- Refresh: `claude-reseed.sh` (FE, ~6s, no-op when neither `origin/main` nor the parser moved) +
-  `claude-be-index.sh` (BE, needs the local BE up). `/dev-research` and `/dev-plan` refresh it.
-
-**The WebStorm MCP** is the semantic index for the backend + the main checkouts.
-
-- `analyze_calls` / `get_symbol_info` / `search_symbol` with
-  `projectPath: /home/ilya/WebstormProjects/ispeedtolead`. Works while the local BE is down.
-- ⛔ `.worktrees/**` is excluded on purpose (inotify). An empty result there means "not indexed".
-- Needs WebStorm open. A failed call is normal; fall back to grep.
-
-**Feature flags**
-
-- `bash .claude/scripts/gb.sh [status|orphans|show <flag>|doctor]` reconciles GrowthBook against
-  the code.
-- A flag that is off is `🟤 SKIPPED`.
-
-**`specs/` is deployed truth**, grown only by `/dev-spec-sync`.
-
-- `spec.md` files are written only by `/dev-spec-sync`; hand edits stay out.
-- The terminal is the report surface: no HTML dashboards, no Artifact for reports.
-- There is no `templates/`. Skeletons: FE-impact → `skills/dev-impact/fe-impact.md` · PR body (one paragraph + Jira link) →
-  `skills/dev-push/SKILL.md` · phase report / state grammar → `rules/phase-report.md`.
-
-**Config**
-
-- All project config is in `.claude/settings.local.json`; MCP servers are in `~/.claude.json`
-  (`figma` local scope, `webstorm` and `mongodb` user scope).
-- Claude Code writes its own "always allow" grants into `settings.local.json` too.
-- There is no `.mcp.json`; add a server with `claude mcp add … -s local|user`.
-- Resolve unfamiliar Angular APIs from the codebase. The rules make choices current docs don't
-  (typed reactive forms, SCSS + BEM), so `context7` / `angular-cli` are intentionally absent.
+- **Bash shape under auto mode:** absolute paths only; `git -C <dir>` for git. A
+  `cd <dir>; grep|sed|cat <relative>` shape makes the permission layer prompt.
+- A script's last line is its verdict: `READY:` proceed · `NEEDS-DECISION (…)` / `REFUSED:` stop and
+  ask · `ERROR:` stop and report.
+- `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
+  polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
+  [lint] [fix] [test [<spec>…]]` is the ONLY way agents run tsc / lint / unit specs.
+- `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` (a raw `echo … >> state.md` is denied as
+  self-approval); once the user has answered a gate, recording it is the agent's work.
+- Backend processes only through `be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`.
+  `.env` files and `.jira-creds` are user-owned and hook-blocked (`secrets-read-blocker.sh`); a jq
+  path like `.env` trips it too — rephrase.
+- Jira READS go through `scripts/jira/` (`jira-fetch.sh` is the only parser, `jira-get.sh` the ad-hoc
+  GET); the only WRITE is `jira-upload.sh`; a rare comment or transition goes through the Atlassian MCP
+  under a human gate.
+- Code questions: `bash .claude/scripts/claude-db.sh {find|uses|route|component|…}` (project.db indexes
+  `origin/main` — the ticket's own diff is not in it); the WebStorm MCP for the backend
+  (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`, `.worktrees/**` is not indexed).
+- Browser: `playwright-cli` sessions `-s=<KEY>`, never `close-all`, run from the workspace root.
+- Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
+- The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
+  is written only by `/dev-spec-sync`. Unfamiliar Angular APIs are resolved from the codebase
+  (`context7` / `angular-cli` are absent on purpose).
 
 ## Output style (every user-facing message)
 

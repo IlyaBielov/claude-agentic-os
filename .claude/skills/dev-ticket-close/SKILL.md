@@ -77,7 +77,9 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    `work/<KEY>/`; ticket abandoned / not merged → offer to delete them with it (they certify code that
    never shipped). Never leave pending tests behind a deleted `work/<KEY>/` without saying so.
 
-4. **Delete chosen artifacts.** `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
+4. **Delete chosen artifacts.** `bash .claude/scripts/history.sh archive <KEY>` first (a shipped run →
+   `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
+   one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
 
 5. **Remove the worktree/branch** (unless `--keep-branch`):
    - Best-effort: close the ticket's browser session — `playwright-cli -s=<KEY> close` (ignore "no open session").

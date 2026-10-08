@@ -33,7 +33,11 @@ endpoint the ticket names — `file:line` rows verbatim, deduplicated. Match the
 `paths:` globs of `.claude/rules/*.md` frontmatter → the **binding-rule list**.
 Keep map + lookups + rule list in the main loop: they go INLINE into the planner's prompt (step 2) and
 are then saved as `### Index` / `Binding rules` in plan.md's Brief (step 3) — no separate file, no
-second lookup pass. The planner starts from this map instead of re-discovering code at fable rates. `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:1"`.
+second lookup pass. The planner starts from this map instead of re-discovering code at fable rates.
+**Lessons from returned tickets, same call:** `bash .claude/scripts/history.sh lessons brief --cap <c>…`
+for the capabilities research / the map point at (unknown yet → no `--cap`: every applied `brief`
+lesson), and `bash .claude/scripts/history.sh show <KEY>` — a retro of THIS ticket means this is a fix
+round and its newest `retro-<n>.md` path goes to the planner too. `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:1"`.
 
 ## 2 — Planner
 
@@ -51,7 +55,10 @@ candidates and asset list are your source of design truth over hand-reading a sc
 **Identify the capability this ticket touches and read `.claude/specs/<capability>/spec.md` if it
 exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Its e2e
 twin, by name: <`bash .claude/scripts/e2e.sh coverage --cap <capability>` output inline — the main loop
-runs it (0 tokens) once the capability is known from research; omit when the capability is new>. Produce a
+runs it (0 tokens) once the capability is known from research; omit when the capability is new>.
+Lessons from returned tickets (`planner.md` § Do 8 — account for each in `### Уроки`): <the `lessons brief`
+lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its regression scenario is in
+your delta.> Produce a
 file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta against the living
 capability spec) + spec map** (per `rules/tdd-bdd.md`)."
 
@@ -60,7 +67,9 @@ Save to `plan.md`, then **MOVE** (cut, not copy) the region **between the `<!-- 
 living-spec block shape + the Spec map — the contract step 4 certifies AND the delta `/dev-spec-sync`
 merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE line,
 `Сценарії і spec map → work/<KEY>/scenarios.md` — the contract lives in one place, so a gate edit can
-never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`.
+never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`, and
+a scenario the answer adds or rewrites gets `user — plan gate: <the pick>` in its spec-map AC cell.
+Pass the user's answers to a re-plan as such, so the planner tags what they decided `user`.
 
 ## 3 — Append `## Brief` to plan.md (in the SAME turn as presenting the gate)
 
@@ -75,6 +84,8 @@ don't paste). Pre-digested, with provenance — never paraphrase code:
   always). The agents still read those files themselves; the Brief only removes the glob-matching step.
 - **`### Index`:** the step-1 map + lookups, plus `claude-db.sh` rows only for plan files step 1 did not
   cover — `file:line` rows verbatim, deduplicated.
+- **`### Уроки з повернень`** (only when lessons were passed): re-run `history.sh lessons brief --cap <c>…` with the
+  plan's FINAL capabilities and keep the lines verbatim — spec-author and verify see the same traps.
 
 The plan's own file list IS the plan pointer — do not restate it. If the gate outcome changes the plan,
 refresh the Brief before any agent is spawned — a stale Brief misdirects them. A gate decision that

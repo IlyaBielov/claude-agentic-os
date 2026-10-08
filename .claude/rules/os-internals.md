@@ -116,6 +116,11 @@ cover → extend the script; the hook stays in force.
 unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
 TIMEOUT`. Never backgrounded, never polled (`pgrep -f "ng test"` matches its own loop and hangs the phase).
 
+**`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the
+`retro` agent writes its own `retro-<n>.md`). `archive <KEY>` runs before every `rm -rf work/<KEY>/`
+(spec-sync, ticket-close) and must answer `ARCHIVED` / `SKIP`; anything else stops the teardown.
+`scan-jira` reads through `jira/jira-get.sh`; Slack is searched by the main loop (`/dev-retro`).
+
 **`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` ·
 `spec-coverage.sh` · `claude-db.sh` · `gb.sh` · `e2e.sh`** — see their headers; the skill or rule
 that runs each one owns its usage.
@@ -150,10 +155,10 @@ tell you:
 - Snapshots go to `.claude/e2e/.artifacts/cli/`, logins to `.claude/e2e/.state/`; shared with the
   e2e suite. `e2e.sh prune` is the housekeeping.
 
-**Mods live in `skills/` too.** `skills/dev-diff/` has no SKILL.md: it is a function-hooks plugin
-(the ticket's diff pane, `/dev-diff`) that Claude Code adopts from `.claude/skills/` in a trusted
-interactive session (`dev-diff@skills-dir`), and every save hot-reloads it in every running session —
-change a scratch copy, then move the files in (`skills/dev-diff/README.md`).
+**Mods live in `skills/` too.** `skills/dev-hud/` has no SKILL.md: it is a function-hooks plugin
+(the ticket's HUD pane, `/dev-hud`) that Claude Code adopts from `.claude/skills/` in a trusted
+interactive session (`dev-hud@skills-dir`), and every save hot-reloads it in every running session —
+change a scratch copy, then move the files in (`skills/dev-hud/README.md`).
 
 **`project.db` is an INDEX.**
 

@@ -1,3 +1,16 @@
+---
+paths:
+  - "**/scenarios.md"
+  - "**/plan.md"
+  - "**/*.spec.ts"
+  - "**/specs.red.md"
+  - "**/spec-tamper.md"
+  - "**/fix-list.md"
+  - "**/review.md"
+  - "**/verify.md"
+  - ".claude/specs/**"
+  - ".claude/e2e/**"
+---
 # BDD → TDD → Feature (CRITICAL — governs the delivery loop)
 
 Features are delivered **outside-in**: the business contract is written first, the failing
@@ -10,7 +23,10 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
 1. **BDD — the contract (Plan phase, planner).** Every acceptance criterion becomes one or more
    `Given / When / Then` scenarios, plus a **spec map** (scenario → target spec file → kind:
    store/service/component/pipe/directive). The human approves the scenarios at the Plan gate —
-   **the approved scenarios ARE the contract.**
+   **the approved scenarios ARE the contract.** The spec map's AC cell records where each scenario
+   comes from (`AC3` · `AC3*` our reading · `own — why` · `user — where decided`, `agents/planner.md`);
+   whoever adds or rewrites a scenario after a gate answer (plan, verify, a fix round) writes
+   `user — <gate>` there.
 2. **TDD red — the certification (Specs phase, step 4, `/dev-specs` → spec-author).** Write the specs from the scenarios
    and run them. Each MUST **fail for the right reason** — an assertion or a missing implementation,
    **not** a compile/import/setup error. A spec that errors on setup certifies nothing. Output the

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# history.sh — the ticket ledger: what we shipped, what came back, what the system learned from it.
+#
+# WHY. `/dev-spec-sync` deletes `work/<KEY>/` right after the merge into dev — the exact moment QA starts
+# testing. Without a snapshot, a ticket QA bounces has no plan, no scenarios, no verify/review evidence and
+# no gate decisions left to ask «where did we miss it?». `.claude/history/` is that snapshot plus the
+# return log, the retros and the lessons; it is tracked in the Agentic OS repo (work/ is not). Format and
+# the loop it serves: `.claude/history/README.md`. Logic lives in history.py; this is the front door.
+#
+# Usage:
+#   history.sh archive <KEY> [--any]      snapshot work/<KEY>/ → history/<KEY>/r<N>/ (+ round.md). Only a
+#                                         shipped run (a `ship done:` line) unless --any. Re-archiving the
+#                                         same run replaces its round; a run that shipped again → a new round.
+#   history.sh show <KEY> [--brief]       rounds · returns · retros (--brief: one `history:` line)
+#   history.sh show <KEY> --json [--cap c]…  the same as one JSON object for a machine reader (the dev-hud
+#                                         pane): rounds · returns · retros · the applied `brief` lessons of the
+#                                         ticket's capabilities (--cap, else work/<KEY>/scenarios.md, else the
+#                                         latest round's; none known → only `*` lessons)
+#   history.sh return <KEY> --source jira|slack|dm|user --text "<one line>" [--by <name>] [--at <ISO>]
+#                          [--link <url>] file a return (dedup by link). Archives a live shipped work dir
+#                                         first, so the snapshot of what SHIPPED precedes the fix round.
+#   history.sh mark <KEY> <R1[,R2]> <open|retro-<n>|not-ours|dup>
+#   history.sh next-retro <KEY>           the path the next retro file goes to
+#   history.sh candidates [--days 45]     shipped tickets a bug report could belong to (live work/ + history)
+#   history.sh scan-jira [--days 45] [--key K] their Jira comments after our ship + Bug tickets naming them
+#                                         (reads through jira/jira-get.sh; 🔴 = a bug word, 🟡 = any other comment)
+#   history.sh lessons add --class <c> --scope <cap|glob|*> --from "<KEY> retro-<n>" --lesson "<one line>"
+#                          --change "<brief | `<file>` — what changed>" [--status proposed|applied]
+#   history.sh lessons set <L-nnn> <proposed|applied|rejected|retired>
+#   history.sh lessons list [--status s] [--cap c]…   ·   history.sh lessons brief [--cap c]…
+#   history.sh stats                      return rate · escapes by step · lessons and how often each fired
+#
+# Last line is the verdict: ARCHIVED · SKIP · RECORDED · ALREADY · MARKED · ADDED · SET · SCAN · REFUSED · ERROR.
+# Exit: 0 ok · 1 usage / failed read · 2 REFUSED. Every write runs under a flock (istl-locks/history-<KEY>,
+# istl-locks/lessons). ISTL_HISTORY_DIR overrides the store (tests).
+set -uo pipefail
+_here=${BASH_SOURCE[0]%/*}; [[ "$_here" == "${BASH_SOURCE[0]}" ]] && _here=.
+exec python3 -I "$_here/history.py" "$@"

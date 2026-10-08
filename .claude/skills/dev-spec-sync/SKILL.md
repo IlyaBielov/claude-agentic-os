@@ -106,8 +106,12 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
 
 8. **Remove the ticket cache — work dir AND worktree** (user rule, 2026-07-20). The delta is now
    deployed truth AND folded into the living spec, so both the artifacts and the code checkout are
-   redundant. `spec.md` + the merged PR + Jira retain everything that matters. Do BOTH:
-   - **(a) work dir:** `rm -rf .claude/work/<KEY>/`.
+   redundant. `spec.md` + the merged PR + Jira + the history round retain everything that matters. Do BOTH:
+   - **(a) work dir:** first `bash .claude/scripts/history.sh archive <KEY>` — the round's plan,
+     scenarios, verify/review evidence and gate decisions go to `.claude/history/<KEY>/r<N>/`, because
+     QA tests `dev` AFTER this step and a returned ticket is analyzed from that snapshot (`/dev-retro`).
+     Its last line must be `ARCHIVED:` (or `SKIP:` for a run that never shipped); anything else → STOP
+     the cleanup and report. Then `rm -rf .claude/work/<KEY>/`.
    - **(b) worktree teardown** — the same mechanics as `/dev-ticket-close` Mode B step 5, with its
      § Shell setup (`FE`, `BRS`; every git names its tree — the workspace root is the Agentic OS repo).
      The PR-merged safety gate in step 2 already licensed this. First confirm the worktree is **clean
@@ -144,7 +148,8 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
   was meant.
 - Re-sync of an already-synced ticket is a no-op unless `--force` — and after step 8 the `work/<KEY>/`
   dir + worktree are gone, so a plain re-run is a "nothing to sync" no-op.
-- Step 8 removes `work/<KEY>/` AND the `.worktrees/<KEY>/` checkout — never `.claude/specs/`.
+- Step 8 removes `work/<KEY>/` AND the `.worktrees/<KEY>/` checkout — never `.claude/specs/`, never
+  `.claude/history/`, and never `work/<KEY>/` before `history.sh archive <KEY>` answered `ARCHIVED`/`SKIP`.
   Uncommitted/unpushed worktree work → STOP the teardown, keep the worktree. Multiple branches of the
   KEY → STOP, let the user pick. If a removal fails, report it; the step-7 marker already recorded
   the sync.

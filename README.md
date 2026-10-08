@@ -22,8 +22,13 @@ at a 🔒 gate.
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | Report for QA / BE / PM attached to the Jira ticket                          |
 | 10 | `/dev-merge`     | Merge       | 🔒   | Merge into `dev` after the merged tree passes `tsc` and the unit suite       |
 
-After the merge, `/dev-spec-sync` folds the ticket's scenario delta into the living capability spec and
-removes the worktree and the work dir.
+After the merge, `/dev-spec-sync` folds the ticket's scenario delta into the living capability spec,
+archives the round into `.claude/history/` and removes the worktree and the work dir.
+
+When a shipped ticket comes back — QA reopens it, files a Bug, or someone reports it in a DM or a chat —
+`/dev-retro` finds the step where the bug slipped through and proposes one lesson per escape. Approved
+lessons change a script, an agent or a rule, or reach the planner for later tickets in the same area.
+The system improves ticket by ticket, and only through a human gate.
 
 ## Core ideas
 
@@ -48,7 +53,7 @@ removes the worktree and the work dir.
 .claude/
 ├── agents/      subagents: scout, planner, spec-author, implementer, verify, reviewer, jira-*
 ├── skills/      the /dev-* phase and environment commands, angular-unit-testing, playwright-cli,
-│                dev-diff (a live diff-pane mod)
+│                dev-hud (the ticket's HUD mod)
 ├── rules/       stack, patterns, domain, phase-report and state-machine rules
 ├── hooks/       launch guard, secrets / dangerous-action blockers, eslint gate, session handoff
 ├── scripts/     worktree, serve, backend, Jira, merge, review-bundle, perf, project index, statusline
