@@ -43,22 +43,39 @@ Clicking the "Let's chat!" button SHALL open the configured Calendly booking lin
 _Provenance:_ ISTL-7537 · `feedback-call-popup.component.spec.ts` · unit
 
 ### Requirement: Persistent on-screen positioning
-On desktop the popup SHALL stay pinned on screen below the fixed header while the landing scrolls, horizontally anchored to the benefits container's right edge so it partially overlaps the Membership-benefits text when that section is in view; at tablet/mobile widths it SHALL render as a bar fixed to the bottom of the viewport; in both modes it SHALL never sit above the app header and SHALL never intercept clicks outside its own card.
+On desktop (≥992px) the popup SHALL stay on screen while the landing scrolls and SHALL follow the scroll direction: while the user scrolls DOWN it rides up from its rest anchor (top 20px above the hero benefits block, which may be below the fold) and pins below the fixed header at `header height + 24px`, exactly as before; while the user scrolls UP it pins with its bottom edge 24px above the viewport bottom. On a change of direction the card SHALL go to the newly active edge at once, gliding there (about 250ms, ease-out) rather than teleporting — and with no motion at all under `prefers-reduced-motion: reduce` (a reversal shorter than 10px is ignored); near the page top it never rises above its rest anchor and near the page end it never leaves the landing sheet. At the page's end the card parks 24px inside the landing sheet rather than floating over the footer. Its horizontal anchor (right edge on the benefits container's right edge) is unchanged. At tablet/mobile widths it SHALL render as a bar fixed to the bottom of the viewport, unaffected by scroll direction; in both modes it SHALL never sit above the app header and SHALL never intercept clicks outside its own card.
 
 #### Scenario: Desktop pinning through a full scroll
-- Given the non-member landing at desktop width (≥992px) · When the user scrolls from top to bottom · Then the popup rests with its top 20px above the hero benefits block (the design anchor, measured — it may start below the fold on short viewports), rides up until it pins below the fixed header, then stays wholly on screen and passes under the header rather than over it
+- Given the non-member landing at desktop width (1440×900) · When the user scrolls from top to bottom in steps · Then at scrollY=0 the card's top is 20px above the hero benefits block (unchanged rest anchor), it rides up until it pins with its top at the header's bottom edge + 24px, once pinned its top does not move again on any following downward step, on every step it is wholly on screen and at or below the fixed header, and the pinned state is reached at least once (a card that merely scrolled with the page fails)
 
-#### Scenario: Design-position overlap of the benefits text
-- Given the premium/benefits section scrolled into view at desktop width · When the popup and the section are both on screen · Then the popup's right edge aligns with the benefits container's right edge and the card partially covers the benefit rows' text, matching the Figma frame's intent
-- ⚠ 2026-09-01: the redesign DELETES `coupon-club-premium`, so this scenario's "premium/benefits section" subject no longer exists in the shipped composition. Its contract is superseded by Requirement "Popup re-anchored to the hero benefits list" → Scenario "Right edge tracks the hero benefits container", which re-derives the same right-edge/overlap behavior against the hero's 1020px benefits container. It stays recorded (it certified real behavior on the shipped popup) but must be retired at `/dev-spec-sync`, not silently left asserting a section that no longer exists.
+#### Scenario: Scrolling up pins the card to the viewport bottom
+- Given the landing scrolled to the middle at 1440×900 with the card pinned under the header (top mode) · When the user scrolls UP in 100px steps · Then once the glide settles after the FIRST upward step the card's bottom edge is at `viewport height − 24px` (±1) and holds there on every further upward step, never crossing that line, its top at or below the header's bottom edge throughout · And when the user then scrolls DOWN in 100px steps, once the glide settles after the first downward step the card's top is at `header bottom + 24px` (±1) and holds there
+
+#### Scenario: A direction change glides the card to the new edge
+- Given the card pinned under the header at 1440×900 · When the user scrolls up 100px · Then the card does not teleport: sampled about halfway through the glide its top lies strictly between its old top and its final top, and within 400ms it rests at `viewport height − 24px` (±1) · And the reverse flip glides it back to `header bottom + 24px` the same way · And with `prefers-reduced-motion: reduce` emulated the card reaches the new edge with no intermediate position
+
+#### Scenario: Which edge the card sticks to follows the scroll direction
+- Given the rendered popup before any scroll event · Then it carries no `feedback-call-popup--bottom` modifier (top mode, the first-paint rest anchor) · When the window scrolls down from 500 to 800 · Then still no modifier · When it scrolls up to 700 · Then the modifier is present · When it scrolls down again to 900 · Then the modifier is gone
+
+#### Scenario: Reversals under the jitter threshold are ignored
+- Given the popup in the top mode after a downward scroll (anchor 800) · When the window scrolls up to 791 (9px) · Then no modifier · When it scrolls up to 790 (10px from the anchor — the sub-threshold move did not move the anchor) · Then the modifier is present
+
+#### Scenario: The flip re-anchors the card at the new edge
+- Given the popup in the top mode, viewport height 900, the card 250px tall with its rect top at 104, the host's rect top at −2000 and the rail tall enough · When the direction flips to up · Then the host carries `--fcp-carry: 2626px` (900 − 24 − 250 + 2000 — the card's natural top on the bottom-pinned line) · And a further scroll in the same direction leaves that value untouched · When the direction flips back to down with the host's rect top at −2100 · Then the host carries `--fcp-carry: 2204px` (104 + 2100 — the natural top on the header line, 80 + 24) · And the carry is never negative (near the page top the card stays at its rest anchor) and never places the card past the rail's content end · And when the card is dismissed before a flip, the flip throws nothing and the offset stays `0px`
+
+#### Scenario: The scroll listener is torn down with the component
+- Given the rendered popup · Then the window `scroll` listener was registered with `{ passive: true }` · When the component is destroyed · Then that listener is removed and a later scroll event changes nothing
 
 #### Scenario: Mobile bottom bar
-- Given the non-member landing at ≤767px · When the page renders and is scrolled · Then the popup is a full-width bar (side insets) fixed to the bottom of the viewport, visible at every scroll position until dismissed
+- Given the non-member landing at ≤767px · When the page renders and is scrolled down AND back up (a direction flip happens) · Then the popup is a full-width bar (side insets) fixed to the bottom of the viewport, its bottom never above its anchor and never outside the viewport once the bars-hidden transition settles, visible at every scroll position until dismissed, its CTA clear of the fixed bottom nav — the flip's spacer and modifier have no effect on the bar
 
 #### Scenario: The invisible rail never blocks the page
-- Given the desktop rail column overlaying the landing · When the user clicks landing content located in that column but outside the card (and after dismissal, anywhere in it) · Then the click reaches the underlying content
+- Given the desktop rail column overlaying the landing · When the card is pinned at the TOP (after a downward scroll) and the user clicks landing content in that column below the card, and when the card is pinned at the BOTTOM (after an upward scroll) and the user clicks content in the column above the card and in the 24px strip below it, and after dismissal anywhere in the column · Then every such click reaches the underlying content, while a click on the card itself still reaches the card
 
-_Provenance:_ ISTL-7537 · `coupon-club-landing.spec.ts` · e2e
+#### Scenario: Design-position overlap of the benefits text
+- Given the hero benefits section scrolled level with the pinned card at desktop width (1440 and 1920) · When the popup and the section are both on screen · Then the popup's right edge aligns with the benefits container's right edge and the card partially covers the benefit rows' text
+
+_Provenance:_ ISTL-7789 · `feedback-call-popup.component.spec.ts` · unit · `ISTL-7789.spec.ts` · e2e · verify · running app `/coupon-club` at 1440×900, 992×700, 991×700 (wheel reversals, breakpoint edge)
 
 ### Requirement: Popup design fidelity
 The popup card SHALL match Figma node `59934:10270`: 320px wide on desktop, dark navy palette, Poppins typography with the inline-bold "$100 bonus", circular close glyph, full-width CTA, 16px card radius and the designed shadow.

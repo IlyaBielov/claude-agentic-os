@@ -1453,29 +1453,30 @@ The modal SHALL render the `population_from` section as a single number input wh
 _Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · `search-filters.utils.spec.ts` · unit
 
 ### Requirement: The filter card yields to the pinned compact bar without a layout jump
-While the compact bar is pinned, the filter card SHALL keep its natural height in the document flow and hide BOTH its inputs block and its selected-filters chip band in place (`visibility`, never `display: none` or unmounting), so no chip or "Remove" control can rest behind the fixed bar, the card's height does not change at the pin instant, and the More Filters dialog hosted inside `app-filters` stays mounted and reachable from the compact bar's Filters button. The card SHALL drop its surface (transparent, no shadow) while pinned, matching the search row's placeholder.
+While the compact bar is pinned, the filter card SHALL keep its natural height AND stay fully painted — no placeholder modifier, no `visibility` hiding of its inputs block or its selected-filters chip band — so it scrolls under the opaque fixed bar like any other page content and no blank band appears below the bar; the card's height and position SHALL NOT change at the pin instant; the search row SHALL remain the only reserved spacer (its measured invisible placeholder); and the More Filters dialog hosted inside `app-filters` SHALL stay mounted and reachable from the compact bar's Filters button and from the floating pill.
 
-#### Scenario: Pinned card hides its content in place
-- Given the panel with one applied filter and `isCompact()` true
-- When it renders
-- Then `[data-testid=filter-card]` carries `search-filters__container--filter-placeholder`, `.search-filters__filters` and `.search-filters__selected-filters` carry their `--pinned` modifiers, `app-filters` and `app-selected-filters` are still present in the DOM, and `app-filters` no longer receives a `hideTopBar` input
+#### Scenario: Pinned card keeps its content painted
+- Given the panel with one applied filter rendered with `isCompact()` false · When `isCompact` is set to true · Then the class lists of `[data-testid=filter-card]`, `.search-filters__filters` and `.search-filters__selected-filters` are identical to the unpinned render (none carries `search-filters__container--filter-placeholder`, `search-filters__filters--pinned` or `search-filters__selected-filters--pinned`), `app-filters` and `app-selected-filters` are still in the DOM, and `app-filters` receives no `hideTopBar` input
 
-#### Scenario: Unpinned card is unchanged
-- Given the same panel with `isCompact()` false
-- When it renders
-- Then none of the three modifiers is present and the card renders exactly as today
+#### Scenario: No blank band under the pinned bar
+- Given `/leads?state=GA` at 375×812, and separately at 425×820 · When the page is scrolled about 80px past the pin point · Then `.search-filters__compact` is visible, `[data-testid=filter-card]` is visible with computed `visibility: visible` on `.search-filters__filters` and `.search-filters__selected-filters` and a non-transparent background, the card's bounding top is above the bar's bounding bottom (nothing but the bar between them), and the «N leads found» row follows directly below the card
 
-#### Scenario: No chip rests behind the bar and the height holds
-- Given `/leads?state=GA` at 375px
-- When the page is scrolled past the pin point and on through the next 150px
-- Then the compact bar is visible, the `Georgia` chip's Remove button is not visible at any scroll position, the filter card's bounding height is the same (±1px) before and after the pin, and the compact Filters button still opens the More Filters dialog
+#### Scenario: The card height holds at the pin instant
+- Given `/leads?state=GA` at 375×812 scrolled to just before the pin point · When the page scrolls past the pin point · Then the bounding height and the absolute top of `[data-testid=filter-card]` are the same (±1px) before and after the pin and `window.scrollY` moves only by the requested amount
 
-#### Scenario: Every host is covered
-- Given `/auto-match?state=GA` (admin) and `/my-leads` with a filter applied, at 375px
-- When each is scrolled past its pin point
-- Then no chip or top-bar control is visible under the bar and the card does not collapse
+#### Scenario: Every host keeps the painted card
+- Given `/my-leads` with a filter chip applied at 375×812 and at 425×820, and `/auto-match?state=GA` (admin) at 375 · When each is scrolled past its pin point · Then the filter card is painted directly under the bar with no blank band and does not collapse
 
-_Provenance:_ ISTL-7691 · `search-filters.component.spec.ts` · unit · verify · e2e-routed (not yet authored) · running app /leads?state=GA @375, .claude/e2e/search-filters/ · verify · running app /auto-match?state=GA (admin) + /my-leads @375
+#### Scenario: More Filters stays reachable while pinned
+- Given `/leads` at 375×812 pinned (floating pill mounted) and `/my-leads` at 375×812 pinned (compact Filters button) · When the pill's Filter button, respectively the compact bar's Filters button, is pressed · Then the More Filters dialog opens
+
+#### Scenario: Only the search row's placeholder remains a spacer
+- Given `/leads?state=GA` at 375×812 with `body.bars-hidden` set · When the bar has just pinned · Then the unpainted strip between the bar's bottom and the filter card's top is at most the search row's uncovered remainder (≤ 52px) and is gone once the page scrolls another 60px
+
+#### Scenario: Tablet and desktop keep the painted card
+- Given `/leads?state=GA` at 768×1024 and at 1280×800 · When the page is scrolled past the pin point · Then the filter card stays painted under the bar, its height is unchanged (±1px), and the pinned bar itself is unchanged from today
+
+_Provenance:_ ISTL-7767 · `search-filters.component.spec.ts` · unit · ISTL-7767 · `ISTL-7767-2.spec.ts` · e2e · ISTL-7767 · verify · running app /auto-match @375 (admin), /leads?state=GA @375 bars hidden, @768 and @1280
 
 ### Requirement: Results-bar toggles come from the entity config
 The results bar SHALL offer the toggles of `config.toggleOptions` when the entity defines them and the LeadFeed set otherwise; switching a toggle on SHALL apply `[{ …option, value: 'true' }]` and off SHALL apply `null`. Like the LeadFeed toggles, a config toggle SHALL never surface as a selected-filter chip nor count in `Selected (n)` or the badges. Extends the living results-bar toggle behaviour of `/leads`.
@@ -1903,3 +1904,73 @@ The `event-balance-packages.component.scss` SHALL contain only rules whose selec
 - Then its size is recorded (before: not bundled — route disabled on `origin/main`)
 
 _Provenance:_ ISTL-7700 · verify · /packages-event temp route, CSS coverage, size and token checks
+
+### Requirement: Modal multi-select lists open inside the modal flow
+Inside the All filters modal the Tags select (`/issues`, `tags_managing` holders) and the regular Providers select (`/lead-hub`) SHALL open their option panel in the document flow of their section — the section grows, the modal body is the only outer scroll, and the panel is never clipped by the body nor layered over the footer — exactly as the County section does, while the panel keeps its search field, checkboxes and its own inner list cap (the shared 200px virtual viewport above 20 options). Lead Hub's State select keeps opening as an overlay, and no `istl-select` outside the modal changes.
+
+#### Scenario: Tags section carries the in-flow modifier
+- Given the issues modal rendered for a user holding `tags_managing`
+- When the Tags section renders
+- Then `filters-field-tags` carries the class `filters-more__section--select` (the same modifier County carries)
+
+#### Scenario: Providers section carries the in-flow modifier
+- Given the Lead Hub modal rendered
+- When the Providers section renders
+- Then `filters-field-providers` carries `filters-more__section--select`
+
+#### Scenario: Lead Hub State keeps the overlay
+- Given the Lead Hub modal rendered
+- When the State section renders
+- Then `filters-field-state` does NOT carry `filters-more__section--select`
+
+#### Scenario: Tags list opens in the flow on My Tickets
+- Given `/issues` as `ilya-admin` at 1280×720 (short enough that the modal body scrolls) with All filters open
+- When the user opens Tags
+- Then the search field replaces the Tags head in place, the option list (own 200px scroll) sits below it inside the modal body, its bottom edge is above the footer's top edge, `Show results` is the element at the footer's centre point (not covered), and the body shows a single outer scrollbar
+
+#### Scenario: Multi-select ticking keeps the list open and applies on Show results
+- Given the Tags list open in the flow
+- When the user ticks two tags, then clicks outside the select (on the modal body)
+- Then the panel stays open across both ticks, both are checked, it closes on the outside click with the head reading the two labels, and `Show results` applies them (`tags=<id1>,<id2>` in the `/issues/all` request, two Tags chips)
+
+#### Scenario: Providers list opens in the flow on Lead Hub
+- Given `/lead-hub` as `ilya-admin` at 1280×720 with All filters open
+- When the user opens Providers
+- Then the option list renders in the flow under the field, Include hubtypes and the sections below are pushed down (not covered), the panel bottom stays above the footer, and ticking one provider leaves the panel open and hides `filters-field-provider_types` as before
+
+#### Scenario: Dropdowns outside the modal are unchanged
+- Given `/lead-hub` at 1280×720 with the modal closed
+- When the user opens the top-bar State select
+- Then its panel is still `position: absolute` (an overlay), the page does not scroll, and the panel closes on an option pick as today
+
+#### Scenario: Mobile keeps the bottom sheet
+- Given `/webview/issues` (and `/issues`) at 375px as `ilya-admin` with the full-height modal open
+- When the user taps Tags
+- Then the istl-select bottom sheet opens above the modal (no in-flow panel), picking a tag closes the sheet and the head shows it, and Esc/close still dismiss in the right order
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e · ISTL-7691 · verify · /issues and /webview/issues @375
+
+### Requirement: An in-flow select reveals its list when it opens
+An `istl-select` with `revealOnOpen` on SHALL scroll its open panel into view (`block: 'nearest'`) once the panel's enter animation has finished, so a list opened near the bottom of a scroll container is not left under the fold; the input SHALL default to off, and the modal SHALL set it on its four in-flow selects (State when not an overlay, County, Providers, Tags) and nowhere else.
+
+#### Scenario: Reveal fires after the enter animation
+- Given an `istl-select` with `revealOnOpen` true and more than zero options
+- When the head is clicked and the DropDown enter animation completes
+- Then `scrollIntoView` is called once on the rendered `.stl-select__body` with `{ block: 'nearest' }`, and closing the panel (leave animation) calls it no second time
+
+#### Scenario: Reveal is off by default
+- Given an `istl-select` without `revealOnOpen`
+- When the head is clicked and the animation completes
+- Then `scrollIntoView` is never called
+
+#### Scenario: The modal opts its in-flow selects in
+- Given the issues modal (tags_managing), the Lead Hub modal and the leads modal
+- When the selects render
+- Then the Tags (issues), Providers (Lead Hub) and County (leads) `istl-select` instances receive `revealOnOpen` true, the Lead Hub State instance receives false, and the admin Providers select on `/leads` receives no binding (default false)
+
+#### Scenario: A list opened below the fold is scrolled into view
+- Given `/issues` as `ilya-admin` at 1280×600 with All filters open and the body scrolled to the top so the Tags field is at the bottom of the visible body
+- When the user opens Tags
+- Then after the 200ms animation the modal body's `scrollTop` has increased so the whole panel (search field + list) is visible, the footer is still pinned, and `window.scrollY` is unchanged
+
+_Provenance:_ ISTL-7691 · `istl-select.component.spec.ts` · unit · ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e

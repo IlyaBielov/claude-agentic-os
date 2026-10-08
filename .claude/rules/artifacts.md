@@ -1,0 +1,32 @@
+---
+paths:
+  - ".claude/work/**"
+  - ".claude/scripts/**"
+  - ".claude/skills/**"
+---
+# Artifacts (`work/<KEY>/`)
+
+Gitignored, persist after merge.
+
+| File                               | Writer            | Notes                                          |
+|------------------------------------|-------------------|------------------------------------------------|
+| `ticket.md`                        | `jira-fetch.sh`   | the single parser; refetch emits `## 🆕 Delta` |
+| `research.md`                      | `research-write.sh` | digest · user-context · analysis · slack-sweep · verdicts — five writers, one flock |
+| `git.md`                           | `git-context.sh`  | rewritten every run; carries branch DECISION   |
+| `plan.md` + `scenarios.md`         | planner           | the contract spec-sync merges back             |
+| `plan.md § Brief`                  | main loop         | rules + scout `### Index` for writing agents   |
+| `specs.red.md`                     | spec-author       | the red run, as a report                       |
+| `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
+| `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
+| `verify.md` / `design-feedback.md` | step 6            | inputs to step 7                               |
+| `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope; read by `/dev-implement` |
+| `best-of-n.md`                     | `/dev-best-of-n`  | frozen rubric · every candidate's scores · winner — only when it ran |
+| `review.md`                        | reviewer          | per `## round N`                               |
+| `state.md`                         | `state-log.sh`    | append-only state machine                      |
+| `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
+| `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
+
+- `ticket.md` is probe-first. `git.md` also carries the exact `worktree-setup.sh` command.
+- `jira-ctx-changed.sh` skips verdicts whose facts did not move.
+- `phase-times.sh <KEY>` turns `state.md` into work-vs-gate-wait telemetry.
+- The GitHub repo for link building is cached in `${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo` (re-derived from the FE origin remote when missing).
