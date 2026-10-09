@@ -35,9 +35,10 @@ fits the existing codebase instead of a generic default.
 
 **Who sees what**
 
-- Main session: `rules/phase-report.md` (no frontmatter) and `rules/dev-db.md` (`paths: ["**/*"]`)
-  are always resident; `rules/tdd-bdd.md` loads on scenarios / plans / specs / the e2e suite / the
-  rounds files; the rest load by `paths:`.
+- Main session: `rules/phase-report.md` (no frontmatter) is always resident; `rules/dev-db.md` loads
+  on `.claude/work/**` / `e2e/**` / `specs/**` (the planner and verify agent read it themselves);
+  `rules/tdd-bdd.md` loads on scenarios / plans / specs / the e2e suite / the rounds files; the rest
+  load by `paths:`.
 - Subagents inherit neither this file nor the rules; they read the rule files themselves. The
   planner reads its always-set plus the binding-rule list `/dev-plan` matches from the index map
   (`agents/planner.md`); spec-author / implementer / reviewer read `tdd-bdd.md` plus the ones matching
@@ -55,13 +56,13 @@ Ten phase commands, one per board step:
 
 | #  | Command          | Step        | Gate | Token             | Agents / scripts                                                                 |
 |----|------------------|-------------|------|-------------------|----------------------------------------------------------------------------------|
-| 1  | `/dev-research`  | Research    | 🔒?  | `research`        | `jira-ticket`, `jira-captions`, `jira-related`, `digest-editor`, `claude-reseed` |
+| 1  | `/dev-research`  | Research    | 🔒?  | `research`        | `jira-ticket`, `jira-captions`, `jira-related`, `digest-editor` · `claude-reseed.sh` |
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
 | 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `scout` → `planner`                                                              |
 | 4  | `/dev-specs`     | Specs (RED) | 🔒   | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios                                   |
 | 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` — gate = SCOPE vs `plan.md` (quality is step 7)                    |
 | 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | verify agent · `e2e.sh`                                                          |
-| 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer` / `review-panel`, ≤2 rounds                                           |
+| 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
 | 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e `--all --diff` · commit · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
 | 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh` — then `/dev-spec-sync`, outside the 10                        |
@@ -124,24 +125,19 @@ approved work.
 
 ### 3. Git flow (absolute)
 
-- Branch from `origin/main` only; script + hook enforce it.
+- Cut from `origin/main` only; script + hook enforce it.
 - PRs always target `dev`.
-- Divergence from `main` is resolved by rebasing the feature branch onto `origin/main`.
-  Conflicts with `dev` are resolved in the merge commit by `merge-to-dev.sh` (human-approved
-  flags). `dev` never flows into a feature (no merge of `dev` into a feature branch).
-- `:4200` is the user's own serve.
-- **One branch per ticket for its whole life.** A ticket already merged into `dev` that needs a fix
-  gets more commits on the SAME branch and is re-merged.
-- **Single exception: the ticket is already in `main`.** A follow-up cuts a fresh
-  `feature/<KEY>-<slug>[-N]` from `origin/main`. `worktree-setup.sh` detects the release and prints
-  `→ ONE-BRANCH rule (released)` and leaves a branch whose merged tip is in main alone — released
-  work is not re-shipped. `WORKTREE_BRANCH=<name>` forces continuation instead.
-- `worktree-setup.sh` attaches to the KEY's existing branch under any prefix and resurrects it if
-  origin deleted it. An already-merged branch is reported as `✓ CONTINUING` and used as-is
-  (no rebase, no fast-forward).
-- `NEEDS-DECISION` / `REFUSED` from any script means the rule is right: stop and ask. The answer
-  comes from the user, never from a workaround.
-- Fix-only-on-dev: still cut from main, port the diff.
+- **One branch per ticket for its whole life**: a ticket already in `dev` that needs a fix gets more
+  commits on the SAME branch and is re-merged. The single exception is a ticket already in `main` — a
+  follow-up cuts a fresh branch from `origin/main`.
+- `dev` never flows into a feature: `merge` / `rebase` / `pull` / `reset` of an integration ref into a
+  feature branch is refused by `hooks/dangerous-actions-blocker.sh`.
+- Rebase onto `origin/main` only while no commit of the branch is in `dev`; conflicts with `dev` are
+  resolved in the merge commit by `merge-to-dev.sh`.
+- `NEEDS-DECISION` / `REFUSED` from a script means the rule is right: stop and ask.
+
+The full rules — released detection, resurrection, `WORKTREE_BRANCH`, fix-only-on-dev — live in
+`skills/dev-workspace/SKILL.md` and the header of `scripts/lib/git-branch.sh`.
 
 ### 4. BDD → TDD → capability-spec loop
 
@@ -163,7 +159,8 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for caus
 | Shipped ticket came back | `/dev-retro <KEY> [link \| text]` · `<link \| text>` · `--scan` · `--stats` |
 | Durable acceptance tests | `/dev-e2e [author \| run \| heal \| baseline \| status]` · `e2e.sh coverage` |
 
-- You pick the KEY. Each report's `▸ Next` names the next command.
+- You pick the KEY. Each phase ends in a selector whose launch options name the next command
+  (`rules/phase-report.md`) — there is no `▸ Next` line.
 - Refetch is probe-first: unchanged = zero re-parse, same branch, same port.
 - The command name IS the entry point; `k/10` on the status line says where you are.
 - Ad-hoc commands run with no work dir. Review is read-only. Push only with `--push` + a second
@@ -232,7 +229,8 @@ Each SKILL owns the how.
 - A mixed design ticket routes behavioral scenarios `unit` and visual ones `verify`.
 - A scenario that resists a sound RED spec is re-routed with the user, not implemented on an
   unsound red.
-- Blocking review findings loop back to implement, max 2 rounds, then escalate.
+- Blocking review findings loop back to implement; the review-round cap and the fix-round count are
+  defined once, in `rules/phase-report.md` § Loop budget.
 - **Self-improvement from returns.** A bug reported after we shipped is filed in
   `.claude/history/<KEY>/returns.md`; `/dev-retro` finds the step it slipped through (`retro` agent,
   from the archived round) and the user approves at most one class-level lesson per escape. Lessons
@@ -249,8 +247,9 @@ Each SKILL owns the how.
 ## Scripts, hooks, tools — what binds at runtime
 
 The internals (every hook, every script contract, the review panel, the `.claude/` map, project.db,
-config) live in `rules/os-internals.md`, which loads when you touch `.claude/{scripts,hooks,skills,
-agents,workflows}`; the artifact table lives in `rules/artifacts.md`, which loads on `.claude/work/**`.
+config) live in `rules/os-internals.md`, which loads when you touch `.claude/{scripts,hooks,agents,
+workflows}/**`, `.claude/settings.local.json` or `.claude/e2e/*.ts` (not on a skill: a phase must not
+drag it in); the artifact table lives in `rules/artifacts.md`, which loads on `.claude/work/**` only.
 What binds on every call:
 
 - **Bash shape under auto mode:** absolute paths only; `git -C <dir>` for git. A
@@ -259,9 +258,12 @@ What binds on every call:
   ask · `ERROR:` stop and report.
 - `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
   polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
-  [lint] [fix] [test [<spec>…]]` is the ONLY way agents run tsc / lint / unit specs.
-- `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` (a raw `echo … >> state.md` is denied as
-  self-approval); once the user has answered a gate, recording it is the agent's work.
+  [lint] [fix] [test [<spec>…]]` is the ONLY way agents run tsc / lint / unit specs. One named
+  exception: `/dev-push`'s pre-flight lints against `origin/dev` (CI's base) and runs the FULL suite
+  (`fe-check.sh test` runs only the affected specs) from its own snippet.
+- `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
+  other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
+  has answered a gate, recording it through the script is the agent's work.
 - Backend processes only through `be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`.
   `.env` files and `.jira-creds` are user-owned and hook-blocked (`secrets-read-blocker.sh`); a jq
   path like `.env` trips it too — rephrase.
@@ -274,7 +276,8 @@ What binds on every call:
 - Browser: `playwright-cli` sessions `-s=<KEY>`, never `close-all`, run from the workspace root.
 - Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
-  is written only by `/dev-spec-sync`. Unfamiliar Angular APIs are resolved from the codebase
+  is written only by `/dev-spec-sync` (`hooks/path-guard.sh` refuses a write outside that phase).
+  Unfamiliar Angular APIs are resolved from the codebase
   (`context7` / `angular-cli` are absent on purpose).
 
 ## Output style (every user-facing message)

@@ -1,8 +1,6 @@
 ---
 paths:
   - ".claude/work/**"
-  - ".claude/scripts/**"
-  - ".claude/skills/**"
 ---
 # Artifacts (`work/<KEY>/`)
 
@@ -15,13 +13,13 @@ Gitignored, persist after merge.
 | `git.md`                           | `git-context.sh`  | rewritten every run; carries branch DECISION   |
 | `plan.md` + `scenarios.md`         | planner           | the contract spec-sync merges back             |
 | `plan.md § Brief`                  | main loop         | rules + scout `### Index` for writing agents   |
-| `specs.red.md`                     | spec-author       | the red run, as a report                       |
+| `specs.red.md`                     | main loop (`/dev-specs`) | the spec-authors' outputs + the combined red run, as a report |
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
 | `verify.md` / `design-feedback.md` | step 6            | inputs to step 7                               |
 | `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope; read by `/dev-implement` |
 | `best-of-n.md`                     | `/dev-best-of-n`  | frozen rubric · every candidate's scores · winner — only when it ran |
-| `review.md`                        | reviewer          | per `## round N`                               |
+| `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N` |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |

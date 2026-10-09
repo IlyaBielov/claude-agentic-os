@@ -38,7 +38,8 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 - **Map design variables to OUR tokens, don't hardcode.** Pull them with `get_variable_defs` and resolve
   them with `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>` — the FE's global
   CSS custom properties are named after the design system (`text/main-900` → `var(--text-main-900)`),
-  and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all.
+  and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all;
+  a single value resolves with `design-tokens.sh resolve <worktree> <figma-var|#hex>…`.
   Raw hex / absolute positioning from the reference is a fallback for *intent* only — lean on the screenshot, then express it in our tokens
   and layout primitives. Hardcoded colors/spacing that duplicate an existing token = review finding;
   `review-bundle.sh` runs `design-tokens.sh audit` over the diff (`evidence/hexAudit.md`) so the

@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# path-guard.sh — PreToolUse(Write|Edit|MultiEdit|NotebookEdit|Bash): the files only one writer may touch.
+#
+#   work/<KEY>/state.md   — written ONLY by scripts/state-log.sh. A direct append (`echo … >>`, an
+#                           Edit, `python3 -c "open(…,'a')"`) is how an agent approves its own gate,
+#                           and until 2026-10-09 nothing mechanical stopped it (CLAUDE.md promised a
+#                           hook; only the auto-mode classifier stood there, and it is not a rule).
+#   specs/<cap>/spec.md   — the living spec, written ONLY while /dev-spec-sync is the running phase
+#                           (after its diff gate). Any other phase or an ad-hoc session is read-only.
+#   rm -rf work/<KEY>     — a SHIPPED ticket's work dir goes only after `history.sh archive <KEY>` put the
+#                           round into .claude/history/<KEY>/ (QA tests dev after the teardown; a return
+#                           is analysed from that snapshot). "Archived" = a round.md whose `ships:` equals
+#                           the `ship done:` count in state.md. A ticket that never shipped is free.
+#   the enforcement layer — .claude/hooks/*, .claude/settings.local.json, scripts/hooks-contract-test.sh
+#                           change only when a TYPED prompt of this session asks for it (names the file,
+#                           says hook / хук / settings / налаштув / permission / дозвол / doctor, or ran
+#                           /doctor or /dev-retro). The OS is developed through Claude, so this is a
+#                           consent check for the session, not a lock.
+#
+# A Bash call is judged per command segment (split on ; & | and newlines): the segment must NAME the
+# guarded file AND carry a write (a redirection, tee, sed -i, cp/mv/ln, rm, truncate, an interpreter,
+# git checkout/restore). Reads (`cat`, `grep`, `sed -n`, `diff`, a `state-log.sh … line "…"` whose
+# note mentions the path) pass. "Running phase" = the last phase launch in this session's transcript
+# (a Skill tool_use outside a sidechain, or a typed `<command-name>/dev-…`) is dev-spec-sync.
+#
+# Fail-OPEN when the call names no guarded file or the input cannot be parsed (never brick a session).
+# Fail-CLOSED (exit 2) when it names one and python3 is missing or the judge crashes: a wrong block
+# costs one command, a wrong pass costs the gate model. Judges TEXT (+ two stats for the rm rule), never
+# runs anything. Fixtures (both directions): scripts/hooks-contract-test.sh — run it after any edit.
+set -uo pipefail
+
+INPUT=$(cat)
+# Cheap pre-filter: nothing guarded is named → not our business, no python fork.
+printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test' || exit 0
+if ! command -v python3 >/dev/null 2>&1; then
+  printf 'path-guard: python3 is missing — refusing a call that names a guarded file (fail closed). Ask the user.\n' >&2
+  exit 2
+fi
+export PG_ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)}"
+
+printf '%s' "$INPUT" | python3 -c '
+import sys, json, re, os, glob
+
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)                                   # cannot tell what this is → fail open
+tool = str(d.get("tool_name") or "")
+ti = d.get("tool_input") or {}
+if not isinstance(ti, dict):
+    sys.exit(0)
+ROOT = os.environ.get("PG_ROOT") or ""
+tp = str(d.get("transcript_path") or "")
+
+PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-e2e",
+          "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync","dev-retro"}
+# path shapes, absolute or relative, with or without the .claude/ prefix
+STATE = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/state\.md(\b|$)")
+SPEC  = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?specs/[A-Za-z0-9_.-]+/spec\.md(\b|$)")
+OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/hooks-contract-test\.sh)(\b|$)")
+WORKDIR = re.compile(r"(^|[\s\"\x27=])(?:[^\s\"\x27]*/)?\.claude/work/([A-Z][A-Z0-9]+-\d+)/?(?=[\s\"\x27;&|)]|$)")
+WRITE = re.compile(r"(>{1,2}|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|\bcp\b|\bmv\b|\bln\b|\binstall\b"
+                   r"|\btruncate\b|\brm\b|\bdd\b|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b|\bsponge\b"
+                   r"|\bgit\b[^\n]*\b(checkout|restore)\b)")
+CONSENT = re.compile(r"(hook|хук|settings|налаштув|permission|дозвол|doctor|path-guard|contract|<command-name>/(doctor|dev-retro)</command-name>)", re.I)
+
+STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/state-log.sh <KEY> start | begin <token> | "
+             "line \"<text>\" | approve <token>`. A direct write is a self-approved gate. Use the script; if it refuses "
+             "the line, the grammar is right — STOP and ask the user, never rephrase the write.")
+SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-spec-sync after its diff gate. "
+             "Outside that phase it is read-only: put the change in work/<KEY>/scenarios.md as an ADDED/MODIFIED/REMOVED "
+             "delta and let the sync fold it in — or STOP and ask the user.")
+RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/history.sh archive <KEY>` answered "
+             "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "
+             "then delete — or STOP and ask the user.")
+OS_WHY    = ("the hooks, settings.local.json and hooks-contract-test.sh are the enforcement layer: they change only when "
+             "the user asked for it in their last message (name the file, or say hook / settings / doctor). "
+             "STOP and ask the user; never rewrite a guard to get past it.")
+
+def block(what, why):
+    sys.stderr.write("path-guard: refused — %s.\n%s\n" % (what, why))
+    sys.exit(2)
+
+def scan_transcript(tp):
+    """(last phase launch, consent text) for this session; (None, "") without a transcript.
+    Consent text = every TYPED prompt of the session joined (a /doctor or /dev-retro run, or a message
+    naming hooks/settings, grants it for the whole session — the work spans many turns)."""
+    last, prompt = None, ""
+    try:
+        with open(tp, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    e = json.loads(ln)
+                except Exception:
+                    continue
+                if not isinstance(e, dict) or e.get("isSidechain"):
+                    continue
+                # only what the person typed counts: a skill body, a subagent report or a summary is an
+                # isMeta / non-human user entry (a /dev-serve body naming hooks must not grant consent)
+                org = e.get("origin")
+                if e.get("type") == "user" and (e.get("isMeta") or e.get("isCompactSummary")
+                                                or (isinstance(org, dict) and org.get("kind") not in (None, "human"))):
+                    continue
+                m = e.get("message") or {}
+                c = m.get("content") if isinstance(m, dict) else None
+                if e.get("type") == "assistant" and isinstance(c, list):
+                    for b in c:
+                        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Skill":
+                            s = str((b.get("input") or {}).get("skill") or "").strip().lstrip("/")
+                            if s in PHASES:
+                                last = s
+                elif e.get("type") == "user":
+                    if isinstance(c, str):
+                        txt, typed = c, True
+                    elif isinstance(c, list):
+                        typed = not any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c)
+                        txt = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict) and x.get("type") == "text")
+                    else:
+                        txt, typed = "", False
+                    for mm in re.findall(r"<command-name>/?(dev-[a-z-]+)</command-name>", txt):
+                        if mm in PHASES:
+                            last = mm
+                    if typed and txt.strip():
+                        prompt += "\n" + txt[:4000]
+    except Exception:
+        return None, ""
+    return last, prompt
+
+_scan = None
+def scanned():
+    global _scan
+    if _scan is None:
+        _scan = scan_transcript(tp)
+    return _scan
+
+def spec_sync_running():
+    return scanned()[0] == "dev-spec-sync"
+
+def consent_for(path_text):
+    """The user\x27s last typed prompt names the file or the subject."""
+    prompt = scanned()[1]
+    if not prompt:
+        return False
+    base = os.path.basename(path_text.rstrip("/"))
+    return bool(CONSENT.search(prompt) or (base and base in prompt))
+
+def archived(key):
+    """True unless the ticket shipped and no history round is THIS run with that ship count: a round is
+    (origin, ships) as history.py writes it, so a returned ticket\x27s fresh run that shipped once is not
+    covered by the first run r1 that also says `ships: 1`."""
+    st = os.path.join(ROOT, ".claude", "work", key, "state.md")
+    try:
+        txt = open(st, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return True                               # no state.md → nothing to archive
+    ships = len(re.findall(r"^ship done:", txt, re.M))
+    if ships == 0:
+        return True                               # never shipped → free
+    # the run origin, as history.py reads it: the first `run start:` ISO, else the first ISO at all
+    iso = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})?"
+    om = re.search(r"^run start:.*?(" + iso + ")", txt, re.M) or re.search("(" + iso + ")", txt)
+    origin = om.group(1) if om else ""
+    for rm in glob.glob(os.path.join(ROOT, ".claude", "history", key, "r*", "round.md")):
+        try:
+            head = open(rm, encoding="utf-8", errors="replace").read(2000)
+        except Exception:
+            continue
+        m = re.search(r"^ships:\s*(\d+)", head, re.M)
+        o = re.search(r"^origin:\s*(\S+)", head, re.M)
+        if m and int(m.group(1)) == ships and (o is None or o.group(1) == origin):
+            return True
+    return False
+
+if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+    fp = str(ti.get("file_path") or ti.get("notebook_path") or "").replace("\\", "/")
+    if STATE.search(fp):
+        block("%s on %s" % (tool, fp), STATE_WHY)
+    if SPEC.search(fp) and not spec_sync_running():
+        block("%s on %s outside /dev-spec-sync" % (tool, fp), SPEC_WHY)
+    if OSF.search(fp) and not consent_for(fp):
+        block("%s on %s without the user asking for it" % (tool, fp), OS_WHY)
+    sys.exit(0)
+
+if tool == "Bash":
+    cmd = str(ti.get("command") or "").replace("\\\n", " ")
+    deq = cmd.replace("\"", "").replace("\x27", "")
+    for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "consent")):
+        if not pat.search(deq):
+            continue
+        for seg in re.split(r"[;&|]+|\n", deq):
+            if pat.search(seg) and WRITE.search(re.sub(r"[0-9]?>{1,2}\s*/dev/null|[0-9]?>&[0-9-]", " ", seg)):
+                if gate == "sync" and spec_sync_running():
+                    continue
+                if gate == "consent" and consent_for(pat.search(seg).group(0)):
+                    continue
+                block("a Bash write to %s (%s)" % (name, seg.strip()[:90]), why)
+    # rm -r of a shipped ticket\x27s work dir before its round was archived
+    for seg in re.split(r"[;&|]+|\n", deq):
+        if not re.search(r"(^|\s)rm\s", seg) or not re.search(r"\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)", seg):
+            continue
+        for m in WORKDIR.finditer(seg):
+            key = m.group(2)
+            if not archived(key):
+                block("rm -r of .claude/work/%s before `history.sh archive %s`" % (key, key), RM_WHY)
+sys.exit(0)
+'
+rc=$?
+case $rc in 0|2) exit $rc ;; esac
+printf 'path-guard: the judge crashed (rc=%s) on a call naming a guarded file — refusing (fail closed). Ask the user.\n' "$rc" >&2
+exit 2

@@ -3,7 +3,7 @@ name: verify
 description: Angular FE runtime verifier and e2e author. Use at step 6 (Verify), BEFORE review, to prove a feature works by driving the running app with playwright-cli (browser via Bash), and to turn what you proved into a durable test in the capability suite. Reports PASS/FAIL vs acceptance criteria. Independent of the implementer.
 model: sonnet
 effort: medium
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, mcp__mongodb__find, mcp__mongodb__count, mcp__mongodb__aggregate, mcp__mongodb__collection-schema
 ---
 
 # Verify (Angular FE) — prove it works
@@ -36,20 +36,22 @@ So: **`work/<KEY>/verify.md` is the artifact, not your final message.**
 An interrupted run that left 12 honest verdicts on disk is a success. A run that tested everything
 and reported nothing is a total loss — it costs the whole run again.
 
-## The capability suite comes BEFORE anything you drive by hand
+## The ticket's own e2e tests (`--own`) come BEFORE anything you drive by hand
 **Every `e2e.sh run` is ONE plain foreground Bash call with `timeout: 600000`** — never
 `run_in_background`, never a `sleep`/`tail`/`grep` loop over its log. The run lock is per serve, so it
 waits only behind another run on YOUR port; a `WAITING: <holder> …` line means queued, not hung —
 the call returns on its own (exit 3 after `E2E_LOCK_WAIT`). Your verdicts go into `verify.md` BEFORE
 any confirmation re-run, and a confirmation re-run is optional: skip it rather than wait. (ISTL-7707,
 2026-10-08: an agent polled a queued run's log for 25 min after its verdict was already written.)
-In the ticket flow the caller has already run `e2e.sh run <capability>` for this round and hands you
-its result — record it under `### e2e suite` and do NOT run it again. Only when no result was handed
-over (an ad-hoc run) and `.claude/e2e/<capability>/` exists, start with
-`bash .claude/scripts/e2e.sh run <capability> --key <KEY>` yourself. Either way a red test there is the
-cheapest finding in this system: the ticket broke behavior a previous ticket certified. Report that
-as a FAILED criterion. **Never edit a test to make it pass** — that is the implementer's forbidden move
-(`rules/tdd-bdd.md`), and it applies to you too. Whatever the suite proved green — this ticket's own
+In the ticket flow the caller has already run `e2e.sh run --own --key <KEY>` (this ticket's own
+pending tests only) for this round and hands you its result — record it under `### e2e suite` and do
+NOT run it again. Only when no result was handed over (an ad-hoc run), run that same command yourself.
+A red there is this ticket's row failing: a FAILED criterion. You never run the whole capability or
+`--all`: other tickets' tests run once, at the Commit & PR gate. A `CACHED` result is a real result —
+the code and tests did not change since that run; never `--no-cache` to «confirm» it. If you do meet
+a red test of another ticket (an ad-hoc `--all`), a KNOWN one is one line (`KNOWN: n, not ours`) —
+no trace reading, no re-run, no per-test diagnosis. **Never edit a test to make it pass** — that is the implementer's forbidden move
+(`.claude/rules/tdd-bdd.md`), and it applies to you too. Whatever the suite proved green — this ticket's own
 pending tests from earlier rounds included — you do not re-drive by hand: write those rows as
 `PASS (e2e: <test name>)` and spend your turns on what is left.
 
@@ -74,7 +76,7 @@ one into a fresh PASS with new evidence you did not gather.
   behaviour under test sits behind a flag that is off, that criterion is **🟤 SKIPPED (flag off:
   `<key>`)**, never FAILED — and say so in `verify.md`. If GrowthBook is unreachable the script says
   so: every flag then falls back to its FE default.
-- **Expected results come from `rules/domain-knowledge.md`** (read it when the ticket touches leads,
+- **Expected results come from `.claude/rules/domain-knowledge.md`** (read it when the ticket touches leads,
   checkout, balances, subscriptions or crons) — the AC, the code, or that file; never an invented label
   or amount.
 - **Silent no-op triage — before any FAILED.** An action that returned 2xx but changed nothing is not a
@@ -90,11 +92,8 @@ one into a fresh PASS with new evidence you did not gather.
 - **Close only your own session when done:** `playwright-cli -s=<KEY> close`.
   Reusing an already-open session is fine (and usually already logged in).
 - **Run every `playwright-cli` command from the WORKSPACE ROOT** (`/home/ilya/WebstormProjects/ispeedtolead`),
-  never from inside a worktree. The profile `.claude/e2e/cli.config.json` reaches the CLI through
-  `PLAYWRIGHT_MCP_CONFIG` (set by `settings.local.json`), and it routes snapshots to
-  `.claude/e2e/.artifacts/cli/` (pruned by `e2e.sh prune`); should the variable ever be missing, the
-  CLI litters `.playwright-cli/` under the cwd — inside a worktree that becomes untracked files that
-  can leak into the PR, so the root is the only safe cwd.
+  never from inside a worktree — the profile and where snapshots land: `.claude/rules/os-internals.md`
+  § Browser driving is `playwright-cli`.
 - **Auth reuse — shared with the e2e suite:** after a successful login,
   `playwright-cli -s=<KEY> state-save .claude/e2e/.state/localhost-<port>/<role>.json` (mkdir the
   origin folder first; `<role>` = `wholesaler` · `admin` · `buyer` · `company-owner` · …). It is the
@@ -114,7 +113,7 @@ one into a fresh PASS with new evidence you did not gather.
 1. Map each acceptance criterion to a concrete user action — driving the **`Given/When/Then`
    scenarios** in `work/<KEY>/scenarios.md` when present (they are the approved contract; each
    `When` is your action, each `Then` your assertion). For a non-behavioral ticket routed here
-   instead of to unit specs (`tdd-bdd.md` escape hatch), these scenarios are the primary proof.
+   instead of to unit specs (`.claude/rules/tdd-bdd.md` escape hatch), these scenarios are the primary proof.
 2. With playwright-cli: navigate, interact (click/type/select), and assert the expected result via the snapshot (accessibility tree). Prefer snapshot refs; when a selector is needed, prefer `getByTestId('…')`/`getByRole('…')` locators over brittle text/CSS.
 3. **Accessibility pass** (you are this project's a11y enforcer — see `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/accessibility.md`): for each acceptance-relevant control, confirm it is keyboard-reachable and operable (Tab/Enter/Space/arrows) with a visible focus ring, and that dynamic changes (toasts/errors) are announced. Report keyboard/focus failures as FAILED criteria, not asides.
 4. Console + network: `playwright-cli -s=<KEY> console` (report errors/warnings) and
@@ -125,7 +124,7 @@ one into a fresh PASS with new evidence you did not gather.
    `tracing-start` / `tracing-stop` and report the trace path.
 5. Note anything visually or behaviorally off.
 5a. **Figma visual-fidelity check (when the caller hands you cached design frames).** For a design/visual
-   ticket, a `verify`-routed scenario's ONLY certification is here (`rules/figma.md` / `rules/tdd-bdd.md`).
+   ticket, a `verify`-routed scenario's ONLY certification is here (`.claude/rules/figma.md` / `.claude/rules/tdd-bdd.md`).
    You have no Figma tools: the reference is the PNG the caller names from `work/<KEY>/design.md`, with
    its breakpoint, frame size and token table. Per frame: `playwright-cli -s=<KEY> resize <width> <height>`
    to the frame's width, `screenshot` the same region of the running app, then `Read` the design PNG and
@@ -136,13 +135,13 @@ one into a fresh PASS with new evidence you did not gather.
 6. **Log in as a dev test account, never a real customer.** The caller hands you the role's
    credentials (from `.claude/.istl-creds`; you never read that file yourself). Default to the
    `wholesaler` account unless the ticket's role differs — accounts + roles are listed in
-   `rules/dev-db.md`.
-7. **Read back the DB to confirm writes actually landed** (`rules/dev-db.md` — READ-ONLY, task-scoped,
+   `.claude/rules/dev-db.md`.
+7. **Read back the DB to confirm writes actually landed** (`.claude/rules/dev-db.md` — READ-ONLY, task-scoped,
    PII-safe). When a flow should create/update a document, verify it in `stl-dev` with the read-only
    `mongodb` tools (`find`/`count`/`aggregate`) rather than trusting the UI toast alone — a green toast
    over a failed write is a real bug this catches. ⛔ The DB is **strictly READ-ONLY for you** — NEVER
    `update-many`/`insert-many`/`create-*`/`delete`/`drop`, and NEVER "seed"/"force"/fabricate a test
-   state, not even on an `ilya-*` account, not even the gated-write path `rules/dev-db.md` allows for
+   state, not even on an `ilya-*` account, not even the gated-write path `.claude/rules/dev-db.md` allows for
    the main loop (it does NOT apply to verify). Any fixture you need (a premium/role state) is **pre-set
    by the caller** and handed to you as logins + expected values. If an account's data is wrong for the
    scenario, **STOP and report it** — never fix it with a write. Note the read in the output below.
@@ -157,16 +156,22 @@ one into a fresh PASS with new evidence you did not gather.
    shared helpers imported from `./<capability>.helpers.js`, assertions on the behavior rather than on
    the wrapper existing. A MODIFIED requirement whose describe is already promoted → copy that whole
    describe into the pending file and change it there. Then run just it —
-   `bash .claude/scripts/e2e.sh run <capability> --key <KEY> --grep '<scenario name>'` — and
+   `bash .claude/scripts/e2e.sh run --own --key <KEY> --grep '<scenario name>'` — and
    `bash .claude/scripts/e2e.sh check <KEY>` (names match the delta). From the next round on that row
    is carried by the suite, not by you.
-   **Break-it-confirm-RED only on a final round:** the caller said `final-eligible: yes` (no open fix
-   round) AND your round ends with every row PASS. Then, for each pending test not yet proven, break the behavior it certifies (flip the condition, comment
-   out the fix — then restore it and confirm `git -C <worktree> status` shows the tree as before),
-   confirm the test goes RED, and record `red-proof: <test> ✓ (<what you broke>)`. A test that passes
-   against broken code is worse than none.
-   **Do NOT author** a scenario that depends on specific shared `stl-dev` data, on Figma fidelity, or
-   on a DB read-back: those stay your judgment and live in the report. Say plainly which criteria you
+   **Budget: 3 edit→run cycles per test.** If the test is still red or flaky after its third rewrite,
+   stop: the row stays `PASS (by hand)`, write `authoring stopped: <test> — <why it would not hold>`
+   under `### e2e suite`, and leave the row to the gate as `manual`. A test that needs a fourth try is
+   asserting timing or data, not behavior.
+   **Break-it-confirm-RED only on a final round, at most 2 tests:** the caller said
+   `final-eligible: yes` (no open fix round) AND your round ends with every row PASS. Then pick the 1–2
+   pending tests of the ticket's core behavior (the main-flow AC), break that behavior once (flip the
+   condition, comment out the fix — then restore it and confirm `git -C <worktree> status` shows the
+   tree as before), confirm the tests go RED, and record `red-proof: <test> ✓ (<what you broke>)`.
+   The other pending tests get no proof; never break the code once per test.
+   **Do NOT author** a scenario that depends on specific shared `stl-dev` data, on Figma fidelity, on
+   animation timing, frame steps or scroll physics, or on a DB read-back: those stay your judgment and
+   live in the report. Say plainly which criteria you
    left un-automated and why. The human approves the new file — never present it as already settled.
 9. **When finished (PASS or FAIL), close your browser:** `playwright-cli -s=<KEY> close`.
 
@@ -185,11 +190,13 @@ You OWN this file (the caller no longer writes it). Append one `## round <N>` bl
 ### Performance (if relevant)
 - LCP/CLS/TBT: <values> — <ok / regression>
 ### e2e suite
-- `<capability>`: <n passed / m failed>, or "no suite yet" (pending tests of this ticket included)
+- `--own`: <n passed / m failed> · red: <names> — or "no own tests yet"
 - authored: `<KEY>.pending.spec.ts` +<n> tests (<scenario names>) — or why nothing was authored
-- red-proof: <test> ✓ (<what you broke>) — final round only, one line per test
+- red-proof: <test> ✓ (<what you broke>) — final round only, at most 2
 ### Verdict: PASS / FAIL / PARTIAL (n/m criteria tested)
 ```
+The verdict word sits ON the `### Verdict:` line, after the colon — never on the line below a bare
+`### Verdict` head: the ticket's HUD and the gate read it from there.
 Be concrete about the steps taken so a human can reproduce them. `FAILED` and `🟤 SKIPPED` are
 never softened into "mostly works". If the round ended at the turn cap, say so in the Verdict line
 (`PARTIAL (14/23 tested — hit turn cap)`) so the next round resumes instead of restarting.

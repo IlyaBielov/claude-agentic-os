@@ -19,8 +19,6 @@
       "Read(//home/ilya/**)",
       "Skill(artifact-design)",
       "Artifact",
-      "mcp__claude_ai_Figma__get_screenshot",
-      "mcp__claude_ai_Figma__get_metadata",
       "Bash(npm install:*)",
       "Bash(npm ci *)",
       "Bash(npm run *)",
@@ -30,8 +28,10 @@
       "Bash(npx ng *)",
       "Bash(npx eslint *)",
       "Bash(npx playwright *)",
-      "Bash(gh pr *)",
-      "Bash(gh api *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -41,11 +41,8 @@
       "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/*)",
       "Bash(bash .claude/skills/angular-unit-testing/scripts/*)",
       "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/*)",
-      "Bash(bash /tmp/claude-1000/*)",
       "Bash(bash -n *)",
       "Bash(node --check *)",
-      "Bash(node -e *)",
-      "Bash(python3 -c *)",
       "Bash(chmod +x .claude/*)",
       "Bash(chmod +x /home/ilya/WebstormProjects/ispeedtolead/.claude/*)",
       "Bash(echo *)",
@@ -54,7 +51,6 @@
       "Bash(command -v *)",
       "Bash(jobs -l)",
       "Bash(lsof *)",
-      "Bash(claude mcp *)",
       "Bash(curl -s http://localhost:*)",
       "Bash(pkill -f 'ng test')",
       "Bash(pkill -9 -f 'ng test')",
@@ -67,7 +63,6 @@
       "mcp__claude_ai_Slack__slack_search_public_and_private",
       "Bash(gh run *)",
       "mcp__mongodb__find",
-      "mcp__mongodb__insert-many",
       "mcp__webstorm__search_symbol",
       "mcp__webstorm__get_symbol_info",
       "mcp__webstorm__analyze_calls",
@@ -137,7 +132,7 @@
         ]
       },
       {
-        "matcher": "Read|Grep|Bash",
+        "matcher": "Read|Grep|Bash|mcp__webstorm__read_file|mcp__webstorm__search_text|mcp__webstorm__search_regex|mcp__webstorm__search_file",
         "hooks": [
           {
             "type": "command",
@@ -151,6 +146,15 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/phase-launch-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/path-guard.sh"
           }
         ]
       }
@@ -168,7 +172,7 @@
     ],
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
@@ -179,7 +183,6 @@
     ],
     "SessionEnd": [
       {
-        "matcher": "prompt_input_exit|logout|clear|other",
         "hooks": [
           {
             "type": "command",

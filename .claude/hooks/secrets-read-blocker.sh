@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# secrets-read-blocker.sh — PreToolUse(Read|Grep|Bash) guard for credential files.
+# secrets-read-blocker.sh — PreToolUse(Read|Grep|Bash + the WebStorm MCP readers) guard for credential files.
 #
 # WHY A HOOK AND NOT `permissions.deny: Read(**/.env)`. Under auto mode a `Read()` deny rule makes
 # the permission layer prompt on EVERY Bash command it cannot resolve statically — `cd <dir>; grep
@@ -27,7 +27,14 @@ try:
 except Exception:
     sys.exit()
 ti = d.get("tool_input") or {}
-arg = ti.get("command") or ti.get("file_path") or ti.get("path") or ""
+if str(d.get("tool_name") or "").startswith("mcp__"):
+    # an MCP reader (WebStorm read_file / search_*): every string argument is a potential path or mask
+    arg = " ".join(str(v) for v in ti.values() if isinstance(v, str))
+elif d.get("tool_name") == "Grep":
+    # path AND glob: `Grep {path: <repo>, glob: ".env*"}` reads the files the glob selects
+    arg = " ".join(str(ti.get(k) or "") for k in ("path", "glob"))
+else:
+    arg = ti.get("command") or ti.get("file_path") or ti.get("path") or ""
 if d.get("tool_name") == "Bash":
     HD = re.compile(r"<<(-?)[ \t]*([\x27\x22]?)([A-Za-z_][A-Za-z0-9_]*)\2")
     EXEC = re.compile(r"\|\s*(sudo\s+)?(bash|sh|zsh|python3?|node|perl|ruby)\b")
@@ -63,20 +70,26 @@ block() {
 }
 
 case "$TOOL" in
-  Read|Grep)
+  Read)
     BASE=$(basename -- "$ARG")
     if printf '%s' "$BASE" | grep -Eq "^${SECRET}$" && ! printf '%s' "$BASE" | grep -Eq "$NOTSECRET"; then
       block "$BASE"
     fi
     ;;
-  Bash)
+  Grep|Bash|mcp__*)
     # Dequote so `cat ".env"` is still seen; then take every path-looking word whose basename is a
-    # protected one. A word is delimited by whitespace / ; & | ( ) = so `FOO=.env` and `(cat .env)`
-    # both count, while `process.env` (no delimiter before `.env`) does not.
+    # protected one. A word is delimited by whitespace / ; & | ( ) = , so `FOO=.env`, `(cat .env)` and
+    # `os.path.join("/x/.claude", ".jira-creds")` all count, while `process.env` (no delimiter before
+    # `.env`) does not. An MCP reader's arguments (pathInProject, fileMask, query) are judged the same way.
     DEQ=$(printf '%s' "$ARG" | tr -d "\"'")
-    HIT=$(printf '%s' "$DEQ" | tr ';&|()=' '      ' | tr -s '[:space:]' '\n' \
+    HIT=$(printf '%s' "$DEQ" | tr ';&|()=,' '       ' | tr -s '[:space:]' '\n' \
           | grep -E "(^|/)${SECRET}$" | grep -Ev "$NOTSECRET" | grep -Ev '\.pub$' | head -1)
     [ -n "$HIT" ] && block "$HIT"
+    # A glob that can only resolve to protected files is a read of them: `.env*`, `--include=.env*`,
+    # `.jira-cred?`, `.istl-c*`, `id_rsa*` (the shell or the tool expands it after we have judged the text).
+    GLOB=$(printf '%s' "$DEQ" | tr ';&|()=,' '       ' | tr -s '[:space:]' '\n' \
+          | grep -E '(^|/)(\.env|\.jira-c|\.istl-c|id_rsa|id_ed25519)[A-Za-z0-9_.-]*[*?]' | head -1)
+    [ -n "$GLOB" ] && block "$GLOB"
     ;;
 esac
 exit 0

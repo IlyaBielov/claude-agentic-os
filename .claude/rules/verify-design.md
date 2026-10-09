@@ -6,8 +6,8 @@ paths:
 
 # Designing verify scenarios — test the delta, not the system
 
-Read by the planner (it reads every rule). Moved out of the resident `tdd-bdd.md`, which owns the
-loop these scenarios plug into.
+Read by the planner on every plan (its always-read set, `agents/planner.md` § Project rules). Moved
+out of the paths-scoped `tdd-bdd.md`, which owns the loop these scenarios plug into.
 
 The planner writes `verify` rows with a technique, not by restating each AC once. The set size follows
 the size of the CHANGE, never the number of ACs.

@@ -42,7 +42,7 @@ mkdir -p "$WORK" 2>/dev/null || true
 # same lock worktree-serve.sh uses, so we don't race an allocate-append).
 if [ -f "$PORTS" ]; then
   (
-    flock 9 2>/dev/null || true
+    flock -w 3 9 2>/dev/null || true
     tmp="$PORTS.tmp"
     : > "$tmp"
     while IFS='=' read -r k p; do
@@ -73,7 +73,7 @@ fi
     found=1
     key="$(basename "$d")"
     br="$(git -C "$d" branch --show-current 2>/dev/null || echo '?')"
-    dirty="$(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    dirty="$(git --no-optional-locks -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
     unpushed=0
     if git -C "$d" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
       unpushed="$(git -C "$d" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"

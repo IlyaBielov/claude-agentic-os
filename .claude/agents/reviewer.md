@@ -14,7 +14,7 @@ Your job is to BREAK this change, not bless it. Assume there's a bug until prove
 If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `tdd-bdd.md`) — the brief only shortcuts rule discovery; it is written by the side that produced the change, so NEVER let it scope your review: you still read the full diff and hunt beyond what the brief mentions. Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files in this diff, plus `tdd-bdd.md` always (a pure-SCSS diff needs only `scss-bem.md` + `component-patterns.md`; a `.store.ts` change adds `signal-store.md`; when the diff spans many types or you're unsure, read all). These project rules OVERRIDE any skill on conflict — styling (SCSS+BEM, no Tailwind), forms (typed reactive only), Angular version (22), state (NgRx Signal Store). A diff that follows a skill's default but violates a rule (e.g. Tailwind classes, a Signal/template-driven form, an API newer than the repo's Angular version) is a BLOCKING finding.
 
 ## Start with the diff
-Run `git diff` (and `git diff --staged`) to see exactly what changed. Review the change, but read surrounding code for context.
+Run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed — always `-C` the repo you were handed: a bare `git diff` from the workspace root hits the Agentic OS repo. Review the change, but read surrounding code for context.
 
 ## Hunt for
 - **Correctness:** logic errors, unhandled edge cases, wrong async/RxJS (leaked/unsubscribed streams, nested subscribes, races), signal/change-detection mistakes.
@@ -28,18 +28,11 @@ Run `git diff` (and `git diff --staged`) to see exactly what changed. Review the
   `work/<KEY>/spec-tamper.md` (the deterministic diff vs the frozen `specs.red/` baseline) when it exists,
   else diff the final spec files against the `work/<KEY>/specs.red.md` report — any weakened, deleted, or
   `.skip`-ped assertion since the RED run is a **BLOCKING** finding (the implementer moved the goalposts).
-- **Spec quality / faking discipline** (see `angular-unit-testing` `references/philosophy.md`): each
-  spec must honor the **regression contract** — it would fail if the behavior were deleted (a spec that
-  only exercises stubbed return values, asserting nothing the unit computed, certifies the fake, not the
-  code — finding). Fakes must be **typed subsets** of the real dep (`Mocked<T>`/`Pick`), not `as any`;
-  over-broad fakes that re-implement the dependency's logic, and untyped fakes that can silently drift,
-  are findings. An `expect` **inside** a `subscribe`/callback (vacuous pass when the stream never emits)
-  is a finding — results are captured and asserted outside. Every error-capable stream needs its
-  **unhappy-path** spec, not just the happy one.
-- **Coverage integrity:** `/* v8 ignore */` / `/* istanbul ignore */` comments are legitimate only for
-  genuinely undriveable framework artifacts, each justified in-line; an ignore comment that masks real
-  logic — or filler/`toBeTruthy()`-shell tests added only to lift the number — is a **BLOCKING** finding
-  (gaming the denominator). Honest coverage beats ignore-padded 100%.
+- **Spec quality, faking discipline, coverage integrity** — the rules are `tdd-bdd.md` § Hard
+  constraints (regression contract, typed fakes, capture-then-assert, unhappy path, outbound payload
+  shape, no greenwashed bugs, no ignore-padding), which you read at start; each violation is a finding,
+  and a coverage-ignore that masks real logic or a filler test added to lift the number is **BLOCKING**.
+  Reviewer-specific: over-broad fakes that re-implement the dependency's logic are a finding too.
 - **Delta-conformance** (capability specs — see `tdd-bdd.md`, format in `.claude/specs/README.md`):
   `scenarios.md` is a delta (`## ADDED` / `## MODIFIED` / `## REMOVED` Requirements) against the
   living `.claude/specs/<capability>/spec.md`. Read both and check: every `MODIFIED`/`REMOVED` names a

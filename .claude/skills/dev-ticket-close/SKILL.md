@@ -81,17 +81,15 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
    one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
 
-5. **Remove the worktree/branch** (unless `--keep-branch`):
-   - Best-effort: close the ticket's browser session — `playwright-cli -s=<KEY> close` (ignore "no open session").
-   - `bash .claude/scripts/best-of-n.sh <KEY> clean` first — leftover `/dev-best-of-n` candidate worktrees
-     are registered against this one (`CLEANED: nothing` when none).
-   - Stop the serve: `bash .claude/scripts/worktree-stop.sh <KEY>` — kills the listener AND the `ng serve`
-     watcher, which survives a failed build without binding the port (a bare `fuser -k <port>/tcp` misses
-     it, and it would keep files open in the tree being removed).
-   - `git -C "$FE" worktree remove <workspace>/.worktrees/<KEY>` (`--force` only if the user confirmed discarding uncommitted changes).
-   - Free the port: remove the line under the same lock `worktree-serve.sh` uses: `flock "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock" sed -i "/^<KEY>=/d" <workspace>/.worktrees/.ports` (never edit `.ports` unlocked — it races a concurrent serve's allocate-append).
-   - Unregister from the IDE git widget: remove the `<mapping directory="$PROJECT_DIR$/.worktrees/<KEY>" .../>` line from `<workspace>/.idea/vcs.xml`.
-   - Delete the local branch — the name(s) are `BRS` from § Shell setup (the slug isn't stored, the prefix varies). **If more than one matches** (a re-setup with a different slug can leave a second branch of the KEY) → STOP, list them, and let the user pick which to delete — never blind-delete a multi-line result. For the single confirmed branch: `git -C "$FE" branch -d "$BR"`; if `-d` refuses "not fully merged" **and step 2 found a merged PR whose head is exactly `$BR`** → squash/rebase-merge artifact, `git -C "$FE" branch -D "$BR"` is safe. `-D` ONLY in this verified-merged case.
+5. **Remove the worktree/branch** — ONE script, shared with `/dev-spec-sync` step 8(b):
+   `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
+   It refuses (`REFUSED:`, nothing touched) while the worktree has uncommitted or unpushed work — pass
+   `--force` ONLY when the user confirmed discarding it in step 3 — then: best-of-n candidates · serve +
+   watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock · the
+   `.idea/vcs.xml` mapping · the local branch (`-d`; `-D` only when its tip is `--merged-head` — the
+   verified-merged PR's head — or already in `origin/dev`). Last line = verdict: `READY:` · `NEEDS-DECISION
+   (…)` (more than one branch of the KEY, or a branch not provably merged) → STOP, list, let the user pick —
+   never blind-delete · `ERROR:` → stop and report. The mechanics and their order live in the script's header.
 
 6. **Report.** What was removed, what was kept as cache, space reclaimed. Format per `CLAUDE.md § Output style` — keys **bold**, paths/ports/commands in `code`, `🟢`/`🟠`/`🟤` dots for removed/attention/kept.
 

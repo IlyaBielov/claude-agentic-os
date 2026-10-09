@@ -5,7 +5,10 @@
 # NOT owned by any ticket: the base URL is a parameter, so the same suite runs against
 # a ticket worktree's port, against :4200, or against anything else that serves the app.
 #
-#   e2e.sh run [<capability> | --all] [--key KEY | --url URL] [--visual] [--headed] [--grep RE] [--diff]
+#   e2e.sh run [<capability> | --all | --own] [--key KEY | --url URL] [--visual] [--headed] [--grep RE] [--diff]
+#              [--no-quarantine] [--no-cache]
+#                                                          # --own: only <KEY>.pending.spec.ts, every capability
+#   e2e.sh quarantine                                      # the promoted tests a run skips (red on 2+ trees ≥2 days)
 #   e2e.sh baseline <capability> [--key KEY | --url URL]   # re-approve visual snapshots
 #   e2e.sh status                                          # capabilities + tests + pending + last full run/verdict
 #   e2e.sh list                                            # alias of status
@@ -29,8 +32,25 @@
 # its pending file carries their new version. /dev-spec-sync promotes both sides at once
 # (`promote --apply`), so the suite and spec.md change in the same step.
 #
-# --diff (the Commit & PR gate): exit 0 when every red test was already red on another tree (KNOWN,
-# listed with its age), exit 1 on any NEW red — a red the ticket introduced, or its own pending test.
+# --diff (the Commit & PR gate's run, `--all --key KEY --diff`): exit 0 when every red test was
+# already red on another tree (KNOWN, listed with its age), exit 1 on any NEW red — a red the ticket
+# introduced, or its own pending test. Only NEW reds are the ticket's to explain.
+#
+# Which run when (2026-10-09): a verify round runs `--own --key KEY` — the ticket's own pending tests,
+# seconds — and the whole suite runs once, at the Commit & PR gate (`--all --key KEY --diff`). The
+# promoted tests stay: they are the record of what each ticket changed, and that gate is their run.
+#
+# Run cache (2026-10-09 — 100 capability runs in 4 days, ~12 per ticket where one per round was meant):
+# a `--key` run whose worktree code, spec files and arguments are the same as that slot's last
+# finished run prints the saved result instead of running again (`--no-cache` runs anyway).
+#
+# Not run on a ticket's tree (since 2026-10-09 — they made a third of the suite red on every tree):
+#   - BASE: a promoted `<OTHER-KEY>.spec.ts` whose ticket has no `[OTHER-KEY]` commit in the tree. Specs
+#     are promoted once a PR merges into dev, but every branch is cut from origin/main, so until the
+#     release that test asserts code the tree does not have. Listed by name; runs again once main has it.
+#   - QUARANTINE: a capability-file test red on 2+ trees ≥2 days and green nowhere since
+#     (`e2e-record.py quarantine`). Skipped visibly by the fixture, except under --diff (which keeps
+#     their record honest: a green there lifts the quarantine), --grep, or --no-quarantine.
 #
 # Layout (everything the browser layer produces lives HERE, since 2026-09-08; per run SLOT since
 # 2026-10-08 — slot = the --key, else the origin `localhost-<port>`):
@@ -148,8 +168,20 @@ load_creds() {          # exports E2E_PW_DEFAULT / E2E_PW_<ROLE> / E2E_EMAIL_<RO
 
 TRACE="$ROOT/.claude/scripts/e2e-trace.py"
 
-spec_files() {          # $1 = capability | --all, $2 = ticket key ("" = none): promoted files + that key's pending
-  local dirs=() d
+in_tree() {             # $1 = worktree, $2 = ticket key → 0 when a commit of that ticket is in the tree's HEAD
+  [[ -n "$(git -C "$1" log -1 --format=%h -F --grep="[$2]" HEAD 2>/dev/null)" ]]
+}
+
+spec_files() {          # $1 = capability | --all | --own, $2 = ticket key ("" = none): promoted files + that key's pending
+  # A promoted file named after ANOTHER ticket runs on this ticket's tree only when that ticket's
+  # commits are in it (BASE in the header); the files left out are named on stderr.
+  local dirs=() d f k wt=""
+  [[ -n "$2" && -d "$ROOT/.worktrees/$2" ]] && wt="$ROOT/.worktrees/$2"
+  if [[ "$1" == "--own" ]]; then
+    [[ -n "$2" ]] || die "--own needs --key KEY (it runs that ticket's pending tests)" 2
+    find "$E2E_DIR" -mindepth 2 -maxdepth 2 -name "$2.pending.spec.ts" -not -path '*/node_modules/*' | sort
+    return 0
+  fi
   if [[ "$1" == "--all" ]]; then
     for d in "$E2E_DIR"/*/; do dirs+=("${d%/}"); done
   else
@@ -157,7 +189,16 @@ spec_files() {          # $1 = capability | --all, $2 = ticket key ("" = none): 
     dirs=("$E2E_DIR/$1")
   fi
   for d in "${dirs[@]}"; do
-    find "$d" -maxdepth 1 -name '*.spec.ts' ! -name '*.pending.spec.ts'
+    while IFS= read -r f; do
+      k="$(basename "$f" .spec.ts)"
+      if [[ -n "$wt" && "$k" =~ ^([A-Z][A-Z0-9]*-[0-9]+)(-[0-9]+)?$ && "${BASH_REMATCH[1]}" != "$2" ]] \
+         && ! in_tree "$wt" "${BASH_REMATCH[1]}"; then
+        printf '%s  not in this tree: %s — %s is in dev, not in %s'"'"'s base yet%s\n' \
+          "$c_dim" "${f#"$E2E_DIR"/}" "${BASH_REMATCH[1]}" "$2" "$c_rst" >&2
+        continue
+      fi
+      printf '%s\n' "$f"
+    done < <(find "$d" -maxdepth 1 -name '*.spec.ts' ! -name '*.pending.spec.ts')
     [[ -n "$2" && -f "$d/$2.pending.spec.ts" ]] && printf '%s\n' "$d/$2.pending.spec.ts"
   done | sort
   return 0
@@ -175,6 +216,21 @@ roles_used() {          # roles referenced by the given spec files -> E2E_ROLES
 }
 
 # ---------------------------------------------------------------- checks
+
+run_fingerprint() {     # $1 = worktree, rest = spec files → one sha over the code, the suite and $RUN_ARGS
+  local wt="$1" idx tree d; shift
+  idx="$(mktemp)"
+  # a copy of the real index keeps the stat cache: only files changed since it are hashed again
+  cp "$(git -C "$wt" rev-parse --path-format=absolute --git-path index)" "$idx" 2>/dev/null || { rm -f "$idx"; return 1; }
+  tree="$(GIT_INDEX_FILE="$idx" git -C "$wt" add -A 2>/dev/null && GIT_INDEX_FILE="$idx" git -C "$wt" write-tree 2>/dev/null)" \
+    || { rm -f "$idx"; return 1; }
+  rm -f "$idx"
+  {
+    printf '%s\n%s\n' "$tree" "$RUN_ARGS"
+    for d in $(printf '%s\n' "$@" | xargs -n1 dirname | sort -u); do cat "$d"/*.ts; done
+    cat "$E2E_DIR"/fixtures/*.ts "$E2E_DIR/playwright.config.ts"
+  } | sha1sum | cut -d' ' -f1
+}
 
 check_deps() { [[ -d "$E2E_DIR/node_modules/@playwright/test" ]]; }
 
@@ -293,8 +349,8 @@ cmd_doctor() {
 }
 
 cmd_run() {
-  local scope="$1" url="$2" key="$3" visual="$4" headed="$5" grep_re="$6" update="$7" diff="${8:-0}"
-  local files base roles code=0 superseded
+  local scope="$1" url="$2" key="$3" visual="$4" headed="$5" grep_re="$6" update="$7" diff="${8:-0}" noq="${9:-0}"
+  local files base roles code=0 superseded quarantine="[]" nq=0 fp=""
 
   check_deps || die "e2e deps are not installed — run: bash .claude/scripts/e2e.sh install"
 
@@ -304,10 +360,33 @@ cmd_run() {
   listed="$(spec_files "$scope" "$key")" || exit $?
   files=()
   [[ -n "$listed" ]] && mapfile -t files <<<"$listed"
+  if [[ ${#files[@]} -eq 0 && "$scope" == "--own" ]]; then
+    say "${c_dim}no own tests yet: $key has no <capability>/$key.pending.spec.ts${c_rst}"; return 0
+  fi
   [[ ${#files[@]} -gt 0 ]] || die "no spec files for '$scope' — author some with /dev-e2e author" 2
 
   base="$(resolve_base_url "$url" "$key")"
   use_slot "$base" "$key"
+
+  superseded="$(superseded_json "$key")"
+  if [[ "$diff" != "1" && -z "$grep_re" && "$noq" != "1" && "$update" != "1" && -z "$UI_PORT" ]]; then
+    quarantine="$(python3 "$ROOT/.claude/scripts/e2e-record.py" quarantine "$RUNS_FILE" --json 2>/dev/null || printf '[]')"
+    nq="$(printf '%s' "$quarantine" | grep -o '"file"' | wc -l)"
+  fi
+
+  # the run cache (header): same code + same tests + same arguments → the saved result, no browser
+  if [[ -n "$key" && -d "$ROOT/.worktrees/$key" && "$NO_CACHE" != "1" && -z "$UI_PORT" && "$update" != "1" ]]; then
+    # + what is skipped, and the serve's log time: a rebuild or a restart (a stale bundle fixed) is a new run
+    RUN_ARGS="$scope|$base|$grep_re|$diff|$noq|$visual|$superseded|$quarantine|$(stat -c %Y "$ROOT/.worktrees/.serves/$key.log" 2>/dev/null || printf 0)"
+    fp="$(run_fingerprint "$ROOT/.worktrees/$key" "${files[@]}")" || fp=""
+    local cached_fp cached_code cached_at
+    if [[ -n "$fp" && -f "$ART_DIR/cache" ]] && read -r cached_fp cached_code cached_at <"$ART_DIR/cache" \
+       && [[ "$cached_fp" == "$fp" && -f "$ART_DIR/cache.log" ]]; then
+      say "${c_bld}e2e${c_rst} ${scope}  ${c_dim}→${c_rst} ${base}  ${c_yel}CACHED${c_rst} — same code, tests and arguments as the run $(( ($(date +%s) - cached_at) / 60 )) min ago; not run again (--no-cache forces it)"
+      cat "$ART_DIR/cache.log"
+      return "$cached_code"
+    fi
+  fi
 
   if ! check_backend; then
     warn "⚠ local backend is down or degraded — every API-backed assertion would fail for the WRONG reason."
@@ -318,16 +397,17 @@ cmd_run() {
   [[ "$CREDS_STATE" == "ok" ]] || die "credentials not usable — run: bash .claude/scripts/e2e.sh doctor" 3
 
   roles="$(roles_used "${files[@]}")"
-  superseded="$(superseded_json "$key")"
   export E2E_BASE_URL="$base"
   export E2E_ROLES="$roles"
   export E2E_KEY="$key"
   export E2E_SUPERSEDED="$superseded"
+  export E2E_QUARANTINE="$quarantine"
 
   say "${c_bld}e2e${c_rst} ${scope}  ${c_dim}→${c_rst} ${base}  ${c_dim}roles:${c_rst} ${E2E_ROLES:-none (guest)}"
   local npend; npend=$(printf '%s\n' "${files[@]}" | grep -c '\.pending\.spec\.ts$' || true)
   [[ "$npend" -gt 0 ]] && say "${c_dim}  + $npend pending file(s) of $key (unmerged work — they run only under --key $key)${c_rst}"
   [[ "$superseded" != "[]" ]] && say "${c_dim}  superseded by $key's delta (skipped in promoted files): $superseded${c_rst}"
+  [[ "$nq" -gt 0 ]] && say "${c_dim}  quarantined: $nq test(s) red on 2+ trees ≥2 days — skipped, not this ticket's (e2e.sh quarantine · --no-quarantine runs them)${c_rst}"
 
   acquire_run_lock "${key:-${base#*://}} ${scope}$([[ "$diff" == "1" ]] && printf ' --diff')"
 
@@ -348,27 +428,39 @@ cmd_run() {
   ln -sfn "runs/${ART_DIR##*/}/run.log" "$E2E_DIR/.artifacts/run.log"   # newest run, for a reader with no key
   (cd "$E2E_DIR" && PLAYWRIGHT_HTML_OPEN=never npx playwright "${args[@]}") 2>&1 | tee -a "$run_log" || code=$?
   printf '# exit %s\n' "$code" >>"$run_log"
+  local result="$ART_DIR/result.txt" ret
   if [[ "$diff" == "1" ]]; then
-    local dcode=0
-    record_run "$scope" "$code" "$base" "$grep_re" "$key" 1 || dcode=$?
-    case $dcode in
-      0) if [[ $code -eq 0 ]]; then say "${c_grn}PASS${c_rst}  $scope"
-         else say "${c_grn}PASS (diff)${c_rst}  $scope — no NEW red; the KNOWN reds above were red on another tree too (name them at the gate)"; fi ;;
-      1) say "${c_red}FAIL (diff)${c_rst}  $scope — NEW red above; diagnose before shipping: /dev-e2e heal <capability>";;
-      *) say "${c_red}ERROR${c_rst}  $scope — no test result at all (environment / setup)";;
+    ret=0
+    record_run "$scope" "$code" "$base" "$grep_re" "$key" 1 >"$result" || ret=$?
+    case $ret in
+      0) if [[ $code -eq 0 ]]; then say "${c_grn}PASS${c_rst}  $scope" >>"$result"
+         else say "${c_grn}PASS (diff)${c_rst}  $scope — no NEW red; the KNOWN reds above were red on another tree too — not this ticket's" >>"$result"; fi ;;
+      1) say "${c_red}FAIL (diff)${c_rst}  $scope — NEW red above; diagnose before shipping: /dev-e2e heal <capability>" >>"$result";;
+      *) say "${c_red}ERROR${c_rst}  $scope — no test result at all (environment / setup)" >>"$result";;
     esac
-    return $dcode
-  fi
-  record_run "$scope" "$code" "$base" "$grep_re" "$key" 0 >/dev/null 2>&1 || true
-
-  if [[ $code -eq 0 ]]; then
-    say "${c_grn}PASS${c_rst}  $scope"
   else
-    say "${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: $ART_DIR/html/index.html)${c_rst}"
-    say "${c_dim}a red test is two different facts — a real regression, or a stale selector.${c_rst}"
-    say "${c_dim}diagnose before you touch it: /dev-e2e heal ${scope/#--all/<capability>}${c_rst}"
+    ret=$code
+    record_run "$scope" "$code" "$base" "$grep_re" "$key" 0 >/dev/null 2>&1 || true
+    if [[ $code -eq 0 ]]; then
+      say "${c_grn}PASS${c_rst}  $scope" >"$result"
+    else
+      { say "${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: $ART_DIR/html/index.html)${c_rst}"
+        say "${c_dim}a red test is two different facts — a real regression, or a stale selector.${c_rst}"
+        say "${c_dim}diagnose before you touch it: /dev-e2e heal ${scope/#--all/<capability>}${c_rst}"; } >"$result"
+    fi
   fi
-  return $code
+  cat "$result"
+  # cache only a run that produced test results (0 pass · 1 fail) and no global error (globalSetup, login):
+  # an environment failure must run again once the environment is fixed
+  if [[ -n "$fp" && ( $ret -eq 0 || $ret -eq 1 ) ]] && python3 "$ROOT/.claude/scripts/e2e-record.py" has-results "$RAW_FILE"; then
+    # Playwright's closing summary (counts + the failed / flaky test names), then the verdict
+    { awk '/^  [0-9]+ (failed|flaky|passed|skipped|did not run|interrupted)/{on=1} /^To open last HTML report/{on=0} on' "$run_log"
+      cat "$result"; } >"$ART_DIR/cache.log"
+    printf '%s %s %s\n' "$fp" "$ret" "$(date +%s)" >"$ART_DIR/cache"
+  else
+    rm -f "$ART_DIR/cache"
+  fi
+  return $ret
 }
 
 # UI mode is for a HUMAN to watch: the test tree with every capability/requirement/scenario, a run
@@ -440,7 +532,8 @@ usage() { awk 'NR==1{next} !/^#/{exit} {sub(/^# ?/,""); print}' "${BASH_SOURCE[0
 [[ $# -gt 0 ]] || { usage; exit 2; }
 
 CMD="$1"; shift
-URL=""; KEY=""; VISUAL=0; HEADED=0; GREP=""; SCOPE=""; DAYS=14; DIFF=0; APPLY=0; CAP=""; PORT=""
+URL=""; KEY=""; VISUAL=0; HEADED=0; GREP=""; SCOPE=""; DAYS=14; DIFF=0; APPLY=0; CAP=""; PORT=""; NOQ=0
+NO_CACHE=0; RUN_ARGS=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --url)     URL="$2"; shift 2 ;;
@@ -449,6 +542,9 @@ while [[ $# -gt 0 ]]; do
     --days)    DAYS="$2"; shift 2 ;;
     --visual)  VISUAL=1; shift ;;
     --diff)    DIFF=1; shift ;;
+    --no-quarantine) NOQ=1; shift ;;
+    --no-cache) NO_CACHE=1; shift ;;
+    --own)     SCOPE="--own"; shift ;;
     --apply)   APPLY=1; shift ;;
     --cap)     CAP="$2"; shift 2 ;;
     --port)    PORT="$2"; shift 2 ;;
@@ -463,13 +559,14 @@ done
 case "$CMD" in
   run)
     [[ -n "$SCOPE" ]] || SCOPE="--all"
-    cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" "$HEADED" "$GREP" 0 "$DIFF" ;;
+    cmd_run "$SCOPE" "$URL" "$KEY" "$VISUAL" "$HEADED" "$GREP" 0 "$DIFF" "$NOQ" ;;
   baseline)
     [[ -n "$SCOPE" && "$SCOPE" != "--all" ]] \
       || die "baseline takes ONE capability (never --all — an eyeball per snapshot is the point)" 2
     cmd_run "$SCOPE" "$URL" "$KEY" 1 "$HEADED" "$GREP" 1 ;;
   list)    cmd_status ;;   # alias — status is the one view
   status)  cmd_status ;;
+  quarantine) python3 "$ROOT/.claude/scripts/e2e-record.py" quarantine "$RUNS_FILE" ;;
   coverage) python3 "$TRACE" coverage ${CAP:+--cap "$CAP"} ;;
   check)   [[ -n "$SCOPE" ]] || die "check takes a ticket KEY" 2; python3 "$TRACE" check "$SCOPE" ;;
   promote)
@@ -490,5 +587,5 @@ case "$CMD" in
   install) cmd_install ;;
   prune)   cmd_prune "$DAYS" ;;
   -h|--help|help) usage ;;
-  *)       die "unknown command: $CMD (run · baseline · list · status · coverage · check · promote · lint · ui · ui-stop · report · doctor · install · prune · --help)" 2 ;;
+  *)       die "unknown command: $CMD (run · baseline · list · status · quarantine · coverage · check · promote · lint · ui · ui-stop · report · doctor · install · prune · --help)" 2 ;;
 esac

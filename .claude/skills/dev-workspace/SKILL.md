@@ -7,16 +7,18 @@ argument-hint: "<TICKET-KEY>"
 # /dev-workspace — step 2 of 10
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — it holds the report contract and the
-`▸ Next` selector + STOP rule that ends this command.
+`Далі` selector + STOP rule that ends this command.
 
 KEY = `$0`, or parse `[A-Z]+-[0-9]+` from the current branch. Requires `work/<KEY>/` to exist
 (step 1) — `git.md` already computed the exact `setup:` command to run.
 
 
-**First action — clear the previous gate.** If `research done:` is in `state.md` without a matching
-`research gate: approved`, and a gate was actually presented (Research's is conditional), append it now (`bash .claude/scripts/state-log.sh <KEY> approve research`): running this
-command IS the user's approval of step 1 (`rules/phase-report.md`, "Who writes `gate: approved`").
-Then `bash .claude/scripts/state-log.sh <KEY> begin workspace` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve research --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin workspace`.
+
+Research's gate is conditional: when none was presented, step 2 finds no `pending` round and appends nothing.
 
 ## 1 — Worktree
 
@@ -74,6 +76,11 @@ in step 1, so what Research reported is what this step does (rules + order: the 
   into dev` stays `READY:`. Being hundreds of commits behind `origin/main` is expected. Do **NOT** rebase
   it onto main and do **NOT** fast-forward it — its commits are in `dev`, so rewriting them duplicates
   and re-conflicts on every later re-merge.
+- **Divergence from `main`** is resolved by rebasing the feature branch onto `origin/main` — only while
+  no commit of the branch is in `dev` yet (the previous bullet). Conflicts with `dev` are resolved in
+  the merge commit by `merge-to-dev.sh` under human-approved flags (`skills/dev-merge/SKILL.md`).
+  `dev` never flows into a feature: `merge` / `rebase` / `pull` / `reset` onto an integration ref is
+  refused by `hooks/dangerous-actions-blocker.sh`.
 - **RELEASED → a NEW branch is CORRECT** (2026-08-07): once the ticket's commits are in `main`, a
   follow-up gets a fresh `feature/<KEY>-<slug>[-N]` from `origin/main`. The script detects release by
   ancestry, patch-equivalence or a squash, and prints `→ ONE-BRANCH rule (released)`. Continue a
@@ -99,6 +106,6 @@ bring it up with `/dev-be-serve` if it is down. Degraded (VPN, DNS) → surface 
 ## 3 — Report
 
 `state.md` ← `workspace done: <ISO> · agents:0`. No gate here, but if `worktree-setup.sh` printed
-`NEEDS-DECISION` the step is `🟠` and the `▸ Next` line states the choice the user must make.
-Otherwise `▸ Next: /dev-plan <KEY>` — offered as the `Далі` selector (`rules/phase-report.md § The selector`): launch on the pick, else STOP. `READY:` already includes the install; mention it in **Зроблено**
+`NEEDS-DECISION` the step is `🟠` and the launch question states the choice the user must make.
+Otherwise `Далі → /dev-plan <KEY>` is the launch option of the `Далі` selector (`rules/phase-report.md § The selector`): launch on the pick, else STOP. `READY:` already includes the install; mention it in **Зроблено**
 (`npm ci --force` ran or was skipped as current).

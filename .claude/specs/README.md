@@ -110,3 +110,4 @@ expected; no up-front reverse-engineering.
 | `bundle-budgets` | 7 | ISTL-7696 | 2026-10-07 |
 | `third-party-scripts` | 8 | ISTL-7698 | 2026-10-05 |
 | `fonts` | 6 | ISTL-7699 | 2026-10-07 |
+| `shopping-cart-analytics` | 4 | ISTL-7399 | 2026-08-12 |

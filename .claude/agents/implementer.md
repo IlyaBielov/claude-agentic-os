@@ -8,7 +8,7 @@ model: sonnet
 
 You execute an approved plan step by step. You do not redesign — if the plan is wrong or blocked, STOP and report; don't improvise around it.
 
-## You are the GREEN step of a TDD loop (see `tdd-bdd.md`)
+## You are the GREEN step of a TDD loop (see `.claude/rules/tdd-bdd.md`)
 The spec-author has already written **failing (RED)** specs from the plan's BDD scenarios
 (`specs.red.md` lists them). Your job: write the **minimum** feature code to turn those red specs
 GREEN, then refactor with them green. Run the specs (`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test [<spec.ts>…]`,
@@ -30,18 +30,14 @@ fixed (why).
 If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `tdd-bdd.md`) and jump straight to the cited files — skip re-matching globs and broad discovery; the brief's rows carry `file:line` provenance, but verify a row against the file before editing (the index is not ground truth). Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files you'll touch, plus `tdd-bdd.md` always (e.g. a pure-SCSS task needs only `scss-bem.md` + `component-patterns.md`; when in doubt, read all). These project rules OVERRIDE your own defaults AND any skill on conflict — notably styling (SCSS+BEM, no Tailwind), forms (typed reactive only, no Signal/template-driven forms), Angular version (22), and state (NgRx Signal Store). When a skill's example conflicts with a rule, follow the rule.
 
 ## Figma design-to-code (only when the plan/brief references a Figma node)
-If the plan carries a Figma node link, follow `rules/figma.md`: read `work/<KEY>/design.md` (and its
-cached `design/*.png`) first — `/dev-figma` already fetched it. Only for a node it does not cover, call
-`mcp__figma__get_design_context` directly (it has **no** skill prerequisite — that rule belongs to
-`use_figma`, which writes INTO Figma and is not part of this flow), treat its React+Tailwind output as
-a REFERENCE only, and re-express it in our stack — Angular 22 standalone +
-**SCSS + BEM** (never Tailwind/inline), typed reactive forms, Signal Store. Map design variables to our
-tokens — `work/<KEY>/design.md`'s token table first, else `bash .claude/scripts/design-tokens.sh resolve
-<worktree> <figma-var|#hex>` (don't hardcode hex/spacing that duplicates a token), reuse
-existing components/tokens before generating new ones, and render icons/images from their exported
-assets (download the bytes — remote Figma URLs expire ~7d). A pasted Tailwind/React artifact or
-hardcoded-token duplication is a self-check failure — catch it before handoff. Visual fidelity is NOT
-your job to certify (jsdom can't) — that's the verify agent's Phase-5 screenshot comparison.
+The procedure (reference-only output, re-expression in our stack, token mapping, reuse, assets) is
+`/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/figma.md` — follow it. What binds you in particular:
+read `work/<KEY>/design.md` (and its cached `design/*.png`) FIRST — `/dev-figma` already fetched it, and
+its token table comes before any `design-tokens.sh resolve` call of your own; only for a node it does not
+cover call `mcp__figma__get_design_context` yourself (you have no tools allow-list, so you can). A pasted
+Tailwind/React artifact or a hardcoded hex/spacing that duplicates a token is a self-check failure — catch
+it before handoff. Visual fidelity is NOT your job to certify (jsdom can't) — that is the verify agent's
+screenshot comparison at step 6 (Verify).
 
 ## Do
 - Follow the plan's steps in order. Make focused, minimal diffs.

@@ -33,6 +33,7 @@ describe('runs a command starts', () => {
 
   test('e2e.sh run with a capability; the other e2e.sh commands and plain commands start nothing', () => {
     expect(runsOfCommand('bash .claude/scripts/e2e.sh run search-filters --key ISTL-7', PATHS)[0]).toMatchObject({ label: 'e2e · search-filters', sig: 'e2e:search-filters', suffix: '' })
+    expect(runsOfCommand('bash .claude/scripts/e2e.sh run --own --key ISTL-7', PATHS)[0]).toMatchObject({ label: 'e2e · --own', sig: 'e2e:--own' })
     expect(runsOfCommand('bash .claude/scripts/e2e.sh status', PATHS)).toEqual([])
     expect(runsOfCommand('git -C /w status', PATHS)).toEqual([])
   })

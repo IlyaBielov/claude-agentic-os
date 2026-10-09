@@ -6,6 +6,12 @@
                                               # NEW-vs-KNOWN red verdict and exit 0 (no new red) / 1
   e2e-record.py status <runs.json>            # the `e2e.sh status` table
   e2e-record.py stale-reds <runs.json> [days] # capabilities red longer than <days> (7), one line each
+  e2e-record.py has-results <raw.json>         # exit 0 when the run produced test results and no global
+                                              # error (globalSetup, login): only such a run is cached
+  e2e-record.py quarantine <runs.json> [days] [--json]
+                                              # promoted tests red on 2+ trees for <days> (2) and green
+                                              # nowhere since: the list `e2e.sh run` skips (JSON for the
+                                              # fixture, else one line each)
 
 The history exists because a local suite that nobody is forced to run must at least be able to say
 how stale it is — and it must not lie about it:
@@ -15,6 +21,13 @@ how stale it is — and it must not lie about it:
   - every test keeps its own result per tree (`--key`, or `-` for none) plus `since` = the start of
     its current red streak, which is what makes "red for 29 days" and the ship-time diff possible;
   - entries whose capability dir or spec file is gone are dropped on every fold (no ghosts).
+
+Quarantine (2026-10-09): a promoted test red on two or more trees for two days, and green on none of
+them since, is broken for every ticket — usually shared stl-dev data drifted under it. Each verify
+round paid an agent to re-prove it was "not ours" (ISTL-7691: 16 such reds a round), so it is skipped
+outside the `--diff` gate, visibly, and that gate still runs it: a quarantined test that turns green
+there leaves quarantine on its own. Only capability-named files qualify — a ticket-named
+`<KEY>.spec.ts` is gated by the tree's base instead (`e2e.sh`), and its reds elsewhere were that.
 """
 from __future__ import annotations
 
@@ -22,6 +35,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,7 +108,8 @@ def results(raw: dict) -> list[tuple[str, str, str]]:
 
 
 def latest_other(entry: dict, key: str) -> dict | None:
-    others = [v for k, v in entry.items() if k != key]
+    # a skip (superseded, quarantined) says nothing about the test: the last real result stands
+    others = [v for k, v in entry.items() if k != key and v.get("status") != "skipped"]
     return max(others, key=lambda v: v.get("at", ""), default=None)
 
 
@@ -125,6 +140,8 @@ def fold(runs_file: str, raw_file: str, scope: str, code: str, url: str, grep: s
     for cap, tid, verdict in res:
         entry = tests.setdefault(tid, {})
         prev = entry.get(tree, {})
+        if verdict == "skipped" and prev:
+            continue  # keep the tree's last real result: a quarantine skip must not erase its red
         rec = {"status": verdict, "at": stamp, "key": key}
         if verdict == "failed":
             rec["since"] = prev.get("since", stamp) if prev.get("status") == "failed" else stamp
@@ -242,6 +259,9 @@ def status(runs_file: str) -> int:
         if part and part.get("at", "") > rec.get("at", ""):
             line += f"  · grep {age(part['at'])} ago: {describe(part)}"
         print(line)
+    q = quarantined(db, 2)
+    if q:
+        print(f"quarantined: {len(q)} test(s) — skipped outside --diff; list: e2e.sh quarantine · heal: /dev-e2e heal <capability>")
     return 0
 
 
@@ -260,6 +280,41 @@ def stale_reds(runs_file: str, days: int) -> int:
     return 0
 
 
+TICKET_FILE = re.compile(r"(?:^|/)[A-Z][A-Z0-9]*-\d+(?:-\d+)?\.spec\.ts$")
+
+
+def quarantined(db: dict, days: int) -> list[tuple[str, int, str]]:
+    """(test id, red trees, red since) of every promoted capability-file test that is quarantined."""
+    cutoff = dt.datetime.now().astimezone() - dt.timedelta(days=days)
+    out = []
+    for tid, entry in db.get("_tests", {}).items():
+        file = tid.split("::")[0]
+        if ".pending.spec.ts" in file or TICKET_FILE.search(file):
+            continue
+        reds = [v for v in entry.values() if v.get("status") == "failed"]
+        if len({v.get("key") or "-" for v in reds}) < 2:
+            continue
+        since = min(v.get("since", v.get("at", "")) for v in reds)
+        t = parse_time(since)
+        if t is None or t > cutoff:
+            continue
+        if any(v.get("status") == "passed" and (parse_time(v.get("at", "")) or cutoff) > t for v in entry.values()):
+            continue
+        out.append((tid, len(reds), since))
+    return sorted(out)
+
+
+def quarantine(runs_file: str, days: int, as_json: bool) -> int:
+    rows = quarantined(load(runs_file), days)
+    if as_json:
+        print(json.dumps([{"file": tid.split("::")[0], "title": tid.split("::", 1)[1], "trees": n, "since": since}
+                          for tid, n, since in rows]))
+        return 0
+    for tid, n, since in rows:
+        print(f"  🟤 {tid} — red on {n} trees, since {age(since)} ago")
+    return 0
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "fold" and len(a) == 9:
@@ -268,5 +323,11 @@ if __name__ == "__main__":
         sys.exit(status(a[1]))
     if a and a[0] == "stale-reds" and len(a) in (2, 3):
         sys.exit(stale_reds(a[1], int(a[2]) if len(a) == 3 else 7))
+    if a and a[0] == "has-results" and len(a) == 2:
+        raw = load(a[1])
+        sys.exit(0 if results(raw) and not raw.get("errors") else 1)
+    if a and a[0] == "quarantine" and 2 <= len(a) <= 4:
+        rest = [x for x in a[2:] if x != "--json"]
+        sys.exit(quarantine(a[1], int(rest[0]) if rest else 2, "--json" in a))
     print(__doc__, file=sys.stderr)
     sys.exit(2)

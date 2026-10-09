@@ -139,7 +139,7 @@ export const planFates = (planMd: string): Map<number, { fate: AcFate; note: str
   return out
 }
 
-export type VerifyRow = { name: string; state: AcScenario['state']; note: string }
+export type VerifyRow = { name: string; state: AcScenario['state']; note: string; round?: number }
 
 const WORD: Record<string, AcScenario['state']> = {
   PASS: 'pass', PASSED: 'pass', FAILED: 'fail', FAIL: 'fail', PARTIAL: 'partial', SKIPPED: 'skipped', BLOCKED: 'fail',
@@ -157,7 +157,9 @@ const roundsOf = (verifyMd: string) => {
  */
 export const verifyRows = (verifyMd: string): VerifyRow[] => {
   const byName = new Map<string, VerifyRow>()
-  for (const round of roundsOf(verifyMd)) for (const row of roundRows(round)) byName.set(scenarioKey(row.name), row)
+  roundsOf(verifyMd).forEach((round, i) => {
+    for (const row of roundRows(round)) byName.set(scenarioKey(row.name), { ...row, round: i })
+  })
   return [...byName.values()]
 }
 
@@ -232,10 +234,22 @@ export const matchRow = (scenario: string, rows: readonly VerifyRow[], scenarios
   return close[close.length - 1]
 }
 
-/** verify.md's last `### Verdict:` / `### Verdict (round 2):` word — PASS, PARTIAL-PASS, FAIL, PARTIAL — else null. */
-export const lastVerdict = (verifyMd: string) => {
+/**
+ * The verdict word — PASS, PARTIAL-PASS, FAIL, PARTIAL — of the newest round that has one, else null:
+ * `### Verdict:` / `### Verdict (round 2):`, or the word opening the line under a bare `### Verdict`.
+ * A round still running has no verdict yet; it must not wipe what the round before settled (the
+ * criteria all went unchecked the moment verify opened round 4 of ISTL-7691). The rows it already
+ * re-opened (`⏳`) or re-judged still win, row by row (`verifyRows`).
+ */
+export const lastVerdict = (verifyMd: string) => settledBy(verifyMd).word
+
+const settledBy = (verifyMd: string): { word: string | null; round: number } => {
   const rounds = roundsOf(verifyMd)
-  return /^### Verdict[^:\n]*:\s*(PARTIAL-PASS|PASS|FAIL|PARTIAL)/m.exec(rounds[rounds.length - 1] ?? '')?.[1] ?? null
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    const word = /^### Verdict[^:\n]*(?::[ \t]*|[ \t]*\n)(PARTIAL-PASS|PASS|FAIL|PARTIAL)/m.exec(rounds[i] ?? '')?.[1]
+    if (word !== undefined) return { word, round: i }
+  }
+  return { word: null, round: -1 }
 }
 
 const RANK: Record<AcScenario['state'], number> = { fail: 4, partial: 3, open: 2, skipped: 1, pass: 0 }
@@ -248,13 +262,15 @@ export const criteria = (docs: { ticket: string; plan: string; scenarios: string
   const list = fromTicket.length > 0 ? fromTicket : planCriteria(docs.plan)
   const map = specMap(docs.scenarios)
   const rows = verifyRows(docs.verify)
-  const isVerified = lastVerdict(docs.verify) === 'PASS'
+  const verdict = settledBy(docs.verify)
   // A round verify called PASS settles what it did not name row by row (unit rows not
-  // re-driven, rows it spelled too differently to match).
+  // re-driven, rows it spelled too differently to match) — but not a row a LATER round re-opened
+  // (`⏳ … re-drive` in the round still running).
+  const settles = (v: VerifyRow | undefined) => verdict.word === 'PASS' && (v === undefined || (v.round ?? 0) <= verdict.round)
   const judged = (row: MapRow): AcScenario => {
     const v = matchRow(row.name, rows, map.map(r => r.name))
     const seen = v?.state ?? 'open'
-    const state = seen === 'open' && isVerified ? 'pass' : seen
+    const state = seen === 'open' && settles(v) ? 'pass' : seen
     return { name: row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, ''), route: row.route, state, note: v?.note ?? '', reading: null }
   }
   const extras: AcExtra[] = map
@@ -265,7 +281,7 @@ export const criteria = (docs: { ticket: string; plan: string; scenarios: string
     return {
       source: rows.length > 0 ? 'verify' : '',
       items: rows.map((r, i) => {
-        const state = r.state === 'open' && lastVerdict(docs.verify) === 'PASS' ? 'pass' : r.state
+        const state = r.state === 'open' && settles(r) ? 'pass' : r.state
         return { n: i + 1, text: r.name, state, note: state === 'pass' ? '' : r.note, scenarios: [], fate: '' as AcFate, fateNote: '' }
       }),
       extras,

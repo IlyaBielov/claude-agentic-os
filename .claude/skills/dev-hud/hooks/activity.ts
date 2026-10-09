@@ -55,10 +55,12 @@ const maskQuoted = (command: string) =>
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, s => (/\.(?:sh|spec\.ts)["']$/.test(s) ? s : s[0] + ' '.repeat(s.length - 2) + s[0]))
 
 const KEY_ONLY = new RegExp(`^${KEY}$`)
-// A capability folder or --all: anything else (a backtick, a colon) came from prose, not a run.
-const SCOPE_RE = /^(?:--all|[a-z0-9][a-z0-9-]*)$/
+// A capability folder, --all or --own (the ticket's own pending tests): anything else (a backtick, a
+// colon) came from prose, not a run.
+const SCOPE_RE = /^(?:--all|--own|[a-z0-9][a-z0-9-]*)$/
 const e2eScope = (rest: string) => {
   const args = rest.split(/\s+/).filter(a => a !== '').map(a => a.replace(/^["']|["']$/g, ''))
+  if (args.includes('--own')) return '--own'
   return args.find((a, i) => !a.startsWith('-') && !/^\d*>/.test(a) && !/^\d*>/.test(args[i - 1] ?? '') && !E2E_VALUED.has(args[i - 1] ?? '')) ?? '--all'
 }
 // e2e.sh run's flags that take a value: the scope is the first word that is neither.

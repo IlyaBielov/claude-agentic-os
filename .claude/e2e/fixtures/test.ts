@@ -48,6 +48,21 @@ const SUPERSEDED: ReadonlySet<string> = new Set(
 const requirementName = (title: string) => title.replace(/^Requirement:\s*/, '').trim();
 
 /**
+ * Promoted tests red on 2+ trees for 2+ days and green nowhere since (`e2e.sh run` passes them from
+ * `e2e-record.py quarantine`; empty under --diff / --grep / --no-quarantine). They are broken for every
+ * ticket, so a verify round must not pay to re-prove they are "not ours" — skipped, with the reason in
+ * the report, and listed by `e2e.sh status` until a --diff run sees them green again.
+ */
+type Quarantined = { file: string; title: string; trees: number; since: string };
+const QUARANTINE: readonly Quarantined[] = (() => {
+  try {
+    return JSON.parse(process.env.E2E_QUARANTINE || '[]') as Quarantined[];
+  } catch {
+    return []; // a broken list must not take the whole suite down: nothing is skipped
+  }
+})();
+
+/**
  * Two different things get watched, and they are NOT the same severity:
  *
  *  - An uncaught exception or a 5xx is the app breaking. It fails the test, always.
@@ -65,6 +80,9 @@ export const test = base.extend<Guards & Internals>({
         ? testInfo.titlePath.slice(1, -1).map(requirementName).find((t) => SUPERSEDED.has(t))
         : undefined;
       testInfo.skip(!!hit, `superseded by ${process.env.E2E_KEY}: «${hit}» is MODIFIED/REMOVED in its delta`);
+      const title = testInfo.titlePath.slice(1).join(' › ');
+      const q = pending ? undefined : QUARANTINE.find((e) => e.title === title && testInfo.file.endsWith(`/${e.file}`));
+      testInfo.skip(!!q, `quarantined: red on ${q?.trees} trees since ${q?.since?.slice(0, 10)} — not this ticket's`);
       await use();
     },
     { auto: true },

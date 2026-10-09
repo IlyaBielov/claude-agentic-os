@@ -8,7 +8,13 @@ argument-hint: "<TICKET-KEY>"
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
-**First action.** If no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line). (The research gate, when one was presented, is cleared by `/dev-workspace`.) Then `bash .claude/scripts/state-log.sh <KEY> begin plan` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve workspace --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin plan`.
+
+Workspace is ungated, so step 2 is a no-op there (`SKIP`); the line stays for the uniform shape. (The
+research gate, when one was presented, is cleared by `/dev-workspace`.)
 
 KEY = `$0` or parsed from the branch. Needs `work/<KEY>/research.md` with its `digest` + `analysis` sections (step 1). The
 worktree need NOT be installed yet — the planner is read-only.
@@ -37,7 +43,8 @@ second lookup pass. The planner starts from this map instead of re-discovering c
 **Lessons from returned tickets, same call:** `bash .claude/scripts/history.sh lessons brief --cap <c>…`
 for the capabilities research / the map point at (unknown yet → no `--cap`: every applied `brief`
 lesson), and `bash .claude/scripts/history.sh show <KEY>` — a retro of THIS ticket means this is a fix
-round and its newest `retro-<n>.md` path goes to the planner too. `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:1"`.
+round and its newest `retro-<n>.md` path goes to the planner too. `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:<n>"`
+— `n` = 1 when the scout was spawned, 0 when it was skipped (the map came from disk).
 
 ## 2 — Planner
 
@@ -111,9 +118,10 @@ write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}
 approval, so `/dev-implement` can take `before` without re-reading the plan.
 
 Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` (0 tokens) and put its verdict
-in the gate question: a malformed delta heading is dropped SILENTLY at spec-sync, a phantom
-MODIFIED/REMOVED makes spec-sync STOP. Findings → send the planner back to fix `scenarios.md` before
-the gate, not after it.
+in the gate question. It makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
+a phantom MODIFIED/REMOVED (names a requirement the living spec does not have — spec-sync STOPs), and a
+scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
+`scenarios.md` before the gate, not after it.
 
 Write `plan done: <ISO> · agents:1` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, option set
 and answer handling per `rules/phase-report.md § The selector`; the question itself carries the Already true / ADDS /

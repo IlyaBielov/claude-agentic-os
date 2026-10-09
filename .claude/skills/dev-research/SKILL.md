@@ -64,17 +64,20 @@ so it can spawn them, sweep Slack (the MCP does not reach subagents) and hold th
 
 `$ARGUMENTS` is: **a Jira link or a bare key**, then optional **free-text context**, then optional flags.
 
-- **Target (first token).** Normalize it with the script — never hand-parse a URL:
-  `KEY=$(bash .claude/scripts/jira/jira-key.sh "<first token>")`. It accepts `/browse/ISTL-7393`, a board
-  URL with `?selectedIssue=`, `/issues/ISTL-7393`, a lower-cased key, or a key embedded in a
-  sentence; it REFUSES a link from a different Jira host (exit 2) — surface that, don't work around
-  it. If the first token is missing, fall back to the current git branch, then ask.
+- **Target (first token).** A Jira link or a bare key — normalized to the KEY in A1 (`jira-key.sh`,
+  never hand-parsed).
 - **Context (everything that isn't a flag).** Free text the user wants folded in: an angle to weigh
   ("дивись тільки мобільну"), a fact the ticket omits ("це фікс поверх 7120"), extra read-only work
   ("перевір, чи є AC для ролей"). Quoted or unquoted, one line or several.
 - **Flags.** `--refresh` (force a full re-parse) · `--cached` (no network at all).
 
 ## Steps
+
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`) — nothing precedes this step, so there is no previous gate to clear:
+1. `bash .claude/scripts/state-log.sh <KEY> start` — always;
+2. `bash .claude/scripts/state-log.sh <KEY> begin research`.
+
+Both are the first two lines of A3's Bash call.
 
 The phase runs in **four passes**: **A** everything deterministic (ONE Bash call, 0 tokens) · **B**
 the fan-out (ONE message: three agents ∥ the Slack sweep) · **C** the main loop's OWN work *while
@@ -141,14 +144,11 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
      a `FRESH` probe vouches for nothing here. Read-only (fetch + inspect; never creates or moves a
      ref) and it reads no code — subjects and states, never a diff. Repo not discoverable → it
      prints `SKIP:` and writes nothing; never block the parse on it.
-     **The rule it encodes** (yours, 2026-08-07 — refines ONE BRANCH PER TICKET): the branch created
-     after this review is the ticket's branch **for its whole life** — new changes, QA reopens and
-     post-`dev` fixes all go as more commits ON IT. A **NEW** branch is cut in exactly one case: the
-     work is **already in `main`** (released), because committing on top of a main-merged branch
-     would re-ship what main already has. Two unreleased branches for one KEY → `NEEDS-DECISION`,
-     the human picks; a branch whose work is PARTLY in `main` already (cherry-picked / squashed in
-     after the cut, with more commits on top) → `NEEDS-DECISION` too. Both scripts call the same
-     `lib/git-branch.sh classify_branches`, so the report and the worktree agree by construction
+     Research does not own the branch rules (ONE BRANCH PER TICKET, released → NEW, dev-history,
+     base = `origin/main`): they live in `skills/dev-workspace/SKILL.md` and the header of
+     `scripts/lib/git-branch.sh`. What research does is record the decision `classify_branches` made
+     in `git.md` and, on `NEEDS-DECISION`, ask the branch question at the gate (D7). Both scripts call
+     the same `classify_branches`, so the report and the worktree agree by construction
      (`WORKTREE_DRY_RUN=1 worktree-setup.sh <KEY> <slug>` prints the same decision); an existing
      `.worktrees/<KEY>` is reported as `CONTINUE` on its branch.
      ⚠ The jobs above run in parallel, so none may depend on another's output. `git-context.sh` reads
@@ -410,11 +410,17 @@ D4. **Obey the report's stderr.** `▲ digest:` lines = the digest still violate
 D5. **Stamp the fact hashes — LAST, and only after every verdict is written:**
    `bash .claude/scripts/jira/jira-ctx-changed.sh <KEY> --stamp`. ⛔ Never stamp before the writes:
    a stamp with a verdict left unwritten suppresses that verdict forever.
-D6. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or open uncertainties),
+D6. **Log it — BEFORE the selector** (`rules/state-machine.md`: the `done` line precedes the gate, so the
+   status line shows the 🔒 while the user decides): append `research done: <ISO> · agents:<n>[ · captions:<n>]`
+   via `bash .claude/scripts/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
+   fast path with nothing to polish; up to 4 = jira-ticket + jira-captions + jira-related + digest-editor).
+   `state-log.sh` is the file's only writer (shared grammar — the status line and `phase-times.sh` parse it).
+D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or open uncertainties),
    **or `git.md` says `decision: NEEDS-DECISION`**, present every question in ONE `AskUserQuestion` call
    (≤4 questions, the `research` option sets per `rules/phase-report.md § The selector`), recommended default first,
    each question carrying its own facts — the report is re-rendered in the final message after the answer,
-   so nothing the answer depends on may live only in text before the call. Then record, report, then `Далі`.
+   so nothing the answer depends on may live only in text before the call. On the answer record
+   `research gate: approved <ISO>` (`bash .claude/scripts/state-log.sh <KEY> approve research`), then `Далі`.
    Otherwise no gate — say so and go on.
    - The git question is always the same shape: list each unreleased branch with its facts (in
      `dev`? commits? last commit) and ask which ONE the ticket continues; the answer becomes
@@ -432,12 +438,6 @@ D6. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or o
      `WORKTREE_*`, a pick of a dev-tainted branch) → STOP and report it; `Далі` offers only `Поки що зупинитися`.
    - A `CONTINUE` / `RESURRECT` / `NEW` decision is NOT a gate on its own — it is reported, the user
      can override it at the plan gate, and `worktree-setup.sh` re-derives it anyway.
-D7. **Log it:** append `research done: <ISO> · agents:<n>[ · captions:<n>]` to `state.md` — n =
-   spawns this run (0 on the fast path with nothing to polish; up to 4 = jira-ticket +
-   jira-captions + jira-related + digest-editor); when a gate is cleared, also append
-   `research gate: approved <ISO>` (`bash .claude/scripts/state-log.sh <KEY> approve research`). All of it through `state-log.sh`
-   (`… line "research done: …"`), the file's only writer. (Shared grammar — the status line and `phase-times.sh` parse
-   these.)
 D8. **Report (in the selector's launch question) + STOP** per `.claude/rules/phase-report.md` — **Зроблено**,
    **Лишилось**, then the `▸ Next` selector (`§ The selector`: `Далі → /dev-workspace <KEY>` launches it, else STOP; a returning
    ticket with an `open` return puts `Розібрати повернення → /dev-retro <KEY>` first, A4). Parse is done and cached, so the next step is the workspace, not a re-parse:

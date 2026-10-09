@@ -70,13 +70,20 @@ why `/dev-spec-sync`'s teardown of `work/<KEY>/` cannot take one with it. Rules 
 - **A red e2e is never "fixed" by editing the test.** Same prohibition the implementer has: diagnose
   first (`REGRESSION` vs `STALE` selector), and only a STALE verdict may change a locator — with the
   human approving. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
+- **Only the script leaves a test out, and it says so.** `e2e.sh run --key` skips a promoted
+  `<OTHER-KEY>.spec.ts` whose ticket is not in the tree's base (merged to dev, the tree cut from main),
+  and outside `--diff` the quarantine: a capability-file test red on 2+ trees for 2+ days and green
+  nowhere since. Both are named in the run's header, the quarantine also in `e2e.sh status` /
+  `e2e.sh quarantine`; `--diff` still runs the quarantine, so a green there lifts it. An agent never
+  adds to either list.
 - **Never assert shared `stl-dev` data.** Row counts, a specific lead, anything a teammate can change:
   that scenario is `manual`, not a test.
 - **Visual baselines are approved, not generated.** `@visual` tests run only under `--visual`; a
   baseline is re-approved by a human (`e2e.sh baseline`), never updated in the same breath as a fix.
-- **The suite runs before the hand-driven pass** at step 6 (Verify) — a `verify·e2e` row is authored
-  on its first PASS and from then on carried by the suite, not re-driven — and again, whole and
-  diffed (`--all --diff`: only a NEW red blocks), at the Commit & PR gate. It is local-only: nothing
+- **The ticket's own tests run before the hand-driven pass** at step 6 (Verify, `--own`) — a
+  `verify·e2e` row is authored on its first PASS and from then on carried by its test, not re-driven.
+  The whole suite runs once, diffed (`--all --diff`: only a NEW red blocks), at the Commit & PR gate.
+  An unchanged tree is not run twice (`e2e.sh`'s run cache). It is local-only: nothing
   in CI enforces it, so its staleness (`e2e.sh status`) is part of reading its verdict.
 
 ## Hard constraints

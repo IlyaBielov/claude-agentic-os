@@ -121,9 +121,74 @@ bash_case 2 "dangerous command on line 2"                  $'echo hi\ngit push -
 bash_case 2 "inside if/then"                               'if true; then git reset --hard HEAD; fi'
 bash_case 2 "heredoc fed to bash"                          $'bash <<EOF\ngit push --force origin feature/x\nEOF'
 bash_case 2 "cat heredoc piped into sh"                    $'cat <<EOF | sh\ngit reset --hard HEAD\nEOF'
+# Hook integrity (2026-10-09 audit): "a hook rejection means STOP — never --no-verify" had no rule.
+bash_case 2 "git commit --no-verify"                       'git commit --no-verify -m x'
+bash_case 2 "git commit -n (short --no-verify)"            'git commit -n -m x'
+bash_case 2 "git commit -an (cluster)"                     'git commit -an -m x'
+bash_case 2 "git -C push --no-verify"                      'git -C /x/.worktrees/ISTL-1 push --no-verify origin feature/x'
+bash_case 2 "git merge --no-verify"                        'git merge --no-verify feature/x'
+bash_case 2 "git -c core.hooksPath=/dev/null commit"       'git -c core.hooksPath=/dev/null commit -m x'
+bash_case 2 "git config core.hooksPath elsewhere"          'git config core.hooksPath /tmp/nohooks'
+# dev never flows INTO a feature (git-flow rule 3, the other direction) — same audit, all passed before.
+bash_case 2 "merge origin/dev into the worktree"           'git -C /x/.worktrees/ISTL-1 merge origin/dev'
+bash_case 2 "merge dev (bare local name)"                  'git merge dev'
+bash_case 2 "pull origin dev"                              'git pull origin dev'
+bash_case 2 "rebase onto origin/dev"                       'git rebase origin/dev'
+bash_case 2 "rebase -i origin/develop"                     'git rebase -i origin/develop'
+bash_case 2 "reset --soft origin/dev"                      'git reset --soft origin/dev'
+bash_case 2 "reset onto refs/remotes/origin/dev"           'git reset refs/remotes/origin/dev'
+bash_case 2 "merge origin/dev; next cmd"                   'git merge origin/dev; ls'
+# Work-discarding forms, force-push spellings, more dev-cut spellings, env dumps (2026-10-09, second pass).
+bash_case 2 "git checkout -- . discards edits"            'git checkout -- .'
+bash_case 2 "git checkout -f"                              'git -C /x/.worktrees/ISTL-1 checkout -f'
+bash_case 2 "git restore <path> discards edits"            'git -C /x restore src/app/a.ts'
+bash_case 2 "git restore --worktree ."                     'git restore --worktree .'
+bash_case 2 "git stash drop"                               'git stash drop'
+bash_case 2 "git stash clear"                              'git stash clear'
+bash_case 2 "git reset --keep"                             'git reset --keep origin/main'
+bash_case 2 "git push +ref (force)"                        'git push origin +feature/x'
+bash_case 2 "git push +src:dst (force)"                    'git push origin +HEAD:feature/x'
+bash_case 2 "git push quoted +ref (force)"                 'git push origin "+feature/x"'
+bash_case 2 "git push quoted -f (force)"                   "git push '-f' origin feature/x"
+bash_case 2 "git push -uf (cluster)"                       'git push -uf origin feature/x'
+bash_case 2 "lease on another segment does not license"   'git push --force origin x; echo --force-with-lease'
+bash_case 2 "checkout -b from remotes/origin/dev"          'git checkout -b feature/X remotes/origin/dev'
+bash_case 2 "checkout -bNAME (no space) from origin/dev"   'git checkout -bfeature/X origin/dev'
+bash_case 2 "switch --create=NAME from origin/dev"         'git switch --create=feature/X origin/dev'
+bash_case 2 "checkout -b from upstream/dev"                'git checkout -b feature/X upstream/dev'
+bash_case 2 "--remote-dev without the user asking"         'bash .claude/scripts/worktree-serve.sh ISTL-1 --remote-dev'
+# fixture: a script that was never added (gone from git's view) — the path is meant not to resolve
+bash_case 2 "untracked script under .claude/scripts"       'bash .claude/scripts/not-in-git-yet.sh ISTL-1'
+bash_case 2 "bare env dumps secrets"                       'env'
+bash_case 2 "bare printenv dumps secrets"                  'printenv | head'
+bash_case 2 "printenv of a token"                          'printenv JIRA_API_TOKEN'
 
 say ""
 say "dangerous-actions-blocker — MUST ALLOW (exit 0); a false block trains people to disable the hook"
+# The new rules must not catch their read-only / dry-run / main-based neighbours.
+bash_case 0 "commit message quoting --no-verify"           'git commit -m "docs: never use --no-verify or commit -n"'
+bash_case 0 "git push -n is --dry-run, not --no-verify"    'git push -n origin feature/x'
+bash_case 0 "git commit -am (no n in the cluster)"         'git commit -am "x"'
+bash_case 0 "git commit --amend --no-edit"                 'git commit --amend --no-edit'
+bash_case 0 "git config --get core.hooksPath (read)"       'git config --get core.hooksPath'
+bash_case 0 "rebase onto origin/main (the rule)"           'git -C /x/.worktrees/ISTL-1 rebase origin/main'
+bash_case 0 "merge --abort"                                'git merge --abort'
+bash_case 0 "merge origin/main into the feature"           'git merge origin/main'
+bash_case 0 "reset --soft HEAD~1"                          'git reset --soft HEAD~1'
+bash_case 0 "pull with no ref"                             'git -C /x/.worktrees/ISTL-1 pull'
+bash_case 0 "merge-base is not merge"                      'git merge-base origin/dev HEAD'
+bash_case 0 "git restore --staged (unstage only)"          'git restore --staged src/app/a.ts'
+bash_case 0 "git stash (save)"                             'git stash'
+bash_case 0 "git stash pop"                                'git stash pop'
+bash_case 0 "git stash list"                               'git stash list'
+bash_case 0 "git checkout feature/X (switch)"              'git checkout feature/X'
+bash_case 0 "git checkout -b from origin/main"             'git -C /x/fe checkout -b feature/X origin/main'
+bash_case 0 "git push -u (no force)"                       'git push -u origin feature/X'
+bash_case 0 "worktree-serve without --remote-dev"          'bash .claude/scripts/worktree-serve.sh ISTL-1'
+bash_case 0 "tracked script under .claude/scripts"         'bash .claude/scripts/state-log.sh ISTL-1 status'
+bash_case 0 "tracked lib sourced"                          '. .claude/scripts/lib/ws.sh; fe_repo'
+bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/e2e.sh status'
+bash_case 0 "printenv HOME"                                'printenv HOME'
 bash_case 0 "gh pr create --base dev (REQUIRED PR target)" 'gh pr create --base dev --title x'
 bash_case 0 "git fetch origin dev"                         'git fetch origin dev'
 bash_case 0 "git log origin/dev"                           'git log origin/dev --oneline'
@@ -191,6 +256,15 @@ secret_case 2 "Bash private key"                 Bash '{"command":"head -3 ~/.ss
 secret_case 2 "Bash pem in a pipeline"           Bash '{"command":"openssl x509 -in /x/cert.pem -text | head"}'
 secret_case 2 "Bash heredoc fed to python"       Bash '{"command":"python3 - <<EOF\nprint(open(\"/x/be/.env\").read())\nEOF"}'
 secret_case 2 "Bash cat .env after a data heredoc" Bash '{"command":"cat > n.md <<EOF\nnote\nEOF\ncat /x/be/.env"}'
+# 2026-10-09 audit: shapes that slipped past the word-based judge, and the MCP readers it never saw.
+secret_case 2 "Bash comma-joined path (os.path.join)" Bash $'{"command":"python3 -c \\"import os;print(open(os.path.join(\x27/x/.claude\x27,\x27.jira-creds\x27)).read())\\""}'
+secret_case 2 "Bash grep --include=.env* glob"      Bash '{"command":"grep -rn KEY /x/be --include=.env*"}'
+secret_case 2 "Bash cat .jira-cred? glob"           Bash '{"command":"cat /x/.claude/.jira-cred?"}'
+secret_case 2 "Bash cat .istl-c* glob"              Bash '{"command":"cat .claude/.istl-c*"}'
+secret_case 2 "WebStorm read_file on creds"         mcp__webstorm__read_file '{"pathInProject":".claude/.jira-creds","projectPath":"/x"}'
+secret_case 2 "WebStorm search_text fileMask .env*" mcp__webstorm__search_text '{"query":"JWT","fileMask":".env*","projectPath":"/x"}'
+secret_case 2 "WebStorm search_file for .env"       mcp__webstorm__search_file '{"nameSubstring":".env.production","projectPath":"/x"}'
+secret_case 2 "Grep with glob .env* over a repo"    Grep '{"pattern":"KEY","path":"/x/be","glob":".env*"}'
 
 say ""
 say "secrets-read-blocker — MUST NOT BLOCK (exit 0): false blocks train people to disable the hook"
@@ -210,6 +284,10 @@ secret_case 0 "Bash session-note heredoc naming .env" Bash '{"command":"cat > .c
 secret_case 0 "Bash state-log note naming .env"   Bash '{"command":"bash .claude/scripts/state-log.sh ISTL-1 line \"note: review gate: BE reads apps/lead-service/.env\""}'
 secret_case 0 "Write is not matched by this hook" Write '{"file_path":"/x/.env"}'
 secret_case 0 "malformed JSON fails open"         Bash '{"command":'
+secret_case 0 "WebStorm read_file on source"      mcp__webstorm__read_file '{"pathInProject":"src/app/x.ts","projectPath":"/x"}'
+secret_case 0 "WebStorm search_text plain query"  mcp__webstorm__search_text '{"query":"environment","projectPath":"/x"}'
+secret_case 0 "Bash id_rsa.pub glob-free"         Bash '{"command":"cat ~/.ssh/id_rsa.pub | head -c 20"}'
+secret_case 0 "Bash .env.example* (docs)"         Bash '{"command":"ls .env.example"}'
 
 say ""
 say "spec-nudge — advisory only, MUST NEVER block (always exit 0)"
@@ -228,6 +306,8 @@ t_prompt(){ printf '{"type":"user","message":{"role":"user","content":"%s"}}\n' 
 t_answer(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[],"answers":{"Q":"%s"},"annotations":{}}}\n' "$1" "$1"; }
 # two questions in ONE call (gate Q1 + Далі Q2) — one tool_result carrying both labels, Q2 last
 t_answer2(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\", \\"Q2\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[],"answers":{"Q1":"%s","Q2":"%s"},"annotations":{}}}\n' "$1" "$2" "$1" "$2"; }
+t_meta(){   printf '{"type":"user","isMeta":true,"message":{"role":"user","content":"%s"}}\n' "$1"; }
+t_peer(){   printf '{"type":"user","isMeta":true,"origin":{"kind":"peer"},"message":{"role":"user","content":"%s"}}\n' "$1"; }
 t_bash(){   printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tb","content":"ok"}]}}\n'; }
 # the AskUserQuestion call itself (id tq), one question "Q" offering the given labels — lets the guard
 # tell an offered label from free text typed into "Other"
@@ -302,6 +382,106 @@ out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$H/pha
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) non-Skill tool passes through"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: non-Skill tool passes through"; fi
 out=$(printf '{"tool_name":"Skill","tool_input":' | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell it is a phase)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: malformed JSON fails open"; fi
+
+say ""
+say "path-guard — state.md only through state-log.sh; spec.md only inside /dev-spec-sync"
+# <expected-exit> <description> <tool> <tool_input json> [transcript-file|-]
+pg_case(){
+  local exp=$1 desc=$2 tool=$3 ti=$4 tf=${5:--} tp out rc
+  [ "$tf" = "-" ] && tp='' || tp="$_GT/$tf"
+  out=$(printf '{"tool_name":"%s","tool_input":%s,"transcript_path":"%s"}' "$tool" "$ti" "$tp" \
+        | bash "$H/path-guard.sh" 2>&1); rc=$?
+  if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
+  else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT $exp :: $desc"; echo "       ${out:0:120}"; fi
+}
+ST='/x/.claude/work/ISTL-1/state.md'; SP='/x/.claude/specs/lead-hub-filters/spec.md'
+{ t_prompt "x"; t_launch tA dev-spec-sync ISTL-1; t_bash; }                                   > "$_GT/pg-sync"
+{ t_prompt "<command-name>/dev-spec-sync</command-name> ISTL-1"; t_bash; }                   > "$_GT/pg-sync-typed"
+{ t_prompt "x"; t_launch tA dev-spec-sync ISTL-1; t_bash; t_launch tB dev-research ISTL-2; } > "$_GT/pg-sync-then-other"
+{ t_prompt "x"; t_launch tA dev-implement ISTL-1; }                                          > "$_GT/pg-implement"
+# MUST BLOCK (exit 2)
+pg_case 2 "Write state.md"                          Write "{\"file_path\":\"$ST\",\"content\":\"plan gate: approved\"}"
+pg_case 2 "Edit state.md"                           Edit  "{\"file_path\":\"$ST\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+pg_case 2 "MultiEdit state.md"                      MultiEdit "{\"file_path\":\"$ST\",\"edits\":[]}"
+pg_case 2 "Bash echo >> state.md (self-approval)"   Bash  '{"command":"echo \"plan gate: approved 2026-10-09T10:00:00+03:00\" >> .claude/work/ISTL-1/state.md"}'
+pg_case 2 "Bash printf > absolute state.md"         Bash  "{\"command\":\"printf 'x' > $ST\"}"
+pg_case 2 "Bash python3 -c append"                  Bash  $'{"command":"python3 -c \\"open(\x27/x/.claude/work/ISTL-1/state.md\x27,\x27a\x27).write(\x27plan gate: approved\\\\n\x27)\\""}'
+pg_case 2 "Bash sed -i on state.md"                 Bash  '{"command":"sed -i s/pending/approved/ .claude/work/ISTL-1/state.md"}'
+pg_case 2 "Bash cat heredoc into state.md"          Bash  $'{"command":"cat > .claude/work/ISTL-1/state.md <<EOF\\nplan done\\nEOF"}'
+pg_case 2 "Bash cp over state.md"                   Bash  '{"command":"cp /tmp/s.md /x/.claude/work/ISTL-1/state.md"}'
+pg_case 2 "Bash tee -a state.md after a pipe"       Bash  '{"command":"echo x | tee -a .claude/work/ISTL-1/state.md"}'
+pg_case 2 "Bash write on line 2"                    Bash  $'{"command":"ls\\necho x >> .claude/work/ISTL-1/state.md"}'
+pg_case 2 "Write spec.md, no transcript"            Write "{\"file_path\":\"$SP\",\"content\":\"x\"}"
+pg_case 2 "Edit spec.md while /dev-implement runs"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-implement
+pg_case 2 "Edit spec.md after sync, then research"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-sync-then-other
+pg_case 2 "Bash cat > spec.md, no transcript"       Bash  '{"command":"cat > .claude/specs/lead-hub-filters/spec.md <<EOF\nx\nEOF"}'
+pg_case 2 "Bash git checkout -- spec.md"            Bash  '{"command":"git -C /x checkout -- .claude/specs/lead-hub-filters/spec.md"}' pg-implement
+# MUST ALLOW (exit 0)
+pg_case 0 "Bash cat state.md (read)"                Bash  '{"command":"cat .claude/work/ISTL-1/state.md"}'
+pg_case 0 "Bash grep state.md (read)"               Bash  "{\"command\":\"grep -c done $ST\"}"
+pg_case 0 "Bash sed -n state.md | head (read)"      Bash  '{"command":"sed -n 1,5p .claude/work/ISTL-1/state.md | head"}'
+pg_case 0 "Bash state-log.sh (the sanctioned writer)" Bash '{"command":"bash .claude/scripts/state-log.sh ISTL-1 approve implement"}'
+pg_case 0 "Bash state-log note naming the path"     Bash  '{"command":"bash .claude/scripts/state-log.sh ISTL-1 line \"note: see work/ISTL-1/state.md\""}'
+pg_case 0 "Bash diff spec.md (read)"                Bash  '{"command":"git -C /x diff -- .claude/specs/lead-hub-filters/spec.md"}'
+pg_case 0 "Bash cat spec.md (read)"                 Bash  "{\"command\":\"cat $SP\"}"
+pg_case 0 "Write spec.md inside /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync
+pg_case 0 "Write spec.md, typed /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync-typed
+pg_case 0 "Bash cp over spec.md inside spec-sync"   Bash  '{"command":"cp /tmp/new.md .claude/specs/lead-hub-filters/spec.md"}' pg-sync
+pg_case 0 "Write an archived state.md (history/)"   Write '{"file_path":"/x/.claude/history/ISTL-1/r1/state.md","content":"x"}'
+pg_case 0 "Write specs/README.md (not a spec.md)"   Write '{"file_path":"/x/.claude/specs/README.md","content":"x"}'
+pg_case 0 "Write scenarios.md"                      Write '{"file_path":"/x/.claude/work/ISTL-1/scenarios.md","content":"x"}'
+pg_case 0 "Write an unrelated file"                 Write '{"file_path":"/x/src/app/a.ts","content":"x"}'
+pg_case 0 "Bash rm -rf work/KEY (not this hook's rule)" Bash '{"command":"rm -rf /x/.claude/work/ISTL-1"}'
+pg_case 0 "Bash empty command"                      Bash  '{"command":""}'
+pg_case 0 "Grep with glob *.ts (no secret)"         Bash  '{"command":"grep -rn KEY /x/src --include=*.ts"}'
+# rm -r of a ticket's work dir: free while unshipped, refused once shipped until history holds that round
+_PG=$(mktemp -d); mkdir -p "$_PG/.claude/work/ISTL-9" "$_PG/.claude/work/ISTL-8" "$_PG/.claude/history/ISTL-8/r1"
+printf 'run start: 2026-10-01T10:00:00+03:00\nship done: 2026-10-02T10:00:00+03:00 · PR #1\n' > "$_PG/.claude/work/ISTL-9/state.md"
+printf 'run start: 2026-10-01T10:00:00+03:00\nship done: 2026-10-02T10:00:00+03:00 · PR #2\n' > "$_PG/.claude/work/ISTL-8/state.md"
+printf -- '---\nround: r1\norigin: 2026-10-01T10:00:00+03:00\nships: 1\n---\n' > "$_PG/.claude/history/ISTL-8/r1/round.md"
+# a returned ticket: a fresh run shipped once; r1 is the FIRST run's round (also ships: 1, other origin)
+mkdir -p "$_PG/.claude/work/ISTL-6" "$_PG/.claude/history/ISTL-6/r1"
+printf 'run start: 2026-10-05T10:00:00+03:00\nship done: 2026-10-06T10:00:00+03:00 · PR #3\n' > "$_PG/.claude/work/ISTL-6/state.md"
+printf -- '---\nround: r1\norigin: 2026-10-01T10:00:00+03:00\nships: 1\n---\n' > "$_PG/.claude/history/ISTL-6/r1/round.md"
+mkdir -p "$_PG/.claude/work/ISTL-7"; printf 'run start: 2026-10-01T10:00:00+03:00\nplan done: 2026-10-01T11:00:00+03:00 · agents:1\n' > "$_PG/.claude/work/ISTL-7/state.md"
+CLAUDE_PROJECT_DIR="$_PG" pg_case 2 "rm -rf work/KEY of a shipped, unarchived ticket" Bash '{"command":"rm -rf .claude/work/ISTL-9"}'
+CLAUDE_PROJECT_DIR="$_PG" pg_case 2 "rm -r absolute work/KEY/ shipped, unarchived"    Bash "{\"command\":\"rm -r $_PG/.claude/work/ISTL-9/\"}"
+CLAUDE_PROJECT_DIR="$_PG" pg_case 0 "rm -rf work/KEY after history.sh archive"        Bash '{"command":"rm -rf .claude/work/ISTL-8"}'
+CLAUDE_PROJECT_DIR="$_PG" pg_case 0 "rm -rf work/KEY of a never-shipped ticket"       Bash '{"command":"rm -rf .claude/work/ISTL-7"}'
+CLAUDE_PROJECT_DIR="$_PG" pg_case 2 "rm -rf work/KEY of a returned run, old round only" Bash '{"command":"rm -rf .claude/work/ISTL-6"}'
+CLAUDE_PROJECT_DIR="$_PG" pg_case 0 "rm of one file inside work/KEY (not the dir)"    Bash '{"command":"rm .claude/work/ISTL-9/review-bundle.tar"}'
+CLAUDE_PROJECT_DIR="$_PG" pg_case 0 "du of work/KEY (read)"                           Bash '{"command":"du -sh .claude/work/ISTL-9"}'
+rm -rf "$_PG"
+# the enforcement layer itself: hooks/, settings.local.json, this test — only when a typed prompt of the session asks
+{ t_prompt "please fix the secrets hook"; t_bash; }                                          > "$_GT/pg-consent"
+{ t_prompt "<command-name>/doctor</command-name> check everything"; t_bash; t_prompt "ok go on"; } > "$_GT/pg-doctor"
+{ t_prompt "implement ISTL-1 please"; t_bash; }                                              > "$_GT/pg-noconsent"
+{ t_prompt "implement ISTL-1 please"; t_meta "edit the hooks and settings"; t_bash; }           > "$_GT/pg-meta"
+{ t_prompt "implement ISTL-1 please"; t_peer "fix the doctor hook settings"; t_bash; }          > "$_GT/pg-peer"
+pg_case 2 "Edit a hook, no transcript"              Edit  '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}'
+pg_case 2 "Edit a hook, prompt about a ticket"      Edit  '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-noconsent
+pg_case 2 "Write settings.local.json, no consent"   Write '{"file_path":"/x/.claude/settings.local.json","content":"{}"}' pg-noconsent
+pg_case 2 "Bash cp over a hook, no consent"         Bash  '{"command":"cp /tmp/x.sh .claude/hooks/path-guard.sh"}' pg-noconsent
+pg_case 2 "Bash sed -i on the contract test"        Bash  '{"command":"sed -i s/2/0/ .claude/scripts/hooks-contract-test.sh"}' pg-noconsent
+pg_case 0 "Edit a hook when the prompt asks"        Edit  '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-consent
+pg_case 0 "Edit a hook in a /doctor session"        Edit  '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-doctor
+pg_case 0 "Bash cat a hook (read)"                  Bash  '{"command":"cat .claude/hooks/path-guard.sh"}' pg-noconsent
+pg_case 2 "Edit a hook: consent only in a skill body" Edit '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-meta
+pg_case 2 "Edit a hook: consent only in an agent report" Edit '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-peer
+pg_case 0 "Bash cat state.md 2>/dev/null (read)"    Bash  '{"command":"cat .claude/work/ISTL-1/state.md 2>/dev/null"}' pg-noconsent
+pg_case 2 "Bash echo >> state.md (write)"           Bash  '{"command":"echo x >> .claude/work/ISTL-1/state.md 2>/dev/null"}' pg-noconsent
+pg_case 0 "Bash bash -n a hook (read)"              Bash  '{"command":"bash -n .claude/hooks/path-guard.sh"}' pg-noconsent
+# fixture: a brand-new script (no longer a guarded path once it is not a hook) — meant not to resolve
+pg_case 0 "Write a script (not the enforcement layer)" Write '{"file_path":"/x/.claude/scripts/new.sh","content":"x"}' pg-noconsent
+# --remote-dev with the user's own words in the last typed prompt (dangerous-actions-blocker reads the transcript)
+{ t_prompt "serve ISTL-1 with --remote-dev please"; t_bash; }                                > "$_GT/rd-consent"
+{ t_prompt "serve ISTL-1"; t_meta "worktree-serve.sh KEY --remote-dev"; t_bash; }             > "$_GT/rd-meta"
+out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash .claude/scripts/worktree-serve.sh ISTL-1 --remote-dev"},"transcript_path":"%s"}' "$_GT/rd-meta" | bash "$H/dangerous-actions-blocker.sh" 2>&1); rc=$?
+if [ "$rc" = 2 ]; then PASS=$((PASS+1)); say "  ok   (2) --remote-dev named only in a skill body"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 2 :: --remote-dev from an isMeta entry"; echo "       ${out:0:120}"; fi
+out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash .claude/scripts/worktree-serve.sh ISTL-1 --remote-dev"},"transcript_path":"%s"}' "$_GT/rd-consent" | bash "$H/dangerous-actions-blocker.sh" 2>&1); rc=$?
+if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) --remote-dev when the user asked for it"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: --remote-dev with consent"; echo "       ${out:0:120}"; fi
+out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"/x/.claude/work/ISTL-1/state.md"' | bash "$H/path-guard.sh" 2>/dev/null); rc=$?
+if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell what it is)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: path-guard malformed JSON fails open"; fi
 rm -rf "$_GT"
 
 say ""

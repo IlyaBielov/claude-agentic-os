@@ -20,9 +20,14 @@ diff scope — writer ≠ certifier: if Claude wrote the code in this session, t
 still goes to the SEPARATE reviewer invocation, never self-reviewed inline.
 
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the user's approval of step 6 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ticket flow only. Exception: a `pending` round whose
-last `verify done` is `FAIL` is never approved here — STOP and re-present the verify gate (its loop-back
-is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (c) Proceeding → `bash .claude/scripts/state-log.sh <KEY> begin review` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin review`.
+
+Ticket flow only. Exception to step 2: a `pending` round whose last `verify done` is `FAIL` is never
+approved here — STOP and re-present the verify gate (its loop-back is `/dev-implement`); `verify skipped`
+answers `SKIP` and the review proceeds.
 
 ## Scope resolution
 - `$0` = ticket KEY → review the worktree `.worktrees/<KEY>` diff vs `origin/main`.
@@ -79,15 +84,17 @@ is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (
 3. Save the report (the panel's `markdown`, or the reviewer's output) to `work/<KEY>/review.md` when the work dir exists (append a `## round N` header — keep history through review rounds); otherwise just present it.
 4. Present findings ranked, most severe first. Recommend, don't act: fixing is the user's call.
 5. **In the ticket flow only — the loop and the gate.** Blocking findings → back to `/dev-implement <KEY>`
-   with the specific findings; **cap 2 rounds**, then escalate to the user rather than looping again.
-   **Convergence (`rules/phase-report.md` § Loop budget).** Non-blocking findings are recorded, not
+   with the specific findings. Both counters — the review-round cap and the fix-round count that goes
+   in the launch question — are defined in `rules/phase-report.md` § Loop budget; cite it, do not
+   restate a number here.
+   **Convergence (same section).** Non-blocking findings are recorded, not
    looped: the gate recommends fixing one only when it is a correctness defect with a user-reachable
    failing input. Review round ≥ 2 reviews the FIX DELTA only (`git diff-tree <prev-tree> <this-tree>`,
    ONE `reviewer`, not the panel): it raises only blocking findings the delta caused; anything else
-   goes under `### Noted` and never becomes a fix-list item. The round count across ALL sources
-   (`grep -c '^## round' work/<KEY>/fix-list.md` — verify, scope and review loop-backs alike) goes in
-   the launch question; from 3 on, `Прийняти` is the recommended option. A fix round that changed
-   only comments / formatting / types skips both the verify re-run and the re-review.
+   goes under `### Noted` and never becomes a fix-list item. Every fix round goes
+   `/dev-implement` → `/dev-e2e` (re-drive only the scenarios the fix touches, step 3b) → `/dev-review`:
+   `implement done` closes every later round (`rules/state-machine.md`), so there is no path that skips
+   the verify re-run or the re-review, cosmetic fix or not.
    "With the specific findings" means ON DISK: every pick that launches `/dev-implement` first appends a
    round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
    fix — the blocking ones, plus each non-blocking or 🟣 pre-existing one the user chose to fix in a
@@ -104,9 +111,10 @@ is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (
    one left unfixed, or a dead finder is a § 4 dispute question first. 🟣 pre-existing findings (bugs the
    diff did not cause) are ONE dispute question, `header: "Старі баги"`: `Відкинути` · `Виправити в цьому
    тікеті → /dev-implement`; there is no third way, no follow-up ticket. Answer: `Прийняти → /dev-push --push` →
-   `bash .claude/scripts/state-log.sh <KEY> approve review` + launch · `Виправити → /dev-implement` (note + launch) /
-   `Ще один раунд` → `… line "note: review gate: <option> — <notes>"`, the gate stays 🔒 (a new round writes
-   a new `review done`). Options: `rules/phase-report.md § The selector`.
+   `bash .claude/scripts/state-log.sh <KEY> approve review` + launch · the loop-backs `Виправити → /dev-implement`
+   (note + launch) / `Ще один раунд` → `… line "note: review gate: <option> — <notes>"`, the gate stays 🔒
+   (a new round writes a new `review done`) — exactly `rules/phase-report.md § After the answer`
+   «Loop-back options». Options: `rules/phase-report.md § The selector`.
    If the user instead just runs `/dev-push`, its first action clears it (`approve review --if-pending`).
    `▸ Next: /dev-push <KEY> --push` — the launch label carries `--push` because step 8 IS commit + push + PR
    (a bare `/dev-push` commits and stops); `/dev-push`'s own Q2 stays the second confirmation, and

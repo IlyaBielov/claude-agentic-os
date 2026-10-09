@@ -2,7 +2,12 @@
 name: dev-db
 description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and during Research/Analyze.
 paths:
-  - "**/*"   # process/knowledge rule — not file-scoped; read by planner + verify, applied whenever the DB is consulted
+  # Loads when the main loop touches a ticket's artifacts or the e2e / spec trees — the phases where it
+  # seeds fixtures or reads the DB back. The planner and the verify agent read this file themselves
+  # (agents/planner.md, agents/verify.md), so it need not be resident on every turn.
+  - ".claude/work/**"
+  - ".claude/e2e/**"
+  - ".claude/specs/**"
 ---
 
 # Dev DB awareness (CRITICAL — do not break the shared dev database)
@@ -59,7 +64,8 @@ depends on data, verify assumptions against `stl-dev` before writing the contrac
   it null?) so edge-case scenarios in `scenarios.md` are grounded, not guessed.
 - Pull **one real document** for the feature area to shape fixtures and the BDD Given/When/Then.
 Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for ~40% of
-seeded orders → empty-state scenario is real"). See also the memory *Dev data facts* (MyCRM AI linkage).
+seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
+other hand-seeded rows).
 
 ## How verify/testing uses the DB (step 6 — via the verify agent)
 - **Before:** the MAIN LOOP picks an existing `ilya-*` account, or seeds the fixture through a gated
@@ -82,3 +88,31 @@ All under `@ispeedtolead.com`, password-assigned; credentials live in `.claude/.
 
 Pick the account whose **role** matches the feature under test; default to `ilya-wholesaler@` for
 standard wholesaler-side UI.
+
+## Known dev data (as of 2026-10-08)
+What is actually in `stl-dev` beyond the accounts above — read before planning or verifying against it:
+- The user's own `ilyabielov@gmail.com` is NOT in `stl-dev.users`; only the `ilya-*` accounts are.
+- **NEXT60 settings rows were hand-inserted 2026-08-24** (user-directed exception; the BE seed never ran
+  on dev): 11 `next_purchase_coupon_60_*` rows, all values Strings — `enabled="true"`, `prefix="NEXT60"`,
+  `discount="60"`, `ttl_hours="100"`, `usage_limit="5"`, `lead_min_price="29"`, `trigger_codes=""` (empty =
+  ANY NEXT70 promotes), `start_ts="1787570460716"`. Webhook rows `public:false`; their slugs were renamed
+  by the BE to `coupon_issuance_webhook_*` (2026-08-26) but the dev rows still carry the old names. Don't
+  re-seed; if the section looks empty, check whether someone deleted them. ⚠ Dev NEXT70 values drifted
+  from the tickets (`lead_min_price="76"`, `ttl_hours="55"`, `usage_limit="3"`) — verify against DB
+  values, not the ticket.
+- **Two test provider rows** (ISTL-7546): `6a97ec9399da6718ac52ec61` → `ilya-wholesaler@`,
+  `6a97ecbe99da6718ac52ed2b` → `ilya-wholesaler2@`. They make those accounts see the LeadFeed partnership
+  banner. Removal = the app's remove flow (`removed: true`).
+- **MyCRM AI cards** (`order.lead.call_strategy` / `.summary`) are FORWARD-populated: the LEAD doc holds
+  ObjectId refs to `lead_call_strategies` / `lead_summaries`; the `lead` field on those docs is not used.
+  Some seeded orders (`Lead_Me N.` #100678) point at a lead id absent from `leads` → nothing renders;
+  check the lead exists first.
+- **Game-mode attempts never exceed ~10 per lead** while `ATTEMPTS_PAGE_SIZE = 100` → paging is
+  unprovable by hand; only the route mock in `.claude/e2e/game-mode-results/` produces page 2.
+- `ilya-wholesaler@` has been found in **Game Mode ON** (set by someone else) → `/leads` redirects to
+  `/game-mode`.
+- **AutoMatch programs of `ilya-wholesaler@`** (ISTL-7793, 2026-10-08): #6 `6a70673c41cb740c7644ffbb` =
+  the only ACTIVE one (AL + Autauga); #3 `6a350a0e86590b212c4e4b2e` = draft AZ/15 counties; #7
+  `6ac78c8b75dbfa3c4ac382c4` = draft GA kept on purpose as the e2e fixture (owner DELETE → 403, only
+  admin can remove). No active program without geo exists on dev → mock the list response with
+  `page.route`, never a DB write.

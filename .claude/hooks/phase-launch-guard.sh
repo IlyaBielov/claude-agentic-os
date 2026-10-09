@@ -23,6 +23,16 @@
 set -uo pipefail
 
 INPUT=$(cat)
+# Fail-CLOSED without a judge: a phase launch cannot be proven when python3 is missing. The bash
+# pre-check names the same 12 phases as PHASES below, so a non-phase Skill still passes (fail open).
+PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|spec-sync|retro)"'
+if ! command -v python3 >/dev/null 2>&1; then
+  if printf '%s' "$INPUT" | grep -Eq "$PHASE_RE"; then
+    printf 'phase-launch-guard: python3 is missing — refusing a phase launch (fail closed). Let the user type the command.\n' >&2
+    exit 2
+  fi
+  exit 0
+fi
 printf '%s' "$INPUT" | python3 -c '
 import sys, json, os, re
 
@@ -79,12 +89,22 @@ try:
                 e = json.loads(line)
             except Exception:
                 continue
-            if not isinstance(e, dict) or e.get("isSidechain"):
+            if not isinstance(e, dict):
                 continue
             idx += 1
             msg = e.get("message") or {}
             content = msg.get("content")
             typ = e.get("type")
+            if e.get("isSidechain"):
+                # subagent turns carry no user answers, but a phase launched FROM a subagent still
+                # spends the pick (one pick, one launch) — count those launches, ignore the rest
+                if typ == "assistant" and isinstance(content, list):
+                    for b in content:
+                        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Skill":
+                            s = str((b.get("input") or {}).get("skill") or "").strip().lstrip("/")
+                            if s in PHASES:
+                                launches.append((idx, b.get("id"), s))
+                continue
             if typ == "user":
                 blocks = content if isinstance(content, list) else []
                 results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
@@ -166,3 +186,13 @@ if later:
 
 sys.exit(0)
 '
+rc=$?
+case $rc in 0|2) exit $rc ;; esac
+# Any other exit (an uncaught exception, a kill) is a judge that could not decide. Claude Code treats
+# every non-2 exit as "not blocking", so without this the crash would launch the phase: fail CLOSED
+# when the call IS a phase Skill, pass otherwise.
+if printf '%s' "$INPUT" | grep -Eq "$PHASE_RE"; then
+  printf 'phase-launch-guard: the judge crashed (rc=%s) — refusing the phase launch (fail closed). Let the user type the command.\n' "$rc" >&2
+  exit 2
+fi
+exit 0

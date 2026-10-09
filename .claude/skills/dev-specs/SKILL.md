@@ -9,6 +9,11 @@ argument-hint: "<TICKET-KEY>"
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 The TDD red step; `rules/tdd-bdd.md` is authoritative for it.
 
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve plan --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin certify`.
+
 **Preconditions.** `plan gate: approved` must be in `state.md` — no specs before an approved contract.
 `node_modules` must be READY in the worktree (step 2's `npm ci --force` is blocking, so it normally
 is), because this step RUNS the specs. Not ready → stop and re-run `/dev-workspace <KEY>`, don't spawn.
@@ -73,7 +78,7 @@ If a scenario could not become a sound red spec, resolve the contract with the u
 This baseline is what the reviewer diffs against for **spec-tampering** at step 7, so it must be
 recorded before any feature code exists.
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve plan --if-pending` — running this command IS the user's approval of the plan (step 3) (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin certify` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Then, after the
+**Recording.** After the
 last spec-author returns (and the combined run, ≥2 authors), write `certify done: <ISO> · agents:<n>` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present this gate as the `certify` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
 the red/green count and `specs.red.md` path in the question, failing reasons summarized; a borderline red reason or an unspecced scenario is a § 4 dispute), record the answer — `Затвердити → /dev-implement` approves and launches in one pick; `certify gate: approved` lands the
 same way (token stays `certify` — `statusline.sh` and `phase-times.sh` grep it).

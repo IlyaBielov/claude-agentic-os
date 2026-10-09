@@ -94,6 +94,10 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    замінює 1 describe`), plus each `🟠` from it. On approval write `spec.md`, then
    `bash .claude/scripts/e2e.sh promote <KEY> --apply` — it re-checks, moves the files and ends with
    `lint ok` (the whole suite still parses). A failed lint → STOP and report; never tear down over it.
+   The gate's three options (`rules/phase-report.md`): `Застосувати diff у spec.md` → steps 6–8 in
+   full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
+   6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
+   `/dev-spec-sync <KEY>` or `/dev-ticket-close <KEY>` finds the `spec-sync done` marker and only tears down).
 
 6. **Update the registry.** Bump the `<capability>` row in `.claude/specs/README.md`
    (requirement count, last-synced ticket = `<KEY>`, date = today). Add the row if new.
@@ -106,33 +110,32 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
 
 8. **Remove the ticket cache — work dir AND worktree** (user rule, 2026-07-20). The delta is now
    deployed truth AND folded into the living spec, so both the artifacts and the code checkout are
-   redundant. `spec.md` + the merged PR + Jira + the history round retain everything that matters. Do BOTH:
-   - **(a) work dir:** first `bash .claude/scripts/history.sh archive <KEY>` — the round's plan,
+   redundant. `spec.md` + the merged PR + Jira + the history round retain everything that matters.
+   **Order matters — the precondition comes before anything is deleted** (`CLAUDE.md § Cache model`:
+   "requires a clean, pushed worktree and stops otherwise"; until 2026-10-09 the work dir went first
+   and an unpushed branch lost its `plan.md` / `fix-list.md`):
+   - **(0) precondition — the worktree is clean and pushed.** With `/dev-ticket-close`'s § Shell setup
+     (`FE`, `BRS`; every git names its tree — the workspace root is the Agentic OS repo):
+     `git -C <worktree> status --porcelain` empty AND
+     `git -C <worktree> rev-list --count HEAD --not --remotes` = 0 (every commit is on some origin ref —
+     still true after origin deleted the merged branch, where `@{u}` is gone; a branch never pushed has no
+     `@{u}` at all), or HEAD equals the merged PR's `headRefOid`. Any uncommitted or unpushed work →
+     **STOP before (a)**: keep BOTH the work dir and the worktree, report what is unsynced, and let the
+     user push or discard (never discard unsynced code, never archive-and-delete a round still in flight).
+   - **(a) work dir:** `bash .claude/scripts/history.sh archive <KEY>` — the round's plan,
      scenarios, verify/review evidence and gate decisions go to `.claude/history/<KEY>/r<N>/`, because
      QA tests `dev` AFTER this step and a returned ticket is analyzed from that snapshot (`/dev-retro`).
      Its last line must be `ARCHIVED:` (or `SKIP:` for a run that never shipped); anything else → STOP
      the cleanup and report. Then `rm -rf .claude/work/<KEY>/`.
-   - **(b) worktree teardown** — the same mechanics as `/dev-ticket-close` Mode B step 5, with its
-     § Shell setup (`FE`, `BRS`; every git names its tree — the workspace root is the Agentic OS repo).
-     The PR-merged safety gate in step 2 already licensed this. First confirm the worktree is **clean
-     and pushed**: `git -C <worktree> status --porcelain` empty AND
-     `git -C <worktree> rev-list --count HEAD --not --remotes` = 0 (every commit is on some origin ref —
-     still true after origin deleted the merged branch, where `@{u}` is gone; a branch never pushed has no
-     `@{u}` at all), or HEAD equals the merged PR's `headRefOid`. Any uncommitted or unpushed work →
-     **STOP the teardown**, keep the worktree, and report (never discard unsynced code). Then:
-     - `bash .claude/scripts/best-of-n.sh <KEY> clean` (leftover `/dev-best-of-n` candidates; a no-op when none)
-     - `bash .claude/scripts/worktree-stop.sh <KEY>` — stops the serve AND its watcher (a watcher that
-       survived a failed build holds no port, so a port kill misses it).
-     - `git -C "$FE" worktree remove --force <workspace>/.worktrees/<KEY>` (`--force` is for untracked
-       `node_modules`/build output only — you already confirmed the tracked tree is clean).
-     - Close the ticket's browser session if one is open: `playwright-cli -s=<KEY> close` (ignore "no open session").
-     - Free the port under the lock: `flock "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock" sed -i "/^<KEY>=/d" <workspace>/.worktrees/.ports` (never edit `.ports` unlocked — races a concurrent serve).
-     - Unmap the IDE: remove the `.worktrees/<KEY>` `<mapping/>` line from `<workspace>/.idea/vcs.xml`.
-     - **Branch:** the KEY's branches are `BRS` (`key_branch_re`, any prefix — not `feature/<KEY>-*`:
-       ISTL-7746's branch has none). Exactly one → `git -C "$FE" branch -d "$BR"`; if `-d` refuses "not
-       fully merged" AND step 2 found a merged PR whose head is exactly `$BR` (squash/rebase artifact) →
-       `git -C "$FE" branch -D "$BR"`. **More than one match → STOP and let the user pick** (never
-       blind-delete a multi-line result — a re-setup can leave a second branch of the KEY).
+   - **(b) worktree teardown** — ONE script, shared with `/dev-ticket-close` Mode B step 5:
+     `bash .claude/scripts/worktree-teardown.sh <KEY> --merged-head <headRefOid of the merged PR from step 2>`.
+     It re-checks precondition (0) itself (REFUSED otherwise, nothing touched), then: best-of-n candidates ·
+     serve + watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock ·
+     the `.idea/vcs.xml` mapping · the local branch (`-d`; `-D` only when its tip is `--merged-head` or
+     already in `origin/dev`). Its last line is the verdict: `READY:` done · `NEEDS-DECISION (…)` (more
+     than one branch of the KEY, or a branch not provably merged) → STOP and let the user pick, never
+     blind-delete · `REFUSED:` / `ERROR:` → stop and report. The mechanics and their order live in the
+     script's header, not here.
    **NEVER touch `.claude/specs/` or `.claude/e2e/`** (the promotion in step 5 already moved the tests). Report both removals + reclaimed size in the step-7 summary. After
    removal a re-run of `/dev-spec-sync <KEY>` finds no `scenarios.md` and correctly reports "nothing to
    sync" (absence of the delta IS the idempotency). Skip the whole cleanup only under `--force` re-sync

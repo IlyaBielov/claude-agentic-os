@@ -151,7 +151,9 @@ measure: needed — <one-line reason> | not needed — <one-line reason>
 modules: <bundle, vitals, net — only the ones this change can move>
 routes: <role path, …, one unaffected control route>
 expect: <what should move, roughly how much>
-(decide per `rules/measurement.md`; on `not needed` drop the last three lines)
+(the full block only when the ticket touches what `rules/measurement.md` lists — you read it then —
+and it decides `needed` or `not needed`; a ticket outside that list carries ONE line instead:
+`measure: n/a — <why, e.g. logic in one lazy component>`)
 
 ### BDD Scenarios + Spec map (the contract — approved at the Plan gate, certified RED before code)
 Authored as a **delta** against the living capability spec (format is authoritative in
@@ -192,12 +194,10 @@ Route EACH scenario independently (not the whole ticket): **unit** = behavior ce
 spec (computed value, state toggle, validation, which branch renders, emitted output); **verify** =
 visual/runtime fidelity a unit spec can't assert (Figma match, spacing/color, animation, responsive
 layout, a11y). Mixed design ticket has BOTH — split it.
-A `verify` row carries a second word saying whether it can outlive the ticket (`/dev-e2e`,
-`.claude/e2e/<capability>/`): **verify·e2e** = drivable and stable, so it becomes a durable Playwright
-test (flows, keyboard/focus, a stable region's pixels); **verify·manual** = judgment or shared-data
-dependent, so it stays the agent's runtime call (Figma "matches the intent", a `stl-dev` read-back,
-anything asserting live dev data — automating those would flake and teach you to ignore red). When
-unsure, `manual`: a suite you distrust is worth less than no suite. Your prompt carries
+A `verify` row carries a second word — **verify·e2e** (a durable Playwright test in
+`.claude/e2e/<capability>/`) or **verify·manual** (the agent's runtime judgment); what goes where is
+`rules/tdd-bdd.md` § Design / visual work. Planner-specific: when unsure, `manual` — a suite you
+distrust is worth less than no suite. Your prompt carries
 `e2e.sh coverage --cap <capability>` — which requirement/scenario already has a test, by NAME (✓ lines),
 plus the `e2e-todo` backlog and other tickets' pending tests: a ✓ scenario the ticket leaves unchanged
 is reuse, not a new row; a MODIFIED requirement with ✓ tests means those tests change with it (say

@@ -7,7 +7,8 @@ paths: ["**/index.html", "**/angular.json", "**/app.module.ts", "**/app.config.t
 Some tickets are only "done" when a number moved: less JS on first load, a lower TBT, a third-party
 script gone from a route. Words cannot prove that; a before/after measurement on the same setup can.
 The tool is `bash .claude/scripts/perf/perf.sh <KEY> before|after|compare|status` (header = contract).
-This rule decides **when** it is used. Read by the planner (all rules) and `/dev-plan`.
+This rule decides **when** it is used. Read by the planner only when the ticket touches what the list
+below names (startup, bundle, routes — `agents/planner.md` § Project rules), and by `/dev-plan`.
 
 The decision is the agent's to PROPOSE and the human's to APPROVE: the planner writes it into the plan,
 the Plan gate shows it, and the human approves or drops it together with the plan. Nobody measures
@@ -52,7 +53,7 @@ a prediction, not an AC — the AC is what the ticket says.
 ## Timing (owned by the phases, listed here so the plan can rely on it)
 - `before` — `/dev-implement`, BEFORE the implementer is spawned, on the untouched tree.
   If `perf.sh <KEY> status` shows a `before` taken on a different HEAD than the branch base, re-take it.
-- `after` + `compare` — `/dev-e2e`, after the capability suite, before the hand-driven pass.
+- `after` + `compare` — `/dev-e2e`, after the ticket's own e2e run (`--own`, step 2), before the hand-driven pass.
   `compare.md` goes into `verify.md` and the verify gate question.
 - `/dev-impact` carries the compare table to Jira (facts, not the dev-serve absolute numbers).
 - Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. A smaller delta is not a

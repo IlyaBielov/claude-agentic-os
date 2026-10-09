@@ -95,6 +95,15 @@ describe('the formats verify really writes', () => {
   test('a round-tagged verdict counts; only a plain PASS settles the rows verify did not name', () => {
     expect(lastVerdict('## round 2 · x\n### Verdict (round 2): PASS for row 6')).toBe('PASS')
     expect(lastVerdict('## round 1 · x\n### Verdict: PARTIAL-PASS — 7/8')).toBe('PARTIAL-PASS')
+    expect(lastVerdict('## round 3 · x\n### Verdict\nPASS (16/16 runtime rows PASS)')).toBe('PASS')
+    expect(lastVerdict('## round 3 · x\n### Verdict\nNotes first\nPASS')).toBeNull()
+    // a round still running keeps the last settled verdict; its own ⏳ rows re-open only themselves
+    const running = '## round 3 · x\n### Verdict: PASS\n## round 4 · y\n### Acceptance criteria\n- ⏳ Folder size after cleanup (re-drive)'
+    expect(lastVerdict(running)).toBe('PASS')
+    expect(lastVerdict(`${running}\n### Verdict: FAIL (1 failed)`)).toBe('FAIL')
+    const reopened = (row: string) => `## round 1 · x\n### Acceptance criteria\n- [x] Assets · Folder size after cleanup — PASS\n### Verdict: PASS\n## round 2 · y\n### Acceptance criteria\n${row}`
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- ⏳ Folder size after cleanup (re-drive)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['open', 'pass'])
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- [x] Folder size after cleanup — PASS (e2e)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'pass'])
     const verify = (word: string) => `## round 1 · x\n### Acceptance criteria\n- [x] Assets · Folder size after cleanup — PASS\n### Verdict (round 1): ${word}`
     expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: verify('PASS') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'pass'])
     expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: verify('PARTIAL-PASS — 7/8') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'open'])

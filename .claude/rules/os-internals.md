@@ -2,12 +2,10 @@
 paths:
   - ".claude/scripts/**"
   - ".claude/hooks/**"
-  - ".claude/skills/**"
   - ".claude/agents/**"
   - ".claude/workflows/**"
   - ".claude/settings.local.json"
   - ".claude/e2e/*.ts"
-  - "CLAUDE.md"
 ---
 # Agentic OS internals — hooks, script contracts, the review panel, the `.claude/` map
 
@@ -40,11 +38,12 @@ tools.
 
 | Hook                                                 | Does                                    |
 |------------------------------------------------------|-----------------------------------------|
-| `secrets-read-blocker.sh`                            | blocks reads of secret files            |
+| `secrets-read-blocker.sh`                            | blocks reads of secret files (Bash, Read, Grep, WebStorm MCP readers) |
 | `phase-launch-guard.sh`                              | phase skill launches only from a pick   |
 | `dangerous-actions-blocker.sh`                       | blocks destructive commands             |
+| `path-guard.sh`                                      | `state.md` only via `state-log.sh`; `spec.md` only inside `/dev-spec-sync` |
 | `spec-nudge.sh`                                      | non-blocking missing-spec hint          |
-| `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff     |
+| `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason |
 
 - **secrets-read-blocker** covers `.env` / `.env.*` (except `.example`), `.jira-creds`,
   `.istl-creds`, `*.pem`, `id_rsa`, `id_ed25519`. Text-judged, fail-open, fixtures in
@@ -57,9 +56,29 @@ tools.
   pick one launch.
 - **dangerous-actions-blocker** refuses: recursive / force rm of root or `$HOME`, force-push (lease
   allowed), a branch cut from any integration branch or the `WORKTREE_BASE_BRANCH` override,
-  `curl | sh`, dropDatabase. Command-boundary anchored (a newline counts as a boundary), sees
+  `merge` / `rebase` / `pull` / `reset` onto an integration ref (dev never flows into a feature),
+  `--no-verify` / `commit -n` / a redirected `core.hooksPath` (a hook rejection means STOP),
+  `curl | sh`, dropDatabase. Additionally: `--remote-dev` on `worktree-serve.sh` unless the user's
+  last typed prompt asks for it; running an UNTRACKED script under `.claude/scripts/` (a freshly
+  written script must be `git add`ed first — staged counts); the discard forms `git checkout -- .` /
+  `checkout -f` / `restore --worktree` / `stash drop|clear` / `reset --keep`; `push +ref` and `-uf`.
+  Command-boundary anchored (a newline counts as a boundary), sees
   through git's global options (`git -C <dir>`, `-c k=v`), skips data heredoc bodies but not a
   heredoc fed to a shell. Fail-open on parse errors.
+- **path-guard** (`Write|Edit|MultiEdit|NotebookEdit|Bash`) is the mechanical half of two single-writer
+  rules: `work/<KEY>/state.md` changes only through `state-log.sh` (any other write — an Edit, `echo >>`,
+  `python3 -c`, `sed -i`, `cp` — is a self-approved gate and is refused), and `specs/<cap>/spec.md`
+  changes only while `/dev-spec-sync` is the last phase launched in the session's transcript (a Skill
+  call or a typed command). Reads pass. Fail-open when neither file is named; fail-closed when one is
+  and python3 is missing or the judge crashes. Additionally refuses: `rm -rf .claude/work/<KEY>` of a
+  shipped ticket with no newer round in `.claude/history/<KEY>/` (archive first — `history.sh archive`),
+  and Write/Edit/Bash writes to `.claude/hooks/*`, `.claude/settings.local.json` and
+  `hooks-contract-test.sh` unless the user's last typed prompt names hooks / settings / doctor or the
+  file itself — the OS is developed through Claude, so the user's own words are the key.
+- **Permissions are narrow on purpose.** `python3 -c`, `node -e`, `bash /tmp/…`, `claude mcp`, `gh api`
+  and a bare `gh pr *` are NOT allow-listed (removed 2026-10-09): each is arbitrary execution or an
+  outward write, and under auto mode the classifier judges them per call. `bash .claude/scripts/*` stays
+  allow-listed — that is why every hook above must fail closed on its own invariant.
 - **No per-edit lint hook** (removed 2026-10-06: ~4.5 s per Edit, duplicated by the implementer's
   self-check, `/dev-push` lint-parity, husky lint-staged and CI `ng lint`).
 - **session handoff** is injected when <21 days old and there is real open work.
@@ -96,11 +115,11 @@ tools.
 - The only WRITE is `jira-upload.sh`. A rare comment or transition goes through the Atlassian MCP
   under a human gate, never unattended.
 
-**`state-log.sh <KEY> approve <token> [--at <ISO>] | start | begin <token> | line "<text>" | show`**
+**`state-log.sh <KEY> approve <token> [--at <ISO> | --if-pending | --next-round] | start | begin <token> | line "<text>" | status [token]`**
 
 - The ONLY writer of `work/<KEY>/state.md`. Allow-listed, token-validated, idempotent.
-- Record approvals through this script; a raw `echo … >> state.md` is denied by the auto-mode
-  classifier as self-approval.
+- Record approvals through this script; every other write to `state.md` (a raw `echo … >>`, an Edit,
+  an interpreter append) is refused by `hooks/path-guard.sh` as self-approval.
 - Once the user has answered a gate, recording it is the agent's work — never handed back to the
   user to paste.
 

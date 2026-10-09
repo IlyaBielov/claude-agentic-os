@@ -20,8 +20,12 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
 "CONFLICTING" cache, or a merge that needs to be done from the CLI).
 
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve report-back --if-pending` — running this command IS the user's approval of step 9 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). A skipped or declined FE-Impact (`report-back skipped (…)`) answers
-`SKIP: report-back skipped` — never approve it another way. (c) `bash .claude/scripts/state-log.sh <KEY> begin merge` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow only.
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve report-back --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin merge`.
+
+A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: report-back skipped` — never approve it another way. Ticket flow only.
 
 ## The strong rule (absolute — the whole reason this exists)
 - **ONLY feature INTO dev. NEVER dev into a feature. NEVER rebase a feature onto dev.** The script

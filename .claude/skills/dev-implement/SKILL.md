@@ -8,16 +8,17 @@ argument-hint: "<TICKET-KEY>"
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
-**First action** (in this order — `rules/state-machine.md` § The state machine):
-1. if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line);
-2. `bash .claude/scripts/state-log.sh <KEY> approve plan --if-pending` — the 0-unit route comes here
-   straight from Plan, so running this command IS the plan approval too (`SKIP: plan approved` on the
-   normal route);
-3. **0-unit plan** (the spec map has ZERO `unit` scenarios) and `state-log.sh <KEY> status certify` is
-   `none` or `closed` → `bash .claude/scripts/state-log.sh <KEY> line "certify skipped (0 unit scenarios): <ISO>"`;
-4. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the
-   user's approval of step 4 (`SKIP: certify skipped|approved` = nothing to clear);
-5. `bash .claude/scripts/state-log.sh <KEY> begin implement` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line) — after the precondition below holds.
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin implement`.
+
+The previous gate is `certify` — or `plan` when certify was skipped: the 0-unit route comes here straight
+from Plan, so BEFORE step 2 run `bash .claude/scripts/state-log.sh <KEY> approve plan --if-pending`
+(`SKIP: plan approved` on the normal route), and when the spec map has ZERO `unit` scenarios and
+`state-log.sh <KEY> status certify` is `none` or `closed`, write
+`bash .claude/scripts/state-log.sh <KEY> line "certify skipped (0 unit scenarios): <ISO>"` (step 2 then
+answers `SKIP: certify skipped`). Step 3 runs only after the precondition below holds.
 
 **Precondition** (after the first action): `state-log.sh <KEY> status` shows `plan approved` and
 `certify approved` or `certify skipped`. Anything else (`plan pending` after a rejected plan,
@@ -144,17 +145,20 @@ Drift found → back to the implementer with the specific out-of-plan change (a 
 implementer's fixed / not fixed — an item left unfixed is a § 4 dispute.
 
 **The implementer STOPPED on a red spec it could not turn green, cause unknown** (not a wrong spec —
-that goes to the human): the gate leads with a `Варіанти` question whose first option is
-`Ще раз на Fable` — one fresh `implementer` spawned with `model: "fable"`, given the failing spec(s)
-and a one-paragraph account of the failed attempt (one strong attempt is faster than three candidates
-plus a judge) — and offers `Порівняти 3 варіанти` (`/dev-best-of-n <KEY> fix`) when that skill's
-§ `fix` conditions hold; then this gate again on the resulting diff.
+that goes to the human): the gate leads with a `Варіанти` question owned by
+`skills/dev-best-of-n/SKILL.md` § `fix` — what failed, the spec that reproduces it, the cost line —
+with its option set and order: `Порівняти 3 варіанти` (`/dev-best-of-n <KEY> fix`) · `Звичайний фікс`
+(one fresh `implementer` spawned with `model: "fable"`, given the failing spec(s) and a one-paragraph
+account of the failed attempt) · `Обговорити`. When that skill's § `fix` conditions do not hold (no
+reproducing spec), the `Порівняти` option is left out and the question keeps the other two. Then this
+gate again on the resulting diff.
 
 `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "implement done: <ISO> · agents:1"` BEFORE the selector, then present the `implement` selector (`AskUserQuestion`,
 `rules/phase-report.md § The selector`; the changed-file list, diffstat and every out-of-plan item go IN the question),
 each out-of-plan item is its own § 4 dispute question (`Лишити` · `Прибрати` · `Обговорити`), record the answers; `implement gate: approved` lands on
 `Усе за планом → /dev-e2e` (approve + launch in one pick) or `Прийняти й оновити план` (update `plan.md`, approve, then a closing
 `Далі` question) via `bash .claude/scripts/state-log.sh <KEY> approve implement`, or via `/dev-e2e`'s first action (`--if-pending`);
-`Повернути → /dev-implement` → a `note:` line, the gate stays 🔒, the implementer round re-runs. Put the honest diffstat and test result in **Зроблено**
+`Повернути → /dev-implement` is the loop-back (`rules/phase-report.md § After the answer` «Loop-back options»):
+`… line "note: implement gate: Повернути — <notes>"` + launch, the gate stays 🔒, the implementer round re-runs. Put the honest diffstat and test result in **Зроблено**
 (`7 файлів · +276/−8 · 6/6 зелені`), and anything the implementer flagged — plus the BE/serve warmup
 state from step 0.5 — in **Лишилось**. `▸ Next: /dev-e2e <KEY>`

@@ -1,6 +1,6 @@
 ---
 name: dev-e2e
-description: Step 6 of 10 (Verify) plus the standalone acceptance-test layer — a capability-anchored Playwright suite that outlives every ticket. Proves a ticket works at runtime AND leaves a durable test behind. Replaces /dev-verify. Invoke explicitly as /dev-e2e [KEY|capability]; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 6 of 10 (Verify) plus the standalone acceptance-test layer — a capability-anchored Playwright suite that outlives every ticket. Proves a ticket works at runtime AND leaves a durable test behind. Invoke explicitly as /dev-e2e [KEY|capability]; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[<TICKET-KEY> | author <KEY> | run <capability|--all> | heal <capability> | baseline <capability> | status] [--url URL] [--criteria] [--annotate]"
 ---
 
@@ -15,7 +15,12 @@ input to the step-7 panel, so review findings are grounded in observed behavior 
 from the diff. The trade: a blocking review finding sends the work back to step 5 and stales this run
 too — on the re-loop re-drive only the scenarios the fix touches, not the whole pass (step 3b is how).
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the user's approval of step 5's scope (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin verify` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow (Mode 1) only.
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin verify`.
+
+Ticket flow (Mode 1) only.
 
 **MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario** (`rules/tdd-bdd.md`): those
 scenarios' ONLY certification is here, so skipping leaves the visual half of the contract proven by
@@ -64,7 +69,7 @@ four and get a run that lies about what it proved.
 
 ```bash
 bash .claude/scripts/e2e.sh doctor [--key KEY | --url URL]   # deps · browser · creds · BE · serve
-bash .claude/scripts/e2e.sh run <capability|--all> [--key KEY | --url URL] [--grep RE] [--diff] [--visual]
+bash .claude/scripts/e2e.sh run <capability|--all|--own> [--key KEY | --url URL] [--grep RE] [--diff] [--visual] [--no-cache]
 bash .claude/scripts/e2e.sh baseline <capability>            # re-approve visual snapshots
 bash .claude/scripts/e2e.sh status                           # tests · pending · last FULL run · red age (`list` = alias)
 bash .claude/scripts/e2e.sh coverage [--cap C]               # spec ↔ suite by name: tested · e2e-todo · orphans
@@ -88,7 +93,7 @@ version — the same replace-by-name `/dev-spec-sync` does in `spec.md`). A `--g
 
 ## Mode 1 — `/dev-e2e <KEY>` · ticket runtime proof (the old /dev-verify)
 
-The Phase-5 mode. Same contract as before — PASS/FAIL per criterion, nothing softened — plus the
+The step-6 (Verify) mode. Same contract as before — PASS/FAIL per criterion, nothing softened — plus the
 authoring step at the end.
 
 0. **Backend precheck.** `bash .claude/scripts/be-status.sh`. If v1 (:3000) or v2 (:3001) is not
@@ -100,15 +105,20 @@ authoring step at the end.
 1. **Serve.** Port from `.worktrees/.ports` (`grep "^<KEY>=" …`); nothing listening →
    `bash .claude/scripts/worktree-serve.sh <KEY>` as a plain foreground call (it detaches `ng serve`
    itself and returns `READY:` / `STARTING:` / `FAILED:`; never `run_in_background`). :4200 is the user's own serve — never take it.
-2. **Regression first, exploration second.** Resolve the capability from
-   `work/<KEY>/scenarios.md` (`**Capability:** <name>`). If `.claude/e2e/<capability>/` exists, run
-   it BEFORE driving anything by hand:
-   `bash .claude/scripts/e2e.sh run <capability> --key <KEY>` — the promoted suite plus this ticket's
-   own pending tests from earlier rounds. A red PROMOTED test is the cheapest finding this system can
-   produce — the ticket broke behavior a previous ticket certified. Report it as a blocking finding,
-   do not "fix" the test. A red PENDING test is this ticket's own row failing again: a FAILED row, same
-   as by hand. This is the round's ONE suite run: its result (`n passed / m failed`, the red test
-   names) goes to the agent in step 4, which does not run it again.
+2. **Own tests first, exploration second.** Run the ticket's own tests BEFORE driving anything by
+   hand (the capability comes from `work/<KEY>/scenarios.md` `**Capability:** <name>`; the command
+   below spans every capability and handles «no own tests yet» itself):
+   `bash .claude/scripts/e2e.sh run --own --key <KEY>` — ONLY this ticket's own tests (its
+   `<KEY>.pending.spec.ts` in every capability), seconds, not the whole capability. These tests exist
+   so the ticket can check itself; a red one is this ticket's row failing again: a FAILED row, same as
+   by hand. Round 1 usually has none yet (`no own tests yet`), and that is fine. The promoted suite —
+   every earlier ticket's tests, kept so each change stays visible — runs ONCE, at the Commit & PR
+   gate (`/dev-push`: `--all --key <KEY> --diff`), where only a NEW red counts and a KNOWN one
+   (red on another tree too) is one line, not a diagnosis. (2026-10-09: 100 capability runs in 4
+   days, ~12 per ticket, a third of their tests red on every tree.) A run on the same code, tests
+   and arguments as the slot's last one prints `CACHED` and the saved result — never re-run it to
+   «confirm» (`--no-cache` only when the user asks). This is the round's ONE suite run: its result
+   (`n passed / m failed`, the red test names) goes to the agent in step 4, which does not run it again.
 2b. **Measurement `after` — only when `plan.md` says `measure: needed`.** Same modules as `before`:
    `bash .claude/scripts/perf/perf.sh <KEY> after --only <modules>` then
    `bash .claude/scripts/perf/perf.sh <KEY> compare`. Paste `compare.md` into this round of `verify.md`;
@@ -119,7 +129,7 @@ authoring step at the end.
    `verify` (the approved contract; for a design ticket these are the ONLY certification per
    `rules/tdd-bdd.md`) → `work/<KEY>/ticket.md` acceptance criteria (+ the AC column of `scenarios.md`'s Spec map) → ask.
    Subtract whatever step 2 already proved green; drive only what is left. A `verify·e2e` row whose
-   test (pending or promoted) is green in step 2 is `PASS (e2e: <test>)` — never driven by hand again.
+   pending test is green in step 2 is `PASS (e2e: <test>)` — never driven by hand again.
    That is why tests are authored on a row's FIRST pass (step 6): from the next round on, the row
    costs seconds of `e2e.sh`, not minutes of agent turns.
 3b. **Re-verify only what the fix touched.** Fingerprint the worktree as a tree id — nothing is
@@ -132,7 +142,7 @@ authoring step at the end.
    file → the `plan.md` `### Steps` entries naming it → their ACs → the checklist rows with those ACs
    (and any row whose Target names the file's component or route). The round drives: those rows · every
    row that was FAILED or ⏳ last round · one smoke row (the first `verify` row of the main flow) — the
-   capability suite already ran in step 2. Every other row is carried forward as
+   ticket's own tests already ran in step 2. Every other row is carried forward as
    `PASS (carried from round N — no touched file)`. **Full checklist** when there is no previous tree,
    the previous round was PARTIAL, a changed file is not named in `plan.md`, or it is shared beyond one
    AC (global styles, `app.config.ts`, routes, a store several ACs read) — when unsure, full.
@@ -158,16 +168,23 @@ authoring step at the end.
    - Unverifiable (needs prod data, VPN-only, BE not deployed) → 🟤 SKIPPED with the reason. Never
      silently dropped, never softened into "mostly works".
 6. **Author on the first pass, prove on the final one** (this is the step the removed `/dev-verify`
-   never had). The planner already routed each `verify` row `e2e` or `manual` (the routing table
-   below); the agent turns every `verify·e2e` row it proves PASS by hand into a test in the ticket's
+   never had). The planner already routed each `verify` row `e2e` or `manual` (`rules/tdd-bdd.md`
+   § Design / visual work); the agent turns every `verify·e2e` row it proves PASS by hand into a test in the ticket's
    PENDING file in that same round — FAIL and PARTIAL rounds included, for the rows that did pass.
    The test then carries that row in every later round (step 3), and if a fix breaks it, step 2 says
    so before anyone drives a browser. A ticket whose whole contract was `manual` adds no tests, and
    that is a legitimate outcome; say so rather than inventing one.
-   - **Break-it-confirm-RED runs once, on the final round** — the round's verdict is PASS with no
-     FAILED and no ⏳ row, and `fix-list.md` has no open round. Earlier, the proof would be spent on
-     code the next round rewrites. The agent records each proof in `verify.md` `### e2e suite` as
-     `red-proof: <test> ✓ (<what it broke>)`; a pending test without one is named at the gate.
+   - **Break-it-confirm-RED runs once, on the final round, for at most 2 tests** — the round's
+     verdict is PASS with no FAILED and no ⏳ row, and `fix-list.md` has no open round. Earlier, the
+     proof would be spent on code the next round rewrites. The 2 are the tests of the ticket's core
+     behavior (the main-flow AC); one break that reddens both is one proof. Every proof costs a rebuild
+     of the serve plus a run, and ISTL-7691 spent ~10 of them in a single round. The agent records each
+     proof in `verify.md` `### e2e suite` as `red-proof: <test> ✓ (<what it broke>)`; the other pending
+     tests carry none, and that is not a gate dispute.
+   - **Authoring budget: 3 edit→run cycles per test.** A pending test still red or flaky after 3
+     rewrites against code the agent proved by hand stops there: the row stays `PASS (by hand)`, goes
+     `manual` with the reason, and is listed at the gate. Tests of animation timing, frame steps or
+     scroll physics are never authored; they stay `manual` (ISTL-7789: five verify runs tuning a glide test).
    - **`bash .claude/scripts/e2e.sh check <KEY>`** after the agent returns: a pending test whose names
      match no delta requirement/scenario is a `MISMATCH` — fix the name now (the promotion refuses
      it), and every `TODO` row left on a final round is a § 4 dispute (author it, or route it
@@ -182,10 +199,8 @@ user-interactive session). Same precheck + serve, then:
 --annotate` → the user draws boxes and types notes; you receive the annotated screenshot, the
 marked region's snapshot, and their words. Translate each into an actionable finding in
 `work/<KEY>/design-feedback.md` (append `## round N`) — they are the user's words, don't soften
-them — and `playwright-cli -s=<KEY> close` when done. Run every `playwright-cli` command from the
-WORKSPACE ROOT. Its profile `.claude/e2e/cli.config.json` (via `PLAYWRIGHT_MCP_CONFIG` from
-`settings.local.json`) sends snapshots to `.claude/e2e/.artifacts/cli/`; without it the CLI litters
-the cwd, and a worktree would get untracked files.
+them — and `playwright-cli -s=<KEY> close` when done. Where to run the CLI and its profile:
+`rules/os-internals.md` § Browser driving is `playwright-cli`.
 
 ### Step-6 close-out (ticket flow only)
 
@@ -196,10 +211,11 @@ and feed the next implement round).
 
 🔒 **GATE:** show the PASS/FAIL verdict per acceptance criterion as the `verify` selector (`AskUserQuestion`,
 `rules/phase-report.md § The selector`; the per-AC PASS/FAIL table goes in the question — plus the
-measurement's 3–5 headline deltas from `perf/compare.md` when one ran, `--annotate` is the 4th option on a visual ticket). BEFORE the selector — for PASS and FAIL alike —
+measurement's 3–5 headline deltas from `perf/compare.md` when one ran; on a visual ticket `Пройти разом (--annotate)` REPLACES `Перевірити ще раз` — the launch question never exceeds 4 options). BEFORE the selector — for PASS and FAIL alike —
 `bash .claude/scripts/state-log.sh <KEY> line "verify done (PASS|FAIL, n/m runtime): <ISO> · agents:<n>"`,
 so the status line shows the 🔒 and phase-times measures the wait. An AC judged from indirect evidence, a
-`manual` / skipped row or an accepted Figma deviation is a § 4 dispute question before the launch question.
+`manual` / skipped row or an accepted Figma deviation — plus, on a final round, the items of
+`rules/phase-report.md` § 4 (verify row) — is a § 4 dispute question before the launch question.
 The same criterion FAILING in two consecutive rounds, with a spec that reproduces it, adds a `Варіанти` question
 offering `Порівняти 3 варіанти` (`/dev-best-of-n <KEY> fix`, conditions in that skill's § `fix`).
 Answer: PASS `Прийняти → /dev-review` / FAIL `Виправити → /dev-implement` →
@@ -257,15 +273,11 @@ Where the test goes depends on what it certifies:
    take the verify gate and the spec-sync promotion instead (Mode 1 step 6).
 
 ### What becomes a test and what stays a judgment call
-| Check | Route |
-|---|---|
-| Flow: click → state → result; validation; template branch | **test** |
-| Uncaught exceptions, 5xx (the fixture fails on these automatically) | **test** |
-| Keyboard reachability, focus order, ARIA announcement | **test** |
-| Pixel fidelity of a stable region | **test**, `@visual` + approved baseline |
-| Figma fidelity — "does this match the design's intent" | **manual** (agent judgment, `verify.md`) |
-| DB read-back in `stl-dev` after a write | **manual** (agent, read-only per `rules/dev-db.md`) |
-| Anything depending on live shared dev data | **manual** — it would flake and teach you to ignore red |
+The `e2e` / `manual` routing of a `verify` row is owned by `rules/tdd-bdd.md` § Design / visual work
+(Figma intent, DB read-back and anything riding live shared dev data stay `manual`). What is specific
+to this suite: the fixture fails a test on uncaught exceptions and 5xx by itself, so those need no
+assertion of their own; keyboard reachability, focus order and ARIA announcements are ordinary tests;
+pixel fidelity of a stable region is a `@visual` test behind an approved baseline (Mode 2 step 6).
 
 ## Mode 3 — `/dev-e2e heal <capability>` · a red test is two different facts
 

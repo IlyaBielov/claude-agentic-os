@@ -12,8 +12,8 @@ digests the design so a later implement step (or you) starts with real tokens/co
 Governed by `.claude/rules/figma.md`.
 
 **Fetch once, read many.** Every later consumer — planner, implementer, the verify agent — reads the
-cache this skill writes, never Figma. The verify agent has no MCP tools at all, so a design that is
-not cached here cannot be checked at step 6; and re-fetching the same node is wasted calls against
+cache this skill writes, never Figma. The verify agent has no Figma MCP tools (only the read-only
+mongodb ones), so a design that is not cached here cannot be checked at step 6; and re-fetching the same node is wasted calls against
 whatever limit the plan has (`mcp__figma__whoami` names it).
 
 ## Preconditions
@@ -26,31 +26,29 @@ whatever limit the plan has (`mcp__figma__whoami` names it).
   exists → reuse it; re-fetch only when the user says the design changed.
 
 ## Steps (per node)
-1. **No skill prerequisite.** The server's mandatory-skill rule covers `use_figma`, which WRITES into
-   Figma; this flow only reads.
-2. **Pull context.** `mcp__figma__get_design_context` on the node — one call returns reference code
-   (React+Tailwind, treat as REFERENCE only) and hints. Then `get_variable_defs` for the design
-   tokens. `get_metadata` only to orient (frame sizes, child frames) when the node is a whole page.
-3. **Cache the screenshot (KEY given).** `mcp__figma__get_screenshot` with `maxDimension: 2048`
+Which MCP calls, how their output is read (reference only, tokens over hex, reuse before new, assets
+downloaded) and the breakpoint ladder are `rules/figma.md` § Mandatory workflow / Tokens & reuse /
+Assets / Responsive frames. This skill's own steps:
+1. **Pull context.** `mcp__figma__get_design_context` on the node, then `get_variable_defs` for the
+   design tokens; `get_metadata` only to orient when the node is a whole page.
+2. **Cache the screenshot (KEY given).** `mcp__figma__get_screenshot` with `maxDimension: 2048`
    returns a short-lived URL; download it right away with curl to
    `.claude/work/<KEY>/design/<node-id with : → ->.png`. Record the response's `original_width` ×
-   `original_height` — the frame's real size, which decides the breakpoint below.
-4. **Resolve tokens.** Save the `get_variable_defs` JSON to the scratchpad and run
-   `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>`. Its table maps every
-   Figma variable to our CSS custom property (by name, then by value) and flags `⚠ value differs`
-   and `no token`. `<worktree>` = `.worktrees/<KEY>` — never the main FE checkout (CLAUDE.md §
-   Constraint). No worktree yet → cache the screenshot and digest now, write `### Tokens` as
-   `pending — /dev-workspace`, and fill it once the worktree exists (still before Plan).
-5. **Breakpoint.** Classify the frame by `original_width` against the FE's media-query ladder:
-   `≤ 767` mobile · `768–991` tablet · `992–1199` laptop · `≥ 1200` desktop.
-6. **Digest for OUR stack**, per `rules/figma.md`:
+   `original_height` — the frame's real size, which decides the breakpoint.
+3. **Resolve tokens.** Save the `get_variable_defs` JSON to the scratchpad and run
+   `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>`; its table flags
+   `⚠ value differs` and `no token`. `<worktree>` = `.worktrees/<KEY>` — never the main FE checkout
+   (CLAUDE.md § Constraint). No worktree yet → cache the screenshot and digest now, write `### Tokens`
+   as `pending — /dev-workspace`, and fill it once the worktree exists (still before Plan).
+4. **Breakpoint.** Classify the frame by `original_width` against the ladder in `rules/figma.md`.
+5. **Digest** — what `design.md` records for the planner, implementer and verify agent:
    - **Tokens** — the `design-tokens.sh` table as-is; a `no token` row is a question for the plan,
      never a reason to hard-code.
    - **Reuse** — existing Angular components/layout patterns that match the design intent
      (`bash .claude/scripts/claude-db.sh find <name>` / the scout map); what to reuse vs build.
-   - **Assets** — icons/images to export (remote URLs expire ~7d → download the bytes for committed code).
+   - **Assets** — icons/images to export.
    - **Structure** — the component/section breakdown and state variants.
-   - **Hints applied** — Code Connect snippet → component docs → design annotation → token → raw hex.
+   - **Hints applied** — which hint source each choice came from, in `rules/figma.md`'s priority order.
 
 ## Cache format — `.claude/work/<KEY>/design.md`
 One section per node; a re-run appends a new section, prior nodes are never overwritten:

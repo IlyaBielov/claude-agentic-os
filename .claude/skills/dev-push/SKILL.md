@@ -29,7 +29,12 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 - No AI attribution lines (no Co-Authored-By), no emojis.
 
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the user's approval of step 7 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin ship` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow only.
+**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
+1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+3. `bash .claude/scripts/state-log.sh <KEY> begin ship`.
+
+Ticket flow only.
 
 ## Steps
 0. **Pre-flight (ticket flow only) — the gates CI will apply anyway, all BEFORE the commit gate.**
@@ -43,7 +48,11 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
    - (b) **Lint-parity** (Angular ticket worktree; skip silently elsewhere) — so the PR's CI «Lint & Test» job
      doesn't go red (whole-file lint vs `origin/dev`, plus prettier; there is no per-edit lint hook).
      **Auto-fix first, STOP only on residue.** It runs here, before the commit,
-     so its fixes are part of what step 3 groups and the gate shows — no amend after the gate:
+     so its fixes are part of what step 3 groups and the gate shows — no amend after the gate.
+     This snippet and (c)'s unit suite are the ONE named exception to `fe-check.sh` being the only
+     lint / test runner (`CLAUDE.md` § Scripts): `fe-check.sh lint` diffs against `origin/main` and
+     `fe-check.sh test` runs only the affected specs, while CI lints against `origin/dev` and runs the
+     whole suite — so the parity check reproduces CI's own shape:
      ```bash
      W=<workspace>/.worktrees/<KEY>   # every git names the worktree: a bare git from the root hits the Agentic OS repo
      git -C "$W" fetch origin dev
@@ -60,7 +69,9 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
      base), not the worktree's `origin/main`.
    - (c) **FULL unit suite ∥ WHOLE e2e suite, diffed — ONE Bash call with `run_in_background: true`**,
      two jobs + `wait` (the e2e half takes minutes — longer than a foreground call's 600 s cap —
-     so the harness notifies on exit instead; never a foreground `sleep`/poll). Logs under
+     so the harness notifies on exit instead; never a foreground `sleep`/poll, never a `pgrep` wait on
+     `ng test`). The full suite is `ng test` straight from the worktree because `fe-check.sh test`
+     runs only the affected specs — the exception (b) names. Logs under
      `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
      ```bash
      L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"

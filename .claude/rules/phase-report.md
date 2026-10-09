@@ -11,6 +11,8 @@ each ticket's step `k/10`, the pending 🔒, serve, branch and PR from the same 
 phase's result goes into the LAUNCH question — the call's last one (§ The selector) — and nowhere
 else. Do not repeat it as markdown before or after the call. After the answer the turn ends with at most ONE line
 (e.g. `Зупинено · ▸ Next: /dev-e2e <KEY>`), or the next phase simply starts.
+One exception, step 1 only: `/dev-research` prints `research-report.sh`'s digest BEFORE its selector on
+purpose — the parse IS the artifact the user reads; every other phase keeps its report inside the launch question.
 
 The harness echoes the FIRST question flattened above the tabs, so the first question stays short:
 a dispute (§ 4), or, with none, the launch question itself.
@@ -62,7 +64,7 @@ Where the points come from — never invented, always from the phase's own outpu
 | plan | `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` |
 | certify | a spec whose red reason is borderline (fails, but near setup) · a scenario re-routed or left without a spec |
 | implement | every file / behavior outside `plan.md` (the drift itself, one question each) · a plan step done differently · each `TAMPERED?` / `PROVES-NOTHING` spec from `spec-tamper.sh` |
-| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · on a final round: a `verify·e2e` row still without a test, a pending test without `red-proof` (`e2e.sh check <KEY>`) |
+| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · on a final round: a `verify·e2e` row still without a test (`e2e.sh check <KEY>`), a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
 | review | a blocking finding the refuter disputed · a non-blocking finding the phase RECOMMENDS fixing — only a correctness finding with a user-reachable failing input qualifies; style, typing, comments and spec hygiene are never recommended, they are listed by count in the launch question and recorded in `review.md` · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
 | ship | what is left out of the commit · the grouping when >1 commit · files changed after the review (`review-bundle.sh --check` STALE) |
 | report-back | each BE ask and each «why it was decided» claim the team will read |
@@ -76,10 +78,12 @@ scope + verify + review and seeds new findings in the fix itself. So:
 - the recommended (first) option of any loop-back is a fix only for a 🔴 blocking finding, a FAILED
   verify row, or a correctness defect with a user-reachable failing input; everything else is
   recommended `Лишити` and recorded;
-- every gate that can loop back states the ticket's round count in its launch question
-  (`Раунд виправлень: n` = `grep -c '^## round' work/<KEY>/fix-list.md`); from n ≥ 3 the recommended
-  option moves forward (`Прийняти …`), and a further round needs a blocking finding or the user's
-  explicit pick.
+- two counters, defined here and cited everywhere else. **Fix rounds** (all loop-backs — scope,
+  verify and review alike): `n = grep -c '^## round' work/<KEY>/fix-list.md`; every gate that can loop
+  back states it in its launch question (`Раунд виправлень: n`), and from n ≥ 3 the recommended option
+  moves forward (`Прийняти …`) — a further round needs a blocking finding or the user's explicit pick.
+  **Review rounds**: at most 2 per ticket (`## round N` headers in `review.md`); a blocking finding
+  still open after round 2 is escalated to the user, never looped again.
 
 **`Порівняти 3 варіанти`** is an extra option on a dispute question at exactly two points — a
 `[fork]` Decision at the plan gate, and a defect that beat one honest attempt (implement STOP ·
@@ -96,8 +100,9 @@ launch.
 ## STOP vs 🔒 GATE — not the same thing
 
 The next phase starts only from a HUMAN pick (a launch option `… → /dev-<next> <KEY>`) or a typed
-command — the same permission; `hooks/phase-launch-guard.sh` refuses a `Skill(dev-…)` call without that
-pick in the current turn (§ The selector).
+command — the same permission; `hooks/phase-launch-guard.sh` refuses a `Skill` call of any of the 12 phase
+commands it names (`dev-research · workspace · plan · specs · implement · e2e · review · push · impact ·
+merge · spec-sync · retro`) without that pick in the current turn (§ The selector); other skills pass.
 
 A **🔒 gate** is the narrower thing: the phase produced something the human must *judge*, and that
 judgement is **recorded** as `<token> gate: approved <ISO>` in `state.md`. An **ungated step** has
@@ -123,7 +128,7 @@ line via `… start` / `… line "<text>"` (grammar-checked); `… status [token
 
 | # | Phase | Gate |
 |---|---|---|
-| 1 | Research | 🔒 **conditional** — only on 🔴 signals in the digest or `git.md decision: NEEDS-DECISION` |
+| 1 | Research | 🔒 **conditional** — on 🔴 signals in the digest, a digest that says `gate: NEEDED` (open uncertainties, an unchecked fetch box or a scope conflict the judge could not resolve — `agents/jira-ticket.md`), or `git.md decision: NEEDS-DECISION` |
 | 2 | Workspace | — (but `NEEDS-DECISION`/`REFUSED` from `worktree-setup.sh` is always STOP-and-ask) |
 | 3 | Plan | 🔒 the plan **and** the BDD scenarios-as-contract |
 | 4 | Specs | 🔒 red for the right reason |
@@ -241,6 +246,11 @@ Free text answers nothing — it is an instruction or a question, not an answer.
    recommendation, free text → `… line "note: <token> gate: <header> — <label or text>"`; the gate stays
    🔒. Exception: report-back's `Не завантажувати` → `… line "report-back skipped (upload declined): <ISO>"`
    (a decided outcome — `/dev-merge` must not approve it for the user).
+   **Loop-back options** (`rules/state-machine.md` § The state machine): a launch option approves the
+   gate, EXCEPT the loop-backs at the implement gate (`Повернути → /dev-implement`) and the review gate
+   (`Виправити → /dev-implement`, `Ще один раунд`) — those record `note: <token> gate: <label>` and
+   launch, the gate stays 🔒 and the next round writes a new `done`. At the verify gate
+   `Виправити → /dev-implement` DOES approve: the FAIL verdict is what was judged.
 2. **Act.** A changed artifact (§ 4 «Answers that change the artifact») or free text → apply it,
    present the selector again. An option without a command (`Перевірити ще раз`, `Змінити — напишу
    що`) → do it, present again. A launch option → call `Skill` with exactly that skill and args, right
@@ -254,7 +264,7 @@ selector.
 
 | Gate (token) | Launch question — options, recommended first |
 |---|---|
-| research 🔒? — a digest question | (disputes) the digest's recommended default · the alternatives it names · `Ігнорувати сигнал`; then the `Далі` question |
+| research 🔒? — a digest question | (disputes) the digest's recommended default · the alternatives it names · `Ігнорувати сигнал`; then the `Далі` question — a ticket with an open return (`history.sh show <KEY> --brief`) offers `Розібрати повернення → /dev-retro <KEY>` FIRST, `Далі → /dev-workspace` second (`skills/dev-research/SKILL.md`) |
 | research 🔒? — `NEEDS-DECISION` | one option per unreleased branch (description: in `dev`? · commits · last commit), the ≤3 most recent, + `Нова гілка від origin/main`; more branches → named in the question, chosen via `Other`. Never auto-pick. Then the `Далі` question |
 | plan | `Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) · `Змінити план` · `Скласти план заново` · `Поки що зупинитися` |
 | certify | `Затвердити → /dev-implement` · `Переписати специ` · `Перенести сценарій у verify` · `Поки що зупинитися` |
@@ -266,7 +276,7 @@ selector.
 | ship — Q2 Push + PR (only with `--push`, same call) | `Push + відкрити PR → dev` · `Тільки коміт, без push`; after the push the closing `Далі` call: `Далі → /dev-impact` · `Поки що зупинитися` |
 | report-back | `Завантажити в Jira` · `Відредагувати перед завантаженням` · `Не завантажувати`; then the closing `Далі` call: `Далі → /dev-merge` (CI green) · `Поки що зупинитися` |
 | merge — clean / lock-auto | `Merge → dev` · `Стоп, не мержити`; after the push the closing `Далі` call: `Далі → /dev-spec-sync` · `Поки що зупинитися` |
-| merge — conflicts (exit 3) | `Автор ребейзить на origin/main` · `Розв'язати разом (--take-*/--resolve)` · `Стоп` |
+| merge — conflicts (exit 3) | `Автор ребейзить на origin/main` — offered ONLY while no commit of the branch is in `dev` yet (a re-merged branch gets a fix commit on the same branch, never a rebase: `skills/dev-merge/SKILL.md`) · `Розв'язати разом (--take-*/--resolve)` · `Стоп` |
 | merge — red merged tree (exit 4, worktree kept) | `Виправити в merge-коміті` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the failing specs IN the question |
 | merge — deps failed (exit 5, worktree kept) | `Виправити npm → --push --continue` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the `npm ci` error IN the question |
 | spec-sync — diff | `Застосувати diff у spec.md` · `Не застосовувати` · `Застосувати, лишити work/ і worktree` |

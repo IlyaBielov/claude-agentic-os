@@ -54,7 +54,7 @@ ATTENTION=1       # 1 = the ▲ attention band; 0 = off
 STALE_DAYS=14     # age ≥ this = stale (red, counted on the ▲ band); amber from half of it
 BE_SVC=1          # 1 = monorepo per-service container tally via a throttled docker cache; 0 = off
 BE_SVC_TTL=30     # seconds between background docker refreshes (plain docker ps, active context)
-PROBE_TTL=3       # seconds between background port/HTTP probes (BE ports + every worktree serve)
+PROBE_TTL=10      # seconds between background port/HTTP probes (BE ports + every worktree serve)
 COST_SEG=0        # 1 = show the session's $ cost on line 1 (subscription → off)
 COST_WARN=5       # $ above which the cost turns amber (0 = never); doubled → red
 LIMIT_WARN=80     # plan-limit % (5h/7d) at/above which the figure turns red
