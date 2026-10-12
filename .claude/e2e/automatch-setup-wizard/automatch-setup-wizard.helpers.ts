@@ -34,7 +34,7 @@ export async function programByName(page: Page, name: string): Promise<ProgramRo
 }
 
 /** Writes to a subscription / saved filter through the app's own API, as the signed-in user. */
-export async function api(page: Page, method: 'post' | 'patch' | 'delete', path: string, data?: unknown) {
+export async function api(page: Page, method: 'get' | 'post' | 'patch' | 'delete', path: string, data?: unknown) {
   return page.request[method](`${API}/api${path}`, { headers: await authHeaders(page), data });
 }
 

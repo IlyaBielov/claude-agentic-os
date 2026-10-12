@@ -163,3 +163,65 @@ When an admin clicks Resume, the program SHALL be reactivated immediately with n
 - Then the program is updated with active=true and no confirmation dialog is opened
 
 _Provenance:_ ISTL-7251 · verify · browser + `stl-dev` read-back (Certify skipped — no unit spec)
+
+### Requirement: Usable target area follows the backend matching rule
+The AutoMatch FE SHALL consider a program to have a usable target area only when it has at least one non-blank, untrimmed-equal state or ZIP entry, or `top_cities > 0`; counties alone and blank or whitespace-padded entries SHALL NOT count.
+#### Scenario: States only
+- Given a program with `states: ['AZ']`, `zips: []`, `top_cities: null` · When `hasUsableGeo` is evaluated · Then it is true
+#### Scenario: ZIPs only
+- Given `states: []`, `zips: ['85001']` · When evaluated · Then true
+#### Scenario: Top cities only
+- Given `states: []`, `zips: []`, `top_cities: 50` · When evaluated · Then true; given `top_cities: 0` or `null` instead · When evaluated · Then false
+#### Scenario: Counties alone do not count
+- Given `states: []`, `counties: [3 counties]`, `zips: []`, `top_cities: null` · When evaluated · Then false
+#### Scenario: Blank and padded entries do not count
+- Given `states: ['']` or `states: [' AZ ']` or `zips: ['   ']`, nothing else · When evaluated · Then false; given `states: ['', 'AZ']` · When evaluated · Then true
+#### Scenario: Missing lists
+- Given a program with `states` and `zips` undefined and `top_cities` undefined · When evaluated · Then false (no throw)
+
+_Provenance:_ ISTL-7793 · `automatch-geo.spec.ts` · unit
+
+### Requirement: Active program without a usable target area derives action-required
+`deriveAutomatchStatus` SHALL return `action-required` for an `active: true` program whose target area is not usable, ranked above `budget-reached` and below the payment/disabled reasons, instead of falling through to `cancelled`; `deriveActionRequiredReason` SHALL report `no-target-area` for it, after `payment-error` (`stripe_card_error`) and `disabled` (`disable_reason` on an inactive, not-paused program). As for any `action-required` status, the admin Pause control is hidden for it (so an active no-geo program with an exhausted budget, formerly `budget-reached` and pausable, no longer offers admin Pause).
+#### Scenario: Active, budget, card, no geo
+- Given `active: true, budget: 500, stripe_card: 'card_1', states: [], zips: [], top_cities: null, autorestart: null, low_balance: false, is_balance_exhausted: false` · When the status is derived · Then it is `action-required` (not `cancelled`) and the reason is `no-target-area`
+#### Scenario: Active with counties only
+- Given the same program with `counties: [3 counties]` and `states: []` · When derived · Then `action-required` / `no-target-area`
+#### Scenario: Active with blank entries only
+- Given the same program with `states: ['']` · When derived · Then `action-required` / `no-target-area`
+#### Scenario: No target area outranks Budget Reached
+- Given an active program with no usable geo and `low_balance: true, is_balance_exhausted: true` · When derived · Then the status is `action-required` with reason `no-target-area`, not `budget-reached`
+#### Scenario: Payment error still wins
+- Given an active program with `stripe_card_error: true` and no geo · When derived · Then `action-required` with reason `payment-error`
+#### Scenario: Usable geo keeps the previous statuses
+- Given active programs with `states: ['AZ']` and (a) balance above the low threshold, (b) balance at or below it, (c) `low_balance: true` · When derived · Then (a) `active`, (b) `budget-low`, (c) `budget-reached` — unchanged
+#### Scenario: Inactive programs are not affected by the new branch
+- Given `active: false`, no geo, `autorestart: null`, no card · When derived · Then `draft`; given `active: false` with usable geo, card and budget and `autorestart: <future>` · When derived · Then `paused`; with `autorestart: null` · When derived · Then `cancelled`
+#### Scenario: Inactive program with blank-only geo is incomplete, not cancelled
+- Given `active: false, states: [''], stripe_card: 'card_1', budget: 500, autorestart: null` · When derived · Then `draft` (was `cancelled` under the inline check)
+
+_Provenance:_ ISTL-7793 · `automatch-status.spec.ts` · unit
+
+### Requirement: Program card explains a missing target area
+When the derived status is `action-required` because of `no-target-area`, the AutoMatch program card SHALL show the "Action Required" badge, the issue box titled "No target area selected" with body "This program can't receive leads until you select states or ZIP codes.", and an "Add target area" button in place of "Fix Payment"; the payment-error and disabled reasons SHALL keep today's title/body and the "Fix Payment" button.
+#### Scenario: No-target-area card
+- Given a card for an active program with budget, card and `states: []` · When it renders · Then the badge text is "Action Required", `[data-testid=automatch-issue-title]` reads "No target area selected", `[data-testid=automatch-issue-body]` reads the body text, `[data-testid=automatch-add-target-area]` is present with label "Add target area" and `[data-testid=automatch-fix-payment]` is absent
+#### Scenario: Payment-error card is unchanged
+- Given a card for a program with `stripe_card_error: true` (geo irrelevant) · When it renders · Then the title is "Payment declined — update your card to resume", the body is "Update your card to resume receiving leads.", `[data-testid=automatch-fix-payment]` is present and `[data-testid=automatch-add-target-area]` is absent
+#### Scenario: Add target area emits the program
+- Given the no-target-area card · When "Add target area" is clicked · Then `addTargetAreaClick` emits the card's program once and `fixPaymentClick` / `editClick` do not emit
+#### Scenario: Add target area is disabled while busy
+- Given the no-target-area card with `busy: true` · When it renders · Then the "Add target area" button is disabled
+#### Scenario: Add target area matches the Fix Payment slot
+- Given the no-target-area card next to a payment-error card in the running list · When the two are compared · Then both buttons share the same height (32px), padding, accent fill and position in the actions row — no layout shift between the two states
+
+_Provenance:_ ISTL-7793 · `automatch-program-card.component.spec.ts` · unit; ISTL-7793 · verify · /auto-match list, Add target area vs Fix Payment slot
+
+### Requirement: Add target area opens the editor on the Target Area step
+Clicking "Add target area" on a program card SHALL navigate to `/auto-match/<id>?step=target-area&edit=true` without the Edit autosave dialog, and the wizard SHALL open on the Target Area step.
+#### Scenario: Deep link lands on Target Area
+- Given a seeded active program without a target area in `ilya-wholesaler@`'s list · When the user clicks "Add target area" · Then no autosave dialog opens, the URL is `/auto-match/<id>` with `step=target-area` and `edit=true`, and the Target Area step (states/counties picker) is the visible step
+#### Scenario: Fix Payment deep link still lands on Payment Method
+- Given a card with "Fix Payment" · When it is clicked · Then the URL carries `step=payment` and the Payment Method step is visible — unchanged
+
+_Provenance:_ ISTL-7793 · `ISTL-7793.spec.ts` · e2e; ISTL-7793 · verify · Fix Payment deep link (no stripe_card_error fixture on dev)

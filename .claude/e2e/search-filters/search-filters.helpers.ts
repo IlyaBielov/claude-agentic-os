@@ -120,3 +120,18 @@ export async function openLeadsSettled(page: Page) {
   await expect(searchBox).toBeVisible();
   return searchBox;
 }
+
+/**
+ * Expose the Year built section regardless of the backend: flips `filter` on the `year` lead param in
+ * GET /api/settings/enums. A no-op once the backend sets `filter: true` on `year` (ISTL-7787 BE ask).
+ */
+export async function exposeYearBuiltFilter(page: Page): Promise<void> {
+  await page.route('**/api/settings/enums*', async (route: Route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const param of json?.lead_params ?? []) {
+      if (param.field === 'year') param.filter = true;
+    }
+    await route.fulfill({ response, json });
+  });
+}

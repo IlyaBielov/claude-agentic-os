@@ -71,7 +71,7 @@ expected; no up-front reverse-engineering.
 |------------|--------------|--------------------|------|
 | `admin-provider-pings` | 3 | ISTL-7514 | 2026-08-31 |
 | `admin-settings-balance-packages` | 4 | ISTL-7539 | 2026-09-02 |
-| `automatch-pause-resume` | 13 | ISTL-7251 | 2026-07-16 |
+| `automatch-pause-resume` | 17 | ISTL-7793 | 2026-10-09 |
 | `automatch-notification-settings` | 1 | ISTL-7227 | 2026-07-14 |
 | `deal-predictor-dialog` | 4 | ISTL-6622 | 2026-09-14 |
 | `lead-premium-details` | 4 | ISTL-7405 | 2026-08-17 |
@@ -91,13 +91,13 @@ expected; no up-front reverse-engineering.
 | `balance-burnout-warning` | 14 | ISTL-7565 | 2026-09-09 |
 | `next-purchase-banner` | 20 | ISTL-7451 | 2026-08-26 |
 | `next-purchase-coupon-settings` | 8 | ISTL-7451 | 2026-08-26 |
-| `search-filters` | 78 | ISTL-7767 | 2026-10-08 |
+| `search-filters` | 91 | ISTL-7787 | 2026-10-09 |
 | `automatch-list-filters` | 7 | ISTL-7691 | 2026-10-07 |
 | `issues-list-filters` | 5 | ISTL-7691 | 2026-10-05 |
 | `lead-hub-filters` | 6 | ISTL-7691 | 2026-10-07 |
 | `search-suggestions` | 14 | ISTL-7632 | 2026-09-16 |
 | `automatch-signup` | 22 | ISTL-7518 | 2026-08-28 |
-| `automatch-setup-wizard` | 3 | ISTL-7520 | 2026-08-28 |
+| `automatch-setup-wizard` | 8 | ISTL-7799 | 2026-10-09 |
 | `subscription2-edit-params` | 5 | ISTL-7386 | 2026-08-05 |
 | `closer-program-notification` | 10 | ISTL-7388 | 2026-09-10 |
 | `choose-lead-select` | 10 | ISTL-7629 | 2026-09-17 |

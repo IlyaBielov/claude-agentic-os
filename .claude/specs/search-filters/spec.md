@@ -566,7 +566,9 @@ remaining `istl-select` in the template belongs to the admin-only Providers sect
 _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip groups
 
 ### Requirement: Range sections with two-way inputs and slider
-The four range sections (Lead price, Square footage, Lot size, Years of ownership) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max.
+The five range sections (Lead price, Square footage, Lot size, Years of ownership, Year built) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max. A bucket scale MAY be open at its start as well as at its end: an open-start bucket is captioned `<floor` and included by any typed value at or below the floor, exactly as the open-end bucket is captioned `ceiling+` and included by any typed value at or above the ceiling.
+
+_Was: four range sections; bucket scales open only at the end._
 
 #### Scenario: Input drives handle and back
 - Given the Square footage section · When the user types 1000 into Min · Then the lower slider handle moves to 1000; when the user drags the upper handle to 3000, the Max input reads 3000
@@ -580,10 +582,15 @@ The four range sections (Lead price, Square footage, Lot size, Years of ownershi
 #### Scenario: Empty range is no filter
 - Given a range section with both inputs cleared · When the form emits · Then no range param is present in the store filters and no selected-filter chip renders for it
 
-_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, range sections
+#### Scenario: Year built clamps to its own stops
+- Given Year built (scale `<1900…2010+`) · When the user types 1850 into Min and 2030 into Max and blurs · Then the fields show `1900` and `2010`, both handles sit on the outer stops and the filter is empty (every bucket covered means nothing narrowed)
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, range sections · ISTL-7787 · `filters-range.component.spec.ts` · unit
 
 ### Requirement: Range selections serialize to the unchanged request contract
-A range selection SHALL produce the exact request params the current modal produces: Lead price as numeric `price_min`/`price_max`, and Square footage / Lot size / Years of ownership as the covered set of enum bucket values on `lead_details[square]` / `lot_size_range` / `lead_details[owned_years]`, semicolon-joined — with handles and inputs snapping to bucket edges so every expressible selection has an exact payload.
+A range selection SHALL produce the exact request params the current modal produces: Lead price as numeric `price_min`/`price_max`, and Square footage / Lot size / Years of ownership / Year built as the covered set of enum bucket values on `lead_details[square]` / `lot_size_range` / `lead_details[owned_years]` / `lead_details[year]`, semicolon-joined — with handles and inputs snapping to bucket edges so every expressible selection has an exact payload.
+
+_Was: three bucket keys; `lead_details[year]` did not exist._
 
 #### Scenario: Square footage bucket mapping
 - Given Square footage Min 0 / Max 1000 · When the filter is applied · Then the request carries `lead_details[square]` = `'0 - 500;500 - 1000'` and no numeric square params
@@ -594,7 +601,10 @@ A range selection SHALL produce the exact request params the current modal produ
 #### Scenario: Same selection, same payload
 - Given a selection expressible in the old modal (e.g. two seller motivations + a state + owned-years buckets) · When the leads request fires · Then its query params are identical to the pre-redesign request for that selection
 
-_Provenance:_ ISTL-7405 · verify · running app `/leads` network capture
+#### Scenario: Year built bucket mapping
+- Given Year built Min 1950 / Max 1980 · When the filter is applied · Then the request carries `lead_details[year]` = `'1950-1970;1970-1980'` — backend enum strings, never the `<1900` / `2010+` display spans
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` network capture · ISTL-7787 · `search-filters.utils.spec.ts` · unit
 
 ### Requirement: Modal selections and selected-filter chips stay in two-way sync
 Selections made in the modal SHALL appear as selected-filter chips above the lead list, and removing a chip there SHALL deselect the corresponding option in the modal — including Status, which is simultaneously editable from the top panel and shares one store as the single source of truth.
@@ -686,10 +696,12 @@ _Provenance:_ ISTL-7542 · verify · running app `/leads` + `/my-leads` More Fil
 ### Requirement: Reset all filters
 The "Reset all filters" footer button SHALL clear every selection in the modal, reset the ranges to their default bounds, and return the footer to the empty state.
 
-#### Scenario: Full reset
-- Given chips and ranges selected · When the user clicks "Reset all filters" · Then all chips deselect, all four ranges return to their bounds, the selected-filter chips above the list clear, and the footer is disabled again
+_Was: unchanged wording; the scenario counted four ranges._
 
-_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer
+#### Scenario: Full reset
+- Given chips and ranges selected · When the user clicks "Reset all filters" · Then all chips deselect, all five ranges (Year built included) return to their bounds and the footer is disabled again; the reset is a modal draft, so the selected-filter chips above the list stay until Show results applies it (observed in verify round 1, the same for Years of ownership — the living-spec wording «chips above the list clear» was looser than the deployed behavior)
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters footer · ISTL-7787 · verify · running app `/leads` More Filters footer
 
 ### Requirement: Save filters from the modal footer
 The "Save filters" footer button SHALL open the existing save-filters flow; applying a saved filter SHALL pre-select the matching chips and ranges when the modal is reopened.
@@ -1243,27 +1255,22 @@ Scrolling `/leads` at ≤767px SHALL pin the compact bar at most once per crossi
 _Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e (full scroll at 375×812 with the pin band: compact mounts 1–2, zero page errors) · ISTL-7730 · verify · running app `/leads` at 375px incl. iPhone emulation with touch (judgment-only for the overflow check)
 
 ### Requirement: Entity schemas for Automatch and Issues
-The search-filters module SHALL resolve a per-entity schema for `automatch` and `issues` — a desktop top bar (automatch: State + Status, two fields sharing the row; issues: Product Category + Status + Autorefund) plus the All filters button (issues: only for `issues_list`), a mobile bar (one field, or the whole desktop set stacked when All filters is hidden), no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, empty default filters, raw-value labels for every enum key, and page-owned query params ignored — while the `leads` and `orders` schemas SHALL remain byte-identical to today.
+The search-filters module SHALL resolve a per-entity schema for `automatch` and `issues` — a desktop top bar (automatch: State + Status; issues: Product Category + Status + Autorefund) plus the All filters button (issues: only for `issues_list`), a mobile bar (one field, or the whole desktop set stacked when All filters is hidden), no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, empty default filters, raw-value labels for every enum key, an explicit `urlKeys` allow-list and a `filterCredentials` map, no deep-link alias, and `ignoredQueryParams` empty — while the `leads` and `orders` schemas SHALL remain byte-identical to today.
+_Was: automatch's left column held the phone-only `automatchActivityMobile`, issues' left column held `issuesUserComment`, page-owned params were listed per entity in `ignoredQueryParams`, and automatch aliased `states` to `state`._
 
 #### Scenario: Automatch schema resolves
-- Given the store configured for entity `automatch`
-- When `getConfig()` is read
-- Then `topBarFields` is `[state, automatchActivity]`, `topBarMobileFields` is `[state]`, `columnLeft` contains `automatchZips`, `state`, `county`, `automatchActivityMobile`, `columnRight` contains `automatchAutorestart` (all widths), `automatchWeekend`, `automatchStripeCardError`, `automatchDisableReason`, `adminSections` is empty, `countyField` is `{ valueKey: 'id', multiple: false, outranksState: false }`, `aiSearch`/`savedFilters`/`saveButton`/`searchSuggestions` are all false, and `ignoredQueryParams` contains `user`
+- Given the store configured for entity `automatch` · When `getConfig()` is read · Then `topBarFields` is `[state, automatchActivity]`, `topBarMobileFields` is `[state]`, `columnLeft` is `[automatchZips, state, county, automatchActivity]`, `columnRight` is `[automatchAutorestart, automatchWeekend, automatchStripeCardError, automatchDisableReason]`, `urlKeys` is `[state, county_slugs, activity, autorestart, accept_leads_on_weekend, stripe_card_error, disable_reason, use_zips, zips]`, `filterCredentials` maps `use_zips`, `zips` and `disable_reason` to `subscriptions_list`, `zipsModeConfirm.on.title` is `Switch to ZIP codes?` and `.off.title` is `Switch back to States?`, `deepLinkAliasKeys` is undefined, `ignoredQueryParams` is `[]`, `countyField` is `{ valueKey: 'id', multiple: false, outranksState: false }` and `dependentKeys` is `[{ child: 'county_slugs', parent: 'state' }]`
 
 #### Scenario: Issues schema resolves
-- Given the store configured for entity `issues`
-- When `getConfig()` is read
-- Then `topBarFields` is `[issuesEntity, issuesStatus, issuesAutorefund]`, `topBarMobileFields` is `[issuesStatus]`, `columnLeft` contains `issuesEntityMobile`, `issuesAutorefundMobile`, `issuesUnread`, `issuesUserComment`, `columnRight` is `[issuesTags]`, `countyField` is `null`, and `ignoredQueryParams` contains `user`, `entity_id`, `opened`, `solved`, `is_refund`
+- Given the store configured for entity `issues` · When `getConfig()` is read · Then `topBarFields` is `[issuesEntity, issuesStatus, issuesAutorefund]`, `topBarMobileFields` is `[issuesStatus]`, `columnLeft` is `[issuesEntity, issuesUnread]`, `columnRight` is `[issuesStatus, issuesAutorefund, issuesTags]`, `urlKeys` is `[entity_name, status, autorefund_decision, unread, tags]`, `filterCredentials` maps `unread` to `issues_list` and `tags` to `tags_managing`, `rawValueLabels` has no `user_comment` table, `zipsModeConfirm` is undefined and `ignoredQueryParams` is `[]`
+
+#### Scenario: Leads and orders schemas are unchanged
+- Given the store configured for `leads` and separately for `orders` · When their configs are read · Then `urlKeys`, `filterCredentials` and `zipsModeConfirm` are undefined and every other field equals today's value
 
 #### Scenario: Non-lead entities start from empty defaults
 - Given the store configured for `automatch` (and separately `issues`) with an admin user
 - When `getDefaultFilters()` is read
 - Then it is `{}` — no `published`, `visible`, `company` or publish-date window
-
-#### Scenario: Leads and orders schemas are unchanged
-- Given the store configured for `leads` and separately for `orders`
-- When their configs are read
-- Then every field except the new `countyField` equals today's value (`leads.countyField = { valueKey: 'slug', multiple: true, outranksState: true }`, `orders.countyField = null`)
 
 _Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
 
@@ -1293,22 +1300,29 @@ The top bar and the More Filters modal SHALL build county options with the value
 _Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `search-filters.store.spec.ts` · unit · `search-filters.utils.spec.ts` · unit
 
 ### Requirement: ZIP mode is a draft-level switch that replaces State and County
-The module SHALL treat `use_zips` as a mode flag on the draft: switching it on SHALL clear the draft's `state` and `county_slugs`, switching it off SHALL clear `zips`; a hydrated `zips` value SHALL imply the mode and drop `state`/`county_slugs`; the flag SHALL never render as a selected-filter chip while each ZIP SHALL render as its own removable chip; the modal SHALL hide its State and County sections and show the ZIP input while the draft is in ZIP mode; and the top bar SHALL hide its State select while the APPLIED filters are in ZIP mode. Nothing reaches the request until "Show results", so no confirmation dialog is shown.
+The module SHALL treat `use_zips` as a mode flag on the draft: switching it on SHALL keep (park) the draft's `state` and `county_slugs` while excluding them from the API payload, the URL and the selected-filter chips; switching it off SHALL clear `zips` and bring the parked State/County back into the payload and the chips; a hydrated raw `zips` value SHALL still imply the mode and drop `state`/`county_slugs` (a link never carries both); the flag SHALL never render as a chip while each ZIP SHALL; the modal SHALL hide its State and County sections and show the ZIP input while the draft is in ZIP mode; the top bar SHALL hide its State select while the APPLIED filters are in ZIP mode. On AutoMatch the switch is confirmed first (see "Switching ZIP mode on AutoMatch asks for confirmation").
+_Was: switching ZIP mode on cleared the draft's `state` and `county_slugs`, so turning it off again left the user with no State/County and no warning._
 
-#### Scenario: Switching ZIP mode on clears the geo draft
-- Given the automatch store with draft `state = [AL]`, `county_slugs = [c1]`
-- When `setDraftFilters({ use_zips: [<the Use ZIPs option>] })` runs
-- Then the draft holds `use_zips` and `state` and `county_slugs` are `null`, and `getResult()` is unchanged
+#### Scenario: Switching ZIP mode on parks the geo draft
+- Given the automatch store with draft `state = [AL]`, `county_slugs = [c1]` · When `setDraftFilters({ use_zips: [<the Use ZIPs option>] })` runs · Then the draft still holds `state = [AL]` and `county_slugs = [c1]` plus `use_zips`, `getDraftResult()` carries `state: null` and `county_slugs: null`, and `getResult()` is unchanged
 
-#### Scenario: Switching ZIP mode off clears the ZIPs
-- Given a draft with `use_zips` on and `zips = '30301,30302'`
-- When `setDraftFilters({ use_zips: null })` runs
-- Then `zips` is `null` in the draft
+#### Scenario: Switching ZIP mode off brings State and County back
+- Given that draft with `zips = '30301'` added · When `setDraftFilters({ use_zips: null })` runs · Then `zips` is `null`, and `getDraftResult()` carries `state: 'AL'` and `county_slugs: 'c1'` again
+
+#### Scenario: The payload drops geo while ZIP mode is on
+- Given filters `{ use_zips: 'true', zips: '30301', state: 'AL', county_slugs: 'c1' }` (and separately the option-array shapes) · When `filtersToAPI` runs with either `countyOutranksState` value · Then `state` and `county_slugs` are `null`, `zips` is `'30301'` and `use_zips` is `'true'`; without `use_zips` the same input keeps today's output
+
+#### Scenario: Chips hide the parked geo
+- Given the same filters · When the chips build · Then exactly one chip renders, `30301`, with no Alabama or county chip, and once `use_zips` is `null` the Alabama and county chips are back
+
+#### Scenario: The top bar shows the parked State again
+- Given the filters panel for `automatch` with applied `use_zips = 'true'` and `state = 'AL'` · When the applied filters lose `use_zips` · Then the State select is rendered again showing Alabama in both grids
+
+#### Scenario: QA path — State and County survive a ZIP round trip
+- Given `ilya-admin` on `/auto-match` with All filters open · When State = Georgia and a Georgia county are picked, Use ZIPs is turned on (confirmed) and off again (confirmed), and Show results is pressed · Then the Georgia and county chips are applied, the request carries `states=GA` and `county=<id>` and no `zips`, and the URL carries `state=GA&county_slugs=<id>`
 
 #### Scenario: A deep-linked ZIP list hydrates into ZIP mode
-- Given the raw query shape `{ zips: '30301,30302', state: 'AL' }`
-- When the filters hydrate through `handleFiltersFromApi`
-- Then the result carries `zips`, `use_zips: 'true'` and no `state`/`county_slugs` key
+- Given the raw query shape `{ zips: '30301,30302', state: 'AL' }` · When the filters hydrate through `handleFiltersFromApi` · Then the result carries `zips`, `use_zips: 'true'` and no `state`/`county_slugs` key (unchanged behavior, kept as the control)
 
 #### Scenario: The mode flag never becomes a chip; each ZIP does
 - Given filters holding `use_zips = 'true'` and `zips = '30301,30302'` (the reload shape)
@@ -1335,7 +1349,7 @@ The module SHALL treat `use_zips` as a mode flag on the draft: switching it on S
 - When it renders
 - Then the State and County sections render exactly as today (no `use_zips` key ever exists for leads)
 
-_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts` · unit · `search-filters.store.spec.ts` · unit · `filters-more.component.spec.ts` · unit · `filters.component.spec.ts` · unit
+_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts`, `search-filters.utils.spec.ts`, `filters.component.spec.ts`, `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
 
 ### Requirement: Entity-specific option sources load only for the entity that uses them
 The filters panel SHALL fetch issue entities through `IssuesService.getIssueEntities()` only for entity `issues`, the modal SHALL fetch tags through `TagsManagmentService.getAll` only for entity `issues` and a `tags_managing` user, and neither request SHALL fire for `leads`, `orders` or `automatch`.
@@ -1358,44 +1372,37 @@ The filters panel SHALL fetch issue entities through `IssuesService.getIssueEnti
 _Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `filters-more.component.spec.ts` · unit
 
 ### Requirement: Credential-gated modal sections
-The More Filters modal SHALL render the Unread and Rate comment sections only for a user holding `issues_list`, the Tags section only for `tags_managing`, and the Use ZIPs chip and Disable reason section only for `subscriptions_list`; without the credential the section SHALL be absent from the DOM, not merely hidden.
+The More Filters modal SHALL render the Unread section only for a user holding `issues_list`, the Tags section only for `tags_managing`, and the Use ZIPs chip and Disable reason section only for `subscriptions_list` — each gate read from `config.filterCredentials`, the same map the URL door enforces; without the credential the section SHALL be absent from the DOM, not merely hidden; no Rate comment section SHALL exist for anyone.
+_Was: the Unread AND Rate comment sections rendered for `issues_list`, and each gate was a credential literal in the template._
 
 #### Scenario: Wholesaler sees the ungated set only
-- Given the `issues` modal for a user with no credentials
-- When it renders
-- Then `filters-field-unread`, `filters-field-user_comment` and `filters-field-tags` are absent while `filters-field-entity_name` (mobile) and the ungated sections render
+- Given the `issues` modal for a user with no credentials · When it renders · Then `filters-field-unread` and `filters-field-tags` are absent while `filters-field-entity_name`, `filters-field-status` and `filters-field-autorefund_decision` render
 
 #### Scenario: Support user sees the gated issue sections
-- Given the `issues` modal for a user with `issues_list` and `tags_managing`
-- When it renders
-- Then all three gated sections are present
+- Given the `issues` modal for a user with `issues_list` and `tags_managing` · When it renders · Then `filters-field-unread` and `filters-field-tags` are present and `filters-field-user_comment` does not exist
 
 #### Scenario: Automatch admin-only controls
-- Given the `automatch` modal for a user with and separately without `subscriptions_list`
-- When it renders
-- Then the Use ZIPs chip and `filters-field-disable_reason` are present only for the credentialed user, while `filters-field-stripe_card_error` and `filters-field-accept_leads_on_weekend` render for both
+- Given the `automatch` modal for a user with and separately without `subscriptions_list` · When it renders · Then the Use ZIPs chip and `filters-field-disable_reason` are present only for the credentialed user, while `filters-field-stripe_card_error` and `filters-field-accept_leads_on_weekend` render for both
 
 _Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit
 
 ### Requirement: Entity schema for Lead Hub
-The search-filters module SHALL resolve a `lead-hub` schema — desktop top bar `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, mobile bar the same three stacked, Rejected leads as the results-bar toggle (`toggleOptions: { rejected }`), thirteen modal sections split six/seven across the two columns (Verifying By only in the modal), no admin appendix, no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, no county field, no count probe, raw-value labels for every enum key except the `rejected` toggle, `open` ignored as a query param, `provider` aliased to `providers`, and the dependency rules `rejected_reason ⇐ rejected='true'` and `providers ⊳ provider_types` — while the four existing schemas SHALL remain byte-identical.
+The search-filters module SHALL resolve a `lead-hub` schema — desktop top bar `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, mobile bar the same three stacked, Rejected leads as the results-bar toggle, thirteen modal sections split six/seven across the two columns, no admin appendix, no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, no county field, no count probe, raw-value labels for every enum key except the `rejected` toggle, an explicit `urlKeys` allow-list (so `open` and the four removed chat keys never hydrate), `provider` aliased to `providers`, no `filterCredentials`, and the dependency rules `rejected_reason ⇐ rejected='true'` and `providers ⊳ provider_types` — while the `leads` and `orders` schemas SHALL remain byte-identical.
+_Was: `open` and the four removed chat keys were listed in `ignoredQueryParams`._
+_Removed scenario: «The four existing schemas are unchanged» — no longer true (this ticket changes the `automatch` and `issues` configs); the leads/orders invariance it guarded is carried by «Leads and orders schemas are unchanged» under «Entity schemas for Automatch and Issues». Decided at the implement gate 2026-10-09._
 
 #### Scenario: Lead Hub schema resolves
-- Given the store configured for entity `lead-hub`
-- When `getConfig()` is read
-- Then `topBarFields` is `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, `toggleOptions` is `{ rejected }`, `topBarMobileFields` is `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]` (stacked), `columnLeft` holds `state`, `leadHubPopulation`, `leadHubProviders`, `leadHubHubTypeInclude`, `leadHubHubTypeExclude`, `leadHubRejected`, `columnRight` holds `leadHubVerifyingBy`, `leadHubOrders`, `leadHubTrustedForm`, `leadHubAbandoned`, `leadHubTranscript`, `leadHubPropertyType`, `leadHubProviderType`, `adminSections` is empty, `countyField` is null, `hasCountProbe` is false, `ignoredQueryParams` contains `open`, `deepLinkAliasKeys` maps `provider` to `providers`, `dependentKeys` is `[{ child: 'rejected_reason', parent: 'rejected', parentValue: 'true' }]` and `exclusiveKeys` is `[{ winner: 'providers', loser: 'provider_types' }]`
+- Given the store configured for entity `lead-hub` · When `getConfig()` is read · Then `urlKeys` is `[state, hub_type_include, hub_type_exclude, population_from, providers, provider_types, rejected, rejected_reason, verifying_by, orders_before_ressurection, trusted_form, abandoned, summary, multifamily, ids]`, `filterCredentials` is undefined, `ignoredQueryParams` is `[]`, `deepLinkAliasKeys` maps `provider` to `providers`, and `topBarFields`, `toggleOptions`, `columnLeft`, `columnRight`, `dependentKeys` and `exclusiveKeys` equal today's values
+
+#### Scenario: A stale chat key still never hydrates
+- Given the panel mounted for `lead-hub` with `{ chat_has_response: 'true', open: 'l1', state: 'GA' }` · When the first change detection completes · Then the single emission carries `state: 'GA'` and neither `chat_has_response` nor `open`
 
 #### Scenario: Lead Hub starts from empty defaults
 - Given the store configured for `lead-hub` with an admin user
 - When `getDefaultFilters()` is read
 - Then it is `{}` — no `published`, `visible`, `company` or publish-date window
 
-#### Scenario: The four existing schemas are unchanged
-- Given the store configured for `leads`, `orders`, `automatch` and `issues` in turn
-- When each config is read
-- Then every field equals today's value and `dependentKeys`/`exclusiveKeys` are undefined on all four
-
-_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
+_Provenance:_ ISTL-7691 · `search-filters.store.spec.ts`, `search-filters.component.spec.ts` · unit
 
 ### Requirement: Config-driven dependent and exclusive filter keys
 The store SHALL clear a dependent child key whenever its parent does not hold the configured value, and SHALL clear an exclusive loser key whenever its winner becomes non-empty — on both the applied path (`setFilters`) and the draft path (`setDraftFilters`) — and SHALL do nothing for an entity that configures no rules.
@@ -1974,3 +1981,242 @@ An `istl-select` with `revealOnOpen` on SHALL scroll its open panel into view (`
 - Then after the 200ms animation the modal body's `scrollTop` has increased so the whole panel (search field + list) is visible, the footer is still pinned, and `window.scrollY` is unchanged
 
 _Provenance:_ ISTL-7691 · `istl-select.component.spec.ts` · unit · ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e
+
+### Requirement: Each entity declares the query keys it owns
+For an entity that declares `urlKeys`, the search-filters module SHALL hydrate from the route only those keys (after the entity's `deepLinkAliasKeys` rename; `search`, the saved-filter `filter` id and `page` keep their special handling) and SHALL treat every other query param as page-owned — never a filter, a chip or a count — preserving it untouched whenever the module writes the URL. Entities without `urlKeys` (leads, orders) SHALL keep today's deny-list hydration unchanged.
+
+#### Scenario: Unlisted and legacy keys never hydrate
+- Given the `issues` config (which declares `urlKeys`) and the query `{ status: 'new', user_comment: 'true', opened: '1', entity_id: 'e1', utm_source: 'x' }` · When `hydrateUrlFilters` runs · Then the result holds `status` only — no `user_comment`, `opened`, `entity_id` or `utm_source` key
+
+#### Scenario: Page-owned keys survive a module write
+- Given the panel mounted for `automatch` with the route snapshot `{ user: 'u1', utm_source: 'x' }` and applied `state = GA` · When the result effect runs `handleRoute` · Then the navigation's `queryParams` equal `{ user: 'u1', utm_source: 'x', page: 1, state: 'GA' }`
+
+#### Scenario: Leads hydration is unchanged
+- Given the `leads` config (no `urlKeys`) and the query `{ state: 'GA', foo: 'bar' }` · When `hydrateUrlFilters` runs · Then both `state` and `foo` hydrate exactly as `handleFiltersFromApi` produced them before, and for `orders` the `ignoredQueryParams` keys (`is_archived`, …) are still the only ones dropped
+
+#### Scenario: The Lead Hub provider alias still resolves
+- Given the `lead-hub` config and the query `{ provider: 'p1' }` (the provider admin page's link) · When `hydrateUrlFilters` runs · Then the result carries `providers = 'p1'` and no `provider` key
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts`, `search-filters.component.spec.ts` · unit
+
+### Requirement: Credential-gated filters are refused at the URL door
+At hydration the module SHALL drop every key whose credential in `config.filterCredentials` the user does not hold, so a deep link can never apply a filter the modal would not offer that user; a credential holder SHALL keep the deep link; and the modal's gated sections SHALL read the SAME map, so one declaration gates both doors.
+
+#### Scenario: A wholesaler's ZIP and Disable reason deep link is ignored
+- Given the `automatch` config and credentials `[]` · When `hydrateUrlFilters` runs on `{ zips: '30301,30302', disable_reason: 'true', state: 'GA' }` · Then the result is `{ state: 'GA' }` — no `zips`, no `disable_reason`, and no `use_zips` inferred
+
+#### Scenario: An admin keeps the same deep link
+- Given credentials `['subscriptions_list']` · When the same query hydrates · Then `zips`, `use_zips = 'true'` and `disable_reason` are present and `state` is dropped (a ZIP list still implies ZIP mode on a raw link)
+
+#### Scenario: My Tickets gates Unread and Tags per credential
+- Given the `issues` config with credentials `[]` and separately `['issues_list', 'tags_managing']` · When `{ unread: 'true', tags: 't1', status: 'new' }` hydrates · Then the first result holds `status` only and the second holds all three
+
+#### Scenario: The modal reads the same map
+- Given the `automatch` modal for a user without `subscriptions_list` and separately with it · When it renders · Then `filters-field-use_zips` and `filters-field-disable_reason` are absent for the first and present for the second, and `canUse('zips')` returns the same answer the sections rendered — both driven by `config.filterCredentials`
+
+#### Scenario: A gated mount still emits exactly once
+- Given the search-filters panel mounted for `automatch` as a user with no credentials and the route snapshot `{ zips: '30301', state: 'GA' }` · When the first change detection completes · Then `filtersChanged` has emitted exactly once, carrying `state: 'GA'` and no `zips`
+
+#### Scenario: A customer deep link does not light the admin filter
+- Given `ilya-wholesaler` opens `/auto-match?zips=30301` and separately `ilya-admin` opens the same link · When each page loads · Then the wholesaler sees no ZIP chip, the `/subscriptions/all` request carries no `zips` and the URL is rewritten without it, while the admin sees the `30301` chip and `zips=30301` in the request
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts`, `filters-more.component.spec.ts`, `search-filters.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: AutoMatch, My Tickets and QualityHub write their filters to the URL
+The three hosts SHALL no longer opt out of URL sync: applying or removing a filter or a search SHALL write the module-owned keys to the URL with page-owned keys preserved, a reload of that URL SHALL restore the applied filters, chips and request, and `/my-leads` SHALL keep owning its URL exactly as today.
+
+#### Scenario: Picking a State on AutoMatch writes the URL
+- Given `ilya-admin` on `/auto-match` · When State = Georgia is picked in the top bar · Then the URL becomes `/auto-match?page=1&state=GA`, exactly one `/subscriptions/all` request fires with `states=GA`, and removing the chip drops `state` from the URL again
+
+#### Scenario: A reload restores the applied filters
+- Given the URL `/auto-match?page=1&state=GA` · When the page is reloaded · Then the Georgia chip and the State select show Georgia and the first request carries `states=GA`
+
+#### Scenario: My Tickets and QualityHub write too
+- Given `/issues` with Status = New picked and a search `refund` typed, and `/lead-hub` with State = Georgia picked (as `ilya-admin`) · When each applies · Then `/issues` carries `status=new&search=refund` and `/lead-hub` carries `state=GA` in the URL, and reloading each restores the chips and the request
+
+#### Scenario: My leads still owns its URL
+- Given `/my-leads` with a filter applied · When the panel applies it · Then the URL does not change (the host keeps `skipUrlSync`)
+
+_Provenance:_ ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: The panel follows the URL when the browser navigates
+After mount the module SHALL re-hydrate whenever the route's query params change and their module-owned part differs from the applied filters (browser back/forward, an in-app link to the same page), replacing — not merging — the applied set in one store write so exactly one `filtersChanged` fires; a change that touches only page-owned keys SHALL be a no-op; and a URL-driven hydration SHALL NOT write the URL back, so Back never creates a new history entry.
+
+#### Scenario: Back restores the previous filters
+- Given the panel mounted for `automatch` with `{ state: 'GA' }` applied · When the route's `queryParams` emits `{ state: 'AL' }` and later `{}` · Then `filtersChanged` emits once per change — first carrying `state: 'AL'` and no `GA`, then carrying no `state` at all — and the chips follow
+
+#### Scenario: A page-owned-only change is a no-op
+- Given applied `state = GA` on `lead-hub` · When the route's `queryParams` emits `{ state: 'GA', open: 'l1' }` and then `{ state: 'GA', page: '2' }` · Then no `filtersChanged` fires and the store's filters are untouched
+
+#### Scenario: A URL-driven hydration never writes back
+- Given a hydration triggered by a `queryParams` change · When the result effect runs `handleRoute` · Then neither `router.navigate` nor `location.replaceState` is called
+
+#### Scenario: The module's own navigation does not echo into a second request
+- Given a top-bar filter change that navigated to its own URL · When the route's `queryParams` emits that same URL · Then no additional `filtersChanged` fires — one change, one request, as the living spec already requires
+
+#### Scenario: Browser Back on AutoMatch
+- Given `ilya-admin` on `/auto-match` picks State = Georgia and then Alabama · When the browser goes Back and then Forward · Then the chip reads Georgia with one `states=GA` request after Back, Alabama after Forward, and the URL matches each step without extra history entries
+
+#### Scenario: Browser Back on the lead feed
+- Given `/leads` where the user picks State = Alabama and then Alaska · When the browser goes Back · Then the Alabama chip is restored and exactly one leads request fires — the shared change leaves `/leads` working
+
+_Provenance:_ ISTL-7691 · `search-filters.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: Page navigations on a URL-synced host keep the filter query
+A host page that writes its own query params (QualityHub's `page` and `open`) SHALL merge them into the current URL instead of replacing it, so paging or closing the lead editor never drops the applied filters from the URL nor from the list.
+
+#### Scenario: Closing the lead editor keeps the filters
+- Given `/lead-hub?state=GA` as `ilya-admin` with a lead opened from the list (`open=<id>` in the URL) · When the editor is closed · Then the URL reads `?state=GA&page=1` with no `open`, the Georgia chip is still applied and no extra `/leads/admin` request fires
+
+#### Scenario: Paging keeps the filters
+- Given `/lead-hub?state=GA` with more than one page of results · When page 2 is chosen · Then the URL reads `?state=GA&page=2` and the chip and the State select are unchanged
+
+_Provenance:_ ISTL-7691 · verify · `/lead-hub?state=GA` (paging and the lead editor need shared hub data)
+
+### Requirement: Switching ZIP mode on AutoMatch asks for confirmation
+When the entity config carries `zipsModeConfirm`, ticking or unticking the Use ZIPs chip while the side being left holds a value (State/County on the way in, ZIPs on the way out — as before the redesign) SHALL open the confirm dialog (`Switch to ZIP codes?` on the way in, `Switch back to States?` on the way out, both with a Cancel button); a switch with nothing to leave behind SHALL apply at once; Cancel SHALL revert the chip and leave the draft untouched, confirming SHALL apply the switch; entities without the config SHALL never see a dialog.
+
+#### Scenario: Turning Use ZIPs on asks first
+- Given the `automatch` modal with a draft holding `state = [GA]` · When the user ticks Use ZIPs · Then a dialog with the title `Switch to ZIP codes?` and a Cancel button opens and the draft still has no `use_zips`
+
+#### Scenario: Cancel reverts the chip
+- Given that dialog open · When Cancel is pressed · Then the Use ZIPs chip reads unticked, the draft's `use_zips` is `null`, the State section is still rendered and no filter choice is reported
+
+#### Scenario: Confirming applies the switch
+- Given that dialog open · When the confirm button is pressed · Then the draft is in ZIP mode, the ZIP input is rendered and the State and County sections are hidden
+
+#### Scenario: Turning Use ZIPs off asks too
+- Given the modal in ZIP mode with `zips = '30301'` · When the user unticks Use ZIPs · Then a dialog titled `Switch back to States?` opens; confirming nulls `zips`, cancelling keeps ZIP mode and the ZIP input
+
+#### Scenario: A switch with nothing to leave behind asks nothing
+- Given the `automatch` modal with no State, County or ZIPs drafted · When the user ticks Use ZIPs · Then no dialog opens and the draft is in ZIP mode at once
+
+#### Scenario: Other entities never see the dialog
+- Given the `leads` modal · When any chip toggles · Then no dialog opens and the draft updates immediately, as today
+
+#### Scenario: Admin round trip with Cancel and confirm
+- Given `ilya-admin` on `/auto-match` with the modal open and State = Georgia drafted · When Use ZIPs is ticked and the dialog cancelled, then ticked again and confirmed · Then after Cancel the State section is still there, after confirm the ZIP input appears, and the on-dialog says the states and counties are kept until the user switches back, and the off-dialog text and Cancel button match the pre-redesign ones
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: AutoMatch Status is offered in All filters at every width
+The AutoMatch More Filters modal SHALL render the Status section (Active / Not active) at every viewport width, sharing the `activity` value with the top-bar Status select exactly as My Tickets duplicates its quick-bar filters; the leads modal's phone-only Status copy SHALL stay phone-only.
+
+#### Scenario: Status renders on desktop
+- Given the `automatch` modal at a desktop width (`isMobile()` false) · When it renders · Then `filters-field-activity` is present with the Active and Not active chips, while the `leads` modal at the same width still renders no `filters-field-status`
+
+#### Scenario: Top bar and modal share Status
+- Given Status = Not active picked in the AutoMatch top bar · When the modal opens · Then Not active is ticked in its Status section, and unticking it there and pressing Show results clears the top-bar select
+
+#### Scenario: Status under County at 1440
+- Given `ilya-admin` on `/auto-match` at 1440 · When All filters opens · Then the left column reads Use ZIPs, State, County (once a state is picked), Status, and at 375 the section set is unchanged from today
+
+_Provenance:_ ISTL-7691 · `filters-more.component.spec.ts`, `search-filters.store.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: My Tickets offers no Rate comment filter
+The Rate comment filter removed by ISTL-7687 SHALL not exist in the My Tickets panel: no modal section, no option list, no form control, no `user_comment` in the mapped request, and a `?user_comment=true` deep link SHALL be ignored.
+
+#### Scenario: A Rate comment deep link is ignored
+- Given the panel mounted for `issues` as a user holding `issues_list` with the route snapshot `{ user_comment: 'true', status: 'new' }` · When the first change detection completes · Then the single `filtersChanged` emission carries `status` and no `user_comment`, and no chip renders for it
+
+#### Scenario: The mapper no longer knows the key
+- Given the module snapshot `{ status: 'new', user_comment: 'true' }` · When `toIssueFilters` maps it · Then the result has no `user_comment` property at all
+
+#### Scenario: Support modal without Rate comment
+- Given `ilya-admin` on `/issues` at 1440 · When All filters opens · Then the sections are Product Category, Unread, Status, Autorefund and Tags — no Rate comment section and no `filters-field-user_comment`
+
+_Provenance:_ ISTL-7691 · `search-filters.component.spec.ts`, `issues-filters.utils.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: State is the canonical deep-link key on every host
+`state` SHALL be the only query key the module reads and writes for the State filter on every host; a `states=` param SHALL be a plain unknown key everywhere (never a filter, never a chip), the module SHALL rewrite the URL without it, and the only deep-link alias kept is Lead Hub's `provider → providers`, whose producer is the provider admin page.
+
+#### Scenario: A plural states key is not a filter
+- Given the `automatch` and separately the `lead-hub` config · When `{ states: 'GA' }` hydrates · Then the result holds neither `state` nor `states`, and `{ state: 'GA' }` hydrates to `state = 'GA'` on both
+
+#### Scenario: QualityHub state deep link filters
+- Given `ilya-admin` opens `/lead-hub?state=GA` · When the page loads · Then the Georgia chip renders, the State select shows Georgia and the first `/leads/admin` request carries `state=GA`
+
+#### Scenario: A states deep link is ignored on both hosts
+- Given `ilya-admin` opens `/auto-match?states=GA` and separately `/lead-hub?states=GA` · When each page loads · Then no State chip renders, the first request carries no state filter and the URL is rewritten without `states`
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
+
+### Requirement: Year built filter section
+The LeadFeed More Filters modal SHALL render a Year built section as the right column's item directly after Years of ownership and before Occupancy, built from the `year` lead param once the backend exposes it as a filter (`filter: true` — the BE-ask of this ticket; today it is `filter: false`), with the same section title/icon markup and the same `app-filters-range` bucket slider (placeholders `Min year` / `Max year`), writing the `lead_details[year]` form control; the orders (MyCRM) modal SHALL keep its chip-group Year built unchanged.
+
+#### Scenario: Section renders once the year param is a filter
+- Given the enums cache holds `owned_years` (`filter: true`) and `year` (`filter: true`, the 8-bucket enum) · When the leads modal renders · Then `filters-field-year` is present, it is the next `filters-more__section` sibling after `filters-field-owned_years`, its slider receives `mode="bucket"`, `fieldLabel="Year built"`, `groupKey="range:year"`, placeholders `Min year` / `Max year`, and `form.controls['lead_details[year]']` exists
+
+#### Scenario: Absent while the backend keeps year filter false
+- Given an enums cache whose `year` param is `filter: false` (today's backend), or with no `year` param at all · When the leads modal renders · Then no `filters-field-year` section exists and no `lead_details[year]` control is registered
+
+#### Scenario: Orders modal is unchanged
+- Given the store configured for entity `orders` · When the modal renders · Then `filters-field-year_built` (chip group) renders as today and no `filters-field-year` range section exists
+
+#### Scenario: Year built sits under Years of ownership, styled the same
+- Given `/leads` at 1440px with More Filters open · When the right column renders · Then the Year built section follows Years of ownership with the same title row (icon + 12px title), the same 44px Min/Max fields with `to` separator, the same red dual-handle track, and the only visible difference is the labeled ticks of the mockup
+
+_Provenance:_ ISTL-7787 · `filters-more.component.spec.ts` · unit · ISTL-7787 · verify · mockup 34081, running app `/leads` More Filters 1440px + 375px
+
+### Requirement: Year built scale stops
+The Year built slider SHALL expose nine stops `<1900 · 1900 · 1950 · 1970 · 1980 · 1990 · 2000 · 2010 · 2010+` — the eight backend buckets read with an open-start first bucket and an open-end last bucket — captioned `<1900` and `2010+` at the ends, with the seven interior boundaries labeled under their tick marks and no thousands separators anywhere, while the other range sections SHALL show no tick labels.
+
+#### Scenario: Open-edge parsing of the year enum
+- Given the `year` enum options passed through `withOpenEdges` · When the bucket scale is built · Then `floor` is 1900, `ceiling` is 2010, `openStartIndex` is 0, `openIndex` is 7, `starts` is `[1900, 1900, 1950, 1970, 1980, 1990, 2000, 2010]`, `ends` is `[1900, 1950, 1970, 1980, 1990, 2000, 2010, 2010]`, and the options' `value` is still the backend string (`1800-1900`, `2010-2025`)
+
+#### Scenario: Captions and tick labels
+- Given the slider rendered with the year buckets and `tickLabels` on · When it renders · Then the bound captions read `<1900` and `2010+`, exactly seven tick labels read `1900 1950 1970 1980 1990 2000 2010` in order, and the number inputs carry `min=1900` / `max=2010`
+
+#### Scenario: Other range sections keep unlabeled ticks
+- Given the slider rendered with the owned_years buckets (`tickLabels` default) · When it renders · Then tick marks render but no `filters-range-tick-labels` container exists and the captions still read `0` and `50+`
+
+#### Scenario: Slider matches the mockup
+- Given `/leads` More Filters open at 1440px · When the Year built slider renders · Then captions, labeled ticks, handle size and track color match attachment 34081 and Years of ownership above it is pixel-unchanged
+
+_Provenance:_ ISTL-7787 · `filters-range.utils.spec.ts` · unit · ISTL-7787 · `filters-range.component.spec.ts` · unit · ISTL-7787 · verify · mockup 34081
+
+### Requirement: Year built behaves like Years of ownership
+The Year built inputs and handles SHALL follow the bucket slider's deployed rules — handles walk the boundary axis, typed values snap to bucket edges and clamp to the scale, min/max swap on blur, a side parked on its edge is no constraint and shows an empty field (the bound after the user's own clamp) — with the open-start edge mirroring the open-end edge: a handle released on an interior boundary excludes the edge bucket, while a typed value at or beyond the floor/ceiling includes it.
+
+#### Scenario: Interior boundary excludes the edge bucket
+- Given the year slider with nothing selected · When the max handle is released on boundary 7 · Then the control emits the seven buckets `1800-1900 … 2000-2010` (no `2010-2025`), each tagged `groupKey range:year`, and the Max field reads `2010`; and when the min handle is released on boundary 1 the emission starts at `1900-1950` and the Min field reads `1900`
+
+#### Scenario: Typed values snap and clamp to the year stops
+- Given the year slider · When the user types Min `1960` and Max `1995` and blurs · Then the fields read `1950` and `2000` and the emission is `1950-1970;1970-1980;1980-1990;1990-2000`; and when the user types Max `2030` the field is corrected to `2010` and the emission reaches `2010-2025`
+
+#### Scenario: Typed edge value includes the open bucket, like Years of ownership
+- Given the year slider · When the user types Min `1900` and Max `1980` and blurs · Then the min side is parked (field shows `1900`, handle at the far left) and the emission starts at `1800-1900` — the same rule by which a typed Max `50` on Years of ownership includes `50+`; and when only Min `1900` is typed with no Max, every bucket is covered and the control emits `null` (no filter), exactly as a typed Min `0` on Years of ownership today (user — certify gate: «Як Years of ownership»)
+
+#### Scenario: Swap on blur
+- Given Min `2005` and Max `1975` typed · When the second field blurs · Then the values swap to Min `1970` / Max `2010` after snapping
+
+_Provenance:_ ISTL-7787 · `filters-range.component.spec.ts` · unit · ISTL-7787 · `filters-range.utils.spec.ts` · unit
+
+### Requirement: Year built request payload and chip
+A Year built selection SHALL reach the leads request as `lead_details[year]` holding the covered backend bucket values semicolon-joined, SHALL count as one active filter, SHALL render as ONE chip `Year built: <range>` whose text is identical whether built by the slider or from a raw saved-filter/deep-link string (`<1900 - 1950`, `1950 - 2010`, `2000 - 2010+`, `<1900`, `2010+`, no thousands separators), SHALL be removable as a whole, and SHALL round-trip through the URL and a saved filter.
+
+#### Scenario: Payload keeps backend values
+- Given a draft `lead_details[year]` holding the options for `1900-1950` and `1950-1970` · When `filtersToAPI` runs · Then it carries `lead_details[year] = '1900-1950;1950-1970'`
+
+#### Scenario: Raw string renders the same chip as the slider
+- Given filters `lead_details[year] = '1800-1900;1900-1950'` as a raw string · When the chips build · Then exactly one chip reads `Year built: <1900 - 1950` with `_id` `range:year`; a raw `'2010-2025'` reads `Year built: 2010+`; a raw `'1800-1900'` reads `Year built: <1900`; a raw `'2000-2010;2010-2025'` reads `Year built: 2000 - 2010+`
+
+#### Scenario: Removing the chip clears the key
+- Given filters holding `lead_details[year]` (array or raw string) · When `removeFilter` runs for the `range:year` chip · Then `lead_details[year]` is `null` and no other key changes
+
+#### Scenario: Deep link and saved filter survive the door
+- Given the query `{ 'lead_details[year]': '1950-1970;1970-1980' }` · When `handleFiltersFromApi` runs · Then the key is kept verbatim as a string and `countActiveFilters` counts it as 1
+
+#### Scenario: URL round trip restores the selection
+- Given `/leads` with More Filters open · When the user drags the Year built max handle to `2010` and presses Show results · Then the URL carries `lead_details[year]=…;2000-2010`, the chip `Year built: <1900 - 2010` renders above the list, and after a reload the chip is back and reopening the modal shows the handle on the same stop
+
+#### Scenario: Leads request carries the key
+- Given a Year built selection applied · When the `POST /leads/all` body is captured · Then it contains `lead_details[year]` with the semicolon-joined buckets and no other new key
+
+#### Scenario: Live count reacts on dev
+- Given More Filters open on `/leads` with the premium `ilya-wholesaler@` account · When only `<1900` is selected (max handle on boundary 1) · Then the footer count drops well below the unfiltered total and the list after Show results shows only pre-1900 leads (DB: 36 of the 2000 newest visible leads)
+
+#### Scenario: Analytics flags the key premium
+- Given a Year built selection applied · When the `filter_applied` dataLayer event is built · Then `lead_details[year]` appears in `filter_name` with `is_premium` true
+
+_Provenance:_ ISTL-7787 · `search-filters.utils.spec.ts` · unit · ISTL-7787 · `ISTL-7787.spec.ts` · e2e · ISTL-7787 · verify · running app `/leads` live count + `filter_applied` dataLayer
