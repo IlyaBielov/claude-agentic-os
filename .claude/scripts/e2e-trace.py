@@ -195,7 +195,8 @@ def covered(reqs: dict[str, Requirement], tests: list[TestCase]) -> tuple[set[tu
 
 @dataclass
 class Delta:
-    capability: str = ""
+    capability: str = ""  # the first one — kept for single-capability callers
+    capabilities: list[str] = field(default_factory=list)  # every **Capability:** line of a multi-capability delta
     sections: dict[str, dict[str, list[str]]] = field(default_factory=dict)  # ADDED → {req: [scenarios]}
     e2e_rows: list[str] = field(default_factory=list)  # scenario names routed verify·e2e
 
@@ -216,9 +217,12 @@ def parse_delta(key: str) -> Delta:
         text = open(path, encoding="utf-8").read()
     except OSError:
         return d
-    m = re.search(r"\*\*Capability:?\*\*:?\s*`?([a-z0-9-]+)`?|\*\*Capability:\s*([a-z0-9-]+)\*\*", text)
-    if m:
-        d.capability = m.group(1) or m.group(2)
+    for m in re.finditer(r"\*\*Capability:?\*\*:?\s*`?([a-z0-9-]+)`?|\*\*Capability:\s*([a-z0-9-]+)\*\*", text):
+        cap = m.group(1) or m.group(2)
+        if cap not in d.capabilities:
+            d.capabilities.append(cap)
+    if d.capabilities:
+        d.capability = d.capabilities[0]
     sec, req = "", ""
     in_map = False
     for line in text.splitlines():
@@ -359,8 +363,8 @@ def check(key: str, quiet: bool = False) -> tuple[bool, Delta, dict[str, str]]:
         return False, d, pend
     authored: set[str] = set()
     for cap, f in pend.items():
-        if d.capability and cap != d.capability:
-            say(f"MISMATCH {os.path.relpath(f, E2E)} sits in '{cap}', the delta targets '{d.capability}'")
+        if d.capabilities and cap not in d.capabilities:
+            say(f"MISMATCH {os.path.relpath(f, E2E)} sits in '{cap}', the delta targets '{', '.join(d.capabilities)}'")
             ok = False
         for t in parse_suite_file(f):
             hit = d.req(t.describe)
@@ -376,7 +380,7 @@ def check(key: str, quiet: bool = False) -> tuple[bool, Delta, dict[str, str]]:
             else:
                 authored.add(t.title)
     # an e2e-routed scenario may also be certified by a test that is already promoted (reuse)
-    promoted_titles = {t.title for f in suite_files(d.capability)[0] for t in parse_suite_file(f)} if d.capability else set()
+    promoted_titles = {t.title for c in d.capabilities for f in suite_files(c)[0] for t in parse_suite_file(f)}
     todo = [s for s in d.e2e_rows if s not in authored and s not in promoted_titles]
     if ok and not quiet:
         say(f"OK {sum(len(parse_suite_file(f)) for f in pend.values())} pending test(s) of {key} match the delta")
@@ -438,7 +442,7 @@ def cmd_promote(key: str, apply: bool) -> int:
     if not pend and any(os.path.basename(f) == own for c in suite_caps() for f in suite_files(c)[0]):
         print(f"ALREADY: {key} is promoted ({own} exists, nothing pending) — no-op")
         return 0
-    caps = sorted(set(pend) | ({d.capability} if d.capability and replaced else set()))
+    caps = sorted(set(pend) | (set(d.capabilities) if replaced else set()))
     actions: list[tuple[str, str, str]] = []  # (kind, path, payload)
     for cap in caps:
         for f in suite_files(cap)[0]:

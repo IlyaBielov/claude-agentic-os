@@ -159,6 +159,10 @@ bash_case 2 "checkout -b from upstream/dev"                'git checkout -b feat
 bash_case 2 "--remote-dev without the user asking"         'bash .claude/scripts/worktree-serve.sh ISTL-1 --remote-dev'
 # fixture: a script that was never added (gone from git's view) — the path is meant not to resolve
 bash_case 2 "untracked script under .claude/scripts"       'bash .claude/scripts/not-in-git-yet.sh ISTL-1'
+bash_case 2 "untracked script behind bash -x"              'bash -x .claude/scripts/not-in-git-yet.sh ISTL-1'
+bash_case 2 "untracked script through a set variable"      "R=$WS; bash \$R/.claude/scripts/not-in-git-yet.sh ISTL-1"
+bash_case 0 "tracked script through a set variable"        "R=$WS; bash \$R/.claude/scripts/state-log.sh ISTL-1 status"
+bash_case 0 "tracked script through \${VAR}"               "S=$WS/.claude/scripts; bash \${S}/state-log.sh ISTL-1 status"
 bash_case 2 "bare env dumps secrets"                       'env'
 bash_case 2 "bare printenv dumps secrets"                  'printenv | head'
 bash_case 2 "printenv of a token"                          'printenv JIRA_API_TOKEN'

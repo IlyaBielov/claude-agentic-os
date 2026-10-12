@@ -42,9 +42,12 @@ while i < len(lines):
 print(d.get("tool_name") or "")
 print(" ; ".join(out))
 # line 3: the user\x27s LAST TYPED prompt in this session (not a selector answer, not a tool result), flattened —
-# the consent signal for --remote-dev. No transcript → empty → no consent.
+# the consent signal for --remote-dev. No transcript → empty → no consent. Read ONLY when the command
+# names --remote-dev: a long session transcript is megabytes, and every other Bash call pays nothing.
 prompt = ""
 try:
+    if "--remote-dev" not in cmd:
+        raise StopIteration
     with open(str(d.get("transcript_path") or ""), encoding="utf-8", errors="replace") as fh:
         for ln in fh:
             try:
@@ -226,11 +229,18 @@ fi
 
 # --- An UNTRACKED script under .claude/scripts or .claude/skills/*/scripts is not the OS: `bash .claude/scripts/*`
 # is allow-listed, so a freshly written file there would run with no prompt. Tracked or staged = the OS.
+# A path written through a variable the same command sets (`R=/abs/ws; bash $R/.claude/scripts/x.sh`) is
+# resolved first — unresolved it read as untracked and refused a tracked script (twice, 2026-10-09).
+declare -A VARS=([CLAUDE_PROJECT_DIR]="$ROOT" [HOME]="$HOME")
+while IFS= read -r a; do VARS[${a%%=*}]=${a#*=}; done \
+  < <(printf '%s\n' "$DEQ" | grep -Eo '(^|[;&|[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|$]+' | sed -E 's/^[;&|[:space:]]//')
 while IFS= read -r s; do
   read -ra t <<< "$s"
   for ((k=0; k+1<${#t[@]}; k++)); do
     case "${t[k]}" in bash|sh|source|.) ;; *) continue ;; esac
-    p=${t[k+1]//[\"\']/}
+    j=$((k+1)); while (( j+1 < ${#t[@]} )) && [[ "${t[j]}" == -* ]]; do j=$((j+1)); done   # bash -x / -e x.sh
+    p=${t[j]//[\"\']/}
+    for v in "${!VARS[@]}"; do p=${p//\$\{$v\}/${VARS[$v]}}; p=${p//\$$v/${VARS[$v]}}; done
     case "$p" in
       *.claude/scripts/*|*.claude/skills/*/scripts/*|*.claude/hooks/*) ;;
       *) continue ;;
