@@ -5,7 +5,8 @@
 Root of the Claude Code Agentic OS for the ispeedtolead project. The OS itself is `.claude/`. The
 root also holds the main checkouts (`ispeedtolead-fe`, `ispeedtolead-be`, `istl-monorepo`): the
 backend is served from them and the WebStorm MCP indexes them. FE ticket work happens only in
-per-ticket git worktrees under `.worktrees/<KEY>/`.
+per-ticket git worktrees under `.worktrees/<KEY>/`. The fourth checkout, `e2e-tests` (the company
+Playwright repo), holds the durable browser tests; a ticket writes them in `e2e-tests/.worktrees/<KEY>/`.
 
 This file is the map; procedures live in each `SKILL.md`, rationale in each script's header.
 When this file and a SKILL disagree, the SKILL wins and this file gets fixed.
@@ -30,6 +31,7 @@ fits the existing codebase instead of a generic default.
 | Tests   | Vitest via the `@angular/build:unit-test` builder |                               | `angular-unit-testing` skill                       |
 | State   | NgRx Signal Store                                 |                               | `rules/signal-store.md`                            |
 | Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/domain-knowledge.md`                        |
+| E2E     | the company e2e repo, by its rules, on the local stack | new tests in `.claude/e2e/` · a full-suite run | `rules/e2e-repo.md`                  |
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/measurement.md`                  |
 | Verify design | `verify` rows by technique, sized to the delta (planner; loads on `scenarios.md` / `plan.md`) | one row per AC restated | `rules/verify-design.md` |
 
@@ -52,7 +54,7 @@ Scripts do deterministic work, tiered agents do judgment, and every decision sta
 
 ### The ticket flow
 
-Ten phase commands, one per board step:
+Eleven phase commands, one per board step:
 
 | #  | Command          | Step        | Gate | Token             | Agents / scripts                                                                 |
 |----|------------------|-------------|------|-------------------|----------------------------------------------------------------------------------|
@@ -60,12 +62,13 @@ Ten phase commands, one per board step:
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
 | 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `scout` → `planner`                                                              |
 | 4  | `/dev-specs`     | Specs (RED) | 🔒   | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios                                   |
-| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` — gate = SCOPE vs `plan.md` (quality is step 7)                    |
-| 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | verify agent · `e2e.sh`                                                          |
+| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` · `fe-check.sh fix tsc suite` — gate = SCOPE vs `plan.md`          |
+| 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent · `workflows/verify-visual.js` |
 | 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
-| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e `--all --diff` · commit · `--push`: `gh pr create --base dev` · merge dry-run |
+| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
-| 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh` — then `/dev-spec-sync`, outside the 10                        |
+| 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
+| 11 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync`, outside the 11       |
 
 **How a phase ends · Gates** → `rules/phase-report.md` (resident): one selector call per phase end
 (report + disputes + a launch question whose approve option also launches), `phase-launch-guard.sh`,
@@ -156,20 +159,23 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for caus
 | Ad-hoc review            | `/dev-review [KEY \| --staged \| --range]`               |
 | Ad-hoc proof             | `/dev-e2e <KEY> [--criteria] [--annotate]`               |
 | Ad-hoc commit            | `/dev-push [--push]`                                     |
-| Shipped ticket came back | `/dev-retro <KEY> [link \| text]` · `<link \| text>` · `--scan` · `--stats` |
-| Durable acceptance tests | `/dev-e2e [author \| run \| heal \| baseline \| status]` · `e2e.sh coverage` |
+| How did the run go?      | `/dev-retro <KEY>` (step 11, any time ad hoc) · `--stats` = where the OS hurts across tickets |
+| Shipped ticket came back | `/dev-retro <KEY> <link \| text>` · `<KEY> --return` · `<link \| text>` · `--scan` |
+| Durable acceptance tests | `/dev-e2e [run \| heal \| status] <KEY>` · `e2e.sh affected <KEY>` · `e2e.sh doctor` |
 
 - You pick the KEY. Each phase ends in a selector whose launch options name the next command
   (`rules/phase-report.md`) — there is no `▸ Next` line.
 - Refetch is probe-first: unchanged = zero re-parse, same branch, same port.
-- The command name IS the entry point; `k/10` on the status line says where you are.
+- The command name IS the entry point; `k/11` on the status line says where you are.
 - Ad-hoc commands run with no work dir. Review is read-only. Push only with `--push` + a second
   confirmation. A hook rejection means STOP — never `--no-verify`.
-- The e2e suite lives in `.claude/e2e/<capability>/`, anchored to the capability so it survives
-  teardown. It is local-only, so `status` (staleness) is part of reading a verdict.
-- A ticket's tests stay `<capability>/<KEY>.pending.spec.ts` (run only under `--key <KEY>`) until
-  `/dev-spec-sync` promotes them with the delta: the suite and `spec.md` change in one step, linked
-  by name (describe = Requirement, test = Scenario). `e2e.sh coverage | check | promote` read that link.
+- Durable browser tests live in the company e2e repo `iSpeedToLead/e2e-tests` (`rules/e2e-repo.md`):
+  written at Verify in the ticket's e2e worktree by THAT repo's rules, run against the ticket's local
+  serve + local backend, committed at `/dev-push`, opened for QA review at `/dev-merge` — after the
+  feature is on dev — and merged by QA once stage has it. `spec.md` links them by test id.
+- A ticket runs only its own tests and the ones its FE change can break (`e2e.sh run own | affected |
+  ticket`), never the whole suite. The old `.claude/e2e/<capability>/` suite is frozen
+  and not ported — new tickets get new tests; `e2e-legacy.sh` only promotes an old pending file.
 
 ### Environment
 
@@ -197,6 +203,7 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for caus
 | System still describes itself? | `bash .claude/scripts/system-doctor.sh`        |
 | Where is behavior proven?      | `bash .claude/scripts/spec-coverage.sh`        |
 | Before approving a Plan gate   | `bash .claude/scripts/scenarios-lint.sh <KEY>` |
+| AC ticks true, files agree?    | `bash .claude/scripts/ac-status.sh <KEY>`      |
 
 What each check covers: `rules/os-internals.md` § Health checks.
 
@@ -205,7 +212,8 @@ What each check covers: `rules/os-internals.md` § Health checks.
 | When                     | Do                                                  |
 |--------------------------|-----------------------------------------------------|
 | Merge PR → dev (step 10) | `/dev-merge <KEY \| branch> [--push]`               |
-| After the PR merges      | `/dev-spec-sync <KEY> [--force]` (no arg = sweep)   |
+| Retro (step 11)          | `/dev-retro <KEY>`                                  |
+| After the retro          | `/dev-spec-sync <KEY> [--force]` (no arg = sweep)   |
 | Cleanup                  | `/dev-ticket-close [KEY] [--force] [--keep-branch]` |
 | Before `/exit`           | `/dev-exit [KEY \| --all]`                          |
 
@@ -231,11 +239,16 @@ Each SKILL owns the how.
   unsound red.
 - Blocking review findings loop back to implement; the review-round cap and the fix-round count are
   defined once, in `rules/phase-report.md` § Loop budget.
-- **Self-improvement from returns.** A bug reported after we shipped is filed in
-  `.claude/history/<KEY>/returns.md`; `/dev-retro` finds the step it slipped through (`retro` agent,
-  from the archived round) and the user approves at most one class-level lesson per escape. Lessons
-  edit a script / agent / rule, or become a capability `brief` the planner gets for that area
-  (`history/README.md`). The system never edits its own rules without that gate.
+- **Self-improvement — from every run and from returns.** Step 11 `/dev-retro <KEY>` reads how the
+  run really went (`session-trace.sh`: every session's REFUSED / hook block / error / loop-back / gate
+  answered against the recommendation / instruction the user had to type) and the `retro` agent sorts the
+  frictions into system / tech / business / decision, naming the Agentic OS file behind each system one;
+  `history.sh stats` adds them up across tickets («Де болить Agentic OS»). A bug reported after we shipped
+  is filed in `.claude/history/<KEY>/returns.md`; `/dev-retro <KEY> <report>` finds the step it slipped
+  through. Either way the user approves at most one class-level lesson per finding. Lessons edit a
+  script / skill / agent / rule (a hook only on the user's own typed words), or become a capability
+  `brief` the planner gets for that area (`history/README.md`). The system never edits its own rules
+  without that gate.
 - `/dev-best-of-n <KEY> plan|fix` (3 blind-scored candidates) is offered, never run unasked, at two
   points only: a `[fork]` Decision at Plan, and a defect that beat one attempt with a reproducing spec.
   The skill owns the conditions; `best-of-n.sh` gives `fix` candidates their own worktrees.
@@ -258,9 +271,10 @@ What binds on every call:
   ask · `ERROR:` stop and report.
 - `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
   polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
-  [lint] [fix] [test [<spec>…]]` is the ONLY way agents run tsc / lint / unit specs. One named
-  exception: `/dev-push`'s pre-flight lints against `origin/dev` (CI's base) and runs the FULL suite
-  (`fe-check.sh test` runs only the affected specs) from its own snippet.
+  [lint] [fix] [test [<spec>…]] [suite]` is the ONLY way agents run tsc / lint / unit specs; a step
+  that passed on the same tree is answered from its cache. `suite` (the full unit suite) runs once per
+  Implement round; `/dev-push` reads it back — its background `suite ∥ e2e` job is the one named
+  exception to the foreground rule.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
   other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
   has answered a gate, recording it through the script is the agent's work.

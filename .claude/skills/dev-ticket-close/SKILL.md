@@ -38,7 +38,8 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
      keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the
      merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
-   - pending e2e tests: `ls .claude/e2e/*/<KEY>.pending.spec.ts` (a ticket's tests before its spec-sync)
+   - e2e work: `bash .claude/scripts/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —
+     uncommitted / unpushed / PR) and a legacy `ls .claude/e2e/*/<KEY>.pending.spec.ts`
 2. **Classify & recommend** (recommendation only — user decides):
    - 🟢 KEEP — active/recent (activity <14d) or PR open
    - 🟡 CANDIDATE — PR merged AND no activity ≥14d (worktree is safe to drop; work/ artifacts optional — they're small and are the actual "cache")
@@ -47,7 +48,8 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
    sessions are named by KEY; offer `playwright-cli -s=<KEY> close` per stale one) and the browser
    artifact dirs under `.claude/e2e/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
-   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` drops what is older than 14 days
+   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` (and `e2e-legacy.sh prune` for the
+   frozen suite's old slots) drops what is older than 14 days
    (pure run artifacts, safe). A `.playwright-cli/` dir appearing at the workspace root (or inside a
    worktree) means some `playwright-cli` call ran without the profile — safe to delete, but report it
    as a cwd bug, not as normal litter.
@@ -71,7 +73,11 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    - `gh` unavailable/unauthed → say so, require `--force`.
 
 3. **Confirm.** Show exactly what will be removed (paths + sizes + branch/worktree unless `--keep-branch`). **GATE: explicit user confirmation.** Ask whether to also drop `work/<KEY>/` or keep it as cache (default per the cache model: KEEP unless the user includes it).
-   **Pending e2e tests** (`.claude/e2e/*/<KEY>.pending.spec.ts`) are part of the same question when they
+   **The e2e worktree** (`e2e-tests/.worktrees/<KEY>/`) is part of the same question when it exists:
+   pushed → it goes with the worktree (step 4b), the branch and its PR stay on GitHub; uncommitted or
+   unpushed → say so and recommend `/dev-push` first, or drop it only on the user's explicit word
+   (`e2e.sh teardown <KEY> --force` — the tests never shipped).
+   **Legacy pending e2e tests** (`.claude/e2e/*/<KEY>.pending.spec.ts`) are part of the same question when they
    exist, because dropping `work/<KEY>/` takes `scenarios.md` — the only thing they can be promoted
    against: PR merged → recommend `/dev-spec-sync <KEY>` first (it promotes them with the delta) and keep
    `work/<KEY>/`; ticket abandoned / not merged → offer to delete them with it (they certify code that
@@ -80,6 +86,9 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 4. **Delete chosen artifacts.** `bash .claude/scripts/history.sh archive <KEY>` first (a shipped run →
    `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
    one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
+
+4b. **The e2e worktree** — `bash .claude/scripts/e2e.sh teardown <KEY>` (`--force` only on the user's word
+   from step 3). `REFUSED:` → report it, the rest of the cleanup goes on.
 
 5. **Remove the worktree/branch** — ONE script, shared with `/dev-spec-sync` step 8(b):
    `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.

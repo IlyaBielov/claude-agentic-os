@@ -19,7 +19,7 @@
 # board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · closed.
 #
 # approve:
-#   - token ∈ research plan certify implement verify review ship report-back merge; analyze/workspace → REFUSED.
+#   - token ∈ research plan certify implement verify review ship report-back merge retro; analyze/workspace → REFUSED.
 #   - pending (the open round's done has no gate) → appended.
 #   - approved / held → ALREADY (nothing appended). ship/merge `approved` + `--next-round` → appended as a
 #     held gate: the human's OK for the NEXT push/merge, recorded BEFORE that round's done. Only
@@ -66,8 +66,8 @@ else
 fi
 DIR="${STATE%/*}"
 
-TOKENS="research analyze workspace plan certify implement verify review ship report-back merge"
-GATED="research plan certify implement verify review ship report-back merge"
+TOKENS="research analyze workspace plan certify implement verify review ship report-back merge retro"
+GATED="research plan certify implement verify review ship report-back merge retro"
 TOK_RE="(${TOKENS// /|})"
 now() { date +%Y-%m-%dT%H:%M:%S%:z; }
 ISO_P='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)'
@@ -104,7 +104,9 @@ case "$CMD" in
     case " $GATED " in
       *" $TOKEN "*) ;;
       *) case "$TOKEN" in
-           analyze|workspace) echo "REFUSED: '$TOKEN' has no gate (rules/phase-report.md § STOP vs 🔒 GATE)";;
+           # /dev-plan's first action approves its predecessor uniformly; workspace has no gate → no-op
+           analyze|workspace) (( IFP )) && { echo "SKIP: '$TOKEN' has no gate — nothing to approve"; exit 0; }
+                              echo "REFUSED: '$TOKEN' has no gate (rules/phase-report.md § STOP vs 🔒 GATE)";;
            *) echo "REFUSED: unknown token '$TOKEN' — tokens are frozen: $GATED";;
          esac; exit 2;;
     esac

@@ -1,0 +1,205 @@
+// ac-ledger.ts — which runtime scenarios a verify round must drive and which it carries, decided from
+// files, not from memory. Called by ac-ledger.sh; argv: <work dir> <worktree> <tree id> <plan|open>
+// [--drive <file>] [--carry <file>].
+//
+// A scenario stays closed while none of the files it depends on changed since the round that judged
+// it: its latest verify row (the pane's own parser) gives the state and the round, the round's
+// `tree <sha>` gives the code it was judged on, `git diff-tree` that tree → now gives what moved, and
+// the spec map's `Files` column gives what the scenario depends on. Re-opened: a scenario with no row,
+// one not PASS / 🟤 last time, one whose files moved; every runtime scenario when a changed file is
+// in no scenario's Files (the map does not know what it touches). `open` writes the round's carried
+// rows itself, under the scenario's own name — the hand-built checklist named rows `A1`, `B gaps`
+// (ISTL-7707 rounds 4–5) and 35 criteria lost their verdict.
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { matchHow, specMap, verifyRows } from '../../skills/dev-hud/hooks/criteria.ts'
+import type { VerifyRow } from '../../skills/dev-hud/hooks/criteria.ts'
+
+const [dir = '', wt = '', tree = '', mode = 'plan', ...opts] = process.argv.slice(2)
+const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
+const fail = (why: string): never => { console.log(`REFUSED: ${why}`); process.exit(2) }
+const opt = (name: string) => { const i = opts.indexOf(name); return i === -1 ? '' : opts[i + 1] ?? '' }
+
+const scenariosMd = read('scenarios.md')
+const verifyMd = read('verify.md')
+const map = specMap(scenariosMd)
+if (map.length === 0) fail('scenarios.md has no § Spec map rows')
+
+// ── the Files column: globs relative to the FE repo root, `*` = any change ─────────────────────────
+const filesOf = (md: string): Map<string, RegExp[]> | null => {
+  const at = md.search(/^## Spec map/m)
+  const lines = md.slice(at).split('\n').slice(1)
+  const cellsOf = (l: string) => l.split(/(?<!\\)\|/).map(c => c.trim())
+  const head = lines.find(l => /^\|\s*Requirement/i.test(l))
+  if (head === undefined) return null
+  const headCells = cellsOf(head)
+  const col = headCells.findIndex(c => /^files?$/i.test(c))
+  if (col === -1) return null
+  // counted from the END: an unescaped `|` inside a backticked command (`grep … | wc -l`) shifts the cells
+  // after it, never the ones the trailing columns end on
+  const fromEnd = headCells.length - col
+  const out = new Map<string, RegExp[]>()
+  for (const line of lines) {
+    if (/^#{1,2} /.test(line)) break
+    const cells = cellsOf(line)
+    if (cells.length < headCells.length || !line.startsWith('|') || line === head || /^-+$/.test(cells[1] ?? '')) continue
+    const globs = (cells[cells.length - fromEnd] ?? '').replace(/`/g, ' ').split(/[,\s]+/).filter(g => g !== '' && !/^[—–-]+$/.test(g))
+    out.set(cells[1] ?? '', globs.map(globRe))
+  }
+  return out
+}
+const globRe = (glob: string): RegExp => {
+  const g = glob.replace(/^\.\//, '').replace(/\/+$/, '')
+  if (g === '*' || g === '**' || /^any$/i.test(g)) return /.*/
+  const body = g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\0/g, '.*')
+  return /[*?]/.test(g) ? new RegExp(`^${body}$`) : new RegExp(`^${body}(?:/.*)?$`)
+}
+const files = filesOf(scenariosMd)
+
+// ── rounds: number, tree, verdict ───────────────────────────────────────────────────────────────────
+const rounds = verifyMd.split(/^(?=## round \d+)/m).filter(p => p.startsWith('## round ')).map(text => ({
+  n: Number(/^## round (\d+)/.exec(text)?.[1] ?? 0),
+  tree: /\btree ([0-9a-f]{40})\b/.exec(text.split('\n')[0] ?? '')?.[1] ?? '',
+  verdict: /^### Verdict[^:\n]*(?::[ \t]*|[ \t]*\n)(PARTIAL-PASS|PASS|FAIL|PARTIAL)/m.exec(text)?.[1] ?? '',
+}))
+const last = rounds[rounds.length - 1]
+
+const git = (...args: string[]) => execFileSync('git', ['-C', wt, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const diffCache = new Map<string, string[] | null>()
+// runtime files only: a spec or a note changes no behavior the browser sees
+const changedSince = (from: string): string[] | null => {
+  if (from === '') return null
+  if (!diffCache.has(from)) {
+    try {
+      git('cat-file', '-e', `${from}^{tree}`)
+      diffCache.set(from, git('diff-tree', '-r', '--name-only', from, tree).split('\n').filter(f => f !== '' && !/\.spec\.ts$|\.md$/.test(f)))
+    } catch { diffCache.set(from, null) }
+  }
+  return diffCache.get(from) ?? null
+}
+
+// ── unmapped: the ticket's whole diff (merge-base with origin/main → worktree now) vs every Files glob —
+// run at the end of Implement (and when adding the column to an older plan): a file here makes every
+// later verify round a full one
+if (mode === 'unmapped') {
+  if (files === null) fail('the spec map has no Files column')
+  let base = ''
+  try { base = git('merge-base', 'origin/main', 'HEAD').trim() } catch { fail('no merge-base with origin/main') }
+  // the ticket's own work only: first-parent commits since the base + the worktree on top — a merge of
+  // another ticket (ISTL-7707 took ISTL-7700 in) brings files no scenario of this one depends on
+  let own = new Set<string>()
+  try {
+    own = new Set(git('log', '--first-parent', '--no-merges', '--name-only', '--format=', `${base}..HEAD`).split('\n').filter(Boolean))
+    for (const f of git('diff-tree', '-r', '--name-only', 'HEAD', tree).split('\n').filter(Boolean)) own.add(f)
+  } catch { fail('cannot list the ticket\'s own changes') }
+  const all = (changedSince(base) ?? []).filter(f => own.has(f))
+  const globs = [...(files?.values() ?? [])].flat()
+  const left = all.filter(f => !globs.some(re => re.test(f)))
+  console.log(`ac-ledger unmapped · ${all.length} runtime file(s) the ticket itself changed · ${left.length} in no scenario's Files`)
+  for (const f of left) console.log(`- ${f}`)
+  const empty = map.filter(m => (files?.get(m.name) ?? []).length === 0).map(m => m.name)
+  for (const n of empty) console.log(`🟠 empty Files cell: ${n}`)
+  console.log(left.length === 0 && empty.length === 0 ? 'READY: every changed file is in some scenario\'s Files' : `NEEDS-DECISION (${left.length} unmapped file(s), ${empty.length} empty cell(s) — add globs to the spec map)`)
+  process.exit(0)
+}
+
+// ── titles the caller forces (--drive / --carry): the map's own names, or the scenario part ─────────
+const names = map.map(m => m.name)
+const short = (name: string) => name.slice(name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()
+const titles = (flag: string): Set<string> => {
+  const path = opt(flag)
+  if (path === '') return new Set()
+  if (!existsSync(path)) fail(`${flag}: no file ${path}`)
+  const out = new Set<string>()
+  for (const raw of readFileSync(path, 'utf8').split('\n').map(l => l.replace(/^[-*]\s+/, '').trim()).filter(Boolean)) {
+    const hit = names.filter(n => n === raw || short(n) === raw)
+    if (hit.length !== 1) fail(`${flag}: «${raw}» is ${hit.length === 0 ? 'not a scenario of the spec map' : 'ambiguous — use «Requirement · Scenario»'}`)
+    out.add(hit[0] ?? '')
+  }
+  return out
+}
+const forceDrive = titles('--drive')
+const forceCarry = titles('--carry')
+
+// ── decide ──────────────────────────────────────────────────────────────────────────────────────────
+type Pick = { name: string; why: string; from?: number; note?: string }
+const drive: Pick[] = []
+const carry: Pick[] = []
+const skipped: Pick[] = []
+const runtime = map.filter(m => m.route !== 'unit')
+const unit = map.length - runtime.length
+const rows: VerifyRow[] = verifyRows(verifyMd).filter(r => !/^\[extra\]/i.test(r.name.trim()))
+const lastTreeChanges = last === undefined ? null : changedSince(last.tree)
+const allGlobs = files === null ? [] : [...files.values()].flat()
+const unmapped = files === null || lastTreeChanges === null ? [] : lastTreeChanges.filter(f => !allGlobs.some(re => re.test(f)))
+
+let full = ''
+if (rounds.length === 0) full = 'first round'
+else if (unmapped.length > 0) full = `changed file in no scenario's Files: ${unmapped.slice(0, 3).join(', ')}${unmapped.length > 3 ? ` (+${unmapped.length - 3})` : ''}`
+
+for (const m of runtime) {
+  const how = matchHow(m.name, rows, names)
+  const row = how?.row
+  const at = row === undefined ? undefined : rounds[row.round ?? -1]
+  if (forceDrive.has(m.name)) { drive.push({ name: m.name, why: 'named by the caller' }); continue }
+  if (row === undefined || at === undefined) { drive.push({ name: m.name, why: 'no verify row yet' }); continue }
+  // a row found only by its words never becomes a carried row under the exact title: that would turn
+  // the pane's ≈ into a ✓ nobody verified (--carry still can, the caller's call)
+  if (!how?.exact && row.state === 'pass' && !forceCarry.has(m.name)) { drive.push({ name: m.name, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
+  if (row.state !== 'pass' && row.state !== 'skipped') { drive.push({ name: m.name, why: `${row.state.toUpperCase()} in round ${at.n}` }); continue }
+  const done = (): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, why: '', from: at.n, note: row.note }) }
+  if (forceCarry.has(m.name)) { done(); continue }
+  if (full !== '') { drive.push({ name: m.name, why: 'full round' }); continue }
+  const moved = changedSince(at.tree)
+  if (moved === null) { drive.push({ name: m.name, why: `round ${at.n} has no usable tree id` }); continue }
+  const globs = files?.get(m.name)
+  const hits = globs === undefined || globs.length === 0 ? moved : moved.filter(f => globs.some(re => re.test(f)))
+  if (hits.length > 0) {
+    const what = globs === undefined || globs.length === 0 ? 'no Files cell, any change re-opens it' : 'files changed'
+    drive.push({ name: m.name, why: `${what} since round ${at.n}: ${hits.slice(0, 2).join(', ')}${hits.length > 2 ? ` (+${hits.length - 2})` : ''}` })
+    continue
+  }
+  done()
+}
+// one smoke row on a scoped round: the main flow's first runtime scenario, when the round drives anything
+if (full === '' && drive.length > 0) {
+  const first = carry.findIndex(c => c.name === runtime[0]?.name)
+  if (first !== -1) drive.push({ name: carry.splice(first, 1)[0]?.name ?? '', why: 'smoke — the main flow, re-driven every scoped round' })
+}
+
+// ── report / open ───────────────────────────────────────────────────────────────────────────────────
+const cut = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, n - 1)}…`)
+const prev = last === undefined ? 'no previous round' : `previous: round ${last.n} (${last.verdict || 'no verdict'})${last.tree === '' ? ', no tree id' : ` tree ${last.tree.slice(0, 9)}`}`
+console.log(`ac-ledger · tree ${tree.slice(0, 9)} · ${prev}${lastTreeChanges === null ? '' : ` · ${lastTreeChanges.length} runtime file(s) changed since`}`)
+console.log(`mode: ${full === '' ? 'scoped' : `full (${full})`}${files === null ? ' · spec map has no Files column — any change re-opens a scenario' : ''}`)
+console.log(`DRIVE ${drive.length}`)
+for (const d of drive) console.log(`- ${d.name} — ${d.why}`)
+console.log(`CARRY ${carry.length}`)
+for (const c of carry) console.log(`- ${c.name} — PASS since round ${c.from}`)
+console.log(`SKIPPED ${skipped.length}`)
+for (const s of skipped) console.log(`- ${s.name} — 🟤 round ${s.from}: ${cut(s.note ?? '', 90)}`)
+console.log(`unit ${unit} — proved by unit specs (fe-check), not driven in verify`)
+
+if (last !== undefined && last.verdict === '') {
+  const why = `round ${last.n} has no verdict yet — resume that round (SendMessage the verify agent), do not open a new one`
+  if (mode === 'open') fail(why)
+  console.log(`NEEDS-DECISION (${why})`)
+  process.exit(0)
+}
+if (mode !== 'open') {
+  console.log(`READY: drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length}`)
+  process.exit(0)
+}
+const n = (last?.n ?? 0) + 1
+const block = [
+  `${verifyMd === '' || verifyMd.endsWith('\n\n') ? '' : verifyMd.endsWith('\n') ? '\n' : '\n\n'}## round ${n} · ${new Date().toISOString()} · tree ${tree}`,
+  `<!-- opened by ac-ledger.sh: drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length} — verdicts are appended below -->`,
+  '### Acceptance criteria',
+  ...drive.map(d => `- ⏳ ${d.name} — not yet tested`),
+  ...carry.map(c => `- [x] ${c.name} — PASS (carried from round ${c.from} — no touched file)`),
+  ...skipped.map(s => `- 🟤 ${s.name} — SKIPPED (carried from round ${s.from}): ${cut((s.note ?? '').replace(/\n/g, ' '), 200)}`),
+  '',
+].join('\n')
+appendFileSync(`${dir}/verify.md`, block)
+console.log(`OPENED: round ${n} in verify.md — drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length}`)
+

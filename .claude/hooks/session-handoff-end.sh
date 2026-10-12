@@ -5,6 +5,9 @@
 #   (A) rewrites the `## handoff` section of work/_session.md — an open-work snapshot surfaced next
 #       time by session-resume-start.sh — keeping its `## note` section (/dev-exit's) untouched,
 #   (B) reconciles .worktrees/.ports — drops entries whose worktree dir is gone.
+# A ticket's e2e worktree (e2e-tests/.worktrees/<KEY>, rules/e2e-repo.md) rides on its row when it holds
+# uncommitted or unpushed tests; one with no FE worktree left gets a row of its own — tests written at
+# Verify are committed only at /dev-push, so an exit in between must not hide them.
 # `--note` mode (called by /dev-exit): stdin is the curated note body instead of the hook JSON; it
 # replaces the `## note` section and refreshes the handoff in the same write. work/_session.md is the
 # ONE session-to-session file (it replaced _session-note.md + _session-handoff.md, 2026-10-02).
@@ -32,6 +35,7 @@ fi
 WORK="$ROOT/.claude/work"
 WT="$ROOT/.worktrees"
 PORTS="$WT/.ports"
+E2EWT="$ROOT/e2e-tests/.worktrees"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
 mkdir -p "$WORK" 2>/dev/null || true
 
@@ -52,6 +56,20 @@ if [ -f "$PORTS" ]; then
     mv "$tmp" "$PORTS" 2>/dev/null || rm -f "$tmp"
   ) 9>"$(mkdir -p "${XDG_RUNTIME_DIR:-/tmp}/istl-locks" && echo "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock")" 2>/dev/null || true
 fi
+
+# "e2e-tests N uncommitted · M unpushed" for an e2e worktree with work in it; nothing when it is clean
+e2e_state() {
+  local d="$1" br n u
+  br="$(git -C "$d" branch --show-current 2>/dev/null)"
+  n="$(git --no-optional-locks -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  if [ -n "$br" ] && git -C "$d" rev-parse --verify --quiet "refs/remotes/origin/$br" >/dev/null 2>&1; then
+    u="$(git -C "$d" rev-list --count "origin/$br..HEAD" 2>/dev/null || echo 0)"
+  else
+    u="$(git -C "$d" rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
+  fi
+  [ "$n" = "0" ] && [ "$u" = "0" ] && return 0
+  printf 'e2e-tests %s uncommitted · %s unpushed' "$n" "$u"
+}
 
 # (A) open-work snapshot — the note section is carried over (or replaced in --note mode)
 SESSION="$WORK/_session.md"
@@ -91,8 +109,18 @@ fi
     if [ -n "$port" ]; then
       if ss -ltn 2>/dev/null | grep -qE "[:.]$port\b"; then live=" · serve :$port live"; else live=" · serve :$port stopped"; fi
     fi
-    printf -- '- %s  branch %s · %s uncommitted · %s unpushed · %s%s\n' \
-      "$key" "$br" "$dirty" "$unpushed" "$phase" "$live"
+    e2e=""; [ -d "$E2EWT/$key" ] && e2e="$(e2e_state "$E2EWT/$key")"
+    printf -- '- %s  branch %s · %s uncommitted · %s unpushed · %s%s%s\n' \
+      "$key" "$br" "$dirty" "$unpushed" "${e2e:+$e2e · }" "$phase" "$live"
+  done
+  for d in "$E2EWT"/*/; do                      # e2e worktrees whose FE worktree is already gone
+    [ -d "$d" ] || continue
+    key="$(basename "$d")"
+    [ -d "$WT/$key" ] && continue
+    e2e="$(e2e_state "$d")"; [ -n "$e2e" ] || continue
+    found=1
+    printf -- '- %s  e2e worktree only (%s) · %s · NEXT: commit at /dev-push %s, or e2e.sh teardown %s --force to drop it\n' \
+      "$key" "$(git -C "$d" branch --show-current 2>/dev/null || echo '?')" "$e2e" "$key" "$key"
   done
   [ "$found" = "1" ] || echo "- (none)"
 } > "$SESSION.tmp" 2>/dev/null || true

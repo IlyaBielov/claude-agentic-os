@@ -64,7 +64,9 @@ prove out at step 6 (Verify): `/dev-e2e` hands the **verify** agent the cached f
 `work/<KEY>/design.md` (PNG path + breakpoint + size + token table); the agent sets the viewport to the
 frame's width, screenshots the running app, `Read`s both images and compares — spacing, color, type,
 layout — reporting deviations as FAILED criteria, not asides. A breakpoint with no frame is judged
-against `design.md`'s `mobile:` answer, never against an invented reference.
+against `design.md`'s `mobile:` answer, never against an invented reference. With ≥2 frames the agent
+only screenshots and `workflows/verify-visual.js` compares them, one judge per frame in parallel
+(`skills/dev-e2e/SKILL.md` step 4c).
 
 ## Responsive frames
 A desktop-only design for components whose SCSS already has `@media` rules (or a ticket that asks for

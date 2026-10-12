@@ -1,10 +1,10 @@
 ---
 name: dev-implement
-description: Step 5 of 10 (Implement) — turn the red specs green, then hold the scope gate. Pulls the branch, warms the serve + local backend for step 6 in the background, then spawns the implementer to write the minimum code following the approved plan. The implementer may never weaken a spec to pass. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 5 of 11 (Implement) — turn the red specs green, then hold the scope gate. Pulls the branch, warms the serve + local backend for step 6 in the background, then spawns the implementer to write the minimum code following the approved plan. The implementer may never weaken a spec to pass. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-implement — step 5 of 10  🔒 GATE
+# /dev-implement — step 5 of 11  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
@@ -121,6 +121,20 @@ plan never named, a dependency added, a refactor that rode along). A change that
 a11y or rule conformance — step 6 judges behavior at runtime and step 7 judges the code adversarially,
 and duplicating them here just spends the user's attention twice. Scope is the one thing **neither**
 of those checks, and the one thing only the user owns.
+
+**Static + full suite — once per round, before the selector.** After the implementer returns, ONE plain
+call `bash .claude/scripts/fe-check.sh <KEY> fix tsc suite` (`timeout: 600000`): lint on the files CI
+lints (vs `origin/dev` too), tsc, and the FULL unit suite (~1–2 min) — a spec far from the diff goes red
+here, not at `/dev-push` (ISTL-7787 found it there and paid a whole fix round). Every step is cached
+by tree id, so `/dev-push` reads the result instead of running it again, and an unchanged tree costs
+seconds. `RESULT: FAIL` → `SendMessage` the implementer once with the failing specs / residue (its
+round, its scope); still red → `🔴` in **Зверни увагу** with the failing specs, and the first option is
+`Повернути → /dev-implement`. `TIMEOUT` → `🟠`, and `/dev-push` runs it.
+Then `bash .claude/scripts/ac-ledger.sh <KEY> unmapped`: a changed file in no spec-map row's `Files`
+would make every later verify round a full one. `NEEDS-DECISION` → add the globs to the matching rows'
+`Files` cells yourself (metadata, not the contract — no scenario text changes) and record
+`state-log.sh <KEY> line "note: Files: <file> → <row>"`; a file no scenario depends on (a merge from
+another ticket) needs no row.
 
 **Spec integrity — deterministic, before the selector.** `bash .claude/scripts/spec-tamper.sh <KEY> check`
 compares every changed spec with its reference: the frozen RED copy, or origin/main for a spec that was

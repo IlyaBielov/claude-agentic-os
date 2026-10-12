@@ -1,10 +1,10 @@
 ---
 name: dev-review
-description: Step 7 of 10 — adversarial review of the ticket's diff via the review panel (or a single reviewer on a trivial diff), looping at most 2 rounds behind a human gate. Also usable standalone on any diff scope outside the ticket flow. Read-only; reports findings, fixes nothing. Invoke explicitly as /dev-review; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 7 of 11 — adversarial review of the ticket's diff via the review panel (or a single reviewer on a trivial diff), looping at most 2 rounds behind a human gate. Also usable standalone on any diff scope outside the ticket flow. Read-only; reports findings, fixes nothing. Invoke explicitly as /dev-review; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
 ---
 
-# /dev-review — step 7 of 10  🔒 GATE
+# /dev-review — step 7 of 11  🔒 GATE
 
 Inside the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract,
 STOP rule. Standalone (no KEY, or a cwd diff) it just reports.

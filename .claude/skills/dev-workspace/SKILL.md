@@ -1,10 +1,10 @@
 ---
 name: dev-workspace
-description: Step 2 of 10 — put the ticket's worktree and dev server into the state the work needs. Runs worktree-setup.sh (branch from origin/main, blocking `npm ci --force`) + worktree-serve.sh on the ticket's stable port, then reports and stops. Invoke explicitly as /dev-workspace <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 2 of 11 — put the ticket's worktree and dev server into the state the work needs. Runs worktree-setup.sh (branch from origin/main, blocking `npm ci --force`) + worktree-serve.sh on the ticket's stable port, then reports and stops. Invoke explicitly as /dev-workspace <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-workspace — step 2 of 10
+# /dev-workspace — step 2 of 11
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — it holds the report contract and the
 `Далі` selector + STOP rule that ends this command.

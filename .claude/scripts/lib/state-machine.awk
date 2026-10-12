@@ -22,18 +22,18 @@
 #   - `<t> gate: approved` pairs with the open, unpaired round. Otherwise: ship/merge → held for the
 #     next done (unless one is already held); any other token → stray, ignored (state-log.sh refuses it).
 #   - `<t> skipped (…)` ends t's round with no gate.
-#   - A done/skip of a BOARD phase (plan … merge) closes every LATER gated token's round and drops its
+#   - A done/skip of a BOARD phase (plan … retro) closes every LATER gated token's round and drops its
 #     held gate: a loop-back invalidates what came after it. research / analyze / workspace re-runs
 #     are refreshes, not loop-backs — they close nothing.
 
 function sm_init(   n, i, o) {
   if (SM_INIT) return
   SM_INIT = 1
-  n = split("research analyze workspace plan certify implement verify review ship report-back merge", o, " ")
+  n = split("research analyze workspace plan certify implement verify review ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_RANK[o[i]] = i
-  n = split("research plan certify implement verify review ship report-back merge", o, " ")
+  n = split("research plan certify implement verify review ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_GATED[o[i]] = 1
-  n = split("plan certify implement verify review ship report-back merge", o, " ")
+  n = split("plan certify implement verify review ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_BOARD[o[i]] = 1
   SM_PRE["ship"] = 1; SM_PRE["merge"] = 1
 }

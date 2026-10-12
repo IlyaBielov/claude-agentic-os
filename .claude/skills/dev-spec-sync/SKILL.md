@@ -14,10 +14,12 @@ spec. Once the ticket **ships** (PR merged = deployed truth), this command folds
 Runs in MAIN context; the merge is gated on a human diff review. Deterministic where possible;
 judgment only for name-matching MODIFIED/REMOVED against existing requirements.
 
-**The suite moves in the same step.** The ticket's e2e tests sat PENDING in
-`.claude/e2e/<capability>/<KEY>.pending.spec.ts` (run only under `--key <KEY>`). Here they are promoted
-by the same rule the delta follows — ADDED appended, MODIFIED/REMOVED describes cut by requirement
-name — so prose truth and executable truth change together, never one without the other.
+**The tests are linked in the same step.** The ticket's durable tests live on its branch in the company
+e2e repo (`rules/e2e-repo.md`): its review PR was opened at `/dev-merge` and QA merges it once the
+feature reaches stage. Here the living spec's Provenance names those tests by id, the PR is confirmed
+open (or opened now), and the ticket's e2e worktree is removed — its branch is on origin, so nothing is
+lost. A ticket from before 2026-10-12 may still hold a legacy `.claude/e2e/<capability>/<KEY>.pending.spec.ts`;
+that one is promoted the old way (`e2e-legacy.sh promote`, step 4b).
 
 ## Two modes
 - **`<KEY>` → single ticket.** Sync one ticket's delta.
@@ -29,8 +31,10 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
 
 ## Mode B — Single ticket `<KEY>`
 
-1. **Locate + idempotency.** Read `.claude/work/<KEY>/scenarios.md` (the delta) and
-   `.claude/work/<KEY>/state.md`.
+1. **Locate + idempotency.** First `bash .claude/scripts/state-log.sh <KEY> approve retro --if-pending`
+   (running this command IS the approval of step 11's gate when its round is still `pending`; a skipped or
+   never-run retro answers `SKIP` — spec-sync never waits for it). Read `.claude/work/<KEY>/scenarios.md`
+   (the delta) and `.claude/work/<KEY>/state.md`.
    - No `scenarios.md` → "nothing to sync (no contract)", stop.
    - `state.md` already has `spec-sync done: <ISO>` → **already synced, no-op** — report and stop
      (unless `--force` re-sync after a re-open; then continue and note the re-sync).
@@ -69,31 +73,32 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    - **Provenance:** stamp/refresh each touched requirement's `_Provenance:_` line — ONE line per
      requirement, one segment per distinct route, deduplicated (never one segment per scenario: that
      is how 600-character blobs grew). Routes (see `.claude/specs/README.md`): `unit` →
-     `<KEY> · \`<bare spec filename>\` · unit`; `verify·e2e` → take the route from step 4b's
-     `PROVENANCE` lines, never from a guess: `e2e` → `<KEY> · \`<KEY>.spec.ts\` · e2e`, `e2e-todo` →
-     `<KEY> · e2e-todo · <route ref>` (routed to a test that does not exist — the backlog
-     `e2e.sh coverage` counts); `verify·manual` → `<KEY> · verify · <mockup/route ref>`. Bare filename /
-     mockup ref only; never an FE repo path.
+     `<KEY> · \`<bare spec filename>\` · unit`; `verify·e2e` → take the route from step 4b, never from a
+     guess: a test exists → `<KEY> · \`UI-<DOMAIN>-<GROUP>-<NN>\` · e2e` (the id, which survives renames
+     and moves in the e2e repo), `e2e-todo` → `<KEY> · e2e-todo · <route ref>` (routed to a test that does
+     not exist); `verify·manual` → `<KEY> · verify · <mockup/route ref>`. Bare filename / id / mockup ref
+     only; never an FE repo path.
 
-4b. **Prepare the e2e promotion** (dry run, writes nothing):
-   `bash .claude/scripts/e2e.sh promote <KEY>`. It checks every pending test against the delta by name
-   and prints what will happen: `promote <KEY>.pending.spec.ts → <KEY>.spec.ts`, `cut <file>: <requirement>`
-   for each promoted describe a MODIFIED/REMOVED supersedes, `delete <file>` when nothing else is left
-   in it, a `🟠` for a MODIFIED requirement whose old test is cut with no new one, and the `PROVENANCE`
-   route per `verify·e2e` scenario. `REFUSED` (a pending name matches no delta requirement/scenario, or
-   a describe is not column-0 shaped) → STOP: fix the test name with the user first — the teardown in
-   step 8 deletes `scenarios.md`, the only thing a later promotion could check against. No pending
-   file and nothing to cut → the line `e2e: нічого` in the gate, move on.
+4b. **Read the e2e side** (writes nothing):
+   - `bash .claude/scripts/e2e.sh status <KEY>` — the e2e branch, uncommitted files, pushed or not, the
+     open PR's url. The test ids: the `authored:` / `changed:` lines of `work/<KEY>/verify.md`, checked
+     against the branch: `git -C <ws>/e2e-tests/.worktrees/<KEY> diff origin/main...HEAD | grep -oE '^\+.*\b(UI|API|INT)-[A-Z_]+-[A-Z_]+-[0-9]{2}\b' | grep -oE '(UI|API|INT)-[A-Z_]+-[A-Z_]+-[0-9]{2}' | sort -u`.
+     A `verify·e2e` scenario with no id there is `e2e-todo`.
+   - Uncommitted files in the e2e worktree → STOP: they were never shipped (`/dev-push` first).
+   - Commits but no open PR (the merge gate said `Поки що не відкривати`) → the gate gets a `PR тестів`
+     question (`Відкрити PR з тестами` · `Поки що не відкривати`), run as `/dev-merge` step 3b does.
+   - Legacy only: a `.claude/e2e/*/<KEY>.pending.spec.ts` → `bash .claude/scripts/e2e-legacy.sh promote <KEY>`
+     (dry run; its `PROVENANCE` lines give those scenarios' routes, `REFUSED` → STOP and fix the name first).
+   - Nothing on either side → the line `e2e: нічого` in the gate, move on.
 
 5. **GATE — show the before/after diff and confirm.** Present the living spec's diff (old block →
    new block for each ADDED/MODIFIED/REMOVED) so the user can eyeball that the merge is faithful —
    **this human diff review is the correctness backstop for the text merge.** Only write the file
    after explicit confirmation — the `spec-sync — diff` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
    the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in `preview` when it fits).
-   The same question carries step 4b's promotion in one or two lines (`e2e: +6 тестів у ISTL-7746.spec.ts,
-   замінює 1 describe`), plus each `🟠` from it. On approval write `spec.md`, then
-   `bash .claude/scripts/e2e.sh promote <KEY> --apply` — it re-checks, moves the files and ends with
-   `lint ok` (the whole suite still parses). A failed lint → STOP and report; never tear down over it.
+   The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
+   не відкрито`). On approval write `spec.md`; a legacy pending file → `bash .claude/scripts/e2e-legacy.sh
+   promote <KEY> --apply` (ends with `lint ok`; a failed lint → STOP, never tear down over it).
    The gate's three options (`rules/phase-report.md`): `Застосувати diff у spec.md` → steps 6–8 in
    full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
    6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
@@ -136,16 +141,20 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      than one branch of the KEY, or a branch not provably merged) → STOP and let the user pick, never
      blind-delete · `REFUSED:` / `ERROR:` → stop and report. The mechanics and their order live in the
      script's header, not here.
-   **NEVER touch `.claude/specs/` or `.claude/e2e/`** (the promotion in step 5 already moved the tests). Report both removals + reclaimed size in the step-7 summary. After
+   - **(c) e2e worktree:** `bash .claude/scripts/e2e.sh teardown <KEY>` — removes
+     `e2e-tests/.worktrees/<KEY>/` and keeps the pushed branch (its PR lives on). `REFUSED:` (uncommitted or
+     unpushed e2e work) → STOP and report; never `--force` without the user. QA's later review comments
+     bring it back with `e2e.sh setup <KEY>`, which checks the pushed branch out again.
+   **NEVER touch `.claude/specs/` or `.claude/e2e/`** (a legacy promotion in step 5 already moved its tests). Report the removals + reclaimed size in the step-7 summary. After
    removal a re-run of `/dev-spec-sync <KEY>` finds no `scenarios.md` and correctly reports "nothing to
    sync" (absence of the delta IS the idempotency). Skip the whole cleanup only under `--force` re-sync
    of a still-open re-opened ticket whose `work/<KEY>/`/worktree you still need.
 
 ## Reliability rules
 - Never write a `spec.md` without the before/after diff gate confirmed (step 5).
-- Never write `spec.md` without promoting the ticket's pending tests in the same step, and never tear
-  down `work/<KEY>/` while `<KEY>.pending.spec.ts` files remain (`e2e.sh check <KEY>` lists them) —
-  without `scenarios.md` nothing can promote them by name any more.
+- Never tear down while the ticket's e2e work is uncommitted or unpushed (`e2e.sh teardown` refuses), and
+  never while a legacy `<KEY>.pending.spec.ts` remains unpromoted — without `scenarios.md` nothing can
+  promote it by name any more.
 - Never sync a delta that isn't deployed truth unless `--force` (step 2).
 - A phantom `MODIFIED`/`REMOVED` (name not in the living spec) → STOP, never guess which requirement
   was meant.

@@ -1,10 +1,10 @@
 ---
 name: dev-push
-description: "Step 8 of 10 (Commit & PR) — lint-parity + full-suite ∥ e2e pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically, then push and open the PR against dev. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 8 of 11 (Commit & PR) — lint-parity + full-suite ∥ the ticket's e2e tests (own + affected) pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically — plus the ticket's commit in the company e2e repo — then push and open the PR against dev (the e2e branch is pushed, its review PR waits for /dev-merge). Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
-# /dev-push — step 8 of 10 (Commit & PR)  🔒 GATE
+# /dev-push — step 8 of 11 (Commit & PR)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (no KEY / no work dir) it skips steps 0 and 7 (no state.md).
@@ -49,49 +49,38 @@ Ticket flow only.
      doesn't go red (whole-file lint vs `origin/dev`, plus prettier; there is no per-edit lint hook).
      **Auto-fix first, STOP only on residue.** It runs here, before the commit,
      so its fixes are part of what step 3 groups and the gate shows — no amend after the gate.
-     This snippet and (c)'s unit suite are the ONE named exception to `fe-check.sh` being the only
-     lint / test runner (`CLAUDE.md` § Scripts): `fe-check.sh lint` diffs against `origin/main` and
-     `fe-check.sh test` runs only the affected specs, while CI lints against `origin/dev` and runs the
-     whole suite — so the parity check reproduces CI's own shape:
-     ```bash
-     W=<workspace>/.worktrees/<KEY>   # every git names the worktree: a bare git from the root hits the Agentic OS repo
-     git -C "$W" fetch origin dev
-     FILES=$( { git -C "$W" diff --name-only origin/dev...HEAD; git -C "$W" diff --name-only HEAD; git -C "$W" ls-files --others --exclude-standard; } \
-       | grep -E '\.(ts|html|scss)$' | grep -v '\.d\.ts$' | sort -u | while read -r f; do [ -f "$W/$f" ] && echo "$f"; done)
-     if [ -n "$FILES" ]; then ( cd "$W"
-       ./node_modules/.bin/eslint --fix $FILES
-       ./node_modules/.bin/prettier --write $FILES
-       ./node_modules/.bin/eslint $FILES && ./node_modules/.bin/prettier --check $FILES )   # re-check: residue is non-auto-fixable
-     fi
-     ```
-     Re-check red → STOP and surface (pre-existing debt in a touched file → decide with the user: scoped
-     `eslint-disable-next-line` or a repo config fix; a real error → fix first). Base is `origin/dev` (CI's
-     base), not the worktree's `origin/main`.
-   - (c) **FULL unit suite ∥ WHOLE e2e suite, diffed — ONE Bash call with `run_in_background: true`**,
-     two jobs + `wait` (the e2e half takes minutes — longer than a foreground call's 600 s cap —
-     so the harness notifies on exit instead; never a foreground `sleep`/poll, never a `pgrep` wait on
-     `ng test`). The full suite is `ng test` straight from the worktree because `fe-check.sh test`
-     runs only the affected specs — the exception (b) names. Logs under
-     `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
+     `git -C <worktree> fetch origin dev`, then ONE plain call
+     `bash .claude/scripts/fe-check.sh <KEY> fix tsc` (`timeout: 600000`): `fix` lints the ticket's files
+     vs `origin/main` AND `origin/dev` (CI's base), eslint `--fix` + prettier `--write`, then re-checks.
+     `/dev-implement` ran the same steps on this tree, so they usually print `cached` and cost seconds; a
+     moved `origin/dev` or a file changed since then misses the cache and runs for real.
+     `RESULT: FAIL` → STOP and surface the residue (pre-existing debt in a touched file → decide with the
+     user: scoped `eslint-disable-next-line` or a repo config fix; a real error → fix first).
+   - (c) **FULL unit suite ∥ the ticket's e2e tests — ONE Bash call with `run_in_background: true`**,
+     jobs + `wait` (the two together can pass a foreground call's 600 s cap, so the harness notifies on
+     exit instead; never a foreground `sleep`/poll, never a `pgrep` wait on `ng test`). The suite is
+     `fe-check.sh <KEY> suite` — a PASS on this tree from `/dev-implement` answers it from the cache.
+     This background call is the ONE named exception to `fe-check.sh` running in the foreground
+     (`CLAUDE.md` § Scripts). Logs under `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
      ```bash
      L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
-     ( cd <worktree> && npx ng test --no-watch ) >"$L/ship-suite.log" 2>&1 & S=$!
-     bash .claude/scripts/e2e.sh run --all --key <KEY> --diff >"$L/ship-e2e.log" 2>&1 & E=$!
-     wait $S; echo "suite rc=$?"; wait $E; echo "e2e rc=$?"; grep -E '^DIFF|NEW|KNOWN|PASS|FAIL|ERROR' "$L/ship-e2e.log" | tail -40
+     bash .claude/scripts/fe-check.sh <KEY> suite >"$L/ship-suite.log" 2>&1 & S=$!
+     bash .claude/scripts/e2e.sh run ticket --key <KEY> >"$L/ship-e2e.log" 2>&1 & E=$!
+     wait $S; echo "suite rc=$?"; tail -3 "$L/ship-suite.log"; wait $E; echo "e2e rc=$?"; grep -E '^(PASS|FAIL)|passed|failed|no ticket tests|^  · ' "$L/ship-e2e.log" | tail -30
      ```
-     - The **full** suite, **not** just the affected specs: the implementer only ran what it touched, so a
-       changed shared service can break a spec nothing re-ran. Green gates the ship; red → back to
+     - The **full** unit suite, **not** just the affected specs: the implementer only ran what it touched,
+       so a changed shared service can break a spec nothing re-ran. Green gates the ship; red → back to
        `/dev-implement <KEY>`. Never push red.
-     - The **whole e2e suite** is the local stand-in for a CI gate, since nothing else re-runs it — every
-       capability, not just the ticket's: a shared component breaks its neighbours' flows. It includes
-       this ticket's pending tests (`--key`). `--diff` judges each red against the per-test history:
-       - `rc=0`, `DIFF new-red=0` → no red is this ticket's doing; each `🟠 KNOWN` red (red on another tree
-         too, with its age) goes into the gate question as one line, never silently dropped.
-       - `rc=1` → a `🔴 NEW` red: re-run that capability ALONE once
-         (`e2e.sh run <capability> --key <KEY>` — the parallel unit suite loads the CPU; a timing flake
-         must not read as a regression); still red → `/dev-e2e heal <capability>` before shipping. A NEW
-         red in the ticket's own pending test is a FAILED verify row → back to `/dev-implement`.
-       - `rc=3` → `ERROR`, no test result (backend / serve / creds): fix the environment, never ship on it.
+     - The **e2e run is `ticket` = own ∪ affected** — the ticket's tests in the company e2e repo plus the
+       existing tests its FE diff can break, against the ticket's serve. Never the whole suite (user,
+       2026-10-12): their CI runs that on stage.
+       - `rc=0` → green; `no ticket tests` is green too when the plan had no `verify·e2e` row and nothing is affected.
+       - `rc=1` → re-run the red spec ALONE once (`e2e.sh run <spec file> --key <KEY>` — the parallel unit
+         suite loads the CPU; a timing flake must not read as a regression); still red → `/dev-e2e heal
+         <KEY>` before shipping. A red own test is a FAILED verify row → back to `/dev-implement`.
+       - `rc=3` → environment (backend / serve / env file): fix it, never ship on it.
+     - The e2e worktree with changes also needs `bash .claude/scripts/e2e.sh lint <KEY>` green (a parallel
+       tool call) — their CI runs the same lint on the review PR.
    - (d) **Reviewed = shipped**, a parallel tool call in the same message as (c):
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
@@ -99,11 +88,18 @@ Ticket flow only.
      Its `CHANGED_SINCE_REVIEW:` files become a § 4 dispute question at the step-4 gate, `header: "Рев'ю"`:
      `Комітити як є` · `Спершу рев'ю → stop, ▸ /dev-review <KEY>`; recommend the first only when the moved
      files are lint-parity / formatting output. No bundle (review skipped, standalone) → say so and move on.
-1. **Survey.** `git -C <worktree> status --porcelain` + `git -C <worktree> diff` (and `--staged`). If clean → report and stop.
+1. **Survey.** `git -C <worktree> status --porcelain` + `git -C <worktree> diff` (and `--staged`), and the
+   ticket's e2e worktree when it exists: `bash .claude/scripts/e2e.sh status <KEY>` + `git -C
+   <ws>/e2e-tests/.worktrees/<KEY> status --porcelain`. Both clean → report and stop.
    Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
    workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.
 2. **Secret scan (backstop).** Grep the diff for obvious creds (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
 3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, debug leftovers, `console.log`, commented-out code) → list it and ask whether to include.
+   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/e2e-repo.md`):
+   `ISTL-NNNN: <imperative subject>`, English, no body unless it carries something, no AI trailer — e.g.
+   `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
+   the reconciled Subsystem Map); never `node_modules` or `env/`. It goes in the same `preview` as the FE
+   commit(s), as a second fenced block headed `e2e-tests`.
 4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call with the `ship`
    option set (`rules/phase-report.md § The selector`): Q1 Commit with the message(s) in `preview`, plus Q2 Push + PR only when `--push`
    was given (that second answer IS the second confirmation of step 6). Pre-flight facts go in the question.
@@ -112,7 +108,10 @@ Ticket flow only.
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
    `/dev-push`, or `Тільки коміт, без push`) writes no `ship` line at all — nothing left the machine.
    Any other answer → `… line "note: ship gate: <option> — <notes>"`.
-5. **Commit** exactly as approved (`git -C <worktree> add <files>` per group + `git -C <worktree> commit -m`).
+5. **Commit** exactly as approved (`git -C <worktree> add <files>` per group + `git -C <worktree> commit -m`),
+   and the e2e commit the same way in `<ws>/e2e-tests/.worktrees/<KEY>`. Their pre-commit hook runs the map
+   freshness and test-id gates: a rejection → show it and STOP (reconcile the map / fix the id), never
+   `--no-verify` — their rules forbid it too.
 6. **Push only with `--push` AND a second explicit confirmation.** (The command is named for the
    step, not the default: bare `/dev-push` commits and STOPS, `/dev-push --push` commits, pushes and
    opens the PR. The double gate on anything leaving the machine is deliberate — do not loosen it.) Before
@@ -121,7 +120,9 @@ Ticket flow only.
    `bash .claude/scripts/worktree-setup.sh <KEY>` is skipped; moved → re-run it (gate on `READY:` final
    line; `NEEDS-DECISION` → STOP and ask — after step 5's commit a moved main reads `critical-diverged`, and
    a rebase the user then approves means the suite ran on the old base → re-run step 0(c) before pushing).
-   Lint-parity already ran in step 0(b). Then plain `git -C <worktree> push -u origin <branch>` — never
+   Lint-parity already ran in step 0(b). Then plain `git -C <worktree> push -u origin <branch>`, and the e2e
+   branch with it: `git -C <ws>/e2e-tests/.worktrees/<KEY> push -u origin <e2e branch>` — pushed for
+   backup, its review PR opens only after the FE is in dev (`/dev-merge`, user 2026-10-12). Never
    `--force` (the dangerous-actions-blocker enforces this too). The `-u` matters: `worktree-setup.sh` cuts
    branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 

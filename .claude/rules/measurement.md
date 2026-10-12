@@ -53,7 +53,7 @@ a prediction, not an AC — the AC is what the ticket says.
 ## Timing (owned by the phases, listed here so the plan can rely on it)
 - `before` — `/dev-implement`, BEFORE the implementer is spawned, on the untouched tree.
   If `perf.sh <KEY> status` shows a `before` taken on a different HEAD than the branch base, re-take it.
-- `after` + `compare` — `/dev-e2e`, after the ticket's own e2e run (`--own`, step 2), before the hand-driven pass.
+- `after` + `compare` — `/dev-e2e` step 2b, before the round's suite and the verify agent start (step 4): either one next to it is noise.
   `compare.md` goes into `verify.md` and the verify gate question.
 - `/dev-impact` carries the compare table to Jira (facts, not the dev-serve absolute numbers).
 - Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. A smaller delta is not a

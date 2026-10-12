@@ -436,7 +436,11 @@ describe('ticket artifacts', () => {
     expect(parsePhase('plan done: a\nplan gate: approved b\ncertify started: c')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: false })
     expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
     expect(parsePhase('certify started: a\ncertify done: b')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: true })
-    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Синхронізовано', step: 11, isGate: false })
+    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Синхронізовано', step: 12, isGate: false })
+    // step 11: the session retro is gated like any board phase, and a loop-back voids its round
+    expect(parsePhase('merge done: a\nretro done: b')).toEqual({ token: 'retro', label: 'Ретро', step: 11, isGate: true })
+    expect(parsePhase('merge done: a\nretro done: b\nretro gate: approved c')?.isGate).toBe(false)
+    expect(parsePhase('merge done: a\nretro skipped (x): b')?.isGate).toBe(false)
     expect(parsePhase('note: only prose')).toBe(null)
   })
 
@@ -553,7 +557,7 @@ test('a ticket worktree shows its phase, links and the scope check', async ($, o
   await time.advance(400)
   const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   expect(await ui.find({ type: 'Text', text: /Fix the thing/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /Реалізація\s+5\/10\s+🔒 чекає на тебе/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Реалізація\s+5\/11\s+🔒 чекає на тебе/ })).toBeTruthy()
   expect(await ui.find({ type: 'Link', href: 'http://localhost:4209' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Link', href: 'https://github.com/o/r/pull/12' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /1 поза планом/ })).toBeTruthy()

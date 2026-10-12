@@ -26,10 +26,16 @@ tools.
 - **system-doctor** also budgets the auto-memory (index ≤ 8 KB, line ≤ 200 chars, file ≤ 6 KB, every file indexed,
   no dangling `[[links]]`). A new lesson goes INTO the matching topic file (`reference_*_traps.md`,
   `project_open_issues.md`, …) before it earns a file of its own; a memory the repo now records is deleted.
-- **spec-coverage** compares prose (living spec) vs proof (e2e) vs unit specs per capability, by
-  name down to the scenario (`--cap <c>` for one capability's detail). It is a priority list.
+- **spec-coverage** compares prose (living spec) vs proof (e2e) vs unit specs per capability
+  (`--cap <c>` for one capability's detail). `e2e-coverage.py` resolves each test id a Provenance line
+  cites against the e2e repo — on `origin/main` · in review on the ticket's branch · missing — and counts
+  the frozen suite by name. It is a priority list.
 - **scenarios-lint** catches malformed delta headings (spec-sync drops those requirements
   SILENTLY), phantom MODIFIED / REMOVED, scenario-less requirements.
+- **ac-status** ticks the acceptance criteria with the `/dev-hud` pane's own parser
+  (`skills/dev-hud/hooks/criteria.ts`) and names every disagreement between plan.md fates, the spec map
+  and verify.md row names — the pane shows the same findings live (its watcher re-reads `work/<KEY>/`
+  every 2 s), so a gate's per-AC table and the pane cannot drift.
 
 ## Hooks (`.claude/hooks/`, wired in `settings.local.json`)
 
@@ -43,7 +49,7 @@ tools.
 | `dangerous-actions-blocker.sh`                       | blocks destructive commands             |
 | `path-guard.sh`                                      | `state.md` only via `state-log.sh`; `spec.md` only inside `/dev-spec-sync` |
 | `spec-nudge.sh`                                      | non-blocking missing-spec hint          |
-| `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason |
+| `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason. A row carries `e2e-tests N uncommitted · M unpushed` for the ticket's e2e worktree; an e2e worktree without an FE one gets its own row |
 
 - **secrets-read-blocker** covers `.env` / `.env.*` (except `.example`), `.jira-creds`,
   `.istl-creds`, `*.pem`, `id_rsa`, `id_ed25519`. Text-judged, fail-open, fixtures in
@@ -131,17 +137,42 @@ tools.
 **`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`. A conflict case its flags do not
 cover → extend the script; the hook stays in force.
 
-**`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]]`** — the ONLY way agents run tsc / lint /
-unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
-TIMEOUT`. Never backgrounded, never polled (`pgrep -f "ng test"` matches its own loop and hangs the phase).
+**`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]] [suite]`** — the ONLY way agents run tsc /
+lint / unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
+TIMEOUT`. Never backgrounded (except `/dev-push`'s `suite ∥ e2e` job), never polled (`pgrep -f "ng test"`
+matches its own loop and hangs the phase). A PASS is cached per step under the worktree's tree id
+(`lib/ws.sh tree_id`) + `origin/main` + `origin/dev`: the same code is never checked twice — Implement
+runs `fix tsc suite` once per round, `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+
+**`ac-ledger.sh <KEY> [plan|open]`** — the verify round's checklist from files: a runtime scenario is
+re-driven only when it has no row, was not PASS / 🟤, or a file in its spec-map `Files` cell changed since
+the round that judged it (its `tree <sha>`); an unmapped changed file → full round. `open` writes the
+round header + carried rows into `verify.md`, so carried rows keep their scenario's exact name.
 
 **`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the
-`retro` agent writes its own `retro-<n>.md`). `archive <KEY>` runs before every `rm -rf work/<KEY>/`
-(spec-sync, ticket-close) and must answer `ARCHIVED` / `SKIP`; anything else stops the teardown.
+`retro` agent writes its own `retro-<n>.md`, a return's or a session's — `kind: session`). `stats` adds
+the session retros' `## Тертя` up by class and, for `system`, by the Agentic OS file they name.
+`archive <KEY>` runs before every `rm -rf work/<KEY>/` (spec-sync, ticket-close) and must answer
+`ARCHIVED` / `SKIP`; anything else stops the teardown.
 `scan-jira` reads through `jira/jira-get.sh`; Slack is searched by the main loop (`/dev-retro`).
 
-**`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` ·
-`spec-coverage.sh` · `claude-db.sh` · `gb.sh` · `e2e.sh`** — see their headers; the skill or rule
+**`session-trace.sh <KEY> [--out <f>] · --at <src>`** — step 11's input: every Claude Code transcript
+(+ its subagents) that worked on the KEY, inside the round's `state.md` window, as a numbered friction
+timeline (REFUSED · hook · denied · error · slow · loop · compact · a gate answered off the recommendation
+· text the user had to type · a `!` command they ran) with per-phase active time vs human wait. Read-only,
+deterministic; a session with no phase command for the KEY is listed, its events dropped (`--all`).
+
+**`e2e.sh`** — the company e2e repo's runner (`rules/e2e-repo.md`): `setup` / `teardown` / `pr` end in
+`READY:` / `REFUSED:` / `ERROR:`; `run own|affected|ticket|<spec>… --key <KEY>` exits 0 pass · 1 fail · 2
+usage · 3 environment, and is ONE plain foreground call (`timeout: 600000`) — except the two main-loop
+background jobs named in their skills: `/dev-push`'s `suite ∥ e2e` and `/dev-e2e`'s round suite, which
+runs next to the verify agent's leg 1 (`skills/dev-e2e/SKILL.md` step 4). `e2e-affected.py` picks the
+specs, `e2e-gateway.mjs` (:3005, started on demand) joins `/api` and `/api/v2` for their API client.
+`e2e-legacy.sh` (+ `e2e-trace.py`, `e2e-record.py`) is the frozen `.claude/e2e/` suite — out of the flow, not ported;
+`e2e-coverage.py` still imports `e2e-trace.py`'s spec parser.
+
+**`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` · `ac-status.sh` · `ac-ledger.sh` ·
+`spec-coverage.sh` · `claude-db.sh` · `gb.sh`** — see their headers; the skill or rule
 that runs each one owns its usage.
 
 ## Models & the review panel
@@ -152,6 +183,13 @@ Models are set in each agent's frontmatter and in `~/.claude/settings.json`; rea
 
 - Finders and models are listed in the script; ONE refuter judges only blocking + security findings,
   the rest pass through labelled `unrefuted`.
+
+**`verify-visual.js`** (step 6, `visual: workflow`, ≥2 Figma frames)
+
+- One judge per frame over two static PNGs + the node's token table from `design.md`; no browser, so
+  judges cannot disturb each other. The verify agent screenshots in leg 1 and writes the rows in leg 2.
+- A dead judge is `UNCHECKED` (re-judged by the agent), never PASS; `UNUSABLE` = the screenshot shows
+  the wrong state, never FAIL.
 
 **Invariants**
 
@@ -171,8 +209,8 @@ tell you:
 - Per-ticket sessions `-s=<KEY>`; never `close-all`. Run it from the workspace root.
 - Profile: `.claude/e2e/cli.config.json`, handed over by `PLAYWRIGHT_MCP_CONFIG` in
   `settings.local.json` (`env`).
-- Snapshots go to `.claude/e2e/.artifacts/cli/`, logins to `.claude/e2e/.state/`; shared with the
-  e2e suite. `e2e.sh prune` is the housekeeping.
+- Snapshots go to `.claude/e2e/.artifacts/cli/`, logins to `.claude/e2e/.state/` (verify and `perf.sh`;
+  the company suite logs in by itself). `e2e.sh prune` is the housekeeping.
 
 **Mods live in `skills/` too.** `skills/dev-hud/` has no SKILL.md: it is a function-hooks plugin
 (the ticket's HUD pane, `/dev-hud`) that Claude Code adopts from `.claude/skills/` in a trusted

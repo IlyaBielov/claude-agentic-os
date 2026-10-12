@@ -1,13 +1,13 @@
 # Phase report — what every `/dev-*` phase command ends with
 
-Resident rule (no `paths:`), so no phase command has to read a file first. Binds all 10 phase
+Resident rule (no `paths:`), so no phase command has to read a file first. Binds all 11 phase
 commands: append the `state.md` line, present the selector (report + decisions + launch options, all
 in ONE `AskUserQuestion` call), then **STOP** unless the user picked a launch option — never start the
 next phase on your own.
 
 ## 1 — The report lives ONLY in the selector
 No board and no report text in the chat. The status line (`scripts/statusline.sh`) already shows
-each ticket's step `k/10`, the pending 🔒, serve, branch and PR from the same `state.md`; the
+each ticket's step `k/11`, the pending 🔒, serve, branch and PR from the same `state.md`; the
 phase's result goes into the LAUNCH question — the call's last one (§ The selector) — and nowhere
 else. Do not repeat it as markdown before or after the call. After the answer the turn ends with at most ONE line
 (e.g. `Зупинено · ▸ Next: /dev-e2e <KEY>`), or the next phase simply starts.
@@ -64,11 +64,12 @@ Where the points come from — never invented, always from the phase's own outpu
 | plan | `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` |
 | certify | a spec whose red reason is borderline (fails, but near setup) · a scenario re-routed or left without a spec |
 | implement | every file / behavior outside `plan.md` (the drift itself, one question each) · a plan step done differently · each `TAMPERED?` / `PROVES-NOTHING` spec from `spec-tamper.sh` |
-| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · on a final round: a `verify·e2e` row still without a test (`e2e.sh check <KEY>`), a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
+| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · each EXISTING e2e test or Page Object the round changed (an affected spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a test, a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
 | review | a blocking finding the refuter disputed · a non-blocking finding the phase RECOMMENDS fixing — only a correctness finding with a user-reachable failing input qualifies; style, typing, comments and spec hygiene are never recommended, they are listed by count in the launch question and recorded in `review.md` · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
 | ship | what is left out of the commit · the grouping when >1 commit · files changed after the review (`review-bundle.sh --check` STALE) |
 | report-back | each BE ask and each «why it was decided» claim the team will read |
 | merge | every `--take-dev` / `--take-feature` / `--resolve` choice |
+| retro | each proposed lesson, the exact change in `preview` — a lesson becomes a rule every later ticket pays for |
 
 Nothing disputable → one line `Спірного нема` in the launch question, and the call is that one
 question. ⛔ Never pad: a point the phase would not change whatever the answer is not a question.
@@ -137,12 +138,13 @@ line via `… start` / `… line "<text>"` (grammar-checked); `… status [token
 | 7 | Review | 🔒 proceed with the findings as resolved |
 | 8 | Commit & PR | 🔒 before push — outward-facing (`/dev-push`) |
 | 9 | FE-Impact | 🔒 before the Jira upload — outward-facing (`/dev-impact`); runs BEFORE the merge so BE gets its asks early |
-| 10 | Merge | 🔒 PR → dev (`/dev-merge`) — the last step; `/dev-spec-sync` follows, outside the 10 |
+| 10 | Merge | 🔒 PR → dev (`/dev-merge`) |
+| 11 | Retro | 🔒 the lessons — each change to the Agentic OS the session retro proposes (`/dev-retro`); `/dev-spec-sync` follows, outside the 11 |
 
 ## The selector — how a phase ends and how a 🔒 gate is PRESENTED
 
-Every phase end and every 🔒 in this file — the 8 gated phases, the conditional Research gate (incl.
-`NEEDS-DECISION`), `/dev-spec-sync`'s diff gate, the `/dev-e2e author` / `heal` approvals — is ONE
+Every phase end and every 🔒 in this file — the 9 gated phases, the conditional Research gate (incl.
+`NEEDS-DECISION`), `/dev-spec-sync`'s diff gate, the `/dev-e2e heal` approval — is ONE
 **`AskUserQuestion` call** (the arrow-key selector), never a question in prose and never a chain of
 calls. Agents never hold a gate: the call is made by the phase command in the MAIN loop.
 
@@ -247,8 +249,8 @@ Free text answers nothing — it is an instruction or a question, not an answer.
    🔒. Exception: report-back's `Не завантажувати` → `… line "report-back skipped (upload declined): <ISO>"`
    (a decided outcome — `/dev-merge` must not approve it for the user).
    **Loop-back options** (`rules/state-machine.md` § The state machine): a launch option approves the
-   gate, EXCEPT the loop-backs at the implement gate (`Повернути → /dev-implement`) and the review gate
-   (`Виправити → /dev-implement`, `Ще один раунд`) — those record `note: <token> gate: <label>` and
+   gate, EXCEPT the loop-backs at the implement gate (`Повернути → /dev-implement`), the review gate
+   (`Виправити → /dev-implement`, `Ще один раунд`) and verify-PASS's `Доробити → /dev-implement` — those record `note: <token> gate: <label>` and
    launch, the gate stays 🔒 and the next round writes a new `done`. At the verify gate
    `Виправити → /dev-implement` DOES approve: the FAIL verdict is what was judged.
 2. **Act.** A changed artifact (§ 4 «Answers that change the artifact») or free text → apply it,
@@ -272,16 +274,17 @@ selector.
 | verify — PASS | `Прийняти → /dev-review` · `Перевірити ще раз` (visual ticket: `Пройти разом (--annotate)`) · `Доробити → /dev-implement` · `Поки що зупинитися` |
 | verify — FAIL | `Виправити → /dev-implement` · `Перевірити ще раз` · `Вердикт хибний` · `Поки що зупинитися` |
 | review | 0 confirmed blocking and no fix picked in a dispute → `Прийняти → /dev-push --push` first; `Виправити → /dev-implement` is first only when blocking > 0 or a dispute answer picked a fix · `Ще один раунд` · `Поки що зупинитися`; «обговорити» = a dispute question or `Other` |
-| ship — Q1 Commit | `Так, комітити` · `Змінити повідомлення` · `Змінити групування`; `preview` = the commit message(s) |
+| ship — Q1 Commit | `Так, комітити` · `Змінити повідомлення` · `Змінити групування`; `preview` = the commit message(s), the e2e repo's `ISTL-NNNN: …` commit as its own block |
 | ship — Q2 Push + PR (only with `--push`, same call) | `Push + відкрити PR → dev` · `Тільки коміт, без push`; after the push the closing `Далі` call: `Далі → /dev-impact` · `Поки що зупинитися` |
 | report-back | `Завантажити в Jira` · `Відредагувати перед завантаженням` · `Не завантажувати`; then the closing `Далі` call: `Далі → /dev-merge` (CI green) · `Поки що зупинитися` |
-| merge — clean / lock-auto | `Merge → dev` · `Стоп, не мержити`; after the push the closing `Далі` call: `Далі → /dev-spec-sync` · `Поки що зупинитися` |
+| merge — clean / lock-auto | `Merge → dev` · `Стоп, не мержити`; when the ticket has an e2e branch with commits, a `PR тестів` question (Q2) after it in the same call: `Відкрити PR з тестами після мержу` · `Поки що не відкривати` (`skills/dev-merge/SKILL.md` step 3b); after the push the closing `Далі` call: `Далі → /dev-retro` · `Без ретро → /dev-spec-sync` · `Поки що зупинитися` |
 | merge — conflicts (exit 3) | `Автор ребейзить на origin/main` — offered ONLY while no commit of the branch is in `dev` yet (a re-merged branch gets a fix commit on the same branch, never a rebase: `skills/dev-merge/SKILL.md`) · `Розв'язати разом (--take-*/--resolve)` · `Стоп` |
 | merge — red merged tree (exit 4, worktree kept) | `Виправити в merge-коміті` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the failing specs IN the question |
 | merge — deps failed (exit 5, worktree kept) | `Виправити npm → --push --continue` · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`; the `npm ci` error IN the question |
 | spec-sync — diff | `Застосувати diff у spec.md` · `Не застосовувати` · `Застосувати, лишити work/ і worktree` |
-| retro | (disputes, `header: Урок`) per proposed lesson: `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the exact change in `preview`; then `Записати → /dev-<next> <KEY>` (the fix round's next phase) · `Записати й зупинитися` · `Поки що зупинитися` — `skills/dev-retro/SKILL.md` |
-| e2e author (backfill of `spec.md`; a ticket's pending tests go through the verify + spec-sync gates) · heal STALE | author: `Лишити тест` · `Прибрати` — heal: `Застосувати правку локатора` · `Ні — це REGRESSION` |
+| retro — session (step 11) | (disputes, `header: Урок`) per proposed lesson: `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the exact change in `preview`; then `Записати → /dev-spec-sync` · `Записати й зупинитися` · `Поки що зупинитися`; no transcripts (`сесій 0`) → `Пропустити ретро → /dev-spec-sync` first, writing `retro skipped (no transcripts)` — `skills/dev-retro/SKILL.md` § Session |
+| retro — return | (disputes, `header: Урок`) per proposed lesson: `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the exact change in `preview`; then `Записати → /dev-<next> <KEY>` (the fix round's next phase) · `Записати й зупинитися` · `Поки що зупинитися` — `skills/dev-retro/SKILL.md` |
+| e2e heal STALE (a ticket's new and changed tests go through the verify gate, then QA's PR review) | `Застосувати правку локатора` · `Ні — це REGRESSION` |
 | ungated end (workspace, research without signals) | `Далі → /dev-<next>` · `Поки що зупинитися` |
 
 Text outside the selector (an ad-hoc command's report) follows `CLAUDE.md § Output style`.
@@ -290,5 +293,5 @@ Text outside the selector (an ad-hoc command's report) follows `CLAUDE.md § Out
 `bash .claude/scripts/state-log.sh <KEY> start | begin <token> | line "<text>" | approve <token> [--if-pending | --next-round |
 --at <ISO>] | status [token]` is the ONLY writer; it refuses any line outside the grammar and prints the
 accepted forms. Frozen tokens: `research · analyze · workspace · plan · certify · implement · verify ·
-review · ship · report-back · merge`. The full grammar, round semantics (ship / merge: the gate precedes
+review · ship · report-back · merge · retro`. The full grammar, round semantics (ship / merge: the gate precedes
 the `done`; a loop-back closes every later round) and the per-phase table: `rules/state-machine.md`.

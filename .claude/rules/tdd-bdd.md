@@ -56,35 +56,28 @@ spec-author, and reviewer. Format + registry: `.claude/specs/README.md`.
   name, provenance stamped; gated on a human before/after diff. `/dev-spec-sync <KEY>` is the only
   writer of `spec.md` — never hand-edit one.
 
-## Capability e2e suite — the executable twin of the living spec
-The living spec (above) is deployed truth in prose; **`.claude/e2e/<capability>/` is the same truth as
-running tests**, authored by `/dev-e2e` and anchored to the capability, never to a ticket — which is
-why `/dev-spec-sync`'s teardown of `work/<KEY>/` cannot take one with it. Rules that bind:
-- **Named from the spec.** `describe` = `### Requirement: <name>` verbatim, `test` = its
-  `#### Scenario: <name>` verbatim. That naming is the traceability link between prose and proof —
-  `e2e.sh coverage` / `check` / `promote` match by it, never by "a folder exists".
-- **Pending until spec-sync — the suite and `spec.md` change in the same step.** A ticket's tests live
-  in `<capability>/<KEY>.pending.spec.ts`, run only under `e2e.sh run … --key <KEY>`, and are promoted by
-  `/dev-spec-sync` with the delta (MODIFIED/REMOVED describes cut by name). A test of unmerged work in
-  the shared files is red on every other tree — exactly the cry-wolf this suite must never do.
-- **A red e2e is never "fixed" by editing the test.** Same prohibition the implementer has: diagnose
-  first (`REGRESSION` vs `STALE` selector), and only a STALE verdict may change a locator — with the
-  human approving. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
-- **Only the script leaves a test out, and it says so.** `e2e.sh run --key` skips a promoted
-  `<OTHER-KEY>.spec.ts` whose ticket is not in the tree's base (merged to dev, the tree cut from main),
-  and outside `--diff` the quarantine: a capability-file test red on 2+ trees for 2+ days and green
-  nowhere since. Both are named in the run's header, the quarantine also in `e2e.sh status` /
-  `e2e.sh quarantine`; `--diff` still runs the quarantine, so a green there lifts it. An agent never
-  adds to either list.
-- **Never assert shared `stl-dev` data.** Row counts, a specific lead, anything a teammate can change:
-  that scenario is `manual`, not a test.
-- **Visual baselines are approved, not generated.** `@visual` tests run only under `--visual`; a
-  baseline is re-approved by a human (`e2e.sh baseline`), never updated in the same breath as a fix.
-- **The ticket's own tests run before the hand-driven pass** at step 6 (Verify, `--own`) — a
-  `verify·e2e` row is authored on its first PASS and from then on carried by its test, not re-driven.
-  The whole suite runs once, diffed (`--all --diff`: only a NEW red blocks), at the Commit & PR gate.
-  An unchanged tree is not run twice (`e2e.sh`'s run cache). It is local-only: nothing
-  in CI enforces it, so its staleness (`e2e.sh status`) is part of reading its verdict.
+## Durable e2e tests — in the company e2e repo (since 2026-10-12)
+The living spec (above) is deployed truth in prose; its executable proof is a Playwright test in the
+company e2e repo `iSpeedToLead/e2e-tests`, written by THAT repo's rules against the ticket's local stack.
+Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the delivery loop:
+- **Linked by test id, not by name.** A `verify·e2e` scenario becomes a test whose title starts with its
+  id (`UI-LEADFEED-FLOW-06 …`); `/dev-spec-sync` stamps that id into the scenario's Provenance. The OS's
+  old name link (`describe` = Requirement, `test` = Scenario) belongs to the frozen `.claude/e2e/` suite.
+- **Unmerged until the feature is on dev, merged when it is on stage.** The ticket's tests live on its e2e
+  branch (that branch is the old «pending» file); its review PR opens after the FE merge to dev and QA
+  merges it once stage has the feature — their `main` is what stage runs.
+- **Only the ticket's tests and the tests its change can break run** (`e2e.sh run own|affected|ticket`) —
+  never the whole suite; their CI owns full runs on stage.
+- **A red e2e is never "fixed" by editing the test.** Diagnose first (`REGRESSION` vs `STALE`), and only a
+  STALE verdict may change a locator or an expectation the feature legitimately changed — in this ticket's
+  e2e branch, shown at the verify gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
+- **A test arranges its own data.** Through the local backend the suite writes to `stl-dev`; a test writes
+  only records it created and cleans them up, and never asserts or mutates shared data
+  (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual`.
+- **The ticket's tests run next to the hand-driven pass** at step 6 (`/dev-e2e` step 4) — a row that has a
+  test waits for its result (`e2e-wait`) instead of being driven; a `verify·e2e` row is authored on its
+  first PASS and from then on carried by its test, not re-driven. An unchanged tree is not run twice
+  (`e2e.sh`'s run cache).
 
 ## Hard constraints
 - **No feature code before a red spec.** If a change has testable behavior, its certification exists
@@ -138,9 +131,9 @@ So each scenario is routed independently (the planner's spec map does this):
 - **`verify` → runtime/visual proof (step 6, `/dev-e2e`).** Pixel/layout fidelity, animation,
   responsive breakpoints (drive the real app, compare against the Figma mockup, check a11y + console).
   This IS the certification for visual work — just not a unit one. Each `verify` row is further marked
-  **`e2e`** (becomes a durable test in `.claude/e2e/<capability>/`, so the proof survives the ticket)
+  **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
-  dev data). See "Capability e2e suite" above.
+  dev data). See "Durable e2e tests" above.
 
 A **mixed** design ticket splits: its behavioral scenarios go RED at step 4 (Specs); its visual scenarios
 prove out in verify. Only when a ticket has **zero** `unit`-routed scenarios (pure SCSS/copy/config)

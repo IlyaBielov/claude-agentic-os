@@ -33,7 +33,7 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   repo, so its edits show here too).
 - Before the ticket has a worktree (Research, Plan) the pane is the card alone — phase, title, Jira,
   the gate line; the diff joins on the next refresh after `/dev-workspace` makes the worktree.
-- Card: KEY · phase k/10 (amber with 🔒 while a gate waits) · title · branch with `N unpushed` / `main +N`.
+- Card: KEY · phase k/11 (amber with 🔒 while a gate waits) · title · branch with `N unpushed` / `main +N`.
 - Links: serve (dot from the status line's probes) · PR · Jira.
 - «Підсумок», one named row each: `Етап` — the gate, its dot coloured by the worst part: open questions (Plan) · fix round (Implement) · verdict in Ukrainian, criteria, e2e (Verify) · blocking / non-blocking (Review); `Зауваження` — the findings the gate is about; `Код` — files, +/−, what changed, the tests' share; `План` — files outside it, by name; `RED-спеки` — each one moved since the freeze, by name; `Злиття` — conflicts with `origin/dev`.
 - Scope check: `▲` not in the plan · `✗` / `~` RED spec touched since the freeze · `≠` conflicts with `origin/dev`
@@ -71,7 +71,16 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   - **Додали самі** (`own — why`): scenarios the ticket does not ask for — risk guards, regressions, self-checks.
   - **Твої рішення** (`user — where`): what the person decided at a gate or in answer to an open question.
   The head counts this round's ticket criteria, then `відкладено N · наші N · твої N`. The state joins
-  scenarios.md § Spec map with verify.md (every round, later rows win; a PASS round settles rows it did not name).
+  scenarios.md § Spec map with verify.md (every round, later rows win; a row's `R<n>` id joins rounds only while
+  its names agree; an `[extra]` row ticks nothing). `[✓]` comes only from a row under the scenario's own title,
+  green specs, or the plan's `already true`: a `unit` scenario ticks once an implement round finished after the
+  specs were written (`state.md`) and un-ticks while the next one runs. A PASS verify gave only by the row's words,
+  by the criterion's number, or by the round's verdict alone is `[≈]` — not counted as done, its line says which
+  (`рядок verify названо не дослівно` · `лише загальний вердикт PASS` · `рядок verify лише за номером AC`), and it
+  turns `[✓]` the moment the row is renamed; `ac-ledger.sh` re-drives such a scenario rather than carry it. `⚠ розбіжностей N` above the list is `acLint`: a criterion without a fate, a map row naming a
+  criterion the ticket lacks, one this round owes with no scenario, a verify row not named after its scenario,
+  a runtime scenario with no row in the last round. The work dir's files are re-read every 2 s while the pane is
+  open, so a write no tool call of this session made (a background agent, another session) still shows.
   The card's title and these texts show in Ukrainian (`hooks/translate.ts`): `sonnet` translates each English
   text once, told what it is about — the ticket, and for a scenario its requirement and Given/When/Then — so a
   coined name («rail», «flip») becomes what is observed, not a calque; the prompt fixes the orthography, the
@@ -126,6 +135,11 @@ claude plugin test <folder>       # the specs in tests/
 claude plugin validate <folder>   # manifest, hooks, state contract
 <a worktree>/node_modules/.bin/tsc -p <folder> --noEmit
 ```
+
+`hooks/criteria.ts` is also a library: `scripts/lib/ac-status.ts` (the gates' per-AC table) and
+`scripts/lib/ac-ledger.ts` (the verify round's checklist) import it with Node's type stripping, so the pane
+and the gates tick the same way. Keep it erasable TypeScript with no runtime imports (`import type` only —
+no enums, namespaces or parameter properties), and run both scripts on a live ticket after changing it.
 
 A new field must tolerate the state an older version left behind (`snap.x ?? null`):
 a reload keeps the session's `$.state`. `hooks/ticket.ts` ports `scripts/lib/state-machine.awk`

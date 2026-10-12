@@ -119,6 +119,7 @@ Standard: `component-patterns.md` (you read it at start). Planner's job is to ma
   - AC7 → later: [the step or ticket that owns it]
   - AC11 → every commit: [how — fe-check, lint-parity]
   - AC5 → not FE: [who owns it]
+  - AC2 → already true: [what already proves it — the living spec, a QA check]
   A ticket without numbered criteria: `- AC1 «<the criterion in a few words>» → <fate>: …`.
 - Out of scope: [what this ticket deliberately leaves alone — adjacent behavior, a nearby refactor, a BE
   part; "nothing notable" only when true]. The implement gate judges drift against this line.
@@ -194,23 +195,37 @@ Route EACH scenario independently (not the whole ticket): **unit** = behavior ce
 spec (computed value, state toggle, validation, which branch renders, emitted output); **verify** =
 visual/runtime fidelity a unit spec can't assert (Figma match, spacing/color, animation, responsive
 layout, a11y). Mixed design ticket has BOTH — split it.
-A `verify` row carries a second word — **verify·e2e** (a durable Playwright test in
-`.claude/e2e/<capability>/`) or **verify·manual** (the agent's runtime judgment); what goes where is
-`rules/tdd-bdd.md` § Design / visual work. Planner-specific: when unsure, `manual` — a suite you
-distrust is worth less than no suite. Your prompt carries
-`e2e.sh coverage --cap <capability>` — which requirement/scenario already has a test, by NAME (✓ lines),
-plus the `e2e-todo` backlog and other tickets' pending tests: a ✓ scenario the ticket leaves unchanged
-is reuse, not a new row; a MODIFIED requirement with ✓ tests means those tests change with it (say
-so in the row). The first cell of every `verify·e2e` row ends in ` · <exact Scenario name>` — the
-promotion and `e2e.sh check` match that name, so an abbreviated scenario name there is lost. When behavior hides in markup/CSS, extract it
+A `verify` row carries a second word — **verify·e2e** (a durable Playwright test in the company e2e
+repo `iSpeedToLead/e2e-tests`, written by its rules — `rules/e2e-repo.md`) or **verify·manual** (the
+agent's runtime judgment); what goes where is `rules/tdd-bdd.md` § Design / visual work. Planner-specific:
+when unsure, `manual` — a suite you distrust is worth less than no suite. **Read the e2e repo's main
+checkout** (`/home/ilya/WebstormProjects/ispeedtolead/e2e-tests`, read-only): for every component, route
+and test hook the plan changes, grep its selector (`app-…`), route and `data-test*` / label text in
+`pages/**` and `tests/ISTL/UI/**`. Then:
+- a `verify·e2e` row's Target names the test it becomes — an EXISTING id it extends or changes
+  (`UI-LEADFEED-FLOW-04`) or `new UI-<DOMAIN>-<GROUP>` from the vocabulary of their `test-id-registry.json`,
+  plus the Page Object it goes through (`pages/lead-feed/leads-feed.page.ts`); a behavior an existing test
+  already proves and the ticket leaves unchanged is reuse, not a new row;
+- `plan.md` gets `### e2e at risk`: each existing spec whose Page Object uses what the plan changes, with
+  the `file:line` of the locator and whether the change is meant (the test must change with the feature —
+  say how) or must not break (it is a regression guard). `e2e.sh run affected` re-derives the list from the
+  real diff at Verify; yours is the intent the verify gate is judged against. None → `### e2e at risk: none`.
+When behavior hides in markup/CSS, extract it
 to a `computed()`/selector so it becomes a **unit** row (DfT matrix, `angular-unit-testing` skill)
 rather than defaulting to verify. This table is the authoritative routing + AC-traceability record.
-| Requirement · Scenario | AC | Route | Target | Assert via |
-|-------------------------|----|-------|--------|------------|
-| <Req> · <scenario>      | AC1| unit  | `path/x.spec.ts` (store/service/component/pipe/directive) | DOM role / output / return value |
-| <Req> · <scenario>      | AC2| verify| running app @ <mockup ref> | user action → visual/state check vs Figma + a11y |
-| <Req> · <scenario>      | AC2* — <what is ours> | verify | … | … |
-| <Req> · <scenario>      | own — <why: the risk / regression it guards> | unit | … | … |
+| Requirement · Scenario | AC | Route | Target | Assert via | Files |
+|-------------------------|----|-------|--------|------------|-------|
+| <Req> · <scenario>      | AC1| unit  | `path/x.spec.ts` (store/service/component/pipe/directive) | DOM role / output / return value | `src/app/pages/x/**` |
+| <Req> · <scenario>      | AC2| verify| running app @ <mockup ref> | user action → visual/state check vs Figma + a11y | `src/app/pages/x/**`, `src/assets/img/x/**` |
+| <Req> · <scenario>      | AC2* — <what is ours> | verify | … | … | … |
+| <Req> · <scenario>      | own — <why: the risk / regression it guards> | unit | … | … | … |
+**Files** (last column, every row) = the source this scenario's behavior depends on, as globs from the
+FE repo root: the component folder (`src/app/pages/leads/**`), the store / service it reads, the asset
+(`src/assets/img/sphere.*`), the SCSS partial. `ac-ledger.sh` re-opens a verify row in a later round
+only when a file matching its globs changed, and a changed file that matches NO row's globs forces a
+full re-verify — so cover every file the `### Steps` touch, and prefer the folder over the single file.
+`*` only for a scenario any change can break (a production build, a global style); it re-drives on
+every round. Unit rows get Files too: a fix touching them is how the ledger knows the change is mapped.
 The AC cell says where the scenario comes from, so the person can see what the ticket asked and what
 we added: `AC3` proves the ticket's criterion as written · `AC3*` proves our reading of it (a threshold,
 a page list, an edge the ticket does not state) and names what is ours after ` — ` · `own — <why>` the

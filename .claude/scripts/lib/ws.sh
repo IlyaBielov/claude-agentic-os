@@ -9,6 +9,9 @@
 #   serve_pid_alive <KEY> → the live serve pid of that worktree (pid alive + cwd check), else return 1
 #   lock_path <name>   → ${XDG_RUNTIME_DIR:-/tmp}/istl-locks/<name>.lock, directory created
 #                        (locks live outside the tree: nothing to see or clean up)
+#   tree_id <dir>      → the git tree id of the worktree AS IT IS ON DISK (tracked edits + untracked files,
+#                        .gitignore respected) via a throwaway index — nothing is committed before step 8,
+#                        so HEAD cannot tell two rounds apart; the same code = the same id
 #
 # Discovery stays runtime-only on purpose: the OS never hardcodes the FE repo's path (CLAUDE.md § Constraint).
 
@@ -60,4 +63,15 @@ lock_path() {
   local d="${XDG_RUNTIME_DIR:-/tmp}/istl-locks"
   [ -d "$d" ] || mkdir -p "$d"
   printf '%s/%s.lock\n' "$d" "$1"
+}
+
+tree_id() {
+  local t rc
+  t="$(mktemp)" || return 1
+  GIT_INDEX_FILE="$t" git -C "$1" read-tree HEAD 2>/dev/null \
+    && GIT_INDEX_FILE="$t" git -C "$1" add -A 2>/dev/null \
+    && GIT_INDEX_FILE="$t" git -C "$1" write-tree
+  rc=$?
+  rm -f "$t"
+  return $rc
 }

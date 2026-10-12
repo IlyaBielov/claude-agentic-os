@@ -24,15 +24,9 @@ fi
 WORK="$ROOT/.claude/work"
 SESSION="$WORK/_session.md"
 
-# (0) Capability e2e suites red for more than 7 days. Nothing forces a local suite to run, so a red
-#     one can sit for a month (balance-burnout-warning: 29 d on 2026-10-06) and every later run reads
-#     "red as usual". One line per capability, only when there is one.
-reds="$(python3 "$ROOT/.claude/scripts/e2e-record.py" stale-reds "$ROOT/.claude/e2e/.last-run.json" 7 2>/dev/null || true)"
-if [ -n "$reds" ]; then
-  echo "▸ e2e suites red for more than 7 days — /dev-e2e heal <capability> (REGRESSION vs STALE), or e2e.sh status:"
-  printf '%s\n' "$reds" | sed 's/^/  🔴 /'
-  echo
-fi
+# (The "capability suites red for > 7 days" block went with the frozen .claude/e2e suite, 2026-10-12:
+#  nothing in the flow runs it any more, so its last reds would stand forever. A ticket's tests in the
+#  company e2e repo surface through the handoff rows below — `e2e-tests N uncommitted · M unpushed`.)
 
 [ -f "$SESSION" ] || exit 0
 # age in days of a section, from the ISO stamp in its `## <name> — <ISO>` header; 999 when unknown
@@ -63,7 +57,7 @@ if [ "$(age handoff)" -lt 21 ]; then
   if [ -n "$open" ]; then
     echo "▸ Resume state from your last session:"
     printf '%s\n' "$open"
-    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the status line carries it, k/10); /dev-spec-sync after a merge, /dev-ticket-close to sweep the cache."
+    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the status line carries it, k/11); /dev-retro after a merge, /dev-spec-sync after the retro, /dev-ticket-close to sweep the cache."
   fi
 fi
 exit 0

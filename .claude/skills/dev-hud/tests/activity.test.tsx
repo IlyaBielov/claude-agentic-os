@@ -207,7 +207,9 @@ test('a foreground fe-check shows its steps and a clock while it runs, then its 
   expect(await ui.find({ type: 'Text', text: '✓ tsc' })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /0:02/ })).toBeTruthy()
   await ui.press({ key: 'tests-fold' })
-  expect(await ui.find({ type: 'Text', text: 'fe-check · tsc lint test' })).toBeTruthy()
+  // unfolded, the steps are named once — in the step line, not again in the head
+  expect(await ui.find({ type: 'Text', text: /fe-check · tsc lint test/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: 'fe-check' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: '✓ tsc' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /lint$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: '0:02' })).toBeTruthy()

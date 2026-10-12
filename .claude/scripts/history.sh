@@ -20,15 +20,18 @@
 #                          [--link <url>] file a return (dedup by link). Archives a live shipped work dir
 #                                         first, so the snapshot of what SHIPPED precedes the fix round.
 #   history.sh mark <KEY> <R1[,R2]> <open|retro-<n>|not-ours|dup>
-#   history.sh next-retro <KEY>           the path the next retro file goes to
+#   history.sh next-retro <KEY>           the path the next retro file goes to (return and session retros share it)
 #   history.sh candidates [--days 45]     shipped tickets a bug report could belong to (live work/ + history)
 #   history.sh scan-jira [--days 45] [--key K] their Jira comments after our ship + Bug tickets naming them
 #                                         (reads through jira/jira-get.sh; 🔴 = a bug word, 🟡 = any other comment)
 #   history.sh lessons add --class <c> --scope <cap|glob|*> --from "<KEY> retro-<n>" --lesson "<one line>"
 #                          --change "<brief | `<file>` — what changed>" [--status proposed|applied]
+#                          <c> = an escape step (research … env) or a session friction (system|tech|business|decision)
 #   history.sh lessons set <L-nnn> <proposed|applied|rejected|retired>
 #   history.sh lessons list [--status s] [--cap c]…   ·   history.sh lessons brief [--cap c]…
-#   history.sh stats                      return rate · escapes by step · lessons and how often each fired
+#   history.sh stats                      return rate · escapes by step · session-retro frictions by class and
+#                                         the Agentic OS files they point at (system class, costliest first) ·
+#                                         lessons and how often each fired
 #
 # Last line is the verdict: ARCHIVED · SKIP · RECORDED · ALREADY · MARKED · ADDED · SET · SCAN · REFUSED · ERROR.
 # Exit: 0 ok · 1 usage / failed read · 2 REFUSED. Every write runs under a flock (istl-locks/history-<KEY>,

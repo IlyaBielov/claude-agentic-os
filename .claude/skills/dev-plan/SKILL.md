@@ -1,10 +1,10 @@
 ---
 name: dev-plan
-description: Step 3 of 10 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Spawns the planner agent (read-only). Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 3 of 11 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Spawns the planner agent (read-only). Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-plan — step 3 of 10  🔒 GATE
+# /dev-plan — step 3 of 11  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
@@ -60,9 +60,10 @@ Binding rules for these files: <rule list inline> — read those plus your alway
 relevant images. **If `work/<KEY>/design.md` exists (step 1's Figma pull), read it — its tokens, reuse
 candidates and asset list are your source of design truth over hand-reading a screenshot.**
 **Identify the capability this ticket touches and read `.claude/specs/<capability>/spec.md` if it
-exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Its e2e
-twin, by name: <`bash .claude/scripts/e2e.sh coverage --cap <capability>` output inline — the main loop
-runs it (0 tokens) once the capability is known from research; omit when the capability is new>.
+exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Durable
+browser tests live in the company e2e repo (`e2e-tests/`, read-only for you): read `rules/e2e-repo.md`
+and map the screens the plan touches to its Page Objects and UI specs — `verify·e2e` Targets and
+`### e2e at risk` (planner.md § Spec map).
 Lessons from returned tickets (`planner.md` § Do 8 — account for each in `### Уроки`): <the `lessons brief`
 lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its regression scenario is in
 your delta.> Produce a
@@ -117,8 +118,11 @@ user who disagrees answers `Змінити — …` and the block is edited befo
 write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}, …]`) right after
 approval, so `/dev-implement` can take `before` without re-reading the plan.
 
-Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` (0 tokens) and put its verdict
-in the gate question. It makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
+Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` and
+`bash .claude/scripts/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
+`ac-status.sh` checks the criteria side: a ticket AC with no `- AC<n> → <fate>` line, a spec-map row
+citing an AC the ticket lacks, an AC this round owes with no scenario — the `/dev-hud` pane shows the
+same findings. It makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
 a phantom MODIFIED/REMOVED (names a requirement the living spec does not have — spec-sync STOPs), and a
 scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
 `scenarios.md` before the gate, not after it.

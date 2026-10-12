@@ -97,6 +97,24 @@ GWT=$(awk -v f="$F" '
 ' "$F" 2>/dev/null)
 if [ -n "$GWT" ]; then printf '%s\n' "$GWT"; N=$((N+$(printf '%s\n' "$GWT" | wc -l))); fi
 
+# ── 5. every spec-map row names the files it depends on ────────────────────
+# `ac-ledger.sh` re-opens a verify row only when a file in its `Files` cell changed; an empty cell (or
+# no column) makes every later round re-drive it. Counted from the end of the row: a `|` inside a
+# backticked command shifts the cells before it.
+FILES=$(awk -v f="$F" '
+  /^## Spec [Mm]ap/ { inmap=1; next }
+  inmap && /^##? / { inmap=0 }
+  !inmap || !/^\|/ { next }
+  /^\|[[:space:]]*Requirement/ { n=split($0, h, "|"); col=0; for (i=1;i<=n;i++) { hc=h[i]; gsub(/^[ \t]+|[ \t]+$/, "", hc); if (tolower(hc) ~ /^files?$/) col=i }
+                                 if (col==0) printf "%s:%d  spec map has no Files column — ac-ledger.sh re-drives every verify row on any change (agents/planner.md)\n", f, NR
+                                 fromEnd=n-col; next }
+  /^\|[-:| ]+$/ || col==0 { next }
+  { m=split($0, c, "|"); cell=c[m-fromEnd]; name=c[2]; route=c[4]; gsub(/^[ \t]+|[ \t]+$/, "", cell); gsub(/^[ \t]+|[ \t]+$/, "", name)
+    if (route ~ /^[ \t]*[—–-]*[ \t]*$/) next
+    if (cell == "" || cell ~ /^[—–-]+$/) printf "%s:%d  spec-map row \"%s\" has an empty Files cell — name the globs its behavior depends on\n", f, NR, name }
+' "$F" 2>/dev/null)
+if [ -n "$FILES" ]; then printf '%s\n' "$FILES"; N=$((N+$(printf '%s\n' "$FILES" | wc -l))); fi
+
 # ── report ────────────────────────────────────────────────────────────────
 REQ=$(grep -c "^### Requirement: " "$F" || true)
 SCN=$(grep -c "^#### Scenario: " "$F" || true)

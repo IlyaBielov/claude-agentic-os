@@ -22,12 +22,13 @@ Gitignored, persist after merge.
 | `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N` |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
+| `session-trace.md`                 | `session-trace.sh` (`/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
   `ticket.md`, `research.md`, `git.md`, `plan.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
-  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, `best-of-n.md`, the FE-IMPACT, `perf/compare.md`
-  and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
+  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, `best-of-n.md`, the FE-IMPACT, `perf/compare.md`,
+  `session-trace.md` (Claude Code prunes the transcripts it came from) and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
   `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to
   `KEEP` in `scripts/history.py`.
 - `ticket.md` is probe-first. `git.md` also carries the exact `worktree-setup.sh` command.

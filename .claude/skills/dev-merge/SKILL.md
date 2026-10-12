@@ -1,18 +1,19 @@
 ---
 name: dev-merge
-description: "Step 10 of 10 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 10 of 11 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
 ---
 
-# /dev-merge — step 10 of 10 (Merge)  🔒 GATE
+# /dev-merge — step 10 of 11 (Merge)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (a bare branch, no work dir) it skips state.md.
 
-The ticket's LAST step: step 8 opened the PR, step 9 told the team what changed, and this lands the
+The ticket's last CODE step: step 8 opened the PR, step 9 told the team what changed, and this lands the
 code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
 blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
-step 10 for a day without anything being wrong. After it, the ticket leaves the flow:
+step 10 for a day without anything being wrong. After it, step 11 `/dev-retro <KEY>` looks back at how
+the run went (while `work/<KEY>/` and the transcripts are fresh), then the ticket leaves the flow:
 `/dev-spec-sync <KEY>` folds the delta into the living spec and tears the caches down.
 
 Runs in MAIN context. Wraps `.claude/scripts/merge-to-dev.sh` with the human gate. This is the
@@ -114,6 +115,12 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"`,
    then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
    moved by the next run anyway (a red one with hand fixes is kept, see step 3).
+   **Q2 — the e2e review PR, same call** (only when `e2e.sh status <KEY>` shows the ticket's e2e branch with
+   commits; outward-facing, so it rides this gate rather than the closing one): `header: "PR тестів"`,
+   `Відкрити PR з тестами після мержу` · `Поки що не відкривати`. The user's order (2026-10-12): the feature
+   is on dev FIRST, then its tests go to QA review — so it runs only after step 3's push succeeded. The
+   question names the e2e branch, its commit subject(s) and the PR title `ISTL-NNNN: <imperative subject>`
+   (`preview`: the title + the body, one short paragraph + the `Jira:` line — no AI attribution).
 3. **Push — the verified tree.** On approval run:
    `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push --continue` — it pushes the commit step 1 verified
    («already verified green at this exact commit — not re-running»). If `origin/dev` advanced during the gate it
@@ -159,6 +166,13 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    - Parallel sessions: a per-KEY lock makes a second run on the same ticket wait (≤ 15 min); different
      tickets merge concurrently (the deps cache has its own lock), and the slower push is rejected by origin
      (exit 3, dev advanced) — re-run it.
+3b. **The e2e review PR** — after exit `0` and only when Q2 said `Відкрити`: write the body to
+   `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/e2e-pr.md`, then
+   `bash .claude/scripts/e2e.sh pr <KEY> --title "<KEY>: <subject>" --body-file <that file>` — it refuses
+   unless the FE branch is in `origin/dev`, pushes the e2e branch if needed and prints `READY: <url>` (an
+   open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
+   feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
+   `Поки що не відкривати` → `… line "note: merge gate: PR тестів — later"`; `/dev-spec-sync` asks again.
 4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state
    (`gh pr view <n> --json state,mergedAt`). In the ticket flow write
    **Зроблено** / **Лишилось** in the `Далі` question per `rules/phase-report.md`, and append to `work/<KEY>/state.md` — the gate
@@ -168,11 +182,15 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    ```
    (via `bash .claude/scripts/state-log.sh <KEY> line "merge done: …"`.)
    Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
-   were folded into the merge commit (list the files — they are part of what landed on dev).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like
+   were folded into the merge commit (list the files — they are part of what landed on dev), and the e2e
+   review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   `▸ Next: /dev-spec-sync <KEY>` (as the `Далі` selector, `rules/phase-report.md § The selector`) — outside the 10 steps: it folds the delta into the living
-   capability spec and then removes BOTH `work/<KEY>/` and the worktree.
+   The `Далі` selector (`rules/phase-report.md § The selector`): `Далі → /dev-retro` (step 11 — how the
+   run went and what the Agentic OS should learn from it) · `Без ретро → /dev-spec-sync` (first
+   `state-log.sh <KEY> line "retro skipped (declined): <ISO>"`, then launch) · `Поки що зупинитися`.
+   `/dev-spec-sync` (outside the 11) folds the delta into the living capability spec and then removes BOTH
+   `work/<KEY>/` and the worktree.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)
 Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names

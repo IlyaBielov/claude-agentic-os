@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # spec-coverage.sh — where does proof exist, and where is there only prose?
 #
-# Three layers describe FE behavior: the living capability spec (prose truth), the capability e2e
-# suite (its executable twin), and unit specs (the TDD certification). This prints their balance so a
+# Three layers describe FE behavior: the living capability spec (prose truth), the browser tests (since
+# 2026-10-12 in the company e2e repo, linked from spec.md by test id; before that the frozen .claude/e2e
+# suite, matched by name) and unit specs (the TDD certification). This prints their balance so a
 # coverage decision is made on numbers and an e2e backfill is prioritised by RISK, not alphabetically.
 #
 # Read-only. Costs 0 tokens. Usage: spec-coverage.sh [--cap <capability>] [--worktree <path>]
@@ -23,10 +24,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$WT" ] || WT="$(fe_repo 2>/dev/null || true)"
 
-# Prose ↔ proof is matched by NAME (describe = Requirement, test = Scenario) in e2e-trace.py — the
-# same parser e2e.sh status and /dev-spec-sync's promotion use, so the three never disagree on what
-# "a test" or "covered" means. A folder that merely exists covers nothing.
-python3 "$SDIR/e2e-trace.py" coverage ${CAP:+--cap "$CAP"}
+# Prose ↔ proof: e2e-coverage.py resolves every test id a Provenance line cites against the e2e repo
+# (origin/main = merged · the ticket's branch / worktree = in review · nowhere = missing) and counts the
+# frozen suite by NAME through e2e-trace.py's parser. A folder that merely exists covers nothing.
+python3 "$SDIR/e2e-coverage.py" ${CAP:+--cap "$CAP"}
 [ -n "$CAP" ] && exit 0
 
 # unit layer
@@ -39,7 +40,8 @@ if [ -n "$WT" ] && [ -d "$WT/src/app" ]; then
   echo "NOTE: this is that tree's checked-out branch — pass --worktree <path> to measure a ticket's tree."
 fi
 echo
-echo "Reading this: TESTED is scenarios with a same-named e2e test; E2E-TODO is requirements the planner routed"
-echo "verify·e2e that no test certifies yet — the backlog. Neither is a defect list, it is a PRIORITY list. Pick by blast radius"
-echo "(auth, money, the lead/order pipeline), not by requirement count, and author with /dev-e2e —"
-echo "authoring needs a real browser, so it is serial; do NOT fan it out (12 chromiums is the cliff)."
+echo "Reading this: ON MAIN / REVIEW count test ids cited in spec.md (REVIEW = the PR waits for stage — expected);"
+echo "MISSING is an id cited but gone from the e2e repo — fix the Provenance at the next /dev-spec-sync of that area."
+echo "LEGACY is the frozen .claude/e2e suite; E2E-TODO is requirements routed verify·e2e with no test yet — a PRIORITY"
+echo "list, not a defect list. Pick by blast radius (auth, money, the lead/order pipeline); new tests come only with"
+echo "a ticket, written at its /dev-e2e in the company repo (rules/e2e-repo.md) — never a backfill run outside one."

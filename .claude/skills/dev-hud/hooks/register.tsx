@@ -7,7 +7,7 @@ import { stageWord, uk } from './words'
 import { bounce, checkStage, checkSummary, clock, doneBar, estimate, fractionBar, isAbandoned, isRealRun, NO_PROGRESS, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, spinner, taskOutputOf, toolName, toolTally, toolWhat, verdictOf, visibleRuns } from './activity'
 import type { BarCells } from './layout'
 import { baseName, firstChangedLine, fit, isLarge, LARGE, layoutFiles, ratioBar, ROOT, sizeBar, step } from './layout'
-import { criteria } from './criteria'
+import { acLint, criteria } from './criteria'
 import { historySummary, openReturns, parseHistory, returnDot, returnNote, roundLine, sourceWord } from './history'
 import type { NoteBody } from './notify'
 import { AGENT_SILENT_MS, channels, DOT, FEED_KEPT, gateNote, hungAgentNote, hungRunNote, IDLE_NOTE, MODE_WORD, parseMode, permissionNote, questionLine, REMIND_MS, REPEAT_MS, runNote, toastText, waitLine } from './notify'
@@ -458,9 +458,9 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
       ])
       return { git: gs, conflicts, devFetchedAt }
     })()),
-    ...(({ items, source, extras }) => ({ acs: items, acSource: source, acExtras: extras }))(
-      criteria({ ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '' }),
-    ),
+    ...((docs => ({ ...(({ items, source, extras }) => ({ acs: items, acSource: source, acExtras: extras }))(criteria(docs)), acFindings: acLint(docs) }))(
+      { ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '', state: stateMd ?? '' },
+    )),
     history: await historyOf($, root, key).catch(() => null),
   }
 }
@@ -625,6 +625,31 @@ const refreshSoon = ($: EngineInterface) => {
     pending = null
     void refresh($)
   })
+}
+
+// The ticket's files change without a tool call of this session: a background subagent's heredoc,
+// another session on the same ticket, state-log.sh from a hook. Their mtimes are read every
+// WATCH_MS while the pane is open, so the criteria tick when the file does, not at the next call.
+const WATCH_MS = 2000
+const WATCHED = ['ticket.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md']
+let watcher: { cancel: () => void } | null = null
+let watchedSig = ''
+let watchedRoot = ''
+const startWatcher = ($: EngineInterface) => {
+  watcher?.cancel()
+  watcher = $.clock.every(WATCH_MS, () => void watchWork($).catch(() => undefined))
+}
+const watchWork = async ($: EngineInterface) => {
+  if (!(await read($, openAtom))) return
+  const key = (await read($, snapAtom))?.ticket?.key ?? ''
+  if (key === '') return
+  if (watchedRoot === '') watchedRoot = await wsRoot($)
+  const work = `${watchedRoot}/.claude/work/${key}`
+  const times = await Promise.all(WATCHED.map(f => $.fs.stat(`${work}/${f}`).then(s => String(s.mtimeMs)).catch(() => '-')))
+  const sig = `${key}|${times.join('|')}`
+  const was = watchedSig
+  watchedSig = sig
+  if (was !== '' && was !== sig) refreshSoon($)
 }
 
 // An edit or a launched phase moves the pane after the tool has answered, on a timer:
@@ -1277,6 +1302,7 @@ export const register: Register = on => {
     await update($, runsAtom, list => (list ?? []).filter(isRealRun))
     // A reload cancels the old timer; whatever was running keeps being watched.
     if (await isBusy($, await $.clock.now())) startTicker($)
+    startWatcher($)
     // A reload while a question waits: its line under the prompt goes on counting.
     if (((await read($, waitingAtom)) ?? null) !== null) {
       waitTimer?.cancel()
@@ -1588,7 +1614,7 @@ export const register: Register = on => {
       ) : (
         <Text bold color={ticket.phase.isGate ? 'yellow' : undefined}>
           {ticket.phase.label}
-          <Text dimColor={!ticket.phase.isGate}>{ticket.phase.step <= 10 ? ` ${ticket.phase.step}/10` : ''}</Text>
+          <Text dimColor={!ticket.phase.isGate}>{ticket.phase.step <= 11 ? ` ${ticket.phase.step}/11` : ''}</Text>
           {ticket.phase.isGate ? '  🔒 чекає на тебе' : ''}
         </Text>
       )
@@ -1697,7 +1723,8 @@ export const register: Register = on => {
             `rh:${r.id}`,
             <Text>
               <Text color={isWaiting ? 'yellow' : 'cyan'} bold>{spin} </Text>
-              {runLabel(r.label)}
+              {/* fe-check's steps get their own line below; naming them in the head too said them twice */}
+              {runLabel(r.kind === 'check' && r.steps.length > 1 ? r.label.split(' · ')[0] ?? r.label : r.label)}
               {r.agent !== '' ? <Text color={KW.agent}>{`  ${r.agent}`}</Text> : null}
               {stage !== '' && !counted ? <Text color={isWaiting ? 'yellow' : undefined} dimColor={!isWaiting}>{`  ${stage}`}</Text> : null}
               {isWaiting && p.holder !== '' ? (
@@ -1983,20 +2010,22 @@ export const register: Register = on => {
     // so a guard of ours can never tick a criterion of the ticket.
     const acs = ticket?.acs ?? []
     const extras = ticket?.acExtras ?? []
+    const acFindings = ticket?.acFindings ?? []
     const AC_MARK = {
-      pass: ['✓', 'green'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined],
+      pass: ['✓', 'green'], likely: ['≈', 'yellow'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined],
       open: [' ', undefined], uncovered: ['?', 'yellow'], deferred: ['»', undefined],
     } as const
-    const SCEN_MARK = { pass: ['✓', 'green'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined], open: ['·', undefined] } as const
+    const SCEN_MARK = { pass: ['✓', 'green'], likely: ['≈', 'yellow'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined], open: ['·', undefined] } as const
     const ROUTE_WORD: Record<string, string> = { unit: 'unit', e2e: 'e2e', manual: 'вручну' }
     const inRound = acs.filter(a => a.state !== 'deferred')
     const deferred = acs.filter(a => a.state === 'deferred')
     const own = extras.filter(x => x.origin === 'own')
     const mine = extras.filter(x => x.origin === 'user')
-    const acCount = { pass: 0, fail: 0, partial: 0, skipped: 0, open: 0, uncovered: 0, deferred: 0 }
+    const acCount = { pass: 0, likely: 0, fail: 0, partial: 0, skipped: 0, open: 0, uncovered: 0, deferred: 0 }
     for (const a of inRound) acCount[a.state]++
     const extraFails = extras.filter(x => x.state === 'fail').length
     const extraPartials = extras.filter(x => x.state === 'partial').length
+    const extraLikely = extras.filter(x => x.state === 'likely').length
     const hasGroups = extras.length > 0
     // `[✓]  3 ` takes 8 cells; the text keeps its beginning, where a criterion says what it is about.
     const acRoom = Math.max(12, width - 10 - 2 - (extras.length > 0 ? 2 : 0))
@@ -2009,8 +2038,16 @@ export const register: Register = on => {
       : a.fate === 'post-release' ? 'після релізу'
       : a.fate === 'every' ? 'кожен коміт'
       : a.fate === 'not-fe' ? 'не FE'
+      : a.fate === 'already' ? 'вже так'
       : ''
-    const scenarioLines = (key: string, list: readonly { name: string; route: string; state: keyof typeof SCEN_MARK; note: string; reading?: string | null }[]) =>
+    // What ticked a scenario verify did not name in its own row: said, so a guess never reads as a check.
+    const BASIS_WORD: Record<string, string> = {
+      verdict: 'лише загальний вердикт PASS — рядка під цією назвою нема',
+      loose: 'рядок verify названо не дослівно — перейменувати',
+      criterion: 'рядок verify лише за номером AC',
+      specs: 'unit-спеки зелені',
+    }
+    const scenarioLines = (key: string, list: readonly { name: string; route: string; state: keyof typeof SCEN_MARK; note: string; reading?: string | null; basis?: string }[]) =>
       list.map((s, i) => {
         const [g, c] = SCEN_MARK[s.state]
         return (
@@ -2020,6 +2057,7 @@ export const register: Register = on => {
               <Text color={KW.run}>{(ROUTE_WORD[s.route] ?? s.route).padEnd(8)}</Text>
               {s.reading !== null && s.reading !== undefined ? <Text color="magenta">✎ </Text> : null}
               <Text dimColor={s.state === 'pass'}>{tr(s.name)}</Text>
+              {(s.state === 'pass' || s.state === 'likely') && BASIS_WORD[s.basis ?? ''] !== undefined ? <Text dimColor italic>{`  · ${BASIS_WORD[s.basis ?? '']}`}</Text> : null}
             </Text>
             {s.reading !== null && s.reading !== undefined && s.reading !== '' ? (
               <Text wrap="wrap" color="magenta" dimColor>{`          наше: ${tr(s.reading)}`}</Text>
@@ -2061,6 +2099,10 @@ export const register: Register = on => {
           {!isOpen && (a.state === 'fail' || a.state === 'partial') && a.note !== '' ? (
             <Text wrap="truncate-end" color={a.state === 'fail' ? 'red' : 'yellow'}>
               {'        ↳ '}{tr(a.note)}
+            </Text>
+          ) : !isOpen && a.state === 'likely' ? (
+            <Text wrap="truncate-end" color="yellow" dimColor>
+              {`        ↳ ≈ verify не назвав ${uk(a.scenarios.filter(s => s.state === 'likely').length, 'сценарій', 'сценарії', 'сценаріїв')} дослівно — ✓ після перейменування рядка`}
             </Text>
           ) : !isOpen && a.state === 'open' && a.scenarios.length > 0 && checked > 0 ? (
             <Text dimColor>{`        ↳ перевірено ${checked} з ${uk(a.scenarios.length, 'сценарію', 'сценаріїв', 'сценаріїв')}`}</Text>
@@ -2119,9 +2161,9 @@ export const register: Register = on => {
       const n = (st: string) => items.filter(i => i.state === st).length
       const later = n('deferred')
       const judged = items.length - later
-      const t = { pass: n('pass') + n('skipped'), fail: n('fail'), warn: n('partial') + n('uncovered'), open: n('open') }
+      const t = { pass: n('pass') + n('skipped'), fail: n('fail'), warn: n('partial') + n('uncovered'), likely: n('likely'), open: n('open') }
       const cells = (k: number) => (judged === 0 ? 0 : Math.round((8 * k) / judged))
-      const bar = { pass: cells(t.pass), fail: cells(t.fail), warn: cells(t.warn) }
+      const bar = { pass: cells(t.pass), fail: cells(t.fail), warn: cells(t.warn + t.likely) }
       const rest = Math.max(0, 8 - bar.pass - bar.fail - bar.warn)
       const isAll = judged > 0 && t.pass === judged
       return (
@@ -2143,6 +2185,7 @@ export const register: Register = on => {
                 {t.pass > 0 ? <Text color="green">{`✓ ${t.pass}`}</Text> : null}
                 {t.fail > 0 ? <Text color="red" bold>{`  ✗ ${t.fail}`}</Text> : null}
                 {t.warn > 0 ? <Text color="yellow">{`  ~ ${t.warn}`}</Text> : null}
+                {t.likely > 0 ? <Text color="yellow">{`  ≈ ${t.likely} не підтверджено`}</Text> : null}
                 {t.open > 0 ? <Text dimColor>{`  · ${t.open} ще не перевірено`}</Text> : null}
               </Text>
             )}
@@ -2155,7 +2198,7 @@ export const register: Register = on => {
     const acDone = acCount.pass + acCount.skipped
     // 12 cells over this round's criteria: done green, failed red, partly or uncovered amber, the rest to go.
     const acCells = (k: number) => (inRound.length === 0 ? 0 : Math.round((12 * k) / inRound.length))
-    const acBar = { pass: acCells(acDone), fail: acCells(acCount.fail), warn: acCells(acCount.partial + acCount.uncovered), rest: 0 }
+    const acBar = { pass: acCells(acDone), fail: acCells(acCount.fail), warn: acCells(acCount.partial + acCount.uncovered + acCount.likely), rest: 0 }
     acBar.rest = Math.max(0, 12 - acBar.pass - acBar.fail - acBar.warn)
     const uncovered = inRound.filter(a => a.state === 'uncovered').map(a => a.n)
     const fails = acCount.fail + extraFails
@@ -2185,6 +2228,7 @@ export const register: Register = on => {
               {fails > 0 ? <Text color="red" bold>{`  ✗ ${fails}`}</Text> : null}
               {partials > 0 ? <Text color="yellow" bold>{`  ~ ${partials}`}</Text> : null}
               {acCount.uncovered > 0 ? <Text color="yellow">{`  ? ${acCount.uncovered}`}</Text> : null}
+              {acCount.likely + extraLikely > 0 ? <Text color="yellow">{`  ≈ ${acCount.likely + extraLikely}`}</Text> : null}
               {deferred.length > 0 ? <Text dimColor>{`  · відкладено ${deferred.length}`}</Text> : null}
               {own.length > 0 ? <Text color="cyan" dimColor>{`  · наші ${own.length}`}</Text> : null}
               {mine.length > 0 ? <Text color="magenta" dimColor>{`  · твої ${mine.length}`}</Text> : null}
@@ -2193,6 +2237,19 @@ export const register: Register = on => {
             </Text>
             <Button key="ac-lang" plain dimColor hotkey="e" label={isOriginal ? 'українською' : 'оригінал'} hover={{ bold: true }} onPress={() => update($, originalAtom, v => !v)} />
           </Box>
+          {/* Where the files disagree: the ticks above are only as true as these are few. */}
+          {acFindings.length > 0 ? (
+            <Box key="ac-lint" flexDirection="column" paddingLeft={2}>
+              <Text wrap="truncate-end" color="yellow">
+                {`⚠ розбіжностей ${acFindings.length}: `}
+                <Text dimColor>{`bash .claude/scripts/ac-status.sh ${ticket?.key ?? ''}`}</Text>
+              </Text>
+              {(isAcFolded ? acFindings.slice(0, 1) : acFindings.slice(0, 4)).map((f, i) => (
+                <Text key={`acl:${i}`} wrap="truncate-end" color="yellow" dimColor>{`  · ${f.text}`}</Text>
+              ))}
+              {!isAcFolded && acFindings.length > 4 ? <Text dimColor>{`  · ще ${acFindings.length - 4}`}</Text> : null}
+            </Box>
+          ) : null}
           {isAcFolded ? null : (
             <Box key="ac-body" flexDirection="column" paddingLeft={2}>
               {hasGroups && acs.length > 0 ? groupHead('ticket', 'З тікета', acs) : null}

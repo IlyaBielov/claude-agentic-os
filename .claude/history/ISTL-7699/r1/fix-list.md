@@ -1,0 +1,3 @@
+## round 1 — from review · 2026-10-12T12:18:24+03:00
+- non-blocking (user picked fix) · `src/app/modules/stripe-payment/stripe-fonts.ts:35` — in a prod build the Poppins 400/500 @font-face rules exist twice (critters-inlined <style> in index.html AND styles-<hash>.css), so `stripeFontSources()` returns 8 entries instead of 4 (same absolute URLs). Fix: deduplicate before returning (keep a Set of seen resolved `src`, or family+weight+style+unicodeRange; skip a source already pushed). Add a spec case with two sheets — an inline one (href null) and a linked one — declaring the same faces → exactly 4 entries.
+closed: implement done 2026-10-12T12:20:27+03:00

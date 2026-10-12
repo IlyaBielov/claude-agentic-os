@@ -507,6 +507,20 @@ if CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/n
 else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh failed on a temp project — a SessionEnd hook must never fail"; fi
 rm -rf "$_FX"
 
+# Uncommitted tests in a ticket's e2e worktree must reach the handoff — on the ticket's row, and on a row
+# of their own when the FE worktree is gone (they are committed only at /dev-push).
+_FX=$(mktemp -d); mkdir -p "$_FX/.claude/work" "$_FX/.worktrees" "$_FX/e2e-tests/.worktrees"
+for _k in WITH-1 ONLY-2; do
+  git init -q -b main "$_FX/e2e-tests/.worktrees/$_k" && touch "$_FX/e2e-tests/.worktrees/$_k/new.spec.ts"
+done
+git init -q -b main "$_FX/.worktrees/WITH-1"
+CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/null 2>&1
+if grep -q '^- WITH-1 .*e2e-tests 1 uncommitted' "$_FX/.claude/work/_session.md" 2>/dev/null \
+   && grep -q '^- ONLY-2  e2e worktree only' "$_FX/.claude/work/_session.md" 2>/dev/null; then
+  PASS=$((PASS+1)); say "  ok   (0) session-handoff-end.sh lists uncommitted e2e-repo tests (ticket row + orphan row)"
+else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh dropped uncommitted tests of an e2e worktree from the handoff"; fi
+rm -rf "$_FX"
+
 echo
 echo "hooks contract: $PASS passed · $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

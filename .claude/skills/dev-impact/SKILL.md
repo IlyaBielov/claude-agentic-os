@@ -1,10 +1,10 @@
 ---
 name: dev-impact
-description: "Step 9 of 10 (FE-Impact) — write or REFRESH the ticket's FE report for the team (QA · BE · PM) and attach it to Jira: what changed, why it was decided that way, what the backend still owes, and the context another engineer needs to pick it up cold. Living document — re-run it whenever the ticket is reworked so the Jira attachment never goes stale. Invoke explicitly as /dev-impact <KEY>; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 9 of 11 (FE-Impact) — write or REFRESH the ticket's FE report for the team (QA · BE · PM) and attach it to Jira: what changed, why it was decided that way, what the backend still owes, and the context another engineer needs to pick it up cold. Living document — re-run it whenever the ticket is reworked so the Jira attachment never goes stale. Invoke explicitly as /dev-impact <KEY>; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "<TICKET-KEY> [--no-upload] [--force]"
 ---
 
-# /dev-impact — step 9 of 10 (FE-Impact)  🔒 GATE
+# /dev-impact — step 9 of 11 (FE-Impact)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 The 🔒 is **before the Jira upload**: the attachment is outward-facing, so the user sees the doc first.

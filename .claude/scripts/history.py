@@ -23,10 +23,12 @@ ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 # tells «we missed it» from «the ticket changed after we shipped».
 KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "scenarios.md", "specs.red.md",
         "spec-tamper.md", "design.md", "design-feedback.md", "verify.md", "fix-list.md", "review.md",
-        "best-of-n.md", "perf/compare.md", "attachments/INDEX.md"]
+        "best-of-n.md", "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
 CLASSES = ["research", "plan", "specs", "implement", "verify", "review", "merge", "env", "not-ours"]
+# A session retro (step 11) classifies FRICTION — what cost time or accuracy while we worked — not escapes.
+FRICTION = ["system", "tech", "business", "decision"]
 LESSON_STATUS = ["proposed", "applied", "rejected", "retired"]
 SIGNALS = re.compile(r"\b(bug|bugs|broken|regression|reopen\w*|fail\w*|doesn'?t work|not work\w*|wrong|error)\b"
                      r"|баг|не працю|не работа|помилк|ошибк|зламал|сломал|не так|не відобража|не показу|повернул|верну",
@@ -286,6 +288,19 @@ def cmd_mark(args):
 
 # ── retros ──────────────────────────────────────────────────────────────────────────────────────────
 ESC_HDR = re.compile(r"^## Втеча \d+ · ([a-z-]+) · (.+)$", re.M)
+# `## Тертя <n> · <class> · <area> · <one line>` + its `- ціна: ~<n> хв` bullet (agents/retro.md § Session mode)
+FRIC_HDR = re.compile(r"^## Тертя \d+ · ([a-z]+) · (\S+) · (.+)$", re.M)
+
+
+def frictions_of(text):
+    out = []
+    parts = re.split(r"(?m)^(?=## )", text)
+    for part in parts:
+        m = FRIC_HDR.match(part)
+        if m:
+            cost = re.search(r"^- ціна: ~?(\d+)\s*хв", part, re.M)
+            out.append({"cls": m[1], "area": m[2].strip("`"), "text": m[3], "min": int(cost[1]) if cost else 0})
+    return out
 
 
 def retros_of(key):
@@ -295,7 +310,7 @@ def retros_of(key):
     out = []
     for p in sorted(d.glob("retro-*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0)):
         t = read(p)
-        out.append({"name": p.stem, "fm": fm(t), "escapes": ESC_HDR.findall(t)})
+        out.append({"name": p.stem, "fm": fm(t), "escapes": ESC_HDR.findall(t), "frictions": frictions_of(t)})
     return out
 
 
@@ -347,8 +362,10 @@ def show_json(key, caps, rounds, rets, retros):
             "gateNotes": as_int(h.get("gate_notes")),
         } for r, h in zip(rounds, heads)],
         "returns": [{k: r[k] for k in ("id", "date", "source", "by", "status", "text", "link")} for r in rets],
-        "retros": [{"name": t["name"], "verdict": t["fm"].get("verdict", ""),
-                    "escapes": [{"step": c, "text": x} for c, x in t["escapes"]]} for t in retros],
+        "retros": [{"name": t["name"], "kind": t["fm"].get("kind", "return"), "verdict": t["fm"].get("verdict", ""),
+                    "escapes": [{"step": c, "text": x} for c, x in t["escapes"]],
+                    "frictions": [{"class": f["cls"], "area": f["area"], "text": f["text"], "minutes": f["min"]}
+                                  for f in t["frictions"]]} for t in retros],
         "lessons": [{"id": x["id"], "step": x["cls"], "scope": x["scope"], "lesson": x["lesson"]} for x in ls],
     }, ensure_ascii=False))
 
@@ -389,6 +406,10 @@ def cmd_show(args):
     for r in rets:
         print(f"  {r['id']} · {r['date']} · {r['source']} · {r['by']} · {r['status']} — {r['text'][:140]}")
     for t in retros:
+        if t["fm"].get("kind") == "session":
+            fr = "; ".join(f"{f['cls']} {f['area']}: {f['text'][:70]}" for f in t["frictions"]) or "без тертя"
+            print(f"  {t['name']} · сесія — {fr}")
+            continue
         esc = "; ".join(f"{c}: {s[:80]}" for c, s in t["escapes"]) or "без втеч"
         print(f"  {t['name']} · {t['fm'].get('verdict', '?')} — {esc}")
 
@@ -570,8 +591,9 @@ def cmd_lessons(args):
         cls, scope = opt(args, "--class"), opt(args, "--scope", "*")
         src, text, change = opt(args, "--from"), opt(args, "--lesson"), opt(args, "--change", "brief")
         status = opt(args, "--status", "proposed")
-        if cls not in CLASSES or cls == "not-ours":
-            die(f"REFUSED: --class must be one of {' | '.join(c for c in CLASSES if c != 'not-ours')}")
+        allowed = [c for c in CLASSES if c != "not-ours"] + FRICTION
+        if cls not in allowed:
+            die(f"REFUSED: --class must be one of {' | '.join(allowed)}")
         if status not in LESSON_STATUS:
             die(f"REFUSED: --status must be one of {' | '.join(LESSON_STATUS)}")
         if not re.fullmatch(r"\*|[a-z0-9*?-]+", scope or ""):
@@ -641,10 +663,19 @@ def cmd_stats(args):
             st = "retro" if r["status"].startswith("retro-") else r["status"]
             by_status[st] = by_status.get(st, 0) + 1
             by_source[r["source"]] = by_source.get(r["source"], 0) + 1
+    by_fric, by_area, sessions = {}, {}, 0
     for k in keys:
         for t in retros_of(k):
             for c, _ in t["escapes"]:
                 by_class[c] = by_class.get(c, 0) + 1
+            sessions += t["fm"].get("kind") == "session"
+            for f in t["frictions"]:
+                by_fric[f["cls"]] = by_fric.get(f["cls"], 0) + 1
+                if f["cls"] == "system":
+                    a = by_area.setdefault(f["area"], {"n": 0, "min": 0, "keys": set()})
+                    a["n"] += 1
+                    a["min"] += f["min"]
+                    a["keys"].add(k)
     fmt = lambda d: " · ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda kv: -kv[1])) or "—"
     rate = f"{len(ours)}/{len(shipped)} ({100 * len(ours) // len(shipped)}%)" if shipped else "—"
     print(f"Тікетів в історії: {len(keys)} · раундів: {rounds} · ще живих shipped work/: {len(shipped_work_keys())}")
@@ -652,6 +683,11 @@ def cmd_stats(args):
     print(f"Повернення за статусом: {fmt(by_status)}")
     print(f"Повернення за джерелом: {fmt(by_source)}")
     print(f"Втечі за кроком: {fmt(by_class)}")
+    print(f"Ретро сесій: {sessions} · тертя за класом: {fmt(by_fric)}")
+    if by_area:
+        print("Де болить Agentic OS (system-тертя за файлом, найдорожчі першими):")
+        for area, a in sorted(by_area.items(), key=lambda kv: (-kv[1]["min"], -kv[1]["n"]))[:10]:
+            print(f"  {area} · {a['n']}× · ~{a['min']} хв · {', '.join(sorted(a['keys'])[-4:])}")
     ls, hits = lessons(), lesson_hits()
     print(f"Уроки: {fmt({s: sum(x['status'] == s for x in ls) for s in LESSON_STATUS if any(x['status'] == s for x in ls)})}")
     for x in ls:

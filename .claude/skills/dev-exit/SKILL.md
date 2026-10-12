@@ -49,6 +49,12 @@ the session review + writes the session note — that's the case the mechanical 
      interrupted) → flag it too;
    - **pending manual verify / open review findings** noted in `state.md` (e.g. `PENDING`, `🟠`).
 
+   - **e2e-repo tests** — `bash .claude/scripts/e2e.sh status` lists every ticket's e2e worktree
+     (`e2e-tests/.worktrees/<KEY>`): uncommitted files · commits · pushed · open review PR. Tests written at
+     Verify stay uncommitted until `/dev-push` commits them with the FE code, so a non-zero count before
+     Commit & PR is normal — but say it: an e2e worktree whose FE worktree is gone is the one that gets
+     forgotten. The gateway `:3005` (`e2e-gateway.mjs`) is stateless and tiny — leave it running.
+
    - **shared local backend** — run `bash .claude/scripts/be-status.sh`; the BE (nodemon :3000) +
      monorepo (docker compose behind :3001) are singletons a session can leave running unnoticed
      (they're the "background processes started" from step 1). Report their state as an explicit
@@ -61,7 +67,10 @@ the session review + writes the session note — that's the case the mechanical 
 
 3. **Flag & decide — GATE (never auto-act).** Present a compact table (KEY · uncommitted · unpushed ·
    serve · loose ends) and for each risk ask the user; act only on their answer:
-   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents);
+   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents); the same for
+     uncommitted e2e-repo tests — `/dev-push` commits both repos, the handoff row carries
+     `e2e-tests N uncommitted` meanwhile; an orphaned e2e worktree → `/dev-push <KEY>` or
+     `e2e.sh teardown <KEY> --force` (drops the tests — only on the user's word);
    - **unpushed** → push now (respect git flow: PR targets `dev`, never force) or leave;
    - **running serves** → `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
      is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`);

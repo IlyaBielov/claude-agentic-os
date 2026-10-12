@@ -6,9 +6,9 @@
 #   line 1      — 🕐 clock · model · effort · gradient context bar · tokens · plan usage (5h/7d %, time to
 #                 reset) · session time · lines±. Context %/limits are threshold-coloured. ($ cost: COST_SEG=1.)
 #   backend row — shared local BE: v1/v2/rabbit (+ swagger only while up) + monorepo per-service tally.
-#   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/10 (amber bold = a 🔒
+#   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/11 (amber bold = a 🔒
 #                 gate waits on you) · localhost link (green = serving) · branch · PR + state + CI/review/
-#                 conflict/base badges · the next action (uncommitted → unpushed → behind → spec-sync → close).
+#                 conflict/base badges · the next action (uncommitted → unpushed → behind → retro → spec-sync → close).
 #   attention   — ▲ only what the rows cannot say: hidden merged/synced tickets, BE down while serving,
 #                 stale worktrees.
 #   MCP row     — every MCP server this session has (config + the transcript's tool-availability
@@ -114,7 +114,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _c "off-pattern git ref · a PR aimed at the wrong base · a degraded backend ·"
   _c "the ▲ band · an ageing worktree."
   _r "red"          "DANGER: CI failed · PR closed · conflict · N behind · ≥${STALE_DAYS}d stale · MCP down."
-  _r "dim grey"     "CONTEXT: separators · a correct PR base · k/10 · a fresh age · idle MCP · uptime."
+  _r "dim grey"     "CONTEXT: separators · a correct PR base · k/11 · a fresh age · idle MCP · uptime."
   _h "Session row"
   _r "🕐 Fri 28 Aug 13:01" "clock · then session elapsed · lines added/removed this session"
   _r "Opus 5 · high" "model · reasoning effort"
@@ -129,18 +129,19 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "ISTL-7524" "Jira key, clickable (cyan).  PERIWINKLE key + title (+ bold link) = this session's"
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
-  _r "Review 7/10" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
-  _c "10-step board (/dev-research … /dev-merge)."
+  _r "Review 7/11" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
+  _c "11-step board (/dev-research … /dev-merge, /dev-retro)."
   _r "     ↳ amber bold" "a 🔒 GATE IS WAITING ON YOU; the one colour on this line that means \"act now\""
-  _c "(that step reported done, its gate is not recorded — Commit & PR · Impact · Merge too)."
-  _r "     ↳ dim grey / dim / grey" "past the PR (commit&PR/impact/merge/synced) / 🟤 skipped (the LAST line is"
-  _c "\`certify|verify|report-back skipped (…)\`) / in flight."
+  _c "(that step reported done, its gate is not recorded — Commit & PR · Impact · Merge · Retro too)."
+  _r "     ↳ dim grey / dim / grey" "past the PR (commit&PR/impact/merge/retro/synced) / 🟤 skipped (the LAST line is"
+  _c "\`certify|verify|report-back|retro skipped (…)\`) / in flight."
   _r "localhost:4202" "the dev server, clickable — GREEN while it is serving, dim grey when it is not"
   _c "(no dot any more: the link's own colour is the state). Bold = this session's row."
   _r "31 uncommitted" "the NEXT-ACTION cell: what this ticket needs next, one phrase, in this order:"
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
   _r "     ↳ N unpushed" "amber: local commits not on the remote → /dev-push --push"
   _r "     ↳ N behind" "red: somebody pushed to YOUR branch → rebase (never merge dev in)"
+  _r "     ↳ → /dev-retro" "amber+cyan: the PR merged and step 11 (the session retro) has not run or been skipped yet"
   _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
   _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
@@ -514,7 +515,7 @@ FILENAME == memo {                                       # restore the previous 
   # may quote one) would hijack the row, and so would a Read/Grep/Bash that merely looks at a ticket's
   # files. (1) a typed `/dev-<cmd> <KEY>` (a user line's <command-name> + its <command-args>) or a Skill
   # tool_use of dev-<cmd> with the KEY in its args; (2)/(3) the file_path of an Edit/Write/NotebookEdit.
-  ph = "(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|spec-sync|ticket-close|serve|figma)"
+  ph = "(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|retro|spec-sync|ticket-close|serve|figma)"
   istu = index($0, "\"type\":\"tool_use\"")
   if (index($0, "\"type\":\"user\"") && !index($0, "\"tool_use_id\"") && match($0, "<command-name>/dev-" ph "</command-name>")) {
     s = substr($0, RSTART)
@@ -636,7 +637,7 @@ _branchcell() { local br=$1 key=$2 t=$1; REPLY=""
   [[ "$br" == "HEAD" ]] && { REPLY="${RED}detached${RESET}"; return 0; }
   (( ${#t} > BRANCH_MAX )) && t="${t:0:BRANCH_MAX-1}…"
   if [[ "$br" == feature/"$key"-* ]]; then REPLY="${DIM}${C_REF}${t}${RESET}"; else REPLY="${AMBER}${t}${RESET}"; fi; }
-# Next-action cell → REPLY, ONE phrase in doing order: commit → push → rebase → spec-sync → close; blank at rest.
+# Next-action cell → REPLY, ONE phrase in doing order: commit → push → rebase → retro → spec-sync → close; blank at rest.
 _gitword() { local d=$1 a=$2 b=$3 has=$4 key=$5; REPLY=""
   if [[ "$has" == 1 ]]; then
     (( d>0 )) && { REPLY="${AMBER}${d} uncommitted${RESET}"; return 0; }
@@ -644,7 +645,10 @@ _gitword() { local d=$1 a=$2 b=$3 has=$4 key=$5; REPLY=""
     (( b>0 )) && { REPLY="${RED}${b} behind${RESET}"; return 0; }
   fi
   if [[ "${WF_SYNCED[$key]:-0}" == 1 ]]; then REPLY="${DIM}${GREY}→ /dev-ticket-close${RESET}"; return 0; fi
-  [[ "${WF_ST[$key]:-}" == MERGED ]] && REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-spec-sync${RESET}"
+  if [[ "${WF_ST[$key]:-}" == MERGED ]]; then
+    if (( ${W_BEST[$key]:-0} < 11 )); then REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-retro${RESET}"   # step 11 not run/skipped
+    else REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-spec-sync${RESET}"; fi
+  fi
   return 0; }
 
 # ── Worktree block ──────────────────────────────────────────────────────────────────────────────────────
@@ -732,7 +736,7 @@ if (( BRANCH_MAX > 0 )) && [[ -f "$GITCACHE" ]]; then
   done < "$GITCACHE"
   (( _fit_ref > 0 )) && _fit_ref=$(( _fit_ref + 3 ))       # + its " · " separator
 fi
-# key+gap · age(3)+sep · phase+" k/10"(16 = "Implement 10/10")+sep · serve+sep · ref · PR cell(27 = the
+# key+gap · age(3)+sep · phase+" k/11"(16 = "Implement 11/11")+sep · serve+sep · ref · PR cell(27 = the
 # widest "#123 open ✓ conflict → main")+sep · next action(19 = "→ /dev-ticket-close")
 _fit_fixed=$(( _fit_k + 2 + 3 + 3 + 16 + 3 + $(( PORT_SHORT ? 5 : 14 )) + 3 + _fit_ref + 27 + 3 + 19 ))
 _fit_room=$(( RULE_W - 2 - _fit_fixed )); (( _fit_room < 0 )) && _fit_room=0
@@ -764,9 +768,9 @@ while IFS=$'\037' read -r _k _pn _ps _sy _be _gd _ti _dd _aa _bb _hg _br _ci _rv
   W_CI[$_k]=$_ci; W_RV[$_k]=$_rv; W_MG[$_k]=$_mg; W_BS[$_k]=$_bs2
 done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
   BEGIN {
-    n = split("research workspace plan certify implement verify review ship report-back merge", o, " ")
-    for (i = 1; i <= n; i++) rank[o[i]] = i                # k/10 = the board step; analyze has no rank
-    ng = split("plan certify implement verify review ship report-back merge", G, " ")
+    n = split("research workspace plan certify implement verify review ship report-back merge retro", o, " ")
+    for (i = 1; i <= n; i++) rank[o[i]] = i                # k/11 = the board step; analyze has no rank
+    ng = split("plan certify implement verify review ship report-back merge retro", G, " ")
     for (i = 1; i <= ng; i++) gated[G[i]] = 1              # the research gate is conditional → never 🔒 here
     sm_init()
   }
@@ -788,7 +792,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     l = tolower($0)
     if (l ~ /^note:/) next                                # free text: never a phase, gate or PR signal
     if (match($0, /PR #[0-9]+/)) pr[k] = substr($0, RSTART + 4, RLENGTH - 4)
-    if (l ~ /^spec-sync done/) { cur[k] = 11; kind[k] = "done"; ctok[k] = ""; synced[k] = 1; next }
+    if (l ~ /^spec-sync done/) { cur[k] = 12; kind[k] = "done"; ctok[k] = ""; synced[k] = 1; next }
     kd = sm_feed(k, $0); tok = SM_TOK                     # rounds + gates: lib/state-machine.awk (= state-log.sh)
     if (match(l, /^[a-z-]+ started:/)) {                 # state-log.sh begin: the step in flight
       tok = substr(l, 1, index(l, " ") - 1)
@@ -804,9 +808,9 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     for (i = 1; i <= nk; i++) {
       k = K[i]; b = cur[k] + 0; t = ctok[k]
       if (kind[k] == "done" && (t in gated) && sm_status(k, t) == "pending") g = "gate"   # 🔒: reported, not approved
-      else if (kind[k] == "skipped") g = "skipped"        # 🟤 (dim): certify / verify / report-back skipped
+      else if (kind[k] == "skipped") g = "skipped"        # 🟤 (dim): certify / verify / report-back / retro skipped
       else if (kind[k] == "active") g = "active"          # started, not yet reported
-      else if (b >= 8) g = "done"                         # commit&PR / impact / merge / synced
+      else if (b >= 8) g = "done"                         # commit&PR / impact / merge / retro / synced
       else if (kind[k] == "gate") g = "approved"
       else g = "active"
       p = (k in pr) ? pr[k] : (((k in keyref) && (keyref[k] in refnum)) ? refnum[keyref[k]] : "")
@@ -827,8 +831,8 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
 ROWS=(); MAXK=0; MAXP=0; MAXT=0; MAXAGE=0; ANYPORT=0
 for K in "${KEYS[@]}"; do
   BEST=${W_BEST[$K]:-0}
-  case "$BEST" in 11) PLABEL="synced";; 10) PLABEL="merge";; 9) PLABEL="impact";; 8) PLABEL="Commit & PR";; 7) PLABEL="review";; 6) PLABEL="verify";; 5) PLABEL="implement";; 4) PLABEL="specs";; 3) PLABEL="plan";; 2) PLABEL="workspace";; 1) PLABEL="research";; *) PLABEL="active";; esac
-  PN=0; (( BEST >= 1 && BEST <= 10 )) && PN=$BEST            # synced → no k/10
+  case "$BEST" in 12) PLABEL="synced";; 11) PLABEL="retro";; 10) PLABEL="merge";; 9) PLABEL="impact";; 8) PLABEL="Commit & PR";; 7) PLABEL="review";; 6) PLABEL="verify";; 5) PLABEL="implement";; 4) PLABEL="specs";; 3) PLABEL="plan";; 2) PLABEL="workspace";; 1) PLABEL="research";; *) PLABEL="active";; esac
+  PN=0; (( BEST >= 1 && BEST <= 11 )) && PN=$BEST            # synced → no k/11
   PORT=${PORT_OF[$K]:-}; SVC=""; [[ -n "$PORT" ]] && SVC=${SVC_OF[$K]:-🟤}
   TITLE=""
   if (( TITLE_MAX > 0 )); then
@@ -856,7 +860,7 @@ for K in "${KEYS[@]}"; do
   ROW="$K"$'\037'"$PLABEL"$'\037'"${W_G[$K]:-active}"$'\037'"$PORT"$'\037'"$SVC"$'\037'"${WF_PR[$K]:-}"$'\037'"$TITLE"$'\037'"$AGE"$'\037'"${W_D[$K]:-0}"$'\037'"${W_A[$K]:-0}"$'\037'"${W_B[$K]:-0}"$'\037'"${W_H[$K]:-0}"$'\037'"$PN"$'\037'"${W_BR[$K]:-}"
   ROWS+=("$ROW")
   (( ${#K} > MAXK )) && MAXK=${#K}
-  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 4 + ${#PN}))  # " k/10"
+  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 4 + ${#PN}))  # " k/11"
   (( _lw > MAXP )) && MAXP=$_lw
   (( ${#TITLE} > MAXT )) && MAXT=${#TITLE}
   (( ${#AGE} > MAXAGE )) && MAXAGE=${#AGE}
@@ -875,7 +879,7 @@ for ROW in "${ROWS[@]}"; do
   IFS=$'\037' read -r K PLABEL GST PORT SVC PRNUM TITLE AGE DIRTY AHEAD BEHIND HASGIT PN BRANCH <<< "$ROW"
   [[ "$SVC" == "🟢" ]] && ANY_SERVE_UP=1
   printf -v KPAD '%*s' "$(( MAXK - ${#K} ))" ''
-  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/10${RESET}"; _lw=$((_lw + 4 + ${#PN})); fi
+  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/11${RESET}"; _lw=$((_lw + 4 + ${#PN})); fi
   printf -v PPAD '%*s' "$(( MAXP - _lw ))" ''
   printf -v AGEPAD '%*s' "$(( MAXAGE - ${#AGE} ))" ''
   AGEC=$GREY

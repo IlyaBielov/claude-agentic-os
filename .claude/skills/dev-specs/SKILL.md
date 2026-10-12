@@ -1,10 +1,10 @@
 ---
 name: dev-specs
-description: Step 4 of 10 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate. No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 4 of 11 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate. No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-specs — step 4 of 10  🔒 GATE
+# /dev-specs — step 4 of 11  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 The TDD red step; `rules/tdd-bdd.md` is authoritative for it.

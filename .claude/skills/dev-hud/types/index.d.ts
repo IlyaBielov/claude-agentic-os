@@ -15,7 +15,7 @@ export type TicketPhase = {
   token: string
   /** The board step's name as the status line shows it: Implement, Review, Commit & PR, … */
   label: string
-  /** k of 10 (11 once spec-sync folded the delta in). */
+  /** k of 11 (12 once spec-sync folded the delta in). */
   step: number
   /** The step reported done and its 🔒 gate waits on the person. */
   isGate: boolean
@@ -54,26 +54,42 @@ export type Finding = {
 }
 
 /** How a criterion stands: every scenario passed · one failed · partly · skipped · not judged yet · no scenario covers it. */
-export type AcState = 'pass' | 'fail' | 'partial' | 'skipped' | 'open' | 'uncovered' | 'deferred'
+export type AcState = 'pass' | 'likely' | 'fail' | 'partial' | 'skipped' | 'open' | 'uncovered' | 'deferred'
 
 /**
  * What the plan does with a ticket criterion (plan.md § Scope, `- AC3 → post-release: …`):
  * proven in this round · left for a later step or ticket · provable only after release · held by
- * every commit (lint, tests) · owned outside the FE. '' when the plan says nothing about it.
+ * every commit (lint, tests) · owned outside the FE · already true before this round (the living spec,
+ * a QA check). '' when the plan says nothing about it.
  */
-export type AcFate = 'round' | 'later' | 'post-release' | 'every' | 'not-fe' | ''
+export type AcFate = 'round' | 'later' | 'post-release' | 'every' | 'not-fe' | 'already' | ''
 
 /** A scenario of the spec map that proves a criterion, with verify's judgement of it. */
 export type AcScenario = {
   name: string
   /** unit · e2e · manual */
   route: string
-  state: 'pass' | 'fail' | 'partial' | 'skipped' | 'open'
+  /** likely: a PASS verify did not name this scenario by its title — a row found by its words, by the
+   * criterion's number, or the round's PASS verdict alone. Not done until a row names it. */
+  state: 'pass' | 'likely' | 'fail' | 'partial' | 'skipped' | 'open'
   /** Verify's words after the verdict: why it failed, what was seen. */
   note: string
   /** `AC3*` in the spec map: our reading of the criterion (a threshold, a page list the ticket does not
    * state), with what is ours in it; null for a scenario that proves the criterion as written. */
   reading: string | null
+  /**
+   * What ticked it: verify's own row · a PASS verdict that did not name it · its unit specs gone green ·
+   * a verify row that names only its criterion (`(AC6)`). '' while nothing has. Absent in older state.
+   */
+  basis?: 'row' | 'loose' | 'verdict' | 'specs' | 'criterion' | ''
+}
+
+/** Where the criteria files disagree: what the pane and the gate must not paper over. */
+export type AcFinding = {
+  /** no-fate · unknown-ac · uncovered (plan) · unjudged · loose · orphan (verify) */
+  kind: 'no-fate' | 'unknown-ac' | 'uncovered' | 'unjudged' | 'loose' | 'orphan'
+  /** One line in Ukrainian, the file's own words quoted. */
+  text: string
 }
 
 /** A scenario the ticket did not ask for: one we added (`own`) or one the person decided (`user`). */
@@ -129,6 +145,8 @@ export type TicketInfo = {
   acSource: 'ticket' | 'plan' | 'verify' | ''
   /** Scenarios that answer to no ticket criterion: ours, and the person's decisions. */
   acExtras: AcExtra[]
+  /** What the plan, the spec map and verify.md disagree on (`acLint`). Absent in a snapshot an older module kept. */
+  acFindings?: AcFinding[]
   /** The ledger in .claude/history/ (history.sh show --json); null with nothing to show. Absent in a snapshot an older module kept. */
   history?: HistoryInfo | null
 }

@@ -45,11 +45,13 @@ phase (cheap cost telemetry):
 <token> done: <ISO> · agents:<n>
 ```
 Tokens are FROZEN and machine-read — display labels moved, tokens did not:
-`research · analyze · workspace · plan · certify · implement · verify · review · ship · report-back · merge`
+`research · analyze · workspace · plan · certify · implement · verify · review · ship · report-back · merge · retro`
 - `certify` → the "Specs" step (`/dev-specs`) · `ship` → "Commit & PR" (`/dev-push`) ·
   `report-back` → "FE-Impact" (`/dev-impact`) · `analyze` → logged by `/dev-plan`'s scout pre-pass;
   the board (status line, `dev-hud` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
-  `merge done:` / `merge gate:` — loose prose like "merged to dev" is deliberately unmatched.
+  `merge done:` / `merge gate:` — loose prose like "merged to dev" is deliberately unmatched. · `retro` →
+  step 11 (`/dev-retro`, the session retro, added 2026-10-12); a return retro (`/dev-retro <KEY> <report>`)
+  writes only `note:` lines, never the token.
 
 Variants:
 ```
@@ -60,6 +62,8 @@ verify skipped (<reason>): <ISO>                           # all-unit ticket ski
 ship done: <ISO> · agents:<n> · PR #<n>                    # PR number REQUIRED — the status line reads it here
 report-back skipped (<reason>): <ISO>                      # (no team impact) · (upload declined)
 merge done: <ISO> · agents:<n> · PR #<n> → dev <sha>       # after the push; the sha is the new origin/dev
+retro done: <ISO> · agents:<n>                             # before the selector; the retro file is history/<KEY>/retro-<n>.md
+retro skipped (<reason>): <ISO>                            # (declined) from /dev-merge's `Без ретро` · (no transcripts)
 ```
 A `skipped` line ends that round with no gate: the status line shows 🟤, `approve` answers `SKIPPED`.
 
@@ -71,7 +75,7 @@ note: <status> · NEXT: <command>                           # /dev-exit; the onl
 ```
 
 **Gate line** — appended when a human 🔒 gate is cleared (gated: research-conditional, plan, certify,
-implement, verify, review, ship, report-back, merge):
+implement, verify, review, ship, report-back, merge, retro):
 ```
 <token> gate: approved <ISO>
 ```
@@ -91,7 +95,7 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 - **ship / merge only:** the human approves BEFORE the outward action, so their gate line normally
   PRECEDES the round's `done`; such a gate is *held* and pairs with the next `done`. Any other token's
   gate with no open round is stray (`approve` refuses it).
-- A `done` / `skipped` of a board phase (plan … merge) closes every LATER token's round (a loop-back
+- A `done` / `skipped` of a board phase (plan … retro) closes every LATER token's round (a loop-back
   voids what came after it); research / analyze / workspace re-runs are refreshes and close nothing.
 - `state-log.sh <KEY> status` → per token `none · pending · approved · held · skipped · closed`;
   🔒 on the status line = the last token line is a `done` whose round is `pending`.
@@ -109,13 +113,14 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 | 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither |
 | 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
 | 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
+| 11 | `retro` | after the `retro` agent, before the selector · or `retro skipped (declined)` by `/dev-merge`'s `Без ретро → /dev-spec-sync` | on `Записати …` · else `--if-pending` by `/dev-spec-sync` |
 
-`spec-sync done: <ISO>` follows the merge, outside the 10.
+`spec-sync done: <ISO>` follows the retro, outside the 11.
 
 **Resuming:** there is no `--from=` flag — run that step's command. Every step is an entry point and
 re-presents its own gate if the `gate: approved` line is missing:
 `1 /dev-research · 2 /dev-workspace · 3 /dev-plan · 4 /dev-specs · 5 /dev-implement · 6 /dev-e2e ·
-7 /dev-review · 8 /dev-push · 9 /dev-impact · 10 /dev-merge`.
+7 /dev-review · 8 /dev-push · 9 /dev-impact · 10 /dev-merge · 11 /dev-retro`.
 
 Example of a real file (follows the table exactly; the second `run start` is a resumed session):
 ```
@@ -141,5 +146,8 @@ note: CI pending on PR #673 · NEXT: /dev-merge ISTL-1234
 run start: 2026-07-09T10:00:00+03:00
 merge gate: approved 2026-07-09T10:02:00+03:00
 merge done: 2026-07-09T10:04:12+03:00 · agents:0 · PR #673 → dev 4f2c9e1
+retro started: 2026-07-09T10:05:00+03:00
+retro done: 2026-07-09T10:11:30+03:00 · agents:1
+retro gate: approved 2026-07-09T10:14:02+03:00
 spec-sync done: 2026-07-10T09:30:00+03:00
 ```

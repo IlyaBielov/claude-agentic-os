@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { acCell, criteria, fateOf, lastVerdict, matchRow, planCriteria, planFates, specMap, ticketCriteria, verifyRows } from '../hooks/criteria'
+import { acCell, acLint, criteria, fateOf, lastVerdict, matchRow, planCriteria, planFates, specMap, ticketCriteria, unitGreen, verifyRows } from '../hooks/criteria'
 
 const TICKET = [
   '## Custom fields',
@@ -102,10 +102,10 @@ describe('the formats verify really writes', () => {
     expect(lastVerdict(running)).toBe('PASS')
     expect(lastVerdict(`${running}\n### Verdict: FAIL (1 failed)`)).toBe('FAIL')
     const reopened = (row: string) => `## round 1 · x\n### Acceptance criteria\n- [x] Assets · Folder size after cleanup — PASS\n### Verdict: PASS\n## round 2 · y\n### Acceptance criteria\n${row}`
-    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- ⏳ Folder size after cleanup (re-drive)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['open', 'pass'])
-    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- [x] Folder size after cleanup — PASS (e2e)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'pass'])
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- ⏳ Folder size after cleanup (re-drive)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['open', 'likely'])
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: reopened('- [x] Folder size after cleanup — PASS (e2e)') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'likely'])
     const verify = (word: string) => `## round 1 · x\n### Acceptance criteria\n- [x] Assets · Folder size after cleanup — PASS\n### Verdict (round 1): ${word}`
-    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: verify('PASS') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'pass'])
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: verify('PASS') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'likely'])
     expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify: verify('PARTIAL-PASS — 7/8') }).items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'open'])
   })
 
@@ -128,10 +128,12 @@ describe('how each criterion stands', () => {
     expect(items[0]?.scenarios.map(s => s.state)).toEqual(['pass', 'open'])
   })
 
-  test('a PASS round settles the rows verify did not name one by one', () => {
+  test('a PASS round does not tick what it did not name: ≈ until a row or the specs say so', () => {
     const verify = VERIFY.replace('— FAILED: zero', '— PASS: some').replace('### Verdict: FAIL (1 failed)', '### Verdict: PASS')
     const { items } = criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify })
-    expect(items.map(a => a.state)).toEqual(['pass', 'pass', 'uncovered'])
+    // AC1: its unit scenario was never named; AC2: «Smoke pages … (e2e)» names its scenario only by its words
+    expect(items.map(a => a.state)).toEqual(['likely', 'likely', 'uncovered'])
+    expect(criteria({ ticket: TICKET, plan: '', scenarios: SCENARIOS, verify, state: 'certify started: a\nimplement done: b\n' }).items[0]?.state).toBe('pass')
   })
 
   test("before a plan there are no scenarios: open, never 'not covered'", () => {
@@ -251,4 +253,190 @@ describe('where each criterion and scenario comes from', () => {
       ['user', 'Phone image ≤ 150 KB', 'fail', 'answered at the plan gate'],
     ])
   })
+})
+
+// ISTL-7699 as verify wrote it: rows renamed each round, a round that carried six ids in one row,
+// a row naming its criterion instead of its scenario, and a plan whose criteria were already true.
+describe('the criteria stay in step with what verify and implement settled', () => {
+  const ticket = '### Acceptance criteria\n1. Source has no Roboto.\n\n2. No Roboto request.\n\n4. Stripe loads Poppins locally.\n\n6. Prod build within budget.\n\n7. Landings do not jump.\n\n8. Bebas stays.\n'
+  const scen = [
+    '## Spec map',
+    '| Requirement · Scenario | AC | Route | Target | Assert via |',
+    '|---|---|---|---|---|',
+    '| Fonts · Source tree references only Roboto Mono | AC1* — grep extended | verify·manual | grep | two lines |',
+    '| Fonts · Cold load fetches fonts from the app origin only | — unchanged (living spec) | — | — | — |',
+    '| Fonts · Production build emits hashed font files and two preloads | AC6 | verify·manual | build | exit 0 |',
+    '| Fonts · Stripe font sources are the shell faces | AC4 | unit | spec | length 4 |',
+    '| Fonts · An inline stylesheet resolves font URLs | own — Safari | unit | spec | absolute |',
+    '| Fonts · Stripe Elements load Poppins from the app origin | AC4 | verify·e2e | app | 0 Google |',
+  ].join('\n')
+  const plan = '### Scope\n- Acceptance criteria (fate first):\n  - AC1 → this round: grep\n  - AC2 → already true (living spec, QA-confirmed)\n  - AC7, AC8 → already true (living spec)\n### Steps\n'
+  const verify = [
+    '## round 1 · tree a',
+    '### Acceptance criteria',
+    '- [x] R1 verify·e2e Stripe Elements load Poppins from app origin (coupon-club) — PASS (by hand)',
+    '- [x] R5 verify·manual source references only Roboto Mono — PASS: 2 lines',
+    '- [x] R7 verify·manual (AC6) prod build — PASS: exit 0',
+    '### Verdict: PARTIAL (2/3)',
+    '## round 2 · tree b',
+    '### Acceptance criteria',
+    '- [ ] R7 prod build — FAILED: budget',
+    '### Verdict: FAIL',
+    '## round 3 · tree b',
+    '### Acceptance criteria',
+    '- [x] R1, R5, R7 — PASS (carried from round 2 — no touched file); R4 — 🟤 SKIPPED',
+    '### Verdict: PARTIAL (3/4)',
+  ].join('\n')
+  const state = 'certify started: a\ncertify done: b\nimplement started: c\nimplement done: d\nverify done: e\n'
+
+  test('one row per R id across rounds: renamed, carried in a list, its criterion kept', () => {
+    const rows = verifyRows(verify)
+    expect(rows.map(r => [r.name, r.state, r.round])).toEqual([
+      ['Stripe Elements load Poppins from app origin (coupon-club)', 'pass', 2],
+      ['source references only Roboto Mono', 'pass', 2],
+      ['prod build', 'pass', 2],
+    ])
+    expect(rows[2]?.aliases).toEqual(['prod build'])
+    expect(rows[2]?.acs).toEqual([6])
+  })
+
+  test('a fate list and «already true»: the plan settles a criterion no scenario of this round proves', () => {
+    const f = planFates(plan)
+    expect([1, 2, 7, 8].map(n => f.get(n)?.fate)).toEqual(['round', 'already', 'already', 'already'])
+    expect(fateOf('already true (QA-confirmed)').fate).toBe('already')
+  })
+
+  test('the specs are green once implement finished after them; a rewrite re-opens them', () => {
+    expect(unitGreen(state)).toBe(true)
+    expect(unitGreen(`${state}certify started: f\n`)).toBe(false)
+    expect(unitGreen('certify started: a\ncertify done: b\nimplement started: c\n')).toBe(false)
+    expect(unitGreen('')).toBe(false)
+    // a fix round running: the code under the specs is changing until it ends
+    expect(unitGreen(`${state}implement started: f\n`)).toBe(false)
+    expect(unitGreen(`${state}implement started: f\nimplement done: g\n`)).toBe(true)
+  })
+
+  test('a renumbered checklist never hands one scenario\'s verdict to another; an [extra] check ticks nothing', () => {
+    const renumbered = [
+      '## round 1 · a', '### Acceptance criteria',
+      '- [x] R1 source references only Roboto Mono — PASS',
+      '- [ ] R2 prod build — FAILED: budget',
+      '### Verdict: FAIL',
+      '## round 2 · b', '### Acceptance criteria',
+      '- [x] R2 Stripe Elements load Poppins from the app origin — PASS',
+      '### Verdict: PARTIAL',
+    ].join('\n')
+    const rows = verifyRows(renumbered)
+    expect(rows.map(r => [r.name, r.state])).toEqual([
+      ['source references only Roboto Mono', 'pass'], ['prod build', 'fail'], ['Stripe Elements load Poppins from the app origin', 'pass'],
+    ])
+    // the same id, the same check spelled shorter: still one row
+    expect(verifyRows('## round 1 · a\n### Acceptance criteria\n- [ ] R2 prod build stays in budget — FAILED: x\n## round 2 · b\n### Acceptance criteria\n- [x] R2 prod build — PASS').map(r => r.state)).toEqual(['pass'])
+    const extra = '## round 1 · a\n### Acceptance criteria\n- [x] [extra] Production build hashed font files on the raw payload — PASS\n### Verdict: PARTIAL'
+    expect(criteria({ ticket, plan, scenarios: scen, verify: extra, state }).items.find(a => a.n === 6)?.state).toBe('open')
+  })
+
+  test('a tick needs a row under the scenario\'s own title: a renamed row or one naming only its criterion is ≈', () => {
+    const { items, extras } = criteria({ ticket, plan, scenarios: scen, verify, state })
+    // R5 «source references…», R1 «…from app origin (coupon-club)», R7 «(AC6) prod build»: found, not named
+    expect(items.map(a => [a.n, a.state])).toEqual([[1, 'likely'], [2, 'pass'], [4, 'likely'], [6, 'likely'], [7, 'pass'], [8, 'pass']])
+    // the agent renames its rows (ac-status.sh told it which): every one ticks
+    const renamed = `${verify}\n## round 4 · tree c\n### Acceptance criteria\n` + ['Source tree references only Roboto Mono', 'Production build emits hashed font files and two preloads', 'Stripe Elements load Poppins from the app origin'].map(t => `- [x] ${t} — PASS (carried from round 3 — no touched file)`).join('\n') + '\n### Verdict: PASS'
+    expect(criteria({ ticket, plan, scenarios: scen, verify: renamed, state }).items.map(a => a.state)).toEqual(['pass', 'pass', 'pass', 'pass', 'pass', 'pass'])
+    // the living-spec context row is neither ours nor the ticket's
+    expect(extras.map(x => [x.name, x.state])).toEqual([['An inline stylesheet resolves font URLs', 'pass']])
+    // before implement finished, the unit scenarios wait
+    expect(criteria({ ticket, plan, scenarios: scen, verify, state: '' }).items.find(a => a.n === 4)?.scenarios.map(s => s.state)).toEqual(['open', 'likely'])
+    // and each mark says what made it: specs, a row found by its words, a row naming only its criterion
+    expect(items.find(a => a.n === 4)?.scenarios.map(s => s.basis)).toEqual(['specs', 'loose'])
+    expect(items.find(a => a.n === 6)?.scenarios.map(s => s.basis)).toEqual(['criterion'])
+  })
+
+  test('every disagreement is named: a fate missing, a criterion the ticket lacks, loose and merged rows, a scenario with no row', () => {
+    const scenX = `${scen}\n| Fonts · Bebas renders | AC12 | verify·manual | app | ok |`
+    const kinds = acLint({ ticket, plan, scenarios: scenX, verify, state }).map(f => f.kind)
+    // AC4 and AC6 have no fate line; AC12 is not the ticket's; round 3 merged three rows into one
+    expect(kinds).toEqual(['no-fate', 'unknown-ac', 'orphan', 'unjudged', 'unjudged', 'unjudged', 'unjudged'])
+    expect(acLint({ ticket, plan, scenarios: scen, verify, state })[0]?.text).toMatch(/AC4, AC6/)
+    // a finished round naming every runtime scenario verbatim, plus an [extra] check: clean on the verify side
+    const clean = [
+      '## round 4 · tree c',
+      '### Acceptance criteria',
+      '- [x] Source tree references only Roboto Mono — PASS',
+      '- [x] Production build emits hashed font files and two preloads — PASS',
+      '- [x] Stripe Elements load Poppins from the app origin — PASS',
+      '- [x] [extra] Prod dedup on the raw payload — PASS',
+      '### Verdict: PASS',
+    ].join('\n')
+    expect(acLint({ ticket, plan, scenarios: scen, verify: `${verify}\n${clean}`, state }).map(f => f.kind)).toEqual(['no-fate'])
+    // a shortened name is loose, with the scenario it should copy
+    const loose = acLint({ ticket, plan, scenarios: scen, verify: '## round 1 · x\n### Acceptance criteria\n- [x] R5 source references only Roboto Mono — PASS\n### Verdict: PASS', state })
+    expect(loose.find(f => f.kind === 'loose')?.text).toMatch(/«Source tree references only Roboto Mono»/)
+    // a round still running is linted as soon as its checklist is written: the agent lints before its verdict
+    const running = '## round 1 · x\n### Acceptance criteria\n' + ['Source tree references only Roboto Mono', 'Production build emits hashed font files and two preloads', 'Stripe Elements load Poppins from the app origin'].map(t => `- ⏳ ${t} — not yet tested`).join('\n')
+    expect(acLint({ ticket, plan, scenarios: scen, verify: running, state }).map(f => f.kind)).toEqual(['no-fate'])
+    expect(acLint({ ticket, plan, scenarios: scen, verify: `${running}\n- [x] R9 production build emits hashed font files — PASS`, state }).map(f => f.kind)).toEqual(['no-fate', 'loose'])
+    // a round opened with no rows yet says nothing
+    expect(acLint({ ticket, plan, scenarios: scen, verify: '## round 1 · x\n### Acceptance criteria\n', state }).map(f => f.kind)).toEqual(['no-fate'])
+  })
+})
+
+test('the pane follows verify.md written behind its back, and names every disagreement', async ($, on) => {
+  const time = mock.clock(on)
+  const repo = '/w/.worktrees/ISTL-31'
+  const scen = [
+    '## Spec map',
+    '| Requirement · Scenario | AC | Route | Target | Assert via |',
+    '|---|---|---|---|---|',
+    '| Assets · Folder size after cleanup | AC1 | verify·manual | du | ≤ 12 MB |',
+  ].join('\n')
+  const files: Record<string, string> = {
+    '/w/.claude/work/ISTL-31/ticket.md': '# ISTL-31 — Images\n### Acceptance criteria\n1. Folder shrinks.\n',
+    '/w/.claude/work/ISTL-31/state.md': 'verify started: a\n',
+    '/w/.claude/work/ISTL-31/scenarios.md': scen,
+  }
+  let mtime = 1
+  on('command.register', async () => ({ value: undefined }) as never)
+  on('session.start', async () => ({ cwd: '/w' }) as never)
+  on('session.cwd', async () => ({ value: '/w' }) as never)
+  on('fs.read', async (_$, e) => {
+    const text = files[e.path]
+    if (text === undefined) throw new Error('ENOENT')
+    return { value: text } as never
+  })
+  on('fs.stat', async (_$, e) => {
+    if (e.path === '/w/.claude/work') return { value: { kind: 'dir', size: 0, mtimeMs: 1 } } as never
+    if (files[e.path] === undefined) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 1, mtimeMs: e.path.endsWith('verify.md') ? mtime : 1 } } as never
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
+  on('process.run', async (_$, e) => {
+    const args = e.argv.slice(3).join(' ')
+    const out = args === 'rev-parse --show-toplevel' ? `${repo}\n` : args === 'rev-parse --abbrev-ref HEAD' ? 'feature/x\n' : ''
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
+  await $.session.start({ cwd: '/w' } as never)
+  await $.prompt.submit({ text: '/dev-e2e ISTL-31' } as never)
+  await time.advance(400)
+  const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 120, placement: 'dock' } as never })
+  expect(await ui.find({ type: 'Text', text: /0 з 1/ })).toBeTruthy()
+  await time.advance(2_000)
+  // the verify agent appends its round from a heredoc: no tool call of this session
+  files['/w/.claude/work/ISTL-31/verify.md'] = '## round 1 · x\n### Acceptance criteria\n- [x] R1 folder size — PASS: 10 MB\n### Verdict: PASS\n'
+  mtime = 2
+  await time.advance(2_000)
+  await time.advance(1_600)
+  // the row names the scenario loosely: ≈, not ✓, and said so above the list
+  expect(await ui.find({ type: 'Text', text: '≈' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /0 з 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /розбіжностей 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /назвати дослівно як сценарій «Folder size after cleanup»/ })).toBeTruthy()
+  // the agent renames the row: ✓ and no disagreement, on the next look
+  files['/w/.claude/work/ISTL-31/verify.md'] = '## round 1 · x\n### Acceptance criteria\n- [x] Folder size after cleanup — PASS: 10 MB\n### Verdict: PASS\n'
+  mtime = 3
+  await time.advance(2_000)
+  await time.advance(1_600)
+  expect(await ui.find({ type: 'Text', text: /1 з 1/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /розбіжностей/ })).toBeFalsy()
 })
