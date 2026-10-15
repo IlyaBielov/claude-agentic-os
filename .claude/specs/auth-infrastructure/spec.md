@@ -131,7 +131,8 @@ _Provenance:_ ISTL-7158 · `auth.guard.spec.ts` · unit
 
 ### Requirement: Credential-gated routes require the route's credential
 The credential guard SHALL allow activation only when the current user's `credentials` array
-contains the route's `data['credential']`, and SHALL return a `/404` UrlTree otherwise.
+contains the route's `data['credential']`, and otherwise SHALL return a UrlTree for the route's
+`data['credentialRedirect']` when the route declares one, else for `/404`.
 
 #### Scenario: User holding the credential passes
 - Given a user with `credentials: ['leads_list']` and route data `{ credential: 'leads_list' }`
@@ -148,7 +149,12 @@ contains the route's `data['credential']`, and SHALL return a `/404` UrlTree oth
 - When the credential guard runs
 - Then it returns a `UrlTree` serializing to `/404` without throwing
 
-_Provenance:_ ISTL-7158 · `credential.guard.spec.ts` · unit
+#### Scenario: A route's own redirect replaces the 404
+- Given a user with `credentials: []` and route data `{ credential: 'x', credentialRedirect: '/leads' }`
+- When the credential guard runs
+- Then it returns a `UrlTree` serializing to `/leads`, while the same user on a route with `{ credential: 'x' }` only still gets `/404`
+
+_Provenance:_ ISTL-7158 · `credential.guard.spec.ts` · unit · ISTL-7691 · `credential.guard.spec.ts` · unit
 
 ### Requirement: Authenticated-only routes redirect guests to auth
 The is-authenticated guard SHALL return `true` for a user with an `_id` and SHALL navigate guests to

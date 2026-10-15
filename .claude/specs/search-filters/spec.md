@@ -376,6 +376,7 @@ _Provenance:_ ISTL-7455 · verify · running app `/leads` saved-filters block �
 The Classic-mode "How Search works?" tooltip SHALL describe the full searchable category set:
 `Search by one category at a time: city, county, state, ZIP, property type, seller motivation, occupancy, tag or DealPredictor rating.`
 followed by `Need multiple filters? Use AI mode` — rendered from a single source (the in-house `app-hint-popover` opened by the `?` suffix button of `istl-search`, fed by the consumer's `hintHtml`), with no duplicate tooltip markup carrying stale copy.
+
 _Was: the same copy rendered through the driver.js highlight popover._
 
 #### Scenario: Info button opens the popover with the copy
@@ -544,12 +545,9 @@ inversion flagged on 2026-08-12 is moot as a result.
 _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters @ Figma 59017-93942/98650/93358/94526
 
 ### Requirement: Enum filter sections render as multi-select checkbox-chip groups
-Every enum-backed filter section SHALL render as an inline group of checkbox chips (real checkbox inputs with labels), multi-select within a section, with options sourced from the `lead_params` enums / existing constants — never hardcoded. **No exceptions: after the 2026-08-13 removal of State and County, the modal contains no dropdown at all.**
+Every enum-backed filter section SHALL render as an inline group of checkbox chips (real checkbox inputs with labels), multi-select within a section, with options sourced from the enums cache — `lead_params` for the param sections and the deduplicated `lead_sources` labels for Source — never hardcoded. **No exceptions: after the 2026-08-13 removal of State and County, the modal contains no dropdown at all.**
 
-▲ **AC2 as written now holds verbatim again.** The 2026-08-12 exception (State/County as `istl-select`
-dropdowns) died with the sections themselves on 2026-08-13 — see the layout requirement's note. The one
-remaining `istl-select` in the template belongs to the admin-only Providers section, which is outside AC2's
-"enum filter sections" scope and predates this ticket.
+_Was: options sourced from the `lead_params` enums / existing constants — Source came from the hardcoded `LeadSources.sources` in `shared/classes/sources.ts`._
 
 #### Scenario: Chip toggles selection
 - Given the "Selling urgency" section with no selection · When the user clicks the "ASAP" chip and then the "1 month" chip · Then both chips show the selected style and the form control holds both option values
@@ -563,7 +561,10 @@ remaining `istl-select` in the template belongs to the admin-only Providers sect
 #### Scenario: Hidden filter values stay hidden
 - Given the `repairs` enum containing the admin-only 'No renovation needed: move-in ready' value · When the Repair scope group renders · Then that raw value is not rendered as a chip (HIDDEN_LEAD_FILTER_VALUES preserved)
 
-_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip groups
+#### Scenario: Source chips come from lead_sources
+- Given the enums cache's `lead_sources` · When the Source section renders · Then its chips are the distinct labels of that enum (see `Source filter options follow the backend lead_sources enum`)
+
+_Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip groups · ISTL-7684 · `UI-LEADFEED-FILTER-01` · e2e
 
 ### Requirement: Range sections with two-way inputs and slider
 The five range sections (Lead price, Square footage, Lot size, Years of ownership, Year built) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max. A bucket scale MAY be open at its start as well as at its end: an open-start bucket is captioned `<floor` and included by any typed value at or below the floor, exactly as the open-end bucket is captioned `ceiling+` and included by any typed value at or above the ceiling.
@@ -622,6 +623,7 @@ _Provenance:_ ISTL-7405 · verify · running app `/leads` chips row + modal
 
 ### Requirement: Show results button with live count
 The primary footer button SHALL read "Show {N} results" where N is the live, thousands-separated count of leads matching the current selection, updating (debounced) as filters change; clicking it SHALL apply the filters and close the modal. N SHALL be rendered only once a count probe has ANSWERED for the current draft — while no probe has answered, the button SHALL carry no number at all rather than fall back to the applied, unfiltered total. A count that answered for a SUPERSEDED draft is no answer at all: the moment the draft changes, the previous number SHALL disappear immediately (the loading spinner takes the glyph slot) and SHALL never render against the new draft — a number may reappear without a new probe only when the draft returns to a query whose answer is already held. The footer's result-driven disabled state SHALL follow the same rule: a superseded count never drives the zero-result disable of "Show results". Whenever a number IS rendered on the button, the button SHALL be enabled — a visible count that refuses the click reads as broken — so a draft that merely matches what is already applied no longer disables it; only a draft with nothing to act on (no count and no change) or a draft whose own count is 0 SHALL disable it — and pressing it on an unchanged draft SHALL close the modal WITHOUT re-promoting the query, so the list keeps its page. While a count is being fetched for the current draft the button SHALL be DISABLED — it becomes pressable only once that draft's own answer has landed, so a click can never be aimed at a figure that is still settling. A probe that resolves without a number (a failed request) ends the loading state like any other answer and SHALL NOT leave the footer permanently unusable. Separately, the display rule SHALL reach the analytics payload only as ABSENCE, never as a stand-in number: `filter_apply_click` SHALL carry `leads_found` only when the CURRENT draft's own probe has answered with a number (that number, a real 0 included) and SHALL omit the property entirely otherwise — never a hardcoded 0 and never a count that answered a different draft. While the modal is CLOSED the footer SHALL carry no loading state at all — no spinner, no `aria-busy`.
+
 _Was: the count reported to the dataLayer was "the last real count observed" for ANY draft (`lastKnownCount`), with a hardcoded 0 when no count had ever been observed; and the chip choice was queued and flushed on close as a `filter_applied` carrying that best-effort count._
 
 #### Scenario: Count formats and updates
@@ -1256,6 +1258,7 @@ _Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e (full scroll at 375×812 w
 
 ### Requirement: Entity schemas for Automatch and Issues
 The search-filters module SHALL resolve a per-entity schema for `automatch` and `issues` — a desktop top bar (automatch: State + Status; issues: Product Category + Status + Autorefund) plus the All filters button (issues: only for `issues_list`), a mobile bar (one field, or the whole desktop set stacked when All filters is hidden), no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, empty default filters, raw-value labels for every enum key, an explicit `urlKeys` allow-list and a `filterCredentials` map, no deep-link alias, and `ignoredQueryParams` empty — while the `leads` and `orders` schemas SHALL remain byte-identical to today.
+
 _Was: automatch's left column held the phone-only `automatchActivityMobile`, issues' left column held `issuesUserComment`, page-owned params were listed per entity in `ignoredQueryParams`, and automatch aliased `states` to `state`._
 
 #### Scenario: Automatch schema resolves
@@ -1301,6 +1304,7 @@ _Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `search-filter
 
 ### Requirement: ZIP mode is a draft-level switch that replaces State and County
 The module SHALL treat `use_zips` as a mode flag on the draft: switching it on SHALL keep (park) the draft's `state` and `county_slugs` while excluding them from the API payload, the URL and the selected-filter chips; switching it off SHALL clear `zips` and bring the parked State/County back into the payload and the chips; a hydrated raw `zips` value SHALL still imply the mode and drop `state`/`county_slugs` (a link never carries both); the flag SHALL never render as a chip while each ZIP SHALL; the modal SHALL hide its State and County sections and show the ZIP input while the draft is in ZIP mode; the top bar SHALL hide its State select while the APPLIED filters are in ZIP mode. On AutoMatch the switch is confirmed first (see "Switching ZIP mode on AutoMatch asks for confirmation").
+
 _Was: switching ZIP mode on cleared the draft's `state` and `county_slugs`, so turning it off again left the user with no State/County and no warning._
 
 #### Scenario: Switching ZIP mode on parks the geo draft
@@ -1373,6 +1377,7 @@ _Provenance:_ ISTL-7691 · `filters.component.spec.ts` · unit · `filters-more.
 
 ### Requirement: Credential-gated modal sections
 The More Filters modal SHALL render the Unread section only for a user holding `issues_list`, the Tags section only for `tags_managing`, and the Use ZIPs chip and Disable reason section only for `subscriptions_list` — each gate read from `config.filterCredentials`, the same map the URL door enforces; without the credential the section SHALL be absent from the DOM, not merely hidden; no Rate comment section SHALL exist for anyone.
+
 _Was: the Unread AND Rate comment sections rendered for `issues_list`, and each gate was a credential literal in the template._
 
 #### Scenario: Wholesaler sees the ungated set only
@@ -1388,6 +1393,7 @@ _Provenance:_ ISTL-7691 · `filters-more.component.spec.ts` · unit
 
 ### Requirement: Entity schema for Lead Hub
 The search-filters module SHALL resolve a `lead-hub` schema — desktop top bar `[state, leadHubHubTypeInclude, leadHubHubTypeExclude]`, mobile bar the same three stacked, Rejected leads as the results-bar toggle, thirteen modal sections split six/seven across the two columns, no admin appendix, no AI search, no suggestions, no saved filters, no Save button, no sort options, no date range, no county field, no count probe, raw-value labels for every enum key except the `rejected` toggle, an explicit `urlKeys` allow-list (so `open` and the four removed chat keys never hydrate), `provider` aliased to `providers`, no `filterCredentials`, and the dependency rules `rejected_reason ⇐ rejected='true'` and `providers ⊳ provider_types` — while the `leads` and `orders` schemas SHALL remain byte-identical.
+
 _Was: `open` and the four removed chat keys were listed in `ignoredQueryParams`._
 _Removed scenario: «The four existing schemas are unchanged» — no longer true (this ticket changes the `automatch` and `issues` configs); the leads/orders invariance it guarded is carried by «Leads and orders schemas are unchanged» under «Entity schemas for Automatch and Issues». Decided at the implement gate 2026-10-09._
 
@@ -1983,7 +1989,7 @@ An `istl-select` with `revealOnOpen` on SHALL scroll its open panel into view (`
 _Provenance:_ ISTL-7691 · `istl-select.component.spec.ts` · unit · ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e
 
 ### Requirement: Each entity declares the query keys it owns
-For an entity that declares `urlKeys`, the search-filters module SHALL hydrate from the route only those keys (after the entity's `deepLinkAliasKeys` rename; `search`, the saved-filter `filter` id and `page` keep their special handling) and SHALL treat every other query param as page-owned — never a filter, a chip or a count — preserving it untouched whenever the module writes the URL. Entities without `urlKeys` (leads, orders) SHALL keep today's deny-list hydration unchanged.
+For an entity that declares `urlKeys`, the search-filters module SHALL hydrate from the route only those keys (after the entity's `deepLinkAliasKeys` rename; `search`, the saved-filter `filter` id and `page` keep their special handling) and SHALL treat every other query param as page-owned — never a filter, a chip or a count — preserving it untouched whenever the module writes the URL, except an alias key of `deepLinkAliasKeys`, which is consumed into its canonical filter and dropped from the address at the first write. Entities without `urlKeys` (leads, orders) SHALL keep today's deny-list hydration unchanged.
 
 #### Scenario: Unlisted and legacy keys never hydrate
 - Given the `issues` config (which declares `urlKeys`) and the query `{ status: 'new', user_comment: 'true', opened: '1', entity_id: 'e1', utm_source: 'x' }` · When `hydrateUrlFilters` runs · Then the result holds `status` only — no `user_comment`, `opened`, `entity_id` or `utm_source` key
@@ -1996,6 +2002,15 @@ For an entity that declares `urlKeys`, the search-filters module SHALL hydrate f
 
 #### Scenario: The Lead Hub provider alias still resolves
 - Given the `lead-hub` config and the query `{ provider: 'p1' }` (the provider admin page's link) · When `hydrateUrlFilters` runs · Then the result carries `providers = 'p1'` and no `provider` key
+
+#### Scenario: Alias key is not page-owned
+- Given the lead-hub config · When `pageOwnedUrlParams({ provider: 'p1', open: 'l1' }, config)` runs · Then it returns `{ open: 'l1' }`
+
+#### Scenario: Landing URL is normalised to the canonical key
+- Given the panel mounted on `/lead-hub` with `{ provider: 'p1' }`, and separately with `{ provider: 'p1', rejected: 'true' }` (the two provider-page links) · When the mount write happens · Then `Router.navigate` is called once with `queryParams` containing `page: 1` and `providers: 'p1'` (and `rejected` in the second case) and no `provider` key, and the single `filtersChanged` emission carries `providers: 'p1'`
+
+#### Scenario: First × clears the filter and the URL
+- Given the panel mounted on `/lead-hub` with `{ provider: 'p1' }` · When the Provider chip is removed (`store.removeFilter` / `clearFilters`) and the browser echoes the new query (`pushUrl({ page: '1' })`) · Then the next `Router.navigate` carries `queryParams` equal to `{ page: 1 }` (no `providers`, no `provider`), the store has no selected filters, and the echo produces no further emission carrying `providers`
 
 _Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts`, `search-filters.component.spec.ts` · unit
 
@@ -2220,3 +2235,40 @@ A Year built selection SHALL reach the leads request as `lead_details[year]` hol
 - Given a Year built selection applied · When the `filter_applied` dataLayer event is built · Then `lead_details[year]` appears in `filter_name` with `is_premium` true
 
 _Provenance:_ ISTL-7787 · `search-filters.utils.spec.ts` · unit · ISTL-7787 · `ISTL-7787.spec.ts` · e2e · ISTL-7787 · verify · running app `/leads` live count + `filter_applied` dataLayer
+
+### Requirement: Lead source lists are derived from the enums cache
+`SettingsService` SHALL expose the active lead sources from the cached `GET /api/settings/enums` → `lead_sources` in two shapes — `getLeadSourceLabels()`: the distinct `source` labels in backend order; `getLeadSourceOptions()`: one `ILeadSource` per distinct `slug` in backend order, whose `source` is the label, suffixed with ` (<slug>)` only when another slug carries the same label — and SHALL return empty arrays while the cache is cold. The service SHALL NOT expose a `/settings/sources` request.
+
+#### Scenario: Labels are deduplicated in backend order
+- Given the enums cache holds `lead_sources` = `[google-ads/null "Google Ads PPC", google-ads/search "Google Ads PPC", facebook/facebook "Facebook", video/video "YouTube Ads", tiktok/tiktok "YouTube Ads", sms/sms "SMS"]` · When `getLeadSourceLabels()` is called · Then it returns exactly `['Google Ads PPC', 'Facebook', 'YouTube Ads', 'SMS']`
+
+#### Scenario: Options are one per slug with shared labels disambiguated
+- Given the same cache · When `getLeadSourceOptions()` is called · Then it returns five options whose `slug`/`source` pairs are `google-ads`/`Google Ads PPC`, `facebook`/`Facebook`, `video`/`YouTube Ads (video)`, `tiktok`/`YouTube Ads (tiktok)`, `sms`/`SMS`, in that order
+
+#### Scenario: A label unknown to the FE passes through
+- Given the cache additionally holds `pigeon/pigeon "Pigeon Post"` · When `getLeadSourceLabels()` is called · Then `'Pigeon Post'` is its last element (no FE allow-list)
+
+#### Scenario: A cold cache yields empty lists
+- Given `getEnumsCache()` is `null` · When either method is called · Then it returns `[]` and does not throw
+
+_Provenance:_ ISTL-7684 · `settings.service.spec.ts` · unit
+
+### Requirement: Source filter options follow the backend lead_sources enum
+The More Filters Source section SHALL offer exactly the distinct labels of `enums.lead_sources` (backend order, no duplicates, no retired source) on every entity that has a Source section — leads (LeadFeed) and orders (MyCRM) — and SHALL send a picked source as its label verbatim.
+
+#### Scenario: LeadFeed Source chips are the deduplicated backend labels
+- Given a wholesaler on `/leads` and the captured `GET /api/settings/enums` response · When All filters opens · Then the Source section's chip labels equal the distinct `lead_sources[].source` of that response in order (on dev: 7 incl. `SMS`, `Facebook` once) and no chip reads `SMS Marketing` or `Direct e-mail`
+
+#### Scenario: Modal maps the service labels to chip options
+- Given `SettingsService.getLeadSourceLabels()` returns `['Zeta', 'SMS']` · When `FiltersMoreComponent` renders for entity `leads` · Then `sources()` is `[{ _id: getOptionId('Zeta'), label: 'Zeta', chipsLabel: 'Zeta', value: 'Zeta' }, { … 'SMS' … }]` — nothing from `shared/classes/sources`
+
+#### Scenario: MyCRM modal shares the Source list
+- Given the same wholesaler on `/my-leads` · When All filters opens · Then the Source section's chip labels are the same distinct label set
+
+#### Scenario: A source added on the backend appears without an FE change
+- Given `GET /api/settings/enums` is answered with the real payload plus one extra row `{ slug: 'qa-new', part: 'qa', source: 'QA Source', default: false, fpm_friendly: true }` · When All filters opens on `/leads` · Then a `QA Source` chip is rendered; without the extra row it is absent
+
+#### Scenario: A picked source is sent as its exact label
+- Given a lead the test seeded with `source: 'SMS'` · When the user ticks `SMS` and applies · Then the `POST /leads/all` body carries `source` holding `SMS` verbatim (not `sms`, not `SMS Marketing`) and the seeded lead is listed; ticking `Facebook` instead does not list it
+
+_Provenance:_ ISTL-7684 · `filters-more.component.spec.ts` · unit · ISTL-7684 · `UI-LEADFEED-FILTER-01` · e2e · ISTL-7684 · `UI-LEADFEED-FILTER-02` · e2e · ISTL-7684 · `UI-MYCRM-FILTER-01` · e2e · ISTL-7684 · e2e-todo · running app `/leads` Source filter request body (exact label)

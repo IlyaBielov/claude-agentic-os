@@ -88,25 +88,34 @@ legacy active view in place, without navigating to the programs list.
 _Provenance:_ ISTL-7520 · `auto-match-subscription.component.spec.ts` · unit
 
 ### Requirement: Active program never autosaves an empty target area
-The wizard store's `updateTargetArea` SHALL, for an `active: true` subscription, refuse a states/counties change that would leave the program without a usable target area: no update request is sent, the step error reads "Select at least one state or ZIP code — this program is active and can't receive leads without a target area.", and the stored subscription keeps its previous geo. For an inactive subscription it SHALL save as before. A later change that restores a usable geo SHALL clear the error and save.
+The wizard store's `updateTargetArea` SHALL, for a subscription that is `active: true` OR paused with a resume date (`autorestart` set), refuse a states/counties change that would leave the program without a usable target area: no update request is sent, the stored subscription keeps its previous geo, and the step error reads "Select at least one state or ZIP code — this program is active and can't receive leads without a target area." for an active program or "Select at least one state or ZIP code — this program is scheduled to resume and can't receive leads without a target area." for a paused one (the backend's own wordings). For a subscription that is neither (a draft, or paused with no resume date) it SHALL save as before. A later change that restores a usable geo SHALL clear the error and save.
+_Was: the guard applied to `active: true` only; a paused program with a resume date saved an empty geo like a draft (and the resume cron would switch it on without a target area)._
 #### Scenario: Deselecting the last county of an active program is blocked
-- Given a loaded subscription `active: true, states: ['AL'], counties: [c1], zips: [], top_cities: null` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then `subscriptionsService.update` is not called, `currentStepErrorMessage()` equals the error text, `subscription().states` is still `['AL']`, and the method returns false
+- Given a loaded subscription `active: true, states: ['AL'], counties: [c1], zips: [], top_cities: null` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then `subscriptionsService.update` is not called, `currentStepErrorMessage()` equals the active wording, `subscription().states` is still `['AL']`, and the method returns false
+#### Scenario: Deselecting the last county of a paused program with a resume date is blocked
+- Given the same subscription with `active: false, autorestart: <future epoch ms>` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then `update` is not called, `currentStepErrorMessage()` equals the scheduled-to-resume wording (not the active one), `subscription().states` is still `['AL']`, and the method returns false
+#### Scenario: Paused program without a resume date saves as a draft
+- Given the same subscription with `active: false, autorestart: null` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then `update` is called once with `[{key:'states', value: []}, {key:'counties', value: []}]`, no step error is set, and the method returns true
 #### Scenario: Draft saves the empty selection as today
 - Given the same subscription with `active: false` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then `update` is called once with `[{key:'states', value: []}, {key:'counties', value: []}]`, no step error is set, and the method returns true
 #### Scenario: Selecting again clears the error and saves
 - Given the blocked state from the first scenario · When `updateTargetArea({ states: ['AL'], countyIds: ['c1'] })` is called · Then `currentStepErrorMessage()` is null and `update` is called with states `['AL']` and counties `['c1']`
 #### Scenario: Another usable rule keeps the save allowed
 - Given an active subscription with `states: ['AL']` and `top_cities: 50` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then the save is sent (the program still matches by top cities) and no error is set
-#### Scenario: Browser — last county unchecked on an active program
+#### Scenario: Another usable rule keeps the save allowed on a paused program
+- Given a paused subscription (`active: false, autorestart: <future>`) with `states: ['AL']` and `zips: ['85001']` · When `updateTargetArea({ states: [], countyIds: [] })` is called · Then the save is sent and no error is set
+#### Scenario: Browser: last county unchecked on an active program
 - Given `ilya-wholesaler@`'s active program "AutoMatch #6" (AL, one county) opened via Edit, Target Area step · When the user opens AL and unchecks its only county · Then no `PATCH /api/subscriptions/<id>` request is sent, the step error with the exact text is visible under the picker, and a `stl-dev` read-back shows `states: ['AL']` with the county intact; re-checking the county sends the update and the error disappears
-#### Scenario: Browser — draft keeps today's autosave
+#### Scenario: Browser: last county unchecked on a paused program with a resume date
+- Given a fresh test user's own program (AL, one county) paused with `autorestart` one week ahead, opened at `/auto-match/<id>?step=target-area&edit=true` · When the user opens AL and unchecks its only county · Then no `PATCH /api/subscriptions/<id>` is sent, `[data-testid=automatch-step-error]` reads the scheduled-to-resume wording, the county checkbox is checked again, and `GET /api/subscriptions/id/<id>` still returns `states: ['AL']` with the county
+#### Scenario: Browser: draft keeps today's autosave
 - Given the inactive draft "AutoMatch #3" (AZ, 15 counties) on the Target Area step · When the user clicks the counties "unselect all" for AZ · Then a `PATCH` with `states: []` is sent and no step error appears; "select all" restores the 15 counties
 #### Scenario: Refused change puts the picker back to the stored selection
 - Given the active program "AutoMatch #6" (AL, Autauga) on the Target Area step · When the user unchecks Autauga and the save is refused · Then the picker shows AL with Autauga checked again, and a following selection in another state is saved together with AL
 #### Scenario: Step error is announced
 - Given the blocked state in the browser · When the error renders · Then the error container carries `role="alert"` and the accessibility tree exposes the message
 
-_Provenance:_ ISTL-7793 · `auto-match-subscription.store.spec.ts` · unit; ISTL-7793 · `auto-match-subscription-states-counties.component.spec.ts` · unit; ISTL-7793 · `ISTL-7793.spec.ts` · e2e; ISTL-7793 · verify · a11y tree (role=alert)
+_Provenance:_ ISTL-7793 · `auto-match-subscription.store.spec.ts` · unit; ISTL-7793 · `auto-match-subscription-states-counties.component.spec.ts` · unit; ISTL-7793 · `ISTL-7793.spec.ts` · e2e; ISTL-7793 · `UI-AUTOMATCH-FLOW-01` · e2e; ISTL-7793 · e2e-todo · /auto-match/<id>?step=target-area&edit=true (paused, resume date); ISTL-7793 · verify · a11y tree (role=alert)
 
 ### Requirement: Wizard treats an active program without usable geo as not fully configured
 `isSubscriptionActive` SHALL use the shared usable-geo rule, so an active program with blank-only or counties-only geo opens in the wizard editing view rather than the legacy active view.
@@ -149,3 +158,35 @@ The Target Area step SHALL, when Continue is requested while the stored subscrip
 - Given the browser state of "Browser — county autosave refused by the backend" (same mocks) · When the user clicks Continue · Then `[data-testid=automatch-step-error]` still reads "Automatch owner was removed", the text "Select at least one county" is nowhere on the page, the heading "Set your target area" is still visible, and no further `PATCH` was sent by the click
 
 _Provenance:_ ISTL-7799 · `auto-match-subscription-target-area.component.spec.ts` · unit; ISTL-7799 · `ISTL-7799.spec.ts` · e2e
+
+### Requirement: ZIP field snaps back to the stored list when the save is refused
+The ZIP-codes field SHALL show the subscription's stored ZIP list again when the save it dispatched fails (the store's `error` is set), SHALL keep the user's edited list while the request is in flight and when the error is merely cleared at the start of a retry, and SHALL show the saved list after an accepted save; the stored subscription SHALL stay as it was before a refused request.
+#### Scenario: Refused removal of the last ZIP puts the chip back
+- Given a loaded ZIP-mode subscription `_id: 'sub_1', active: true, active_zips: true, zips: ['85001']` rendered in the ZIP field · When the user removes the `85001` chip and the update request fails with `{ status: 400, error: { message: 'Select at least one state or ZIP code — this program is active and can't receive leads without a target area.', type: 'target_area_required' } }` · Then `subscriptionsService.update` was called once with `[{ key: 'zips', value: [] }]` and `'sub_1'`, the field renders exactly one chip `85001` again, `subscription().zips` is still `['85001']`, and `error()` equals the message
+#### Scenario: Accepted save keeps the new list
+- Given the same subscription · When the user removes the chip and the update succeeds with a subscription whose `zips` is `[]` · Then the field renders no chips, `subscription().zips` is `[]`, and `error()` is null
+#### Scenario: A retry after a refusal keeps the typed value while in flight
+- Given the refused state of the first scenario (field back on `85001`, `error()` set) · When the user adds `85002` so the field dispatches `['85001', '85002']` and the request is still pending (the store cleared `error` to null) · Then the field still renders `85001` and `85002` (not reset to the stored `['85001']`), and after the request succeeds with `zips: ['85001', '85002']` it still renders both
+#### Scenario: Browser: refused ZIP save restores the field
+- Given a fresh test user's own ZIP-mode program (`zips: ['85001']`) opened at `/auto-match/<id>?step=target-area&edit=true`, with `PATCH /api/subscriptions/<id>` answered `400 { message, type: 'target_area_required' }` through `page.route` (no DB write) · When the user removes the only ZIP chip · Then exactly one `PATCH` with body `{ "zips": [] }` was sent, the chip `85001` is visible again in `[data-testid=automatch-zips]`, and `GET /api/subscriptions/id/<id>` still returns `zips: ['85001']`
+
+_Provenance:_ ISTL-7793 · `auto-match-subscription-zips.component.spec.ts` · unit; ISTL-7793 · e2e-todo · /auto-match/<id>?step=target-area&edit=true (ZIP field, refused save)
+
+### Requirement: Geo analytics fire only for an accepted save
+The wizard SHALL report `geoSaved` (event `geo_settings_states_saved`) exactly once per accepted save that carries a `states` or `counties` key — after the backend's success response, with the saved subscription as payload (for a guest draft, after the local merge) — and SHALL NOT report it when the backend refuses the save, when a save carries no geo key, or from any component before the response.
+#### Scenario: Refused geo save reports nothing
+- Given a loaded subscription `active: true, states: ['AL', 'AZ']` with one county in each · When `updateSubscription({ data: [{ key: 'states', value: ['AZ'] }, { key: 'counties', value: ['c2'] }] })` is called and the service errors with `{ status: 400, error: { message: '…', type: 'target_area_required' } }` · Then `analytics.geoSaved` was not called, `error()` equals the message, and `subscription().states` is still `['AL', 'AZ']`
+#### Scenario: Accepted geo save reports once with the saved subscription
+- Given the same subscription · When the same update succeeds with a response `res` carrying `states: ['AZ']` and the populated county `{ _id: 'c2', name: 'Cochise', state_id: 'AZ' }` · Then `analytics.geoSaved` was called exactly once, with `res` (so the event carries `states: ['AZ']`, `counties: ['Cochise']`, `is_active: true`), and only after the response — not at dispatch
+#### Scenario: A save without a geo key is not a geo event
+- Given the same subscription · When `updateSubscription({ data: [{ key: 'zips', value: ['85001'] }] })` succeeds · Then `analytics.geoSaved` was not called
+#### Scenario: Guest draft still reports its local geo save
+- Given the store in guest mode (`setIsGuest(true)`) with the guest draft loaded · When `updateSubscription({ data: [{ key: 'states', value: ['AL'] }, { key: 'counties', value: ['c1'] }] })` is called · Then no request is sent, the draft holds the merged geo, and `analytics.geoSaved` was called once with the merged draft
+#### Scenario: Summary sheet Remove sends the payload and reports only on success
+- Given the summary-geo component mounted on a loaded subscription with counties `c1` (AL) and `c2` (AZ) · When the user clicks Remove on the AL group · Then `update` was called once with `[{ key: 'states', value: ['AZ'] }, { key: 'counties', value: ['c2'] }]`; and When that request fails with a 400 · Then `geoSaved` was not called; and When instead it succeeds · Then `geoSaved` was called exactly once (never twice)
+#### Scenario: Summary sheet county × behaves the same
+- Given the same component · When the user clicks × on county `c2` (the last of AZ) · Then `update` was called once with `[{ key: 'states', value: ['AL'] }, { key: 'counties', value: ['c1'] }]`, `geoSaved` not called on a 400, called exactly once on success
+#### Scenario: Browser: refused Remove leaves no analytics event, accepted Remove leaves one
+- Given a fresh test user's own program with two states (AL, AZ, one county each) opened in the editor with the summary sheet showing both groups, `window.dataLayer` present, and `PATCH /api/subscriptions/<id>` answered `400 { message, type: 'target_area_required' }` through `page.route` · When the user clicks `[data-testid=summary-geo-remove-state]` of AZ · Then one `PATCH` was sent and `window.dataLayer` holds no entry with `event_name: 'geo_settings_states_saved'`; and When the route mock is lifted and the user clicks Remove on AZ again · Then the `PATCH` returns 200, exactly one `geo_settings_states_saved` entry exists and its `event_properties.states` equals `['AL']`
+
+_Provenance:_ ISTL-7793 · `auto-match-subscription.store.spec.ts` · unit; ISTL-7793 · `auto-match-subscription-summary-geo.component.spec.ts` · unit; ISTL-7793 · e2e-todo · /auto-match/<id> summary sheet Remove (dataLayer)

@@ -48,9 +48,10 @@ Rules:
   - `unit` route: `_Provenance:_ <TICKET-KEY> · \`<bare spec filename>\` · unit`
   - `verify` route, covered by a test in the company e2e repo: `_Provenance:_ <TICKET-KEY> · \`UI-<DOMAIN>-<GROUP>-<NN>\` · e2e`
     (the test id — it survives renames and moves there; older lines name a bare `.claude/e2e/` spec file, read the same)
-  - `verify` route, routed to a test that is not written yet: `_Provenance:_ <TICKET-KEY> · e2e-todo · <route ref>`
-    (older lines say `e2e-routed (not yet authored)`, read the same)
+  - `verify` route, routed to a test that is not written yet: `_Provenance:_ <TICKET-KEY> · e2e-todo · <route ref>`,
+    or `` e2e-todo · `UI-…-NN` (planned) `` when the Spec map named the id (older lines say `e2e-routed (not yet authored)`, read the same)
   - `verify` route, judgment only (no test exists): `_Provenance:_ <TICKET-KEY> · verify · <mockup/route ref>`
+  - `check` route, a deterministic command (a build, a size, a grep): `_Provenance:_ <TICKET-KEY> · check · <the command, bare>`
   Ticket key + a **bare** spec filename (unit) or the mockup/route reference (verify) + the route —
   never an `ispeedtolead-fe` path/config (honors the workspace independence constraint). Gives
   living-spec → ticket → certification traceability. ONE line per requirement, one segment per
@@ -86,18 +87,18 @@ expected; no up-front reverse-engineering.
 | `game-mode-entry` | 11 | ISTL-7517 | 2026-09-04 |
 | `header-saved-lists` | 2 | ISTL-7381 | 2026-07-24 |
 | `onboarding` | 9 | ISTL-7347 | 2026-07-24 |
-| `auth-infrastructure` | 13 | ISTL-7158 | 2026-07-27 |
+| `auth-infrastructure` | 13 | ISTL-7691 | 2026-10-12 |
 | `auth-interceptor` | 4 | ISTL-7154 | 2026-07-27 |
 | `balance-burnout-warning` | 14 | ISTL-7565 | 2026-09-09 |
 | `next-purchase-banner` | 20 | ISTL-7451 | 2026-08-26 |
 | `next-purchase-coupon-settings` | 8 | ISTL-7451 | 2026-08-26 |
-| `search-filters` | 91 | ISTL-7787 | 2026-10-09 |
+| `search-filters` | 93 | ISTL-7684 | 2026-10-14 |
 | `automatch-list-filters` | 7 | ISTL-7691 | 2026-10-07 |
 | `issues-list-filters` | 5 | ISTL-7691 | 2026-10-05 |
-| `lead-hub-filters` | 6 | ISTL-7691 | 2026-10-07 |
+| `lead-hub-filters` | 8 | ISTL-7691 | 2026-10-12 |
 | `search-suggestions` | 14 | ISTL-7632 | 2026-09-16 |
 | `automatch-signup` | 22 | ISTL-7518 | 2026-08-28 |
-| `automatch-setup-wizard` | 8 | ISTL-7799 | 2026-10-09 |
+| `automatch-setup-wizard` | 10 | ISTL-7793 | 2026-10-14 |
 | `subscription2-edit-params` | 5 | ISTL-7386 | 2026-08-05 |
 | `closer-program-notification` | 10 | ISTL-7388 | 2026-09-10 |
 | `choose-lead-select` | 10 | ISTL-7629 | 2026-09-17 |
@@ -111,3 +112,6 @@ expected; no up-front reverse-engineering.
 | `third-party-scripts` | 8 | ISTL-7698 | 2026-10-05 |
 | `fonts` | 6 | ISTL-7699 | 2026-10-12 |
 | `shopping-cart-analytics` | 4 | ISTL-7399 | 2026-08-12 |
+| `admin-categories` | 1 | ISTL-7684 | 2026-10-14 |
+| `admin-coupons` | 1 | ISTL-7684 | 2026-10-14 |
+| `lead-edit` | 1 | ISTL-7684 | 2026-10-14 |
