@@ -53,7 +53,12 @@ These project rules OVERRIDE your own defaults AND any skill on conflict — not
      itself reads the ROOT instance there — that is a scenario, and unit specs that fake the store
      cannot see it, so route it `verify·e2e`.
    - **Premises are checked, not assumed.** A Then that claims existing behavior ("as on main",
-     "a plain search is not a filter") cites the `file:line` that proves it.
+     "a plain search is not a filter") cites the `file:line` that proves it. So does a Decision or an
+     Open question that rests on what the BE does («BE 403s regardless of …», «BE accepts only …»):
+     cite the BE guard's `file:line` (WebStorm MCP, else grep `ispeedtolead-be`), or say in the
+     question that the premise is unproven. ISTL-7689: «the BE 403 on a support post does not depend
+     on the ticket type» decided the reply-box pick at the gate; `issueMessages.js:212-221` accepts the
+     owner and the company's members — review round 1 caught it, one fix round.
    - **URL read ⇄ write.** When the plan makes code WRITE query params it only READ before (or
      changes which keys it owns), every key it reads — aliases, legacy and retired spellings
      included — gets a scenario for what the URL holds after the first write AND after one chip ×
@@ -177,6 +182,15 @@ Prefix `[fork]` to AT MOST ONE entry — only when it meets ALL four conditions 
 scorable by the scenarios) — and end that line with `· fork: <which condition 3 applies>`. The gate
 then offers to compare 3 independent candidates for it. When in doubt, no tag: an untagged fork is
 still asked as a normal dispute.
+A call that departs from a rule the ticket's own people wrote down for what a user sees — the
+description, an AC, a BE handoff or a QA comment — is not a Decision: the developer cannot own it.
+Write it under `### Open questions`, addressed by name to the ticket's reporter (the digest's
+`… · <reporter> → <assignee>` line), the ticket's rule FIRST and recommended (its author, date and
+quote), the plan's alternative second, and one concrete example of what each viewer sees under each
+rule — the developer forwards it as is. That our own earlier round shipped the other behavior is a
+reason in the question, never the recommendation. ISTL-7689: the single author-label rule (BE
+handoff 14.10, QA 13.10) was a Decision recommended against at Plan; the BA chose it later — a fix
+round, a second push and a second FE-IMPACT.
 
 ### Risks
 - <risk> → <mitigation>
@@ -255,10 +269,15 @@ and test hook the plan changes, grep its selector (`app-…`), route and `data-t
   plus the Page Object it goes through (`pages/lead-feed/leads-feed.page.ts`); a behavior an existing test
   already proves and the ticket leaves unchanged is reuse — no new test, and no row unless it is the
   criterion's headline: then the row names the existing id and takes the `★`;
-- `plan.md` gets `### e2e at risk`: each existing spec whose Page Object uses what the plan changes, with
-  the `file:line` of the locator and whether the change is meant (the test must change with the feature —
-  say how) or must not break (it is a regression guard). `e2e.sh run affected` re-derives the list from the
-  real diff at Verify; yours is the intent the verify gate is judged against. None → `### e2e at risk: none`.
+- `plan.md` gets `### e2e to check`: each EXISTING spec whose Page Object uses what the plan changes — one
+  bullet per spec, its path in backticks (or its test id) first, then the `file:line` of the locator and
+  whether the change is meant (the test must change with the feature — say how) or must not break (a
+  regression guard). The caller may hand you `e2e.sh affected` candidates (a fix round, where a diff
+  exists): judge each, keep only the ones the change can really reach. **This list IS what runs**: Verify
+  and Commit & PR run `e2e.sh run ticket` = the ticket's own tests ∪ these specs, and nothing else — no
+  computed `affected` run (user, 2026-10-15), and the person approves the list at the Plan gate. So keep
+  it tight: a spec that only shares a page with the change, never touching what moved, stays off.
+  None → `### e2e to check: none`. (Older plans call it `### e2e at risk`; the runner reads both.)
 When behavior hides in markup/CSS, extract it
 to a `computed()`/selector so it becomes a **unit** row (DfT matrix, `angular-unit-testing` skill)
 rather than defaulting to verify. This table is the authoritative routing + AC-traceability record.

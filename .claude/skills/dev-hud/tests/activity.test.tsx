@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { bounce, checkStage, clock, doneBar, estimate, expandVars, isAbandoned, isRealRun, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, taskOutputOf, verdictOf, visibleRuns } from '../hooks/activity'
-import { checkSummary, NO_PROGRESS, shortCommand, toolName, toolTally, toolWhat } from '../hooks/activity'
+import { checkSummary, NO_PROGRESS } from '../hooks/activity'
 import { uk } from '../hooks/words'
 import type { Run } from '../types'
 
@@ -15,6 +15,9 @@ describe('runs a command starts', () => {
     expect(specs?.steps).toEqual(['tsc', 'test'])
     const [one] = runsOfCommand('fe-check.sh ISTL-7 test src/a.spec.ts', PATHS)
     expect(one?.label).toBe('unit · 1 спек')
+    const [gate] = runsOfCommand('bash /w/.claude/scripts/fe-check.sh ISTL-7 fix gate', PATHS)
+    expect(gate?.steps).toEqual(['fix', 'tsc', 'lint', 'stylelint', 'suite', 'build'])
+    expect(gate?.label).toBe('fe-check · fix tsc lint stylelint suite build')
   })
 
   test("/dev-push's pre-flight: the full suite and the whole e2e suite, each with its own log", () => {
@@ -286,48 +289,6 @@ test('a background task notification ends a run whose log never said so', async 
   expect(await ui.find({ type: 'Text', text: 'unit · весь набір' })).toBeTruthy()
   await $.prompt.submit({ text: '<task-notification>\n<task-id>b8</task-id>\n<status>killed</status>\n</task-notification>', origin: { kind: 'task-notification' } } as never)
   expect(await ui.find({ type: 'Text', text: /зупинено/ })).toBeTruthy()
-})
-
-test('a subagent shows while it works: its type, its tool calls, its clock', async ($, on) => {
-  const time = mock.clock(on, { now: 1_700_000_300_000 })
-  mock.store(on)
-  world(on, '/w/.worktrees/ISTL-23', {}, {})
-  on('agent.spawn', async () => ({ model: 'm', agentId: 'ag1' }) as never)
-  on('agent.list', async () => ({ value: [{ id: 'ag1', type: 'implementer', description: 'Fix round 1', status: 'running' }] }) as never)
-  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
-  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
-  await $.prompt.submit({ text: '/dev-implement ISTL-23' } as never)
-
-  await $.agent.spawn({ prompt: 'go', subagentType: 'implementer', description: 'Fix round 1' } as never)
-  await $.tool.call({ tool: 'Read', file_path: '/w/a.ts', agentId: 'ag1' } as never)
-  await $.tool.call({ tool: 'Edit', file_path: '/w/src/b.ts', old_string: 'x', new_string: 'y', agentId: 'ag1' } as never)
-  await time.advance(5_000)
-  // folded: who, its clock, what it does
-  const ui = await mountFolded($)
-  expect(await ui.find({ type: 'Text', text: 'implementer' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /0:05/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /перед тим/ })).toBeFalsy()
-  await ui.press({ key: 'agents-fold' })
-  expect(await ui.find({ type: 'Text', text: 'Fix round 1' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /зараз\s+думає 5 с/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /перед тим\s+Edit\s+b\.ts/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /^\s+Read\s+a\.ts$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /усього\s+2 виклики\s+Edit 1 · Read 1$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /змінив\s+b\.ts/ })).toBeTruthy()
-})
-
-test('a tool call told in a few words', () => {
-  expect(toolWhat('Bash', { command: 'bash /home/me/w/.claude/scripts/e2e.sh run coupon-club-landing --key ISTL-7\nmore' })).toBe('bash e2e.sh run coupon-club-landing --key ISTL-7')
-  expect(toolWhat('Bash', { command: 'git diff', description: 'Show the fix delta' })).toBe('Show the fix delta')
-  expect(shortCommand('W=/home/me/.worktrees/ISTL-7/src/app/pages/a; git -C $W diff --stat')).toBe('git -C $W diff --stat')
-  expect(shortCommand('W=/x && cd /x/y && cat "/x/y/a.ts"')).toBe('cat "a.ts"')
-  expect(toolWhat('Read', { file_path: '/w/src/app/a.component.ts' })).toBe('a.component.ts')
-  expect(toolWhat('Grep', { pattern: 'ngOnInit', path: '/w/src' })).toBe('«ngOnInit» у src')
-  expect(toolWhat('Skill', { skill: 'dev-e2e', args: 'ISTL-7' })).toBe('dev-e2e ISTL-7')
-  expect(toolWhat('mcp__mongodb__find', { collection: 'x' })).toBe('')
-  expect(toolWhat('Bash', { command: 'x'.repeat(200) }).length).toBe(80)
-  expect(toolName('mcp__claude_ai_Atlassian__getJiraIssue')).toBe('getJiraIssue')
-  expect(toolTally({ Read: 2, Bash: 5, Edit: 2 })).toBe('Bash 5 · Edit 2 · Read 2')
 })
 
 describe('what a command really runs', () => {

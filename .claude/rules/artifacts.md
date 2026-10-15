@@ -12,6 +12,7 @@ Gitignored, persist after merge.
 | `research.md`                      | `research-write.sh` | digest · user-context · analysis · slack-sweep · verdicts — five writers, one flock |
 | `git.md`                           | `git-context.sh`  | rewritten every run; carries branch DECISION   |
 | `plan.md` + `scenarios.md`         | planner           | the contract spec-sync merges back             |
+| `plan-critic.md`                   | main loop (plan-panel `markdown`) | the critic's gaps, premises, people's rules — the plan gate's evidence |
 | `plan.md § Brief`                  | main loop         | rules + scout `### Index` for writing agents   |
 | `specs.red.md`                     | main loop (`/dev-specs`) | the spec-authors' outputs + the combined red run, as a report |
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
@@ -27,7 +28,7 @@ Gitignored, persist after merge.
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
-  `ticket.md`, `research.md`, `git.md`, `plan.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
+  `ticket.md`, `research.md`, `git.md`, `plan.md`, `plan-critic.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
   `design*.md`, `verify.md`, `fix-list.md`, `review.md`, `best-of-n.md`, the FE-IMPACT, `perf/compare.md`,
   `session-trace.md` (Claude Code prunes the transcripts it came from) and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
   `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to

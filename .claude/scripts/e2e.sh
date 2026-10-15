@@ -8,15 +8,20 @@
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
-#   e2e.sh run <own|affected|ticket|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache] [--known-red FILE]
+#   e2e.sh run <own|planned|ticket|affected|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache] [--known-red FILE]
 #                                                       # --known-red: ids (first token per line, `# ` comments) the
 #                                                       #   verify agent diagnosed env / seed / stale-awaiting-heal —
 #                                                       #   left out via --grep-invert instead of re-run every round
 #                                                       # own:      specs the ticket's e2e branch adds/changes +
 #                                                       #           specs using a Page Object it changed
-#                                                       # affected: specs the FE diff can break (e2e-affected.py)
-#                                                       # ticket:   own ∪ affected — the Commit & PR run
-#   e2e.sh affected <KEY>                               # the `ticket` list with the reason for every spec
+#                                                       # planned:  the specs plan.md names under `### e2e to check`
+#                                                       #           (the planner proposes them from `e2e.sh affected`,
+#                                                       #           the person approves them at the Plan gate)
+#                                                       # ticket:   own ∪ planned — the Verify and Commit & PR run
+#                                                       # affected: specs the FE diff CAN break (e2e-affected.py) —
+#                                                       #           a by-hand run only; no phase runs it (2026-10-15)
+#   e2e.sh affected <KEY>                               # the CANDIDATE list (own ∪ what the FE diff can break) with
+#                                                       #   the reason for every spec — what the planner proposes from
 #   e2e.sh lint <KEY>                                   # npm run lint (tsc + eslint, id format) + check_test_ids.py --ci
 #                                                       #   (+ map freshness / AI-trailer scan over origin/main..HEAD)
 #   e2e.sh status [KEY]                                 # e2e worktrees: branch, changes, pushed, PR
@@ -32,8 +37,11 @@
 #   e2e.sh install                                      # npm ci + chromium in the e2e repo
 #   e2e.sh prune [--days N]                             # drop run artifacts older than N days (14)
 #
-# Never the whole suite: a ticket runs ITS tests and the tests its change can break, nothing else
-# (user, 2026-10-12). There is no `--all`. Their CI runs the full suite on stage.
+# Never the whole suite: a ticket runs ITS tests and the tests its plan names, nothing else (user,
+# 2026-10-12; 2026-10-15: «тільки ті, які ми змінювали або продумали в плані» — the automatic `affected`
+# run left the flow: it ran on every round and slowed the machine and Claude Code). There is no `--all`.
+# Their CI runs the full suite on stage. Every run takes the machine-wide heavy lock (lib/heavy.sh: one
+# cold suite · ng build · e2e run at a time) outermost, then this script's own locks, under nice/ionice.
 #
 # Isolation between tickets (user, 2026-10-12: "testing one ticket must not disturb another"):
 #   - code: one e2e worktree per ticket, its own branch;
@@ -64,6 +72,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 . "$ROOT/.claude/scripts/lib/ws.sh"
+. "$ROOT/.claude/scripts/lib/heavy.sh"
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 E2E_REMOTE_SLUG="iSpeedToLead/e2e-tests"
 E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/e2e-repo.md § Merge into main)
@@ -216,15 +225,18 @@ run_tree() {            # $1 = scope, $2 = KEY → the tree a run reads and runs
   else die "no e2e worktree for $2 — bash .claude/scripts/e2e.sh setup $2" 3; fi
 }
 
-spec_list() {           # $1 = own|affected|ticket, $2 = KEY → spec paths relative to the e2e tree
-  local scope="$1" key="$2" wt fe
-  wt="$(run_tree "$scope" "$key")"; fe="$(fe_tree "$key")"
+spec_list() {           # $1 = own|planned|ticket|affected, $2 = KEY → spec paths relative to the e2e tree
+  local scope="$1" key="$2" wt fe plan rc
+  wt="$(run_tree "$scope" "$key")"; fe="$(fe_tree "$key")"; plan="$ROOT/.claude/work/$key/plan.md"
   case "$scope" in
     own)      python3 "$AFFECTED" own "$wt" --paths ;;
+    # rc 4 = plan.md has no `### e2e to check` section: nothing planned (said on stderr), not an error
+    planned)  python3 "$AFFECTED" planned "$plan" "$wt" --paths || { rc=$?; [[ $rc -eq 4 ]] || return $rc; } ;;
+    ticket)   { if [[ -d "$(e2e_tree "$key")" ]]; then python3 "$AFFECTED" own "$wt" --paths; fi
+                python3 "$AFFECTED" planned "$plan" "$wt" --paths || { rc=$?; [[ $rc -eq 4 ]] || return $rc; }
+              } | sort -u ;;
     affected) [[ -d "$fe" ]] || die "no FE worktree for $key at $fe" 3
               python3 "$AFFECTED" fe "$fe" "$wt" --paths ;;
-    ticket)   [[ -d "$fe" ]] || die "no FE worktree for $key at $fe" 3
-              python3 "$AFFECTED" ticket "$fe" "$wt" --paths ;;
   esac
 }
 
@@ -371,6 +383,9 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
   [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
   ensure_gateway
+  # the machine-wide heavy lock, outermost (lib/heavy.sh) — taken after ensure_gateway so the gateway
+  # daemon it may start never inherits the lock fd; a no-op under res-guard.sh heavy (ISTL_HEAVY_HELD)
+  heavy_enter "e2e $key $scope" "$E2E_LOCK_WAIT" || die "timed out waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))" 3
   # every run reads the main checkout's node_modules (each e2e worktree links to it), and a run without an
   # e2e worktree reads its files too: a shared lock keeps refresh_main and install (exclusive) from moving
   # them mid-run; parallel readers never wait on each other
@@ -406,7 +421,8 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
       CF_ACCESS_CLIENT_ID= CF_ACCESS_CLIENT_SECRET= \
       SLACK_WEBHOOK_URL="http://127.0.0.1:9/local-run-never-posts" \
       PLAYWRIGHT_HTML_OUTPUT_DIR="$art/html" PLAYWRIGHT_HTML_OPEN=never \
-      "$E2E_REPO/node_modules/.bin/playwright" "${args[@]}" ) 2>&1 | tee -a "$run_log" || code=$?
+      "${HEAVY_NICE[@]}" "$E2E_REPO/node_modules/.bin/playwright" "${args[@]}" 6>&- ) 2>&1 | tee -a "$run_log" || code=$?
+  heavy_leave
   printf '# exit %s\n' "$code" >>"$run_log"
 
   local result
@@ -647,9 +663,9 @@ first="${POS[0]:-}"
 case "$CMD" in
   setup)    need_key "$KEY"; cmd_setup "$KEY" ;;
   run)
-    [[ ${#POS[@]} -gt 0 ]] || die "run needs a scope: own · affected · ticket · <spec file>…" 2
+    [[ ${#POS[@]} -gt 0 ]] || die "run needs a scope: own · planned · ticket · affected · <spec file>…" 2
     case "$first" in
-      own|affected|ticket) cmd_run "$first" "$KEY" "$GREP" "$HEADED" ;;
+      own|planned|ticket|affected) cmd_run "$first" "$KEY" "$GREP" "$HEADED" ;;
       *)                   cmd_run files "$KEY" "$GREP" "$HEADED" "${POS[@]}" ;;
     esac ;;
   affected) need_key "$KEY"; cmd_affected "$KEY" ;;

@@ -37,6 +37,15 @@ in-place edit under `node_modules/` fails with EACCES instead of leaking into ot
 `run_in_background`); a first install takes a few minutes, so give the Bash call a 600 s timeout. Every later step operates INSIDE
 the worktree path.
 
+Before its gate the script prints a **«Свіжість»** block: it fast-forwards the main FE checkout when that
+is clean with no commits of its own (agents and the WebStorm MCP read reference code from it — on
+2026-10-15 it was 588 commits behind), else a 🟠 row; then `freshness.sh <KEY>`'s rows — the ticket branch
+vs origin/main, the conflict forecast vs origin/dev (throwaway index, nothing in the tree moves), the BE
+checkouts vs origin/dev, `e2e-tests`, `project.db`. Advisory here — carry its 🟠 / 🔴 rows into the
+`Далі` question's «Зверни увагу». `freshness.sh <KEY> hot` lists the dev-only files (changed on dev, not
+in main) for the planner. `/dev-implement` and `/dev-push` run `freshness.sh` again and stop on its
+`NEEDS-DECISION`.
+
 Gate on the script's FINAL line: `READY:` → proceed · `NEEDS-DECISION (...)` / `REFUSED` → STOP and
 ask · `ERROR:` → STOP and report (e.g. `ERROR: npm ci --force failed (log …)`: the worktree is checked
 out, deps are not — show the log tail, fix npm with the user, re-run; a re-run reinstalls). A script
@@ -96,7 +105,9 @@ in step 1, so what Research reported is what this step does (rules + order: the 
 ## 2 — Serve
 
 `bash .claude/scripts/worktree-serve.sh <KEY>` — plain call; it detaches `ng serve` itself and returns
-`READY:` / `STARTING:` / `FAILED:` (never `run_in_background`). Assigns a STABLE port from 4201, persisted
+`READY:` / `STARTING:` / `FAILED:` (never `run_in_background`), or `NEEDS-DECISION (res-cap)` when a new
+serve would pass the caps — handled as in `/dev-serve` step 4: the person picks what to stop, nothing
+stops unasked. Assigns a STABLE port from 4201, persisted
 in `.worktrees/.ports`; re-runs reuse it, a listening port just reports its URL. **`:4200` is reserved
 for the user's own serve of the main checkout — never take it.**
 

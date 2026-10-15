@@ -37,6 +37,9 @@ id_ed25519*
 /.claude/e2e/test-results/
 /.claude/e2e/playwright-report/
 
+# ── OS-owned tools (fe-check gate's stylelint): manifests tracked, deps not ──────────────────────────
+/.claude/tools/*/node_modules/
+
 # ── Hook wiring, statusline and env live here; the global excludesfile ignores it by default ────
 !/.claude/settings.local.json
 

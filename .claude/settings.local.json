@@ -205,5 +205,6 @@
   },
   "enabledPlugins": {
     "cc-plugin-diff@builtin": false
-  }
+  },
+  "spinnerTipsEnabled": true
 }

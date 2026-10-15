@@ -119,23 +119,37 @@ if (mode === 'unmapped') {
   process.exit(0)
 }
 
-// ── titles the caller forces (--drive / --carry): the map's own names, or the scenario part ─────────
+// ── rows the caller forces (--drive / --carry): the map's own names, or the scenario part ─────────────
+// Only RUNTIME rows are candidates — verify never drives or carries a unit row. A manual row often repeats
+// its criterion's ★ unit title word for word (ISTL-7689: «Support sees which teammate wrote» is both the
+// unit headline and its real-browser check), and matching unit rows too made every such title
+// «ambiguous» with no way to name it. Two runtime rows still sharing a title are told apart by a route
+// prefix: `manual: <title>` · `e2e · <title>` · `check: <title>`. The result is the rows themselves, not
+// their names, so forcing one never forces its namesake.
 const names = map.map(m => m.name)
 const short = (name: string) => name.slice(name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()
-const titles = (flag: string): Set<string> => {
+const ROUTE_PREFIX = /^(e2e|manual|check)\s*[:·]\s*/i
+const rowsOf = (flag: string): Set<(typeof map)[number]> => {
   const path = opt(flag)
   if (path === '') return new Set()
   if (!existsSync(path)) fail(`${flag}: no file ${path}`)
-  const out = new Set<string>()
-  for (const raw of readFileSync(path, 'utf8').split('\n').map(l => l.replace(/^[-*]\s+/, '').trim()).filter(Boolean)) {
-    const hit = names.filter(n => n === raw || short(n) === raw)
-    if (hit.length !== 1) fail(`${flag}: «${raw}» is ${hit.length === 0 ? 'not a scenario of the spec map' : 'ambiguous — use «Requirement · Scenario»'}`)
-    out.add(hit[0] ?? '')
+  const out = new Set<(typeof map)[number]>()
+  for (const line of readFileSync(path, 'utf8').split('\n').map(l => l.replace(/^[-*]\s+/, '').trim()).filter(Boolean)) {
+    const route = ROUTE_PREFIX.exec(line)?.[1]?.toLowerCase()
+    const raw = route === undefined ? line : line.replace(ROUTE_PREFIX, '').trim()
+    const hit = map.filter(m => m.route !== 'unit' && (route === undefined || m.route === route) && (m.name === raw || short(m.name) === raw))
+    if (hit.length !== 1) {
+      const why = hit.length === 0
+        ? (map.some(m => m.name === raw || short(m.name) === raw) ? 'a unit row only — verify never drives or carries it' : 'not a scenario of the spec map')
+        : `ambiguous between ${hit.map(m => m.route).join(' and ')} rows — prefix the route («manual: …», «e2e: …») or use «Requirement · Scenario»`
+      fail(`${flag}: «${line}» is ${why}`)
+    }
+    out.add(hit[0] as (typeof map)[number])
   }
   return out
 }
-const forceDrive = titles('--drive')
-const forceCarry = titles('--carry')
+const forceDrive = rowsOf('--drive')
+const forceCarry = rowsOf('--carry')
 
 // ── decide ──────────────────────────────────────────────────────────────────────────────────────────
 type Pick = { name: string; why: string; from?: number; note?: string }
@@ -157,14 +171,14 @@ for (const m of runtime) {
   const how = matchHow(m.name, rows, names)
   const row = how?.row
   const at = row === undefined ? undefined : rounds[row.round ?? -1]
-  if (forceDrive.has(m.name)) { drive.push({ name: m.name, why: 'named by the caller' }); continue }
+  if (forceDrive.has(m)) { drive.push({ name: m.name, why: 'named by the caller' }); continue }
   if (row === undefined || at === undefined) { drive.push({ name: m.name, why: 'no verify row yet' }); continue }
   // a row found only by its words never becomes a carried row under the exact title: that would turn
   // the pane's ≈ into a ✓ nobody verified (--carry still can, the caller's call)
-  if (!how?.exact && row.state === 'pass' && !forceCarry.has(m.name)) { drive.push({ name: m.name, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
+  if (!how?.exact && row.state === 'pass' && !forceCarry.has(m)) { drive.push({ name: m.name, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
   if (row.state !== 'pass' && row.state !== 'skipped') { drive.push({ name: m.name, why: `${row.state.toUpperCase()} in round ${at.n}` }); continue }
   const done = (): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, why: '', from: at.n, note: row.note }) }
-  if (forceCarry.has(m.name)) { done(); continue }
+  if (forceCarry.has(m)) { done(); continue }
   if (full !== '') { drive.push({ name: m.name, why: 'full round' }); continue }
   const moved = changedSince(at.tree)
   if (moved === null) { drive.push({ name: m.name, why: `round ${at.n} has no usable tree id` }); continue }

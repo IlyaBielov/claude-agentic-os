@@ -496,11 +496,11 @@ test('the pane follows verify.md written behind its back, and names every disagr
   await time.advance(400)
   const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 120, placement: 'dock' } as never })
   expect(await ui.find({ type: 'Text', text: /0 з 1/ })).toBeTruthy()
-  await time.advance(2_000)
+  await time.advance(5_000)
   // the verify agent appends its round from a heredoc: no tool call of this session
   files['/w/.claude/work/ISTL-31/verify.md'] = '## round 1 · x\n### Acceptance criteria\n- [x] R1 folder size — PASS: 10 MB\n### Verdict: PASS\n'
   mtime = 2
-  await time.advance(2_000)
+  await time.advance(5_000)
   await time.advance(1_600)
   // the row names the scenario loosely: ≈, not ✓, and said so above the list
   expect(await ui.find({ type: 'Text', text: '≈' })).toBeTruthy()
@@ -510,7 +510,7 @@ test('the pane follows verify.md written behind its back, and names every disagr
   // the agent renames the row: ✓ and no disagreement, on the next look
   files['/w/.claude/work/ISTL-31/verify.md'] = '## round 1 · x\n### Acceptance criteria\n- [x] Folder size after cleanup — PASS: 10 MB\n### Verdict: PASS\n'
   mtime = 3
-  await time.advance(2_000)
+  await time.advance(5_000)
   await time.advance(1_600)
   expect(await ui.find({ type: 'Text', text: /1 з 1/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /розбіжностей/ })).toBeFalsy()

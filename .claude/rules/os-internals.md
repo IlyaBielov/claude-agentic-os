@@ -36,6 +36,10 @@ tools.
   stand-in `ng` (`FE_WARM_NG`): full run, prime, red edit, log rotation, a clean exit on SIGTERM. Run
   it after touching `lib/fe-warm.py` or `lib/fe-warm.sh`; never
   test the runner on a live ticket's worktree — a parallel session may own it (`cold` kills its runner).
+- **limits-selftest** (`bash .claude/scripts/lib/limits-selftest.sh`, ~10 s, temp dirs only) — `fe-check`'s
+  `ac_path` (the `src/…` → `rc/…` bug), the heavy lock (serial · nested · wait 75 · timeout 124 · the fd never
+  inherited), `res_check` caps, `e2e-affected.py planned`, `stylelint-diff.py`. Run it after touching
+  `lib/heavy.sh`, `res-guard.sh`, fe-check's `ac` parsing, the `planned` mode or the stylelint filter.
 - **spec-sync-selftest** (`python3 -I .claude/scripts/lib/spec-sync-selftest.py`, ~2 s, temp dirs only)
   drives `spec-sync.sh` through synthetic deltas: ADDED placement before a later `## ` section, layout,
   provenance per route (unit · e2e · e2e-todo · check, `|` inside backticks), MODIFIED keeping other
@@ -125,6 +129,18 @@ tools.
 - `REFUSED:` forbidden base
 - `ERROR:` hard failure (e.g. `npm ci --force failed (log …)`) — stop & report
 
+Its «Свіжість» block fast-forwards the main FE checkout (clean, no own commits; else a 🟠 row) and prints
+`freshness.sh`'s rows without a second fetch.
+
+**`freshness.sh <KEY> [--fetch] [hot]`** — read-only probe, < 10 s: the ticket branch vs origin/main (a
+branch with commits in dev is never stale-by-behind — the ONE-BRANCH rule), the conflict forecast vs
+origin/dev (merge-tree in a throwaway `GIT_INDEX_FILE`, the tree never moves), the main FE checkout, the BE
+checkouts vs origin/dev, `e2e-tests`, `project.db`. A stale unshipped branch or a conflict →
+`NEEDS-DECISION (stale-branch|dev-conflicts)`; everything else is a 🟠 row under `READY:`. Writes
+`$XDG_RUNTIME_DIR/istl-cache/freshness/<KEY>.json` (tmp + mv) — the HUD's only source for `Злиття` / `≠`.
+`hot` = files changed on dev and not in main, for the planner to intersect with its files. Called by
+`worktree-setup.sh`, and with `--fetch` at the start of `/dev-implement` and `/dev-push`.
+
 **`lib/deps-store.sh`** — `node_modules` for every FE worktree and merge tree: one install per lock +
 `patches/` + node version in `.worktrees/.deps/<key>-<node>/`, `cp -al`-cloned into each tree (ext4 has
 no reflink). Store files are read-only, so an in-place write fails in the tree that tried it instead of
@@ -181,18 +197,21 @@ a rename or delete on either side); a new run, a push or `--abandon` drops the d
 selector and routes, from project.db or the worktree route file) and prints one stdout-only
 `PR #<n>: state · mergeable · checks` line for the gate — the Jira-bound doc never carries CI state.
 
-**`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite]`** — the ONLY way agents run tsc /
-lint / unit specs. `ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
+**`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [stylelint] [build] [gate]`** — the
+ONLY way agents run tsc / lint / unit specs / the build. `gate` = tsc → lint → stylelint (the OS's own config in
+`.claude/tools/stylelint/`, the added `.scss` lines only via `lib/stylelint-diff.py`, advisory) → the cold
+suite → `ng build` in the dev-CI configuration (read from the worktree's angular.json); after a failed step
+the heavy ones are skipped, every passed step is cached, a TIMEOUT is resumed by calling `gate` again. `ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
 spec map by `lib/ac-specs.ts`), judged on the warm runner, the verdict appended to `work/<KEY>/ac-runs.md`
 (fe-check is its only writer; `suite` stamps every criterion); `ac-status.sh` and the HUD tick the
 criterion's unit rows from it, `≈` when a file the row depends on moved since the run. Every step: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
-TIMEOUT`. Never backgrounded (except `/dev-push`'s `suite ∥ e2e` job), never polled (`pgrep -f "ng test"`
+TIMEOUT`. Never backgrounded, never polled (`pgrep -f "ng test"`
 matches its own loop and hangs the phase). A PASS is cached per step under the worktree's tree id
 (`lib/ws.sh tree_id`); only `lint` / `fix` add `origin/main` + `origin/dev` (their file list comes from
 those refs), so a fetch that moves dev does not re-run tsc or the suite. `test` with no file list IS the
 full suite (the ~42 s build is the cost of any COLD ng test call, the affected filter saved ~4 s; its build
 type-checks what the specs import), so the implementer iterates with `test` alone, Implement's
-`fix tsc suite` is then a cache hit, and `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+`fix gate` is then a cache hit, and `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
 **Warm runner** (`warm` / `cold`, `lib/fe-warm.sh` + `lib/fe-warm.py`): one detached `ng test --watch`
 per worktree, pid in `.worktrees/.serves/<KEY>.warm.pid`, log + merged state under `istl-check/<KEY>/`.
 While it is alive, `test` waits until the watcher's last cycle began after the newest edit under `src/`
@@ -262,13 +281,22 @@ timeline (REFUSED · hook · denied · error · slow · loop · compact · a gat
 deterministic; a session with no phase command for the KEY is listed, its events dropped (`--all`).
 
 **`e2e.sh`** — the company e2e repo's runner (`rules/e2e-repo.md`): `setup` / `teardown` / `pr` end in
-`READY:` / `REFUSED:` / `ERROR:`; `run own|affected|ticket|<spec>… --key <KEY>` exits 0 pass · 1 fail · 2
-usage · 3 environment, and is ONE plain foreground call (`timeout: 600000`) — except the two main-loop
-background jobs named in their skills: `/dev-push`'s `suite ∥ e2e` and `/dev-e2e`'s round suite, which
-runs next to the verify agent's leg 1 (`skills/dev-e2e/SKILL.md` step 4). `e2e-affected.py` picks the
+`READY:` / `REFUSED:` / `ERROR:`; `run own|planned|ticket|affected|<spec>… --key <KEY>` exits 0 pass · 1
+fail · 2 usage · 3 environment, and is ONE plain foreground call (`timeout: 600000`) — except the one main-loop
+background job named in its skill: `/dev-e2e`'s round suite (`ticket`), which runs next to the verify agent's
+leg 1 (`skills/dev-e2e/SKILL.md` step 4). `planned` reads `plan.md § e2e to check` (or the older `§ e2e at
+risk`); `affected` is a by-hand run of the candidate list, never a phase's. `e2e-affected.py` picks the
 specs, `e2e-gateway.mjs` (:3005, started on demand) joins `/api` and `/api/v2` for their API client.
 `e2e-legacy.sh` (+ `e2e-trace.py`, `e2e-record.py`) is the frozen `.claude/e2e/` suite — out of the flow, not ported;
 `e2e-coverage.py` still imports `e2e-trace.py`'s spec parser.
+
+**`res-guard.sh heavy <label> -- <cmd> · check warm|serve [<KEY>] · status`** (+ `lib/heavy.sh`, sourced by
+fe-check, e2e.sh and worktree-serve) — ONE heavy job at a time machine-wide (`$XDG_RUNTIME_DIR/istl-locks/
+heavy.lock`: the cold suite, `ng build`, an e2e run), niced + idle I/O, the holder named while others wait,
+taken once outermost (`ISTL_HEAVY_HELD`), never inherited by a daemon the job starts. Caps for a NEW warm
+runner (2) / serve (3) and ≥ 6 GB available RAM: over them `NEEDS-DECISION (res-cap)` naming the idlest —
+it never stops anything (another session may own it); `RES_GUARD_FORCE=1` is the person's override. A warm
+runner stops itself after 30 min without a `test` / `ac` request (`FE_WARM_IDLE`, `warm.used` stamp).
 
 **`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` · `ac-status.sh` · `ac-ledger.sh` ·
 `spec-coverage.sh` · `claude-db.sh` · `gb.sh`** — see their headers; the skill or rule
@@ -282,6 +310,23 @@ Models are set in each agent's frontmatter and in `~/.claude/settings.json`; rea
 
 - Finders and models are listed in the script; ONE refuter judges only blocking + security findings,
   the rest pass through labelled `unrefuted`.
+
+**`plan-panel.js`** (step 3) · **`plan-critic.js`** (the critic alone: a second opinion, a backtest)
+
+- Facts: blind Chain-of-Verification questions per criterion from the ticket alone (`agents/plan-critic.md`,
+  mode `questions`) ∥ a BE-contract scout on `origin/dev` ∥ the code-map scout (skipped when `/dev-plan`
+  passes `map`) → a living-spec scout ∥ a unit-test scout ∥ an e2e-test scout over that map, each saying how the feature
+  works today (inside the questions' ~3 min) → ONE `planner` → Critique: ≤ 3 checkers answer the questions against the plan ∥ a premise
+  prover (`file:line` for every claim a Decision / Open question / Risk rests on) → one Revise pass over the
+  planner-owned blocking gaps.
+- In JS, never the critic's call: a refuted premise is a gap; `hidden-decision` / `contradicts-ticket` /
+  `false-premise` are blocking; a sonnet merger groups duplicates from 2 blocking gaps (never drops one);
+  a dead checker or an unanswered question is a coverage gap, not clean; the gate asks ≤ 3 disputes.
+- The critic core is ONE region `// <critic-core>` copied byte for byte into both scripts (no imports; a
+  nested `workflow()` renders as separate groups) — `system-doctor.sh` 🔴 when the copies differ.
+- Backtest 2026-10-15 (`history/ISTL-7793/r2`, `ISTL-7689/r1`, blind, detached worktrees at the round
+  base): 2 of 3 plan escapes caught; the author-label rule of 7689 was read as admin-only (L-023 in
+  `planner.md` covers it).
 
 **`verify-visual.js`** (step 6, `visual: workflow`, ≥2 Figma frames)
 

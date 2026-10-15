@@ -1,8 +1,10 @@
 # dev-hud — the ticket's HUD
 
-A Claude Code mod (a function-hooks plugin) for the Agentic OS: one pane with the ticket's phase and gate,
-its acceptance criteria, the test runs and subagents at work, the events it told you, and the live diff of
-the ticket's worktree. Named `/dev-diff` until 2026-10-08, when it outgrew the diff. The built-in `/diff`
+A Claude Code mod (a function-hooks plugin) for the Agentic OS: one pane with the ticket's acceptance
+criteria, the gate's summary, the test runs at work, the events it told you, and the live diff of the
+ticket's worktree. The phase, the gate lock, the serve, the branch and the PR are the status line's — the
+pane does not repeat them (2026-10-15 diet: it runs inside Claude Code's own process, on every tool call,
+so it does as little as it can). Named `/dev-diff` until 2026-10-08, when it outgrew the diff. The built-in `/diff`
 follows the session's cwd, and the workspace root is not a git repo, so it shows nothing here; this pane
 follows the ticket worktree the session works on.
 
@@ -33,16 +35,17 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   repo, so its edits show here too).
 - Before the ticket has a worktree (Research, Plan) the pane is the card alone — phase, title, Jira,
   the gate line; the diff joins on the next refresh after `/dev-workspace` makes the worktree.
-- Card: KEY · phase k/11 (amber with 🔒 while a gate waits) · title · branch with `N unpushed` / `main +N`.
-- Links: serve (dot from the status line's probes) · PR · Jira · `e2e UI` — the ticket's Playwright UI mode (`e2e.sh ui`, port 9400 + the serve's offset): a green link while it is open, else `u` starts it and opens the browser.
-- «Підсумок», one named row each: `Етап` — the gate, its dot coloured by the worst part: open questions (Plan) · fix round (Implement) · verdict in Ukrainian, criteria, e2e (Verify) · blocking / non-blocking (Review); `Зауваження` — the findings the gate is about; `Код` — files, +/−, what changed, the tests' share; `План` — files outside it, by name; `RED-спеки` — each one moved since the freeze, by name; `Злиття` — conflicts with `origin/dev`.
+- Card: KEY · title; its border turns amber while a gate waits.
+- Links: Jira · `e2e UI` — the ticket's Playwright UI mode (`e2e.sh ui`, port 9400 + the serve's offset): a green link while it is open, else `u` starts it and opens the browser.
+- «Підсумок», one named row each: `Етап` — the gate, its dot coloured by the worst part: open questions (Plan) · fix round (Implement) · verdict in Ukrainian, criteria, e2e (Verify) · blocking / non-blocking (Review); `Зауваження` — the findings the gate is about; `Код` — files, +/−, what changed, the tests' share; `План` — files outside it, by name; `RED-спеки` — each one moved since the freeze, by name; `Злиття` — conflicts with `origin/dev` as `scripts/freshness.sh` last found them (`istl-cache/freshness/<KEY>.json`; its age once older than 30 min; «—» before it ran).
 - Scope check: `▲` not in the plan · `✗` / `~` RED spec touched since the freeze · `≠` conflicts with `origin/dev`
-  (Review onwards; a merge-tree probe in a throwaway index, nothing in the worktree changes).
+  (from freshness.sh's cache — the pane runs no merge probe of its own).
 - `●N` review / fix-round findings per file; in the file view `:line` opens WebStorm there.
 - Activity, under the links — so a long wait never looks like a hang. The test runs («Тестування») start folded to
   one line — the loudest running run (count, clock, lock wait, hang warning), else the loudest result; `+N` takes the
-  worst colour of the rest — and `t` opens them. «Агенти» fold the same way (`w`): folded, the silent one or the
-  longest-running with its clock and current tool. Every section's body sits two cells under its head:
+  worst colour of the rest — and `t` opens them. Every section's body sits two cells under its head.
+  Subagents are not tracked (Claude Code shows them itself); a subagent's call costs the pane nothing unless it is
+  a Bash call that starts a test run:
   - a run per `fe-check.sh` (its steps: `✓ tsc  ⠹ lint  · test`), `ng test` (building → running → summary)
     and `e2e.sh run` (`14/63`, a pass/fail bar, the last test), started by this session or any of its agents,
     in the foreground or the background; a spinner, a clock, and a bar: counted for e2e, estimated from the
@@ -53,12 +56,9 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
     notification, or its subagent's end; a `--diff` e2e run waits for its NEW/KNOWN verdict, never its exit
     code; one that lost its call is dropped as `stopped` (foreground past 11 min, background silent 20 min);
     a refused call is `not run`; a runner merely named (quoted, in a heredoc, in prose) starts nothing;
-  - every subagent: type, task, clock, in the background or not; `зараз` the tool and what it is about (the Bash call's
-    own description, else the command without `VAR=…`/`cd …` and with paths cut to names; the file; the pattern) or `думає 12 с`; `перед тим` the last 3 calls, one a line, tool names in a column; `усього` the
-    calls by tool (`Read 5 · Bash 3 · ще 2` — `ще` for calls counted before the tally existed); `змінив` the files it edited. A finished one stays 10 min, dim, with its time;
   - the newest result per kind of run (`✓ unit · full suite  1248 passed  0:14 · 3m ago`), bold for a few
-    seconds when it lands, plus a toast for runs over 20 s; the card's border pulses while anything runs,
-    the serve dot spins while it starts.
+    seconds when it lands, plus a toast for runs over 20 s; the card's border pulses while anything runs.
+    The clock ticks once a second while something runs and stops when nothing does; logs are read every 2 s.
 - Acceptance criteria, under the activity — one list in the ticket's order, top to bottom, each criterion a small
   tree: the criterion, its headline test, and under it the sub-criteria.
   - No numbers: the order is the ticket's, and a proof shared with another criterion names it by its title.
@@ -96,7 +96,7 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   turns `[✓]` the moment the row is renamed; `ac-ledger.sh` re-drives such a scenario rather than carry it. `⚠ розбіжностей N` above the list is `acLint`: a criterion without a fate, a map row naming a
   criterion the ticket lacks, one this round owes with no scenario, a verify row not named after its scenario,
   a runtime scenario with no row in the last round (the two verify-side ones — a loose row, a scenario with no row — are a calm cyan `◌ N нові сценарії — перевірить наступний раунд · не помилка` instead, listed by name with their kind, not counted, and their rows in the tree wear `◌ … наступний раунд` — while a plan or implement round is newer than the last verify round, or a FAIL verdict was already answered at its gate: the next round owes them); and once the map marks a `★`, a `★` on a row that cannot head
-  (ours or the person's, or not an e2e / check), a criterion of the round without one or with two, a decision of the person's under no criterion, a sub-criterion of ours that is no test. The work dir's files are re-read every 2 s while the pane is
+  (ours or the person's, or not an e2e / check), a criterion of the round without one or with two, a decision of the person's under no criterion, a sub-criterion of ours that is no test. The work dir's files are re-read every 5 s while the pane is
   open, so a write no tool call of this session made (a background agent, another session) still shows.
   The card's title and these texts show in Ukrainian (`hooks/translate.ts`): `sonnet` translates each English
   text once, told what it is about — the ticket, and for a scenario its requirement and Given/When/Then — so a
@@ -118,21 +118,21 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   `scenarios.md` moved. A new open return on the pane's ticket is a `🟠` notification «Тікет повернули» with its
   text; the first look at a ticket only remembers the count.
 - Notifications (`hooks/notify.ts`) — each reads as a message, not a log line: a title saying what happened in
-  plain words (`Тести e2e впали`, `Чекаю на твоє рішення`, `Агент implementer мовчить 7 хв`), then up to three
+  plain words (`Тести e2e впали`, `Чекаю на твоє рішення`, `Тікет повернули`), then up to three
   short lines — the numbers, the failing tests by name, where (`coupon-club-landing · 1:19`), the gate's question.
   By how much they need the person:
   - `🔒` Claude waits on you: a question (every gate's selector, AskUserQuestion of the main loop) or a permission
     prompt — a toast, the line under the prompt counting the wait (`🔒 ISTL-7 чекає на тебе 12 хвилин · План`), a
     reminder every 15 min, cleared by the answer;
-  - `🔴` a run failed (with the failing tests' names) or hangs (a run's log silent past its kind's limit ×3, a
-    subagent out of any tool for 6 min) — once per run / per silence;
+  - `🔴` a run failed (with the failing tests' names) or hangs (a run's log silent past its kind's limit ×3) —
+    once per run;
   - `🟠` Claude finished its turn and idles; `🟢` a run over 20 s passed.
   Away from the terminal (no prompt, command or answer for a minute) `🔒` and `🔴` also go to the desktop
   (`notify-send`) with a sound (`paplay`). `/dev-hud notify all | important | off` (kept across sessions): `all` adds
   the desktop for a passed run over 2 min, `off` leaves the feed alone. Everything lands in the pane's «Події» feed
   (last 5, with the time), so a missed toast is still there. It starts folded to one line — the latest event —
   and `v` opens it.
-- Keys: `b` vs HEAD / vs main · `r` refresh · `a` all diffs · `f` flagged only · `g` lockfiles · `c` fold criteria · `e` criteria in the original · `t` open the test runs · `w` open the subagents · `v` open the «Події» feed · `h` open «Історія» · `n` `p` `l` in a file · `o` WebStorm · `u` e2e UI.
+- Keys: `b` vs HEAD / vs main · `r` refresh · `a` all diffs · `f` flagged only · `g` lockfiles · `c` fold criteria · `e` criteria in the original · `t` open the test runs · `v` open the «Події» feed · `h` open «Історія» · `n` `p` `l` in a file · `o` WebStorm · `u` e2e UI.
 
 It reads what the OS already writes — `work/<KEY>/` (ticket, state, plan, fix-list, scenarios,
 specs.red, spec-tamper, verify, review), `history.sh show KEY --json`, `.worktrees/.ports`, the status line's caches in

@@ -1,6 +1,6 @@
 ---
 name: dev-plan
-description: Step 3 of 11 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Spawns the planner agent (read-only). Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 3 of 11 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Runs workflows/plan-panel.js (scout ∥ blind CoV questions ∥ BE contract → planner → Chain-of-Verification critic → one revise), read-only. Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
@@ -19,62 +19,80 @@ research gate, when one was presented, is cleared by `/dev-workspace`.)
 KEY = `$0` or parsed from the branch. Needs `work/<KEY>/research.md` with its `digest` + `analysis` sections (step 1). The
 worktree need NOT be installed yet — the planner is read-only.
 
-## 1 — Scout pre-pass + index lookups (all BEFORE the planner)
+## 1 — Inputs for the panel (scripts only, 0 tokens)
 
 First `bash .claude/scripts/claude-reseed.sh` — a no-op when the index is current, a ~6 s rebuild when
-`origin/main` moved since Research (days can pass between the two).
+`origin/main` moved since Research (days can pass between the two). Then, in one Bash call:
+- **Map to reuse**, when one exists — `plan.md` already has a `### Index` and the digest said `parse: CACHED`
+  (a re-plan), or `research.md`'s `analysis` cites ≥ 3 `path:line` rows into the FE repo → those rows are
+  the `map` arg and the panel runs no scout. Otherwise no `map`: the scout runs inside the panel, in
+  parallel with the other readers (it used to run here, serially, before the planner).
+- **Lessons:** `bash .claude/scripts/history.sh lessons brief --cap <c>…` for the capabilities research
+  points at (unknown yet → no `--cap`: every applied `brief` lesson), and `bash .claude/scripts/history.sh
+  show <KEY>` — a retro of THIS ticket means a fix round; its newest `retro-<n>.md` path goes to the planner.
+- **Dev drift:** `bash .claude/scripts/freshness.sh <KEY> hot` — files `origin/dev` changed that main lacks;
+  the planner intersects them with its file list (the `hot` arg; empty → omit).
+- A fix round / re-plan with a diff in the worktree: the `SPEC … ← reason` lines of
+  `bash .claude/scripts/e2e.sh affected <KEY>` — candidates for `### e2e to check`, inline in the prompt.
 
-**Skip the scout** when either holds — the map then comes from what is already on disk:
-- `plan.md` already has a `### Index` and the digest said `parse: CACHED` (a re-plan) → reuse that Index;
-- `research.md`'s `analysis` section already cites ≥3 `path:line` rows into the FE repo → those rows are
-  the map (the planner searches only for what they don't cover).
+`state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:0"` — the
+discovery now happens inside the panel and is counted at step 2.
 
-Otherwise spawn `scout` (haiku, read-only): "Read `work/<KEY>/ticket.md`; locate in the ticket worktree
-`<workspace>/.worktrees/<KEY>` the components/services/stores/routes/styles the ticket touches — index
-first (`claude-db.sh find/component/uses`), grep only for what it can't answer; return a `file:line`
-map, one line each."
-**Then, still before the planner, run the index lookups** (0 tokens, scripts only): for each symbol in
-the map `bash .claude/scripts/claude-db.sh component|service|uses <name>`, and `be-trace <path>` for any
-endpoint the ticket names — `file:line` rows verbatim, deduplicated. Match the map's files against the
-`paths:` globs of `.claude/rules/*.md` frontmatter → the **binding-rule list**.
-Keep map + lookups + rule list in the main loop: they go INLINE into the planner's prompt (step 2) and
-are then saved as `### Index` / `Binding rules` in plan.md's Brief (step 3) — no separate file, no
-second lookup pass. The planner starts from this map instead of re-discovering code at fable rates.
-**Lessons from returned tickets, same call:** `bash .claude/scripts/history.sh lessons brief --cap <c>…`
-for the capabilities research / the map point at (unknown yet → no `--cap`: every applied `brief`
-lesson), and `bash .claude/scripts/history.sh show <KEY>` — a retro of THIS ticket means this is a fix
-round and its newest `retro-<n>.md` path goes to the planner too. `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:<n>"`
-— `n` = 1 when the scout was spawned, 0 when it was skipped (the map came from disk).
+## 2 — The plan panel (`workflows/plan-panel.js`, via the Workflow tool)
 
-## 2 — Planner
+Run `Workflow({ scriptPath: "<ws>/.claude/workflows/plan-panel.js", args: {…} })` — this skill is the
+user's opt-in to the workflow. It runs in the background; wait for its notification (never poll), then
+continue here. What it does: **Facts** — blind Chain-of-Verification questions per criterion written from
+the ticket alone (`agents/plan-critic.md`, mode `questions`) ∥ the BE contract on `origin/dev` (scout) ∥
+the code map (scout, unless `map` is passed) → the living spec ∥ the unit-test map ∥ the e2e-test map
+(three scouts over that map: the requirements these files stand on, names verbatim · existing specs, what
+each pins today and their fakes · Page Objects, UI specs, test ids, the API client) → **Plan** — ONE `planner` with those facts inline →
+**Critique** — checkers answer the questions against the plan ∥ a premise prover proves or refutes every
+claim its Decisions / Open questions / Risks rest on (`file:line`, BE on `origin/dev`) → **Revise** — one
+planner pass over the planner-owned blocking gaps, only when there are some. Measured on the ISTL-7793 r2
+backtest: 7 agents, ~26 min without a map; the critic alone caught the escapes of ISTL-7793 and
+ISTL-7689 that each cost a round (`history/<KEY>/retro-1.md`).
 
-Spawn `planner` (fable, read-only). **Small-ticket lane:** when the step-1 map names ≤ 3 FE files, the
-ticket has ≤ 2 acceptance criteria, no Figma link and no measurement trigger (`rules/measurement.md`),
-spawn it with `model: "sonnet"`, `effort: "medium"` instead — a one-file fix does not need the strongest
-model reading the whole neighbourhood (measured: Plan took 6–24 min on every ticket regardless of size),
-and the Plan gate still judges the same plan + scenarios. Say `🔵 малий тікет — планувальник sonnet` in
-the launch question; a plan that comes back with > 3 files or an open architectural question is re-run on
-fable before the gate (one re-spawn, never two). Pass it:
+`args`: `key` · `ws` (workspace root) · `work` (absolute `work/<KEY>`) · `worktree` (absolute
+`.worktrees/<KEY>` — cut from `origin/main`, the code before this round) · `map` (step 1, when reused) ·
+`hot` (step 1) · `plannerPrompt`:
 
 "Read `work/<KEY>/research.md` FIRST — ONE file, in order: `digest` (the ticket's oriented summary — що
 просять · PR-и · рішення · передісторія, the orientation the human approved) · `user-context` (the
 user's standing decisions from earlier gates — **they bind the plan**) · `analysis` (the full judgment)
-· the 💭 verdicts, `overall` last. THEN `work/<KEY>/ticket.md` for the full detail. Start from the file:line
-map and index lookups below — jump straight to the cited files instead of broad discovery. <map + claude-db rows inline>
-Binding rules for these files: <rule list inline> — read those plus your always-read set (planner.md § Project rules). For mockups consult
-`work/<KEY>/attachments/INDEX.md` (captions + where each file is referenced) and `Read` only the
-relevant images. **If `work/<KEY>/design.md` exists (step 1's Figma pull), read it — its tokens, reuse
-candidates and asset list are your source of design truth over hand-reading a screenshot.**
+· the 💭 verdicts, `overall` last. THEN `work/<KEY>/ticket.md` for the full detail. Read your always-read
+rule set (planner.md § Project rules) plus every rule whose `paths:` match a file the code map names. For
+mockups consult `work/<KEY>/attachments/INDEX.md` (captions + where each file is referenced) and `Read`
+only the relevant images. **If `work/<KEY>/design.md` exists (step 1's Figma pull), read it — its tokens,
+reuse candidates and asset list are your source of design truth over hand-reading a screenshot.**
 **Identify the capability this ticket touches and read `.claude/specs/<capability>/spec.md` if it
 exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Durable
 browser tests live in the company e2e repo (`e2e-tests/`, read-only for you): read `rules/e2e-repo.md`
 and map the screens the plan touches to its Page Objects and UI specs — `verify·e2e` Targets and
-`### e2e at risk` (planner.md § Spec map).
+`### e2e to check` (planner.md § Spec map) — the ONLY existing tests Verify and Commit & PR will run,
+so the Plan gate shows it and the person approves it. <e2e.sh affected candidates, when step 1 had them.>
 Lessons from returned tickets (`planner.md` § Do 8 — account for each in `### Уроки`): <the `lessons brief`
 lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its regression scenario is in
-your delta.> Produce a
-file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta against the living
-capability spec) + spec map** (per `rules/tdd-bdd.md`)."
+your delta.> Produce a file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta
+against the living capability spec) + spec map** (per `rules/tdd-bdd.md`)."
+
+**Small-ticket lane:** ≤ 3 FE files in the reused map (or in research's rows), ≤ 2 acceptance criteria,
+no Figma link, no measurement trigger (`rules/measurement.md`) → add `plannerModel: "sonnet"`,
+`plannerEffort: "medium"`; say `🔵 малий тікет — планувальник sonnet` in the launch question. A plan
+that comes back with > 3 files or an open architectural question → run the panel once more without the
+lane before the gate (once, never twice).
+
+**The panel's result** (`plan` · `disputes` ≤ 3 · `disputesNamed` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
+`markdown` · `coverageGaps` · `unanswered`):
+- `plan` → `plan.md` (below). `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence,
+  and what step 7's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
+  Brief's `### Тести поруч` (step 3).
+- `disputes` → each becomes its own § 4 dispute at the gate (step 4), with its `question` as the text
+  and the gap's `evidence` in the `preview`; `disputesNamed` are named in the launch question.
+- A `coverageGaps` or `unanswered` entry is NOT clean — say `🟠 критик не перевірив: …` in the launch
+  question.
+- The workflow failed (the planner or the questions reader returned nothing) → spawn `planner` directly
+  with the same prompt, as before the panel, and say `🟠 план без критика` in the launch question.
 
 Save to `plan.md`, then **MOVE** (cut, not copy) the region **between the `<!-- scenarios.md -->` and
 `<!-- /scenarios.md -->` delimiters** verbatim into `scenarios.md` (the Capability line + the delta in
@@ -95,11 +113,14 @@ is the LAST section of `plan.md` (never a separate file, never a copy of another
 don't paste). Pre-digested, with provenance — never paraphrase code:
 - **Orientation:** one line — `work/<KEY>/research.md` (`digest` = what the human approved at
   Research · `user-context` = standing decisions): downstream agents read those two sections.
-- **Binding rules:** the step-1 rule list, re-matched against the plan's FINAL touched files (a plan may
+- **Binding rules:** the rules whose `paths:` globs match the plan's FINAL touched files (a plan may
   add a file kind the map lacked, e.g. a new `.scss`) → the exact rule FILES that bind (+ `tdd-bdd.md`
   always). The agents still read those files themselves; the Brief only removes the glob-matching step.
-- **`### Index`:** the step-1 map + lookups, plus `claude-db.sh` rows only for plan files step 1 did not
-  cover — `file:line` rows verbatim, deduplicated.
+- **`### Index`:** the panel's `map` (the scout's rows, or the map step 1 reused), plus `claude-db.sh` rows
+  only for plan files it did not cover — `file:line` rows verbatim, deduplicated.
+- **`### Тести поруч`:** the panel's `unitMap` and `e2eMap` verbatim, re-cut to the plan's FINAL files —
+  spec-author and implementer extend those specs and fakes, verify writes through those Page Objects and
+  that API client, instead of hunting for them again.
 - **`### Уроки з повернень`** (only when lessons were passed): re-run `history.sh lessons brief --cap <c>…` with the
   plan's FINAL capabilities and keep the lines verbatim — spec-author and verify see the same traps.
 
@@ -141,10 +162,10 @@ a phantom MODIFIED/REMOVED (names a requirement the living spec does not have �
 scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
 `scenarios.md` before the gate, not after it.
 
-Write `plan done: <ISO> · agents:1` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, option set
+Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, option set
 and answer handling per `rules/phase-report.md § The selector`; the question itself carries the Already true / ADDS /
-MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item and every
-`### Decisions` entry of `plan.md` is its own dispute question (`rules/phase-report.md` § 4 Спірне). A `[fork]` entry's
+MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item, every
+`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question (≤ 3 in all, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question) (`rules/phase-report.md` § 4 Спірне). A `[fork]` entry's
 question also offers `Порівняти 3 варіанти` (third, before `Обговорити`) with the cost line `Це ~3× токенів кроку plan і
 ~10 хв.`; picked → `/dev-best-of-n <KEY> plan`, then this gate again on the rewritten plan. An untagged Decision never
 gets that option — the tag is the planner's judgment against the skill's four conditions. The launch option

@@ -9,7 +9,11 @@ Called by e2e.sh (never by hand in a phase). Three questions, one per mode:
   fe   <fe-worktree> <e2e-tree>        specs the FE diff can break: the FE diff's selectors, test hooks,
                                        visible texts and routes, looked up in the e2e repo's Page Objects
                                        and UI specs, then followed to the specs that import those objects
-  ticket <fe-worktree> <e2e-tree>      own ∪ fe (the Commit & PR run)
+  ticket <fe-worktree> <e2e-tree>      own ∪ fe — the CANDIDATE list `e2e.sh affected <KEY>` shows the
+                                       planner; since 2026-10-15 no phase runs it as a scope
+  planned <plan.md> <e2e-tree>         the specs plan.md names under `### e2e to check` (a spec path, or a
+                                       test id resolved to the spec that holds it) — the person approved
+                                       them at the Plan gate; `e2e.sh run ticket` = own ∪ planned
 
 Output: one `SPEC <path> ← <reason>` line per spec (paths relative to the e2e tree), then `TOTAL <n>`.
 `--paths` prints only the spec paths, one per line (what e2e.sh hands to playwright).
@@ -188,15 +192,70 @@ def mode_fe(fe: Path, e2e: Path) -> dict[str, str]:
     return out
 
 
+# ------------------------------------------------------------------ planned
+
+PLANNED_HEAD = re.compile(r"^#{2,4}\s+e2e (?:to check|at risk)\b", re.I)   # `at risk`: plans before 2026-10-15
+SPEC_TOKEN = re.compile(r"[\w@./-]+\.spec\.ts\b")
+ID_TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+[a-z]?\b")
+
+
+def mode_planned(plan: Path, e2e: Path) -> dict[str, str] | None:
+    """None = plan.md has no `### e2e to check` section (the planner did not propose one)."""
+    try:
+        lines = plan.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    start = next((i for i, l in enumerate(lines) if PLANNED_HEAD.match(l)), None)
+    if start is None:
+        return None
+    body = []
+    for l in lines[start + 1:]:
+        if re.match(r"^#{1,4}\s", l):
+            break
+        body.append(l)
+    out: dict[str, str] = {}
+    specs = [p for p in git(e2e, "ls-files", "--", "*.spec.ts").splitlines() if p]
+    for l in body:
+        # a backticked path may hold spaces (their folders do: `tests/ISTL/UI/Guest Buy/…`)
+        toks = re.findall(r"`([^`]+\.spec\.ts)`", l) or SPEC_TOKEN.findall(l)
+        for tok in toks:
+            tok = tok.lstrip("./")
+            hit = [s for s in specs if s == tok or s.endswith("/" + tok)]
+            if len(hit) == 1:
+                out.setdefault(hit[0], "named in plan.md § e2e to check")
+            else:
+                print(f"▲ plan.md § e2e to check: «{tok}» is {'ambiguous' if hit else 'not a spec of the e2e repo'}", file=sys.stderr)
+        if SPEC_TOKEN.search(l):
+            continue
+        for tid in ID_TOKEN.findall(l):
+            if re.match(r"^(?:ISTL|PRDT|AC)-", tid):
+                continue   # a ticket key or a criterion, not a test id
+            hit = [s for s in specs if tid in (e2e / s).read_text(encoding="utf-8", errors="ignore")]
+            if len(hit) == 1:
+                out.setdefault(hit[0], f"holds {tid}, named in plan.md § e2e to check")
+            else:
+                print(f"▲ plan.md § e2e to check: test id {tid} {'is in several specs: ' + ', '.join(hit) if hit else 'is in no spec of the e2e repo'}", file=sys.stderr)
+    return out
+
+
 def main(argv: list[str]) -> int:
     paths_only = "--paths" in argv
     argv = [a for a in argv if a != "--paths"]
-    if len(argv) < 2 or argv[0] not in ("own", "fe", "ticket"):
+    if len(argv) < 2 or argv[0] not in ("own", "fe", "ticket", "planned"):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
     mode = argv[0]
     if mode == "own":
         res = mode_own(Path(argv[1]))
+    elif mode == "planned":
+        if len(argv) < 3:
+            print("planned needs <plan.md> <e2e-tree>", file=sys.stderr)
+            return 2
+        planned = mode_planned(Path(argv[1]), Path(argv[2]))
+        if planned is None:
+            print("no `### e2e to check` section in plan.md — nothing planned", file=sys.stderr)
+            return 4
+        res = planned
     else:
         if len(argv) < 3:
             print("fe/ticket need <fe-worktree> <e2e-tree>", file=sys.stderr)

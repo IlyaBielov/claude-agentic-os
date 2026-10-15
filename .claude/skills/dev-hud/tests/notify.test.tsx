@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { parsePlaywright, parseVitest, vitestFailures } from '../hooks/activity'
-import { channels, gateNote, hungAgentNote, hungRunNote, parseMode, questionLine, runNote, toastText, waitLine } from '../hooks/notify'
+import { channels, gateNote, hungRunNote, parseMode, questionLine, runNote, toastText, waitLine } from '../hooks/notify'
 import type { Run } from '../types'
 
 const run = (over: Partial<Run>): Run => ({
@@ -44,12 +44,10 @@ describe('what to tell, and where', () => {
     expect(toastText('red', 'ISTL-7', { title: 'Тести e2e впали', lines: ['2 впало'] })).toBe('🔴 ISTL-7 · Тести e2e впали\n2 впало')
   })
 
-  test('a hang says who is silent, how long, and what to do', () => {
+  test('a hang says what is silent, how long, and what to do', () => {
     expect(hungRunNote(run({ kind: 'check', label: 'fe-check · test', steps: ['test'] }), 400_000)).toEqual({
       title: 'Перевірка коду не подає ознак життя 6 хв', lines: ['Схоже, процес завис. Подивись у панелі або перерви його (Esc).', 'юніт-тести'],
     })
-    const agent = { id: 'a', type: 'implementer', description: 'Implement step 3', startedAt: 0, endedAt: null, status: 'running', tools: 3, tool: 'Bash', isInTool: false, toolAt: 0 }
-    expect(hungAgentNote(agent, 420_000)).toEqual({ title: 'Агент implementer мовчить 7 хв', lines: ['Завдання: Implement step 3', 'Останнє, що робив: Bash'] })
   })
 
   test('a gate is told by its question line, not its report', () => {

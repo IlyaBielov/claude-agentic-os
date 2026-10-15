@@ -1,6 +1,6 @@
 ---
 name: dev-e2e
-description: Step 6 of 11 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its change can break. Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 6 of 11 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its plan names (`### e2e to check`). Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[<TICKET-KEY> | heal <KEY> | run <KEY> | status] [--criteria] [--annotate]"
 ---
 
@@ -36,8 +36,12 @@ Subsystem Maps — `rules/e2e-repo.md` § Whose rules win where), run against th
 local backend, committed at `/dev-push`, and opened for QA review only after the FE merge to dev. The
 OS's old suite in `.claude/e2e/<capability>/` is frozen, out of the flow and not ported (user, 2026-10-12).
 
-**Never the whole suite** (user, 2026-10-12): a round runs the ticket's own tests and the tests its FE
-change can break — `e2e.sh run own` / `affected` — and the Commit & PR gate runs both once (`ticket`).
+**Never the whole suite** (user, 2026-10-12): a round runs ONE scope, `ticket` = the ticket's own tests
+(new or changed in its e2e branch) ∪ the tests `plan.md § e2e to check` names — the list the planner
+proposed from `e2e.sh affected` and the person approved at the Plan gate. No computed `affected` run
+(user, 2026-10-15: «тільки той який ми змінювали або продумали в плані» — it ran every round and slowed
+the machine and Claude Code). The Commit & PR gate runs the same `ticket` scope and gets `CACHED` on
+an unchanged tree.
 Testing one ticket never touches another: own worktree, own serve port, own test data.
 
 ## The script — read this before touching anything
@@ -50,10 +54,11 @@ all of that and get a run against the wrong host, or one that posts to the team'
 bash .claude/scripts/e2e.sh doctor --key <KEY>                  # repo · deps · env file · git hooks · gateway · BE · serve
 bash .claude/scripts/e2e.sh setup <KEY>                         # the e2e worktree (idempotent) → READY: <path> · branch <b>
 bash .claude/scripts/e2e.sh run own --key <KEY>                 # the ticket's own tests (+ users of a changed Page Object)
-bash .claude/scripts/e2e.sh run affected --key <KEY>            # the existing tests the FE diff can break
-bash .claude/scripts/e2e.sh run ticket --key <KEY>              # both — the Commit & PR run
+bash .claude/scripts/e2e.sh run planned --key <KEY>             # the tests plan.md § e2e to check names
+bash .claude/scripts/e2e.sh run ticket --key <KEY>              # own ∪ planned — the Verify and Commit & PR run
 bash .claude/scripts/e2e.sh run <spec file>… --key <KEY> [--grep RE]   # exactly these files
-bash .claude/scripts/e2e.sh affected <KEY>                      # the `ticket` list, each spec with its reason
+bash .claude/scripts/e2e.sh affected <KEY>                      # CANDIDATES the FE diff can break, each with its reason
+                                                                # (the planner proposes § e2e to check from it; never a phase's run)
 bash .claude/scripts/e2e.sh lint <KEY>                          # npm run lint + check_test_ids.py in the worktree
 bash .claude/scripts/e2e.sh status [<KEY>]                      # branch · uncommitted · pushed · PR
 bash .claude/scripts/e2e.sh report --key <KEY>                  # the last run's HTML report (for the user)
@@ -86,19 +91,19 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    `bash .claude/scripts/e2e.sh doctor --key <KEY>` too — a ✗ on `env` or `git hooks` is the USER's
    one-time step (`rules/e2e-repo.md` § Env): say exactly which, never work around it; until then the
    round is hand-driven only and authoring waits.
-   The round's two suite runs start in step 4, in the background NEXT TO the agent, not before it:
-   - `own` — the tests this ticket's e2e branch added or changed (round 1: usually none — `no own
-     tests`, fine). A red one is this ticket's row failing again.
-   - `affected` — the EXISTING tests whose Page Objects use what the FE diff changed (`e2e.sh affected
-     <KEY>` prints why each one is on the list). A red one is either the feature breaking something
-     (REGRESSION → a FAILED row, the code gets fixed) or a locator / expectation the feature legitimately
-     changed (STALE → the agent updates it in the e2e worktree and the change is a § 4 dispute at the
-     gate). Zero affected is a normal answer.
+   The round's ONE suite run (`ticket`) starts in step 4, in the background NEXT TO the agent, not before it:
+   - its own part — the tests this ticket's e2e branch added or changed (round 1: usually none — fine).
+     A red one is this ticket's row failing again.
+   - its planned part — the EXISTING tests `plan.md § e2e to check` names. A red one is either the feature
+     breaking something (REGRESSION → a FAILED row, the code gets fixed) or a locator / expectation the
+     feature legitimately changed (STALE → the agent updates it in the e2e worktree and the change is a § 4
+     dispute at the gate). No section (an older plan) → `nothing planned` on stderr: only own runs; if the
+     diff plainly reaches an existing test, name it as a dispute at the gate, never run `affected` blind.
    A run on the same code, tests and arguments as the slot's last one prints `CACHED` — never re-run it
-   to «confirm». These are the round's ONLY suite runs.
-   Why in parallel: the company config runs one worker (`workers: 1`, QA's call — never override it), so
-   `affected` alone took ~5 min on ISTL-7707 and 60 tests on ISTL-7691 — time the agent used to spend
-   waiting. The suite logs in as its own `autotest+…` users and the agent as `ilya-*`
+   to «confirm». This is the round's ONLY suite run. It takes the machine-wide heavy lock and runs niced
+   (`lib/heavy.sh`): a `WAITING: heavy lock — <holder>` line is another session's suite / build / e2e.
+   Why in parallel: the company config runs one worker (`workers: 1`, QA's call — never override it), so a
+   60-test run took ~5 min on ISTL-7707 / ISTL-7691 — time the agent used to spend waiting. The suite logs in as its own `autotest+…` users and the agent as `ilya-*`
    (`rules/e2e-repo.md` § Data), and only `e2e.sh` takes the serve's run lock, so the two do not collide.
 2b. **Measurement `after` — only when `plan.md` says `measure: needed`.** Runs HERE, before step 4
    starts anything: a suite run or a browser next to it turns the numbers into noise. Same modules as `before`:
@@ -130,19 +135,17 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
      <sha>` to `verify.md` with every carried row under the scenario's own name and a `⏳` row per
      scenario to drive — the agent only appends verdicts, so a carried row can no longer be misnamed.
 4. **Launch the round — suite ∥ agent, both in ONE message.**
-   (a) The suite, ONE Bash call with `run_in_background: true` — the verify twin of `/dev-push`'s
-   `suite ∥ e2e` job and the only other named exception to `e2e.sh` running in the foreground. `own`
-   then `affected`, in sequence inside the job (they share the serve's lock and would queue anyway):
+   (a) The suite, ONE Bash call with `run_in_background: true` — the one named exception to `e2e.sh`
+   running in the foreground (`/dev-push` runs its e2e in the foreground, after the gate):
    ```bash
    L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
    K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
-   { bash .claude/scripts/e2e.sh run own --key <KEY> "${KR[@]}"; echo "own rc=$?"
-     bash .claude/scripts/e2e.sh run affected --key <KEY> "${KR[@]}"; echo "affected rc=$?"; } >"$L/verify-e2e.log" 2>&1
-   grep -E '^(own|affected) rc=|^(PASS|FAIL|CACHED|WAITING)|passed|failed|flaky|no own tests|no affected|^  · |✘' "$L/verify-e2e.log" | tail -40
+   { bash .claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}"; echo "ticket rc=$?"; } >"$L/verify-e2e.log" 2>&1
+   grep -E '^ticket rc=|^(PASS|FAIL|CACHED|WAITING)|passed|failed|flaky|no ticket tests|nothing planned|^  · |✘' "$L/verify-e2e.log" | tail -40
    ```
-   A re-round after a fix (step 3b scoped it) drops `affected` from the job unless a file the fix
-   changed is a reason `e2e.sh affected <KEY>` prints — `affected` runs once more at `/dev-push` anyway
-   (user, ISTL-7707: «конкретно перевір тест який падає, не потрібно ганяти завжди всі тести»).
+   A re-round after a fix runs the same `ticket` scope: the run cache answers `CACHED` when neither the
+   FE nor the e2e tree moved, and a red test is re-checked alone (`e2e.sh run <spec> --key <KEY>`), never
+   the set again (user, ISTL-7707: «конкретно перевір тест який падає, не потрібно ганяти завжди всі тести»).
    **Known reds are skipped, not re-run.** When `work/<KEY>/e2e-known-red.txt` exists, every `run` here
    and at `/dev-push` takes `--known-red <abs path>`: the ids it lists (one per line, `<id> — <why>`) are
    left out via `--grep-invert`, and the run says how many. The file is written by the main loop from the
@@ -173,10 +176,10 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    designMd: '<ABS work/<KEY>/design.md>', frames: <the frames.json array> } })` — one judge per frame,
    in parallel, design PNG vs screenshot against the token table. Its `markdown` goes to leg 2 as is.
    (d) **Leg 2 — ONE `SendMessage` to the SAME agent, once the suite job, leg 1 and (c) all returned.**
-   It carries: both run summaries (passed / failed, `rc`, the red ids, the affected reds named), the
+   It carries: the run summary (passed / failed, `rc`, the red ids, the planned reds named), the
    visual verdicts from (c), `author: yes|no` and `final-eligible: yes|no`. Leg 2 records `### e2e
    suite`, settles the `e2e-wait` rows (green → `PASS (e2e: <id>)`, red → driven by hand), diagnoses
-   each affected red, writes the visual rows (an `UNUSABLE` or `UNCHECKED` frame is re-shot and judged by the
+   each planned red, writes the visual rows (an `UNUSABLE` or `UNCHECKED` frame is re-shot and judged by the
    agent itself), authors, runs the red-proof and closes the browser. The suite job's `rc=3` (environment) →
    say which run; the rows that waited on it are driven by hand in leg 2.
    Ask for authoring (`author: yes`) on EVERY round that has a `verify·e2e` row with no test yet (its
@@ -241,7 +244,7 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
      there after that → each one is a § 4 dispute. The gate's per-AC PASS/FAIL table is this script's
      table, never one rebuilt by hand — the gate and the pane show the same ticks.
    - **No separate author gate inside the ticket flow.** The ticket's new tests and every change to an
-     existing test (an affected spec diagnosed STALE, a Page Object edited) are listed in the verify
+     existing test (a planned spec diagnosed STALE, a Page Object edited) are listed in the verify
      selector: count + ids in the question, each changed EXISTING test as its own § 4 dispute with the
      diff in `preview` — changing a test someone else owns is the decision here. They are committed at
      `/dev-push` and reviewed by QA in the PR opened after `/dev-merge`.
@@ -288,7 +291,7 @@ indented sub-lines: the implementer runs that repro until it is clean over every
 is what turns a one-page-per-round cascade (ISTL-7707 rounds 3–9) into one round. Also append the
 round's `known-red:` lines (ids + why) to `work/<KEY>/e2e-known-red.txt` (step 4a), one per line.
 The verify gate shows `n driven · m carried · k by e2e` (the ledger's counts) when step 3b scoped the round, the ticket's
-tests (`+n нових тестів у e2e-tests, k змінених`), the affected run (`affected: m з n зелені`), and the
+tests (`+n нових тестів у e2e-tests, k змінених`), the planned tests (`з плану: m з n зелені`), and the
 known reds the run skipped (`🔵 відомі червоні e2e пропущено: n — <ids>`, from `e2e-known-red.txt`).
 
 ## Writing a test in the e2e repo — what the verify agent follows

@@ -60,12 +60,12 @@ Eleven phase commands, one per board step:
 |----|------------------|-------------|------|-------------------|----------------------------------------------------------------------------------|
 | 1  | `/dev-research`  | Research    | 🔒?  | `research`        | `jira-ticket`, `jira-captions`, `jira-related`, `digest-editor` · `claude-reseed.sh` |
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
-| 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `scout` → `planner`                                                              |
+| 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `workflows/plan-panel.js`: `scout` ∥ `plan-critic` questions ∥ BE contract → `planner` → `plan-critic` → revise |
 | 4  | `/dev-specs`     | Specs (RED) | 🔒   | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios                                   |
-| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`) · `fe-check.sh fix tsc suite` — gate = SCOPE vs `plan.md` |
+| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`) · `fe-check.sh fix gate` — gate = SCOPE vs `plan.md` |
 | 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent · `workflows/verify-visual.js` |
 | 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
-| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` · lint-parity · full suite ∥ e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
+| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` · lint-parity · `fe-check.sh gate` → e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
 | 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
 | 11 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync` (`spec-sync.sh plan` → diff gate → `apply`), outside the 11 |
@@ -173,8 +173,8 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for caus
   written at Verify in the ticket's e2e worktree by THAT repo's rules, run against the ticket's local
   serve + local backend, committed at `/dev-push`, opened for QA review at `/dev-merge` — after the
   feature is on dev — and merged by QA once stage has it. `spec.md` links them by test id.
-- A ticket runs only its own tests and the ones its FE change can break (`e2e.sh run own | affected |
-  ticket`), never the whole suite. The old `.claude/e2e/<capability>/` suite is frozen
+- A ticket runs only its own tests and the ones `plan.md § e2e to check` names (`e2e.sh run ticket` = own ∪
+  planned; `e2e.sh affected` is only the planner's candidate list), never the whole suite. The old `.claude/e2e/<capability>/` suite is frozen
   and not ported — new tickets get new tests; `e2e-legacy.sh` only promotes an old pending file.
 
 ### Environment
@@ -271,14 +271,17 @@ What binds on every call:
   ask · `ERROR:` stop and report.
 - `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
   polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
-  [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [warm] [cold]` is the ONLY way agents run tsc / lint /
-  unit specs; a step that passed on the same tree is answered from its cache. `ac <n>` = ONE criterion's
+  [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [stylelint] [build] [gate] [warm] [cold]` is the ONLY way
+  agents run tsc / lint / unit specs / the build; a step that passed on the same tree is answered from its cache. `ac <n>` = ONE criterion's
   unit specs, the implementer's loop unit (`rules/tdd-bdd.md` § The criterion is the unit of work): its
   verdict lands in `work/<KEY>/ac-runs.md`, which `ac-status.sh` and the HUD tick the criterion from. `test` is answered by the
   ticket's WARM runner — one detached `ng test --watch` per worktree (`warm` starts it, `cold` stops it,
   `test` starts one when none is alive): ~5 s from edit to verdict instead of a ~55 s cold build.
-  `suite` (the full unit suite, always cold) runs once per Implement round; `/dev-push` reads it back —
-  its background `suite ∥ e2e` job is the one named exception to the foreground rule.
+  `gate` (tsc → lint → stylelint → the full cold suite → `ng build`) runs once per Implement round and again
+  at `/dev-push`, which gets `cached` on an unchanged tree. Heavy jobs (cold suite · build · e2e run) take
+  ONE machine-wide lock and run niced (`res-guard.sh`); a new warm runner / serve starts only under its caps
+  (≤ 2 / ≤ 3, ≥ 6 GB RAM) — over them `NEEDS-DECISION (res-cap)`, the person picks what to stop. The one
+  background exception left is `/dev-e2e`'s round suite next to the verify agent.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
   other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
   has answered a gate, recording it through the script is the agent's work.

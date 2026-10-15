@@ -95,8 +95,9 @@ Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the
 - **Unmerged until the feature is on dev, merged when it is on stage.** The ticket's tests live on its e2e
   branch (that branch is the old «pending» file); its review PR opens after the FE merge to dev and QA
   merges it once stage has the feature — their `main` is what stage runs.
-- **Only the ticket's tests and the tests its change can break run** (`e2e.sh run own|affected|ticket`) —
-  never the whole suite; their CI owns full runs on stage.
+- **Only the ticket's tests and the tests its plan names run** (`e2e.sh run ticket` = own ∪ `plan.md § e2e
+  to check`, approved at the Plan gate) — never the whole suite and no computed `affected` run (user,
+  2026-10-15); their CI owns full runs on stage.
 - **A red e2e is never "fixed" by editing the test.** Diagnose first (`REGRESSION` vs `STALE`), and only a
   STALE verdict may change a locator or an expectation the feature legitimately changed — in this ticket's
   e2e branch, shown at the verify gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.

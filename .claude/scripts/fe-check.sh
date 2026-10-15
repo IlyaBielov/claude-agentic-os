@@ -9,7 +9,8 @@
 # whole process group — vitest workers included), inside one deadline below the tool's 600 s ceiling,
 # and the script prints a verdict instead of leaving something to poll.
 #
-# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [warm] [cold]   (no step = tsc lint test)
+# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [stylelint] [build] [gate] [warm] [cold]
+#         (no step = tsc lint test)
 #   tsc         tsc --noEmit on tsconfig.app.json and tsconfig.spec.json (whichever exist)
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
 #               vs origin/dev when that ref exists — CI lints the PR against dev; working tree and untracked
@@ -36,12 +37,25 @@
 #               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-implement runs it once per
 #               round and /dev-push reads the cached result; a `test` run on the same tree already answers it.
 #               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
+#               Under the machine-wide heavy lock (res-guard.sh: one cold suite · ng build · e2e run at a time).
+#   stylelint   the OS's own stylelint (.claude/tools/stylelint — the FE repo has none) on the ticket's changed
+#               .scss, rules/scss-bem.md as checks (no ID / tag selector, BEM class names, no NEW em/rem/calc()),
+#               reported only on the lines the ticket ADDED (lib/stylelint-diff.py). Advisory: never fails.
+#   build       `ng build` in the configuration dev-CI builds (angular.json: `dev`, else `development`, else the
+#               default), output to the worktree's gitignored dist/. Under the machine-wide heavy lock.
+#   gate        the end-of-round check, ONE call: tsc → lint → stylelint → suite → build, each answered from the
+#               cache when it passed on this tree; after a failure the heavy steps (suite, build) are skipped.
+#               /dev-implement runs it once per round, before Review; /dev-push runs it again and gets
+#               `cached` for every step the tree did not invalidate. A TIMEOUT here: call `gate` again —
+#               the passed steps are cached, the next call starts where this one stopped.
 #   warm        start the ticket's WARM runner: ONE detached `ng test --watch` per worktree (lib/fe-warm.sh,
 #               reader lib/fe-warm.py) that rebuilds in 2–3 s and reruns only the specs an edit reaches.
 #               Idempotent, returns at once; the first results land ~50 s later and a self-priming touch
 #               pays the ~35 s FULL first rebuild right away (every first rebuild after a start is full),
 #               so the first real edit already gets the 3 s path. Measured 2026-10-13 (1 156 tests): ~5 s
-#               from edit to verdict vs ~55 s per cold `ng test`. ~5 GB RSS per worktree.
+#               from edit to verdict vs ~55 s per cold `ng test`. ~5 GB RSS per worktree. A NEW runner starts only
+#               under res-guard's caps (≤ 2 runners, ≥ 6 GB RAM available — lib/heavy.sh); over them `test` / `ac`
+#               take the cold path and say why. A runner nobody asked for 30 min stops itself (lib/fe-warm.sh).
 #   cold        stop the warm runner and forget its state.
 #   While a warm runner is alive (or FE_CHECK_COLD != 1 and `test` can start one — the first call then
 #   costs what a cold run costs and every later call ~5 s), `test` is answered from it: the reader waits
@@ -69,17 +83,19 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/lib/ws.sh"
+. "$HERE/lib/heavy.sh"
 
 KEY=${1:-}
-[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [suite] [warm] [cold]"; exit 2; }
+[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [stylelint] [build] [gate] [warm] [cold]"; exit 2; }
 shift
 WT="$(ws_root)/.worktrees/$KEY"
 [ -f "$WT/angular.json" ] || { echo "ERROR: no worktree with angular.json at $WT"; exit 2; }
 
-STEPS=() SPECS=() s="" AC_N=""
+STEPS=() SPECS=() s="" AC_N="" GATE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    tsc|lint|fix|test|suite|warm|cold) STEPS+=("$1") ;;
+    tsc|lint|fix|test|suite|stylelint|build|warm|cold) STEPS+=("$1") ;;
+    gate) STEPS+=(tsc lint stylelint suite build); GATE=1 ;;
     ac) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ac needs a criterion number: fe-check.sh <KEY> ac <n>"; exit 2; }
         [ -z "$AC_N" ] || { echo "ERROR: one ac <n> per call"; exit 2; }
         STEPS+=(ac); AC_N=$2; shift ;;
@@ -108,7 +124,8 @@ run() {
   local step=$1 log="$LOGS/$1.log" t rc; shift
   t=$(left)
   if [ "$t" -le 5 ]; then TIMED_OUT=$step; echo "🔴 $step — no time left in the ${FE_CHECK_BUDGET:-540}s budget"; return 124; fi
-  ( cd "$WT" && timeout -k 10 "$t" "$@" ) </dev/null >>"$log" 2>&1; rc=$?
+  # 6>&-: the heavy lock (lib/heavy.sh) is held by this shell, never by what the step spawns
+  ( cd "$WT" && timeout -k 10 "$t" "$@" 6>&- ) </dev/null >>"$log" 2>&1; rc=$?
   if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then TIMED_OUT=$step; return 124; fi
   return $rc
 }
@@ -186,9 +203,16 @@ ng_test() {
   : >"$LOGS/$step.log"
   # flock -w keeps the wait for a parallel run inside the same deadline
   # a lock-wait timeout is silent exit 1 by default — -E 75 makes it distinguishable from a red run
+  # the full suite is a heavy job: one at a time on the machine (lib/heavy.sh), niced
+  local nice=()
+  if [ "$step" = suite ]; then
+    heavy_enter "fe-check $KEY suite" "$t" || { TIMED_OUT=$step; echo "🔴 $step — TIMEOUT waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))"; return 124; }
+    nice=("${HEAVY_NICE[@]}"); t=$(left)
+  fi
   warm_pause
-  run "$step" flock -w "$t" -E 75 "$lock" "$BIN/ng" test --no-watch "$@"; rc=$?
+  run "$step" flock -w "$t" -E 75 "$lock" ${nice[@]+"${nice[@]}"} "$BIN/ng" test --no-watch "$@"; rc=$?
   warm_resume
+  [ "$step" != suite ] || heavy_leave
   if [ $rc -eq 75 ]; then rc=124; TIMED_OUT=$step; echo "flock: no lock within ${t}s ($lock)" >>"$LOGS/$step.log"; fi
   summary="$(grep -E '^\s*(Test Files|Tests)\s' "$LOGS/$step.log" | sed -E 's/\s+/ /g; s/^ //' | sed ':a;N;$!ba;s/\n/ · /g')"
   case $rc in
@@ -214,9 +238,19 @@ warm_start() { # [--prime] → 0 alive · 1 did not start
     rm -f "$LOGS/warm-state.json"
     # setsid: its own session, so no Bash task owns it and `kill -- -<pid>` takes the whole group;
     # fd 9 closed in the child — an inherited lock fd would hold the lock for the runner's lifetime
-    setsid bash "$HERE/lib/fe-warm.sh" "$WT" "$LOGS" "$WARM_PIDF" "$@" </dev/null >/dev/null 2>&1 9>&- &
+    setsid bash "$HERE/lib/fe-warm.sh" "$WT" "$LOGS" "$WARM_PIDF" "$@" </dev/null >/dev/null 2>&1 9>&- 6>&- &
     for i in 1 2 3 4 5 6; do sleep 0.5; warm_alive >/dev/null && exit 0; done
     exit 1 )
+}
+# warm_may_start — a NEW runner only under res-guard's caps; over them the caller takes the cold path (said once)
+WARM_REFUSED=""
+warm_may_start() {
+  [ -z "$WARM_REFUSED" ] || return 1
+  local out
+  out="$(res_check warm "$KEY" 2>&1)" && return 0
+  WARM_REFUSED="$(printf '%s\n' "$out" | tail -1)"
+  echo "🟠 warm runner not started — ${WARM_REFUSED#NEEDS-DECISION (res-cap): }; this call runs cold"
+  return 1
 }
 warm_restart() { # <pid seen before> — stop + start under the lock; skip the stop when another caller already replaced that runner
   ( exec 9>"$WARM_LOCK"; flock -w 30 9 || exit 1
@@ -263,7 +297,8 @@ trap warm_resume EXIT
 warm_status() { python3 -I "$HERE/lib/fe-warm.py" status "$LOGS" 2>/dev/null; }
 step_warm() {
   local pid
-  if pid="$(warm_alive)"; then echo "🟢 warm — runner alive (pid $pid) · $(warm_status)"; return 0; fi
+  if pid="$(warm_alive)"; then touch "$LOGS/warm.used"; echo "🟢 warm — runner alive (pid $pid) · $(warm_status)"; return 0; fi
+  warm_may_start || return 0   # not an error: test / ac run cold until a runner fits
   if warm_start --prime; then
     echo "🔵 warm — runner started (pid $(warm_alive)); first results in ~50 s, then a ~35 s priming rebuild · log $LOGS/warm.log"; return 0
   fi
@@ -284,6 +319,7 @@ warm_test() {
     args=(--expect "${TEST_SPECS[@]}")
   fi
   t=$(left); [ "$t" -gt 5 ] || { TIMED_OUT=test; echo "🔴 test — no time left in the ${FE_CHECK_BUDGET:-540}s budget"; return 124; }
+  touch "$LOGS/warm.used"   # the runner's idle clock (lib/fe-warm.sh stops it after 30 min without a request)
   warm_resume
   pid_seen="$(warm_alive 2>/dev/null || echo none)"
   # the reader bounds itself by $t; timeout is the belt for a reader that cannot (its exit 124 is a timeout either way)
@@ -311,7 +347,7 @@ warm_test() {
 
 step_test() {
   local s inc=() rc
-  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || warm_start; }; then warm_test; return $?; fi
+  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || { warm_may_start && warm_start; }; }; then warm_test; return $?; fi
   if [ ${#SPECS[@]} -gt 0 ]; then   # explicit files: the caller's slice, exactly those
     for s in "${TEST_SPECS[@]}"; do inc+=("--include=$s"); done
     ng_test test "${#TEST_SPECS[@]} spec file(s)" "${inc[@]}"; return $?
@@ -337,6 +373,9 @@ step_suite() { ng_test suite "full suite"; }
 TEST_RAN_AS_SUITE=0
 
 # ── ac <n>: one criterion's unit specs, recorded in work/<KEY>/ac-runs.md (see the header) ─────────
+# ac_path <field> — a resolved spec path from an ac-specs line's 2nd field: a leading `?` (the file of a
+# scenario no test names) is a marker, not part of the path; a plain path is returned as is
+ac_path() { case "$1" in \?*) printf '%s' "${1:1}" ;; *) printf '%s' "$1" ;; esac; }
 AC_LINES=()   # lib/ac-specs.ts output: `AC<n>\t<path>` · `AC<n>\t!<name>\t<why>` · `own\t<path>`
 ac_resolve() { # → 0 with AC_LINES filled; 1 (REFUSED/ERROR printed) when the ticket has no spec map or node is missing
   [ -f "$WORK/scenarios.md" ] || { echo "🔴 ac — no $WORK/scenarios.md (the spec map names the criterion's specs)"; return 1; }
@@ -379,7 +418,11 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
         \?*) unspecced+=("$why — ${p#?}"); [[ " ${mine[*]} " == *" ${p#?} "* ]] || mine+=("${p#?}") ;;
         *)  [[ " ${mine[*]} " == *" $p "* ]] || mine+=("$p") ;;
       esac
-    elif [[ "$p" != !* ]]; then p="${p#?}"; others+=("$p"); [[ " ${other_keys[*]} " == *" $key "* ]] || other_keys+=("$key")
+    elif [[ "$p" != !* ]]; then
+      # only a `?` marker is stripped (an unspecced row's file): `${p#?}` cut the first letter of every
+      # plain path — `src/…` became `rc/…`, the warm runner "did not know" it and every `ac <n>` failed
+      # (ISTL-7689, all 3 implement rounds)
+      p="$(ac_path "$p")"; [[ " ${others[*]} " == *" $p "* ]] || others+=("$p"); [[ " ${other_keys[*]} " == *" $key "* ]] || other_keys+=("$key")
     fi
   done
   if [ ${#mine[@]} -eq 0 ] && [ ${#missing[@]} -eq 0 ]; then echo "🟤 ac $AC_N — no unit scenario under AC$AC_N in the spec map (verify proves it)"; return 0; fi
@@ -404,7 +447,7 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
   # one judgement over this criterion's files AND every other criterion's existing ones: the warm reader only
   # reads the merged state, so a regression elsewhere costs nothing extra (cold: this criterion's files alone)
   : >"$LOGS/ac.log"
-  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || warm_start; }; then
+  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || { warm_may_start && warm_start; }; }; then
     SPECS=("${mine[@]}" "${others[@]}"); TEST_SPECS=("${SPECS[@]}")
     out="$(warm_test)"; rc=$?
     cp -f "$LOGS/test.log" "$LOGS/ac.log" 2>/dev/null
@@ -415,7 +458,7 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
     for k in "${other_keys[@]}"; do
       [[ "$(ac_last "$k")" == PASS* ]] || continue   # only a criterion already green can regress
       kfiles=(); kred=()
-      for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [ "$key" = "$k" ] && [[ "$p" != !* ]] && kfiles+=("$p"); done
+      for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [ "$key" = "$k" ] && [[ "$p" != !* ]] && kfiles+=("$(ac_path "$p")"); done
       for p in "${kfiles[@]}"; do grep -q "^ FAIL  $p" "$LOGS/ac.log" && kred+=("$p"); done
       [ ${#kred[@]} -eq 0 ] || { ac_record "$k" FAIL "regressed after AC$AC_N: ${kred[*]}" "${kfiles[@]}"; echo "🔴 $k regressed — ${kred[*]}"; rc=1
         mapfile -t elsewhere < <(printf '%s\n' "${elsewhere[@]}" | grep -vxF -f <(printf '%s\n' "${kred[@]}") || true); }
@@ -441,13 +484,71 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
   return $rc   # 0, or 1 when a green criterion regressed
 }
 
+# ── stylelint / build (the gate's last steps, see the header) ────────────────────────────────────
+STYLELINT_DIR="$(ws_root)/.claude/tools/stylelint"
+step_stylelint() {
+  local files=() f out kept
+  mapfile -t files < <(changed_files | grep -E '\.scss$')
+  if [ ${#files[@]} -eq 0 ]; then echo "🟤 stylelint — no changed .scss"; return 0; fi
+  if [ ! -x "$STYLELINT_DIR/node_modules/.bin/stylelint" ]; then
+    echo "🟤 stylelint — not installed (npm ci in $STYLELINT_DIR); advisory, the gate goes on"; return 0
+  fi
+  : >"$LOGS/stylelint.log"
+  run stylelint "$STYLELINT_DIR/node_modules/.bin/stylelint" --config "$STYLELINT_DIR/stylelint.config.mjs" \
+    --config-basedir "$STYLELINT_DIR" --formatter json -o "$LOGS/stylelint.json" "${files[@]}"
+  [ -z "$TIMED_OUT" ] || { echo "🔴 stylelint — TIMEOUT"; return 124; }
+  out="$(python3 -I "$HERE/lib/stylelint-diff.py" "$WT" "$LOGS/stylelint.json" 2>>"$LOGS/stylelint.log")"
+  kept="$(printf '%s\n' "$out" | tail -1 | awk '{print $2}')"
+  if [ "${kept:-0}" = 0 ]; then echo "🟢 stylelint — clean on the added lines of ${#files[@]} .scss file(s)"
+  else
+    STYLE_WARN=1   # not cached: the next gate shows the warnings again until they are gone
+    echo "🟠 stylelint — $kept warning(s) on added lines (rules/scss-bem.md; advisory, not a failure)"
+    printf '%s\n' "$out" | sed '$d' | head -15 | sed 's/^/    /'
+  fi
+  return 0
+}
+
+# the configuration dev-CI builds (`npm run build:dev` → `ng build --configuration=dev`), read from the
+# worktree's angular.json at runtime — the OS never hardcodes the FE repo (CLAUDE.md § Constraint)
+build_config() {
+  python3 -I - "$WT/angular.json" <<'PYB' 2>/dev/null
+import json, sys
+a = json.load(open(sys.argv[1]))
+for name, proj in a.get('projects', {}).items():
+    b = proj.get('architect', {}).get('build')
+    if not b: continue
+    confs = b.get('configurations', {})
+    pick = next((c for c in ('dev', 'development') if c in confs), b.get('defaultConfiguration', ''))
+    print(name, pick); break
+PYB
+}
+step_build() {
+  local proj conf t
+  read -r proj conf < <(build_config) || true
+  [ -n "${proj:-}" ] || { echo "🔴 build — no build target in angular.json"; return 1; }
+  t=$(left)
+  heavy_enter "fe-check $KEY build" "$t" || { TIMED_OUT=build; echo "🔴 build — TIMEOUT waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))"; return 124; }
+  : >"$LOGS/build.log"
+  run build "${HEAVY_NICE[@]}" "$BIN/ng" build "$proj" ${conf:+--configuration="$conf"} --progress=false; local rc=$?
+  heavy_leave
+  case $rc in
+    0)   echo "🟢 build — ng build $proj${conf:+ --configuration=$conf} ($(grep -m1 -oE 'Application bundle generation complete\. \[[0-9.]+ seconds\]' "$LOGS/build.log" | grep -oE '[0-9.]+ seconds' || echo done))"
+         grep -E '^\s*▲ \[WARNING\].*(budget|exceeded)' "$LOGS/build.log" | head -3 | sed 's/^/    /' ;;
+    124) echo "🔴 build — TIMEOUT"; tail_log build 8 ;;
+    *)   echo "🔴 build — failed${conf:+ (--configuration=$conf)}"
+         { grep -E '✘ \[ERROR\]|^Error:|error TS|NG[0-9]{4}' "$LOGS/build.log" | head -15; } | sed 's/^/    /'
+         grep -qE '✘ \[ERROR\]|^Error:|error TS|NG[0-9]{4}' "$LOGS/build.log" || tail_log build 15 ;;
+  esac
+  return $rc
+}
+
 # ── result cache (see the header) ──────────────────────────────────────────
 CACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/fe-check/$KEY"
 TREE=""
 cache_key() { # <step> → the key of that step on the current tree (lint/fix: + the base refs their file list comes from)
   local extra="" bases=""
   [ "$1" = test ] && extra="${TEST_SPECS[*]}"
-  case "$1" in lint|fix) bases="$BASES" ;; esac
+  case "$1" in lint|fix|stylelint) bases="$BASES" ;; esac
   printf '%s\n' "$TREE" "$bases" "$1" "$extra" | sha1sum | cut -c1-40
 }
 cache_hit() { # <step> → 0 when that step (or one that implies it) passed on this tree; no step → never
@@ -464,14 +565,20 @@ TEST_SPECS=("${SPECS[@]}")
 BASES="$(git -C "$WT" rev-parse -q --verify origin/main 2>/dev/null) $(git -C "$WT" rev-parse -q --verify origin/dev 2>/dev/null)"
 TREE="$(tree_id "$WT" 2>/dev/null)" || TREE=""
 
-echo "fe-check $KEY · ${STEPS[*]} · budget ${FE_CHECK_BUDGET:-540}s · tree ${TREE:0:9} · logs $LOGS"
+echo "fe-check $KEY · $([ "$GATE" = 1 ] && echo "gate: ")${STEPS[*]} · budget ${FE_CHECK_BUDGET:-540}s · tree ${TREE:0:9} · logs $LOGS"
 for step in "${STEPS[@]}"; do
   [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; continue; }
+  # the gate does not pay a heavy step on a tree that already failed a cheap one
+  if [ "$GATE" = 1 ] && [ ${#FAILED[@]} -gt 0 ] && { [ "$step" = suite ] || [ "$step" = build ]; }; then
+    echo "🟤 $step — skipped: fix ${FAILED[*]} first (the gate re-runs it then)"; continue
+  fi
   case "$step" in
     tsc)   implied=(tsc) ;;
     lint|fix) implied=(lint fix) ;;
     test)  implied=(test suite) ;;
     suite) implied=(suite) ;;
+    stylelint) implied=(stylelint) ;;
+    build) implied=(build) ;;
     ac)    implied=("ac$AC_N" suite) ;;
     warm|cold) implied=() ;;
   esac
@@ -487,6 +594,8 @@ for step in "${STEPS[@]}"; do
     test)  step_test ;;
     suite) step_suite ;;
     ac)    step_ac ;;
+    stylelint) step_stylelint ;;
+    build) step_build ;;
     warm)  step_warm ;;
     cold)  step_cold ;;
   esac
@@ -499,12 +608,16 @@ for step in "${STEPS[@]}"; do
       test) if [ "$TEST_RAN_AS_SUITE" = 1 ]; then cache_put suite; ac_stamp_all PASS "full suite green"; else cache_put test; fi ;;   # a suite answers every later `test`
       suite) cache_put suite; ac_stamp_all PASS "full suite green" ;;
       ac)    cache_put "ac$AC_N" ;;
+      stylelint) [ "${STYLE_WARN:-0}" = 1 ] || cache_put stylelint ;;
       warm|cold) ;;
       *) cache_put "$step" ;;
     esac
   elif [ $rc -ne 124 ]; then FAILED+=("$step"); fi
 done
 
-if [ -n "$TIMED_OUT" ]; then echo "RESULT: TIMEOUT ($TIMED_OUT) after $SECONDS s — report it, do not poll or re-run it in the background"; exit 124; fi
+if [ -n "$TIMED_OUT" ]; then
+  [ "$GATE" = 1 ] && echo "    gate: call it again in the foreground — every step that passed is cached, the next call starts at $TIMED_OUT"
+  echo "RESULT: TIMEOUT ($TIMED_OUT) after $SECONDS s — report it, do not poll or re-run it in the background"; exit 124
+fi
 if [ ${#FAILED[@]} -gt 0 ]; then echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1; fi
 echo "RESULT: PASS in $SECONDS s"

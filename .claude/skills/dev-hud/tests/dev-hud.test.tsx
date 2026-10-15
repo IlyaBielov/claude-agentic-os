@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
-import { ago, artifactKey, fitHunks, flagFiles, mergeDiff, parseDiff, parseNameStatus, parseNumstat, phaseKey, rootOf, transcriptKey, typedPhaseKey } from '../hooks/register'
-import { gateOf, isPlanned, parseConflicts, parseServe, parseFixRound, parseOpenQuestions, parsePhase, parsePort, parsePr, parseReview, parseTamper, parseTitle, parseVerify, scopeTokens } from '../hooks/ticket'
+import { ago, artifactKey, fitHunks, flagFiles, mergeDiff, parseDiff, parseFreshness, parseNameStatus, parseNumstat, phaseKey, rootOf, transcriptKey, typedPhaseKey } from '../hooks/register'
+import { gateOf, isPlanned, parseFixRound, parseOpenQuestions, parsePhase, parsePort, parseReview, parseTamper, parseTitle, parseVerify, scopeTokens } from '../hooks/ticket'
 import { commonDir, firstChangedLine, fit, layoutFiles, ratioBar, sizeBar, step } from '../hooks/layout'
 import type { DiffFile, TicketInfo } from '../types'
 
@@ -444,13 +445,11 @@ describe('ticket artifacts', () => {
     expect(parsePhase('note: only prose')).toBe(null)
   })
 
-  test('title, serve port and the PR by branch', async () => {
+  test('title and serve port', async () => {
     expect(parseTitle('---\nticket: ISTL-5\n---\n# ISTL-5 — Fix the thing\n', 'ISTL-5')).toBe('Fix the thing')
     expect(parseTitle('# ISTL-5 — [Refactor&Optimization] Third-party CSS [FE] out\n', 'ISTL-5')).toBe('Third-party CSS out')
     expect(parsePort('ISTL-4=4203\nISTL-5=4209\n', 'ISTL-5')).toBe(4209)
     expect(parsePort('ISTL-55=4203\n', 'ISTL-5')).toBe(null)
-    expect(parsePr('11 MERGED pass none unknown dev feature/x\n12 OPEN fail none conflict dev feature/ISTL-5\n', 'feature/ISTL-5'))
-      .toEqual({ num: 12, state: 'open', ci: 'fail', review: 'none', mergeable: 'conflict' })
   })
 
   test('scope comes from Scope and Steps, never the context-only lines', async () => {
@@ -506,7 +505,7 @@ describe('ticket artifacts', () => {
 
   test('flags: a touched RED spec first, then files outside the plan; lockfiles never', async () => {
     const ticket: TicketInfo = {
-      key: 'ISTL-5', title: '', phase: null, port: null, pr: null, gh: '', jira: '', gate: [], findings: [], findingsFrom: '', serve: null, git: null, conflicts: ['src/a.ts'], devFetchedAt: null, acs: [], acSource: '', acExtras: [],
+      key: 'ISTL-5', title: '', phase: null, port: null, gh: '', jira: '', gate: [], findings: [], findingsFrom: '', conflicts: ['src/a.ts'], acs: [], acSource: '', acExtras: [],
       scope: ['src/a.ts'],
       specs: [
         { path: 'src/a.spec.ts', level: 'red', word: 'TAMPERED?', note: 'tests 3→2' },
@@ -524,7 +523,7 @@ describe('ticket artifacts', () => {
   })
 })
 
-test('a ticket worktree shows its phase, links and the scope check', async ($, on) => {
+test('a ticket worktree shows its title, Jira and the scope check; the phase, serve and PR are the status line\'s', async ($, on) => {
   const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-5'
   const files: Record<string, string> = {
@@ -557,9 +556,10 @@ test('a ticket worktree shows its phase, links and the scope check', async ($, o
   await time.advance(400)
   const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
   expect(await ui.find({ type: 'Text', text: /Fix the thing/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /Реалізація\s+5\/11\s+🔒 чекає на тебе/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Link', href: 'http://localhost:4209' } as never)).toBeTruthy()
-  expect(await ui.find({ type: 'Link', href: 'https://github.com/o/r/pull/12' } as never)).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'Jira' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /5\/11|чекає на тебе/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /localhost:4209/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /PR #12/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /1 поза планом/ })).toBeTruthy()
   // «Підсумок» names the rows and the file outside the plan
   expect(await ui.find({ type: 'Text', text: 'Підсумок' })).toBeTruthy()
@@ -718,17 +718,13 @@ test('findings mark their files and open the IDE at their line', async ($, on) =
   expect(launched).toEqual(['webstorm', '--line', '42', `${repo}/src/a.ts`])
 })
 
-describe('git, serve and dev', () => {
-  test('serve state from the status line probes', async () => {
-    const probes = 'BE up 🟢\nSV ISTL-1 🟢\nSV ISTL-2 🟠\nSV ISTL-3 🟤\n'
-    expect(['ISTL-1', 'ISTL-2', 'ISTL-3', 'ISTL-4'].map(k => parseServe(probes, k))).toEqual(['up', 'boot', 'down', null])
-  })
-
-  test('merge-tree: clean, conflicted, or no answer', async () => {
-    expect(parseConflicts('abc123\nexit:0\n')).toEqual([])
-    expect(parseConflicts('abc123\npackage.json\nsrc/index.html\nexit:1\n')).toEqual(['package.json', 'src/index.html'])
-    expect(parseConflicts('fatal: no origin/dev\n')).toBe(null)
-    expect(parseConflicts('exit:128\n')).toBe(null)
+describe('freshness and ages', () => {
+  test("freshness.sh's cache: conflicts and when, an error, or nothing known", async () => {
+    expect(parseFreshness(null)).toEqual({ conflicts: null, at: null, error: null })
+    expect(parseFreshness('{"at":5,"head":"a","dev":"b","status":"ok","behindMain":0,"shipped":false,"conflicts":["a.ts"],"error":null}'))
+      .toEqual({ conflicts: ['a.ts'], at: 5, error: null })
+    expect(parseFreshness('{"at":5,"conflicts":null,"error":"offline"}')).toEqual({ conflicts: null, at: 5, error: 'offline' })
+    expect(parseFreshness('not json').error).toBe('freshness.json не читається')
   })
 
   test('ages read short', async () => {
@@ -736,14 +732,8 @@ describe('git, serve and dev', () => {
   })
 })
 
-test('near the merge: conflicts with dev, unpushed commits and the serve show', async ($, on) => {
+const mountTicket = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], repo: string, files: Record<string, string>) => {
   const time = mock.clock(on)
-  const repo = '/w/.worktrees/ISTL-9'
-  const files: Record<string, string> = {
-    '/w/.claude/work/ISTL-9/state.md': 'review done: a\nreview gate: approved b\nship gate: approved c\n',
-    '/run/istl-cache/probes': 'SV ISTL-9 🟤\n',
-    '/w/.worktrees/.ports': 'ISTL-9=4210\n',
-  }
   let probed = 0
   on('env.get', async (_$, e) => ({ value: (e as { name: string }).name === 'XDG_RUNTIME_DIR' ? '/run' : '/home/me' }) as never)
   on('fs.read', async (_$, e) => {
@@ -753,51 +743,40 @@ test('near the merge: conflicts with dev, unpushed commits and the serve show', 
   })
   on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
   on('process.run', async (_$, e) => {
-    const ok = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-    if (e.argv[0] === 'sh') { probed++; return ok('tree1\ngone.ts\npackage.json\nexit:1\n') }
+    const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (e.argv[0] === 'sh') probed++
     const args = e.argv.slice(3).join(' ')
     if (args === 'rev-parse --show-toplevel') return ok(`${repo}\n`)
-    if (args === 'rev-parse --abbrev-ref HEAD') return ok('feature/ISTL-9\n')
-    if (args === 'rev-list --left-right --count origin/main...HEAD') return ok('21\t3\n')
-    if (args === 'rev-list --count refs/remotes/origin/feature/ISTL-9..HEAD') return ok('2\n')
     if (args.startsWith('diff HEAD')) return ok(RAW)
     return ok('')
   })
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
-
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
   await time.advance(400)
   const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 100, placement: 'dock' } as never })
-  expect(probed).toBeGreaterThan(0)
+  return { ui, probed: () => probed }
+}
+
+test("conflicts with dev come from freshness.sh's cache, with its age once it is old; the pane probes nothing", async ($, on) => {
+  const { ui, probed } = await mountTicket($, on, '/w/.worktrees/ISTL-9', {
+    '/w/.claude/work/ISTL-9/state.md': 'review done: a\nreview gate: approved b\n',
+    // written an hour before the pane's clock: old enough to say its age
+    '/run/istl-cache/freshness/ISTL-9.json': JSON.stringify({ at: -3_600_000, head: 'a', dev: 'b', status: 'ok', behindMain: 0, shipped: false, conflicts: ['gone.ts', 'package.json'], error: null }),
+  })
+  expect(probed()).toBe(0)
   expect(await ui.find({ type: 'Text', text: /2 файли конфліктують з dev/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /\+1 поза диффом/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: '2 не запушено' })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /main \+21/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /localhost:4210 зупинено/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /перевірено .* тому/ })).toBeTruthy()
   // gone.ts is in the diff and conflicts: it is flagged first
   await ui.press({ key: 'f:gone.ts' })
   expect(await ui.find({ type: 'Text', text: /конфлікт з origin\/dev/ })).toBeTruthy()
 })
 
-test('far from the merge the dev check does not run', async ($, on) => {
-  const time = mock.clock(on)
-  const repo = '/w/.worktrees/ISTL-10'
-  let probed = 0
-  on('fs.read', async (_$, e) => {
-    if (e.path.endsWith('ISTL-10/state.md')) return { value: 'implement done: a\n' } as never
-    throw new Error('ENOENT')
-  })
-  on('ui.open', async () => ({ value: { isPlaced: true } }) as never)
-  on('process.run', async (_$, e) => {
-    if (e.argv[0] === 'sh') probed++
-    const args = e.argv.slice(3).join(' ')
-    const out = args === 'rev-parse --show-toplevel' ? `${repo}\n` : args.startsWith('diff HEAD') ? RAW : ''
-    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
-  await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
-  await time.advance(400)
-  expect(probed).toBe(0)
+test('no freshness answer yet: «Злиття» says «—», never an error', async ($, on) => {
+  const { ui, probed } = await mountTicket($, on, '/w/.worktrees/ISTL-10', { '/w/.claude/work/ISTL-10/state.md': 'implement done: a\n' })
+  expect(probed()).toBe(0)
+  expect(await ui.find({ type: 'Text', text: /^Злиття\s*$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: '—' })).toBeTruthy()
 })
 
 test('criteria in the ticket order as a tree: the headline test in sight, ours and the person\'s under their criterion', async ($, on) => {

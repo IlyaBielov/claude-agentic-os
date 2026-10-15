@@ -1,4 +1,4 @@
-import type { AgentRun, NoteLevel, NoteMode, Run } from '../types'
+import type { NoteLevel, NoteMode, Run } from '../types'
 import { clock } from './activity'
 import { uk } from './words'
 
@@ -15,8 +15,6 @@ export const LONG_RUN_MS = 120_000
 export const REPEAT_MS = 30_000
 /** A question still unanswered is brought up again this often. */
 export const REMIND_MS = 15 * 60_000
-/** A subagent out of any tool this long is likely stuck. */
-export const AGENT_SILENT_MS = 6 * 60_000
 export const FEED_KEPT = 7
 
 export const DOT: Record<NoteLevel, string> = { red: '🔴', amber: '🟠', green: '🟢', gate: '🔒' }
@@ -44,7 +42,7 @@ export const toastText = (level: NoteLevel, key: string, note: NoteBody) =>
   [`${DOT[level]} ${key !== '' ? `${key} · ` : ''}${note.title}`, ...note.lines].join('\n')
 
 // What a run is, in words: fe-check's steps by what they check.
-const STEP_WORD: Record<string, string> = { tsc: 'типи', lint: 'лінт', test: 'юніт-тести', fix: 'автофікс' }
+const STEP_WORD: Record<string, string> = { tsc: 'типи', lint: 'лінт', test: 'юніт-тести', fix: 'автофікс', stylelint: 'стилі', suite: 'повний набір тестів', build: 'збірка' }
 const runWhat = (run: Run) => (run.kind === 'check' ? 'Перевірка коду' : run.kind === 'unit' ? 'Юніт-тести' : 'Тести e2e')
 // `e2e · coupon-club-landing` → `coupon-club-landing`; fe-check's steps as words.
 const runScope = (run: Run) => {
@@ -106,15 +104,6 @@ export const waitLine = (key: string, header: string, waitedMs: number) =>
 export const hungRunNote = (run: Run, quietMs: number): NoteBody => ({
   title: `${runWhat(run)} не ${run.kind === 'check' ? 'подає' : 'подають'} ознак життя ${Math.floor(quietMs / 60_000)} хв`,
   lines: ['Схоже, процес завис. Подивись у панелі або перерви його (Esc).', ...(runScope(run) !== '' ? [runScope(run)] : [])],
-})
-
-/** A subagent out of any tool for long. */
-export const hungAgentNote = (a: AgentRun, quietMs: number): NoteBody => ({
-  title: `Агент ${a.type} мовчить ${Math.floor(quietMs / 60_000)} хв`,
-  lines: [
-    ...(a.description !== '' ? [`Завдання: ${a.description}`] : []),
-    a.tool !== '' ? `Останнє, що робив: ${a.tool}` : 'Ще не викликав жодного інструмента',
-  ],
 })
 
 export const permissionNote = (message: string): NoteBody => ({ title: 'Потрібен твій дозвіл', lines: message !== '' ? [message] : [] })

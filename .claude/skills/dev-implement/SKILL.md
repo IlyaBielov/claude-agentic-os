@@ -41,6 +41,14 @@ Fix round → skip it when `.worktrees/<KEY>` exists and `git -C .worktrees/<KEY
 is still the ticket's branch: nothing is committed before step 8, so the earlier round's pull still
 stands, and `/dev-push` re-runs the script before anything is committed. Any other branch → run it.
 
+Then, every round: `bash .claude/scripts/freshness.sh <KEY>` (add `--fetch` when the setup run above was
+skipped) — the ticket branch vs origin/main (a branch already in dev is never stale by being behind), the
+conflict forecast vs origin/dev, and the reference trees the agents read (main checkout, BE, e2e-tests,
+project.db). `READY:` → proceed (its 🟠 rows go in the gate's «Зверни увагу») · `NEEDS-DECISION
+(stale-branch|dev-conflicts)` → STOP and ask in the selector before the implementer writes a line: a stale
+branch is fast-forwarded or rebased with the user; dev conflicts are named so the plan can avoid them or
+the user accepts resolving them at `/dev-merge`.
+
 ## 0.5 — Warm the verify path NOW (background, ∥ the implementer)
 
 Step 6 needs a hot serve and usually the local BE; both take minutes cold, so start them here rather
@@ -48,11 +56,15 @@ than when verify hits them.
 - **Serve:** if the ticket's port (`.worktrees/.ports`) isn't listening,
   `bash .claude/scripts/worktree-serve.sh <KEY>` (idempotent; detaches `ng serve` itself and returns —
   plain call, never `run_in_background`). Matters most when this
-  command is the session's entry point and step 2's serve never ran.
+  command is the session's entry point and step 2's serve never ran. `NEEDS-DECISION (res-cap)` (≥ 3
+  serves alive or < 6 GB RAM — `lib/heavy.sh`) → nothing started; it goes verbatim into **Зверни увагу** as
+  `🟠` with the idlest serve it names, and the person decides what to stop (never stop one yourself).
 - **Warm test runner:** `bash .claude/scripts/fe-check.sh <KEY> warm` in the same parallel message
   (idempotent, returns at once; detaches one `ng test --watch` for the worktree and primes it — ~85 s of
   background work the implementer never waits for). From then on every `fe-check.sh <KEY> test` the
   implementer runs is answered in ~5 s instead of a ~55 s cold build; `suite` at the gate stays cold.
+  Over res-guard's caps (≥ 2 runners or < 6 GB RAM) it prints `🟠 warm runner not started — …` and the
+  round runs cold — say so in **Зверни увагу**; a runner nobody asked for 30 min stops itself.
 - **BE:** `bash .claude/scripts/be-status.sh`. If the local BE is down AND `scenarios.md` has ≥1
   `verify`-routed scenario, start it now, exactly as `/dev-be-serve` does:
   `bash .claude/scripts/be-serve.sh` with `run_in_background: true` (unlike the serve, this script's
@@ -82,8 +94,8 @@ refactors with them green — following the plan exactly, not redesigning it.
 are grouped `#### Foundation` / `#### AC<n>` in the ticket's order, and the implementer closes each
 criterion with ONE green `fe-check.sh <KEY> ac <n>` (that criterion's unit specs on the warm runner, the
 verdict recorded in `work/<KEY>/ac-runs.md` — fe-check is its only writer). Say so in the prompt, and
-that the whole suite is not run between criteria: the self-check's `test` and the gate's `suite` are the
-round's two full passes.
+that the whole suite is not run between criteria: the self-check's `test` and the gate's `gate` (§ 2) are the
+round's two full passes. Lint, stylelint and the build are not per-criterion work — they run once, in `gate`.
 
 **No RED baseline → freeze one before spawning.** `certify skipped` (any reason) and no
 `work/<KEY>/specs.red/.meta` → `bash .claude/scripts/spec-tamper.sh <KEY> snapshot` BEFORE the
@@ -160,15 +172,22 @@ of those checks, and the one thing only the user owns.
 
 **Static checks — once per round, before the selector, as ONE message with TWO parallel Bash calls**
 (they read different trees: (a) the ticket worktree, (b) a detached `origin/main` tree; together they
-take the longer of the two, ~1.5 min, instead of their sum):
-- (a) `bash .claude/scripts/fe-check.sh <KEY> fix tsc suite && bash .claude/scripts/ac-ledger.sh <KEY> unmapped && bash .claude/scripts/ac-status.sh <KEY>`
-  (`timeout: 600000`): lint on the files CI lints (vs `origin/dev` too), tsc, and the FULL unit suite —
-  a spec far from the diff goes red here, not at `/dev-push` (ISTL-7787 found it there and paid a whole
-  fix round). The implementer's `test` runs ARE the full suite and its self-check already ran `fix tsc`,
-  so on an unchanged tree every step prints `cached` and the call costs seconds; `/dev-push` reads the
-  same cache. `RESULT: FAIL` → `SendMessage` the implementer once with the failing specs / residue (its
-  round, its scope); still red → `🔴` in **Зверни увагу** with the failing specs, and the first option is
-  `Повернути → /dev-implement`. `TIMEOUT` → `🟠`, and `/dev-push` runs it.
+take the longer of the two, instead of their sum):
+- (a) `bash .claude/scripts/fe-check.sh <KEY> fix gate && bash .claude/scripts/ac-ledger.sh <KEY> unmapped && bash .claude/scripts/ac-status.sh <KEY>`
+  (`timeout: 600000`): `gate` = tsc → lint on the files CI lints (vs `origin/dev` too) → stylelint on the
+  added `.scss` lines (advisory `🟠`, never a failure) → the FULL unit suite → `ng build` in the dev-CI
+  configuration, the suite and the build under the machine-wide heavy lock (one at a time with other
+  sessions' suites, builds and e2e runs — a `WAITING: heavy lock — <holder>` line is that queue, not a
+  hang). A spec far from the diff goes red here, not at `/dev-push` (ISTL-7787 found it there and paid a
+  whole fix round), and a template / AOT error the specs never import goes red in the build. Every step
+  that passed on this tree is `cached`: the implementer's `test` runs ARE the full suite and its
+  self-check already ran `fix tsc`, so an unchanged tree costs seconds, and `/dev-push` reads the same
+  cache. Measured 2026-10-15 on a clean tree: suite 1 657 tests + dev build ≈ 115 s. `RESULT: FAIL` →
+  `SendMessage` the implementer once with the failing specs / residue / build errors (its round, its
+  scope); still red → `🔴` in **Зверни увагу** with them, and the first option is `Повернути →
+  /dev-implement`. `TIMEOUT` → call `gate` once more (passed steps are cached, it resumes where it
+  stopped); a second `TIMEOUT` → `🟠`, and `/dev-push` runs it. Stylelint warnings → one `🔵` line with
+  the count; they are a reviewer's input, never a loop-back.
   A green `suite` stamps every criterion in `ac-runs.md`; `ac-status.sh`'s `unit за AC` line (`AC1 ✓ · AC2 ✓ ·
   AC3 ✗`) goes into **Зроблено** instead of a bare green count — a criterion `✗` or `—` that has unit rows is a
   `🟠` in **Зверни увагу** (its specs never went green as a criterion), never folded into the total.

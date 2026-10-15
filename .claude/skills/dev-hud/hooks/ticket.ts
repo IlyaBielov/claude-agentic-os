@@ -1,4 +1,4 @@
-import type { Finding, GatePart, PullRequest, SpecMark, TicketPhase } from '../types'
+import type { Finding, GatePart, SpecMark, TicketPhase } from '../types'
 
 // Reads a ticket's work/<KEY>/ artifacts the way statusline.sh does, so the pane
 // and the status line never disagree about a ticket's phase or its 🔒.
@@ -182,36 +182,10 @@ export const parseTamper = (md: string): Map<string, { level: SpecMark['level'];
   return out
 }
 
-// The status line's probes cache: `SV ISTL-7746 🟢` (listening) · 🟠 (our serve is starting) · 🟤 (stopped).
-export const parseServe = (probes: string, key: string): 'up' | 'boot' | 'down' | null => {
-  const m = new RegExp(`^SV ${key} (\\S+)`, 'm').exec(probes)
-  if (m === null) return null
-  return m[1] === '🟢' ? 'up' : m[1] === '🟠' ? 'boot' : 'down'
-}
-
-// `git merge-tree --write-tree --name-only --no-messages`: the tree id, then one conflicted path per line.
-export const parseConflicts = (out: string): string[] | null => {
-  const exit = /^exit:(\d+)$/m.exec(out)?.[1]
-  if (exit === undefined || (exit !== '0' && exit !== '1')) return null
-  const lines = out.slice(0, out.search(/^exit:/m)).split('\n').map(l => l.trim()).filter(l => l !== '')
-  return exit === '0' ? [] : lines.slice(1)
-}
-
 // `.worktrees/.ports`: `ISTL-7746=4204`
 export const parsePort = (ports: string, key: string): number | null => {
   const m = new RegExp(`^${key}=(\\d+)$`, 'm').exec(ports)
   return m ? Number(m[1]) : null
-}
-
-// The status line's PR cache: `<num> <STATE> <ci> <review> <mergeable> <base> <head>`.
-export const parsePr = (cache: string, branch: string): PullRequest | null => {
-  for (const line of cache.split('\n')) {
-    const [num, state, ci, review, mergeable, , head] = line.split(' ')
-    if (head === branch && num !== undefined && /^\d+$/.test(num)) {
-      return { num: Number(num), state: (state ?? '').toLowerCase(), ci: ci ?? '', review: review ?? '', mergeable: mergeable ?? '' }
-    }
-  }
-  return null
 }
 
 // The last `## round N …` section of a rounds file (verify.md · review.md · fix-list.md).

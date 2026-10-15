@@ -17,7 +17,9 @@ export type RunSpec = Pick<Run, 'kind' | 'key' | 'label' | 'sig' | 'steps' | 'lo
 
 export type Paths = { root: string; xdg: string }
 
-const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test', 'suite', 'warm', 'cold', 'ac'])
+const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test', 'suite', 'stylelint', 'build', 'gate', 'warm', 'cold', 'ac'])
+// `gate` is fe-check's own expansion; each step keeps its log (<step>.log).
+const GATE_STEPS = ['tsc', 'lint', 'stylelint', 'suite', 'build']
 
 // `L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/X"` then `"$L/ship-suite.log"`: the shell's own
 // expansion, for the plain assignments and the one env var the runbooks use.
@@ -80,7 +82,8 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
     const key = check[1] ?? ''
     const args = (check[2] ?? '').split(/\s+/).map(a => a.replace(/^["']|["']$/g, '')).filter(a => a !== '' && !a.startsWith('>') && !a.startsWith('2>'))
     const specs = args.filter(a => a.endsWith('.spec.ts'))
-    let steps = args.filter(a => CHECK_STEPS.has(a))
+    let steps = args.filter(a => CHECK_STEPS.has(a)).flatMap(a => (a === 'gate' ? GATE_STEPS : [a]))
+    steps = steps.filter((s, i) => steps.indexOf(s) === i)
     if (steps.length === 0) steps = ['tsc', 'lint', 'test']
     if (specs.length > 0 && !steps.includes('test')) steps = [...steps, 'test']
     const isTestOnly = steps.length === 1 && steps[0] === 'test'
@@ -379,55 +382,3 @@ export const visibleRuns = (runs: readonly Run[], key: string): Run[] => {
   }
   return [...running, ...results.slice(0, 3)]
 }
-
-// ── A subagent's tool calls, told in a few words ──
-/** `mcp__server__tool` → `tool`; a built-in keeps its name. */
-export const toolName = (tool: string) => (tool.startsWith('mcp__') ? tool.split('__').slice(2).join('__') || tool : tool)
-
-const WHAT_MAX = 80
-/** `W=/a/b cd /a/b && bash /x/e2e.sh run` → `bash e2e.sh run`. */
-export const shortCommand = (cmd: string) =>
-  cmd
-    .replace(/^(?:\w+=(?:'[^']*'|"[^"]*"|[^\s;&]*)(?:\s*(?:;|&&)\s*|\s+))+/, '')
-    .replace(/^cd \S+\s*(?:;|&&)\s*/, '')
-    .replace(/(?<=^|[\s=:'"(])(?:[\w.~$-]*\/)+([\w.@*-]+)/g, '$1')
-    .trim()
-/** What a call is about: the command with its paths cut to file names, the file, the pattern; '' for none. */
-export const toolWhat = (tool: string, input: Record<string, unknown>): string => {
-  const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '')
-  const base = (p: string) => p.split('/').filter(s => s !== '').pop() ?? p
-  const firstLine = (t: string) => (t.split('\n')[0] ?? '').trim()
-  const what = (() => {
-    switch (tool) {
-      case 'Bash':
-        // The caller's own words read best; else the command, its `VAR=…` prefixes dropped, its paths cut to names.
-        return firstLine(str('description')) || shortCommand(firstLine(str('command')))
-      case 'Read': case 'Edit': case 'Write': case 'MultiEdit':
-        return base(str('file_path'))
-      case 'NotebookEdit':
-        return base(str('notebook_path'))
-      case 'Grep':
-        return str('pattern') === '' ? '' : `«${str('pattern')}»${str('path') !== '' ? ` у ${base(str('path'))}` : ''}`
-      case 'Glob':
-        return str('pattern')
-      case 'Skill':
-        return [str('skill'), str('args')].filter(s => s !== '').join(' ')
-      case 'Agent':
-        return str('description')
-      case 'WebFetch':
-        return /^https?:\/\/([^/]+)/.exec(str('url'))?.[1] ?? ''
-      case 'WebSearch':
-        return str('query')
-      default:
-        return ''
-    }
-  })()
-  return what.length <= WHAT_MAX ? what : `${what.slice(0, WHAT_MAX - 1).trimEnd()}…`
-}
-
-/** The tools a subagent used, most used first: `Read 5 · Bash 3`. */
-export const toolTally = (kinds: Readonly<Record<string, number>>) =>
-  Object.entries(kinds)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([k, n]) => `${k} ${n}`)
-    .join(' · ')

@@ -42,7 +42,10 @@ Wraps `scripts/worktree-serve.sh` (which owns port assignment + the `.ports` loc
    `.worktrees/.serves/<KEY>.log`) and returns once the port binds — ⛔ never `run_in_background`: a
    background task owning the serve is what hung agents and got serves killed at the task time limit.
    Last line: `READY:` · `STARTING:` (still compiling — poll the port, don't re-run) · `FAILED:` (log
-   tail above it). **Pass `--remote-dev` through** when the user gave it (else the default
+   tail above it) · `NEEDS-DECISION (res-cap)` (a NEW serve would pass the caps — ≤ 3 serves, ≥ 6 GB
+   free — the rows above name what could be stopped, idle first: ask with ONE selector, each option a
+   `worktree-stop.sh <KEY>` / `fe-check.sh <KEY> cold`, plus `Поки що зупинитися`; never stop anything
+   unasked — it may be another session's). **Pass `--remote-dev` through** when the user gave it (else the default
    LOCAL-backend path is served even though they asked for remote). (Without `--restart`, an
    already-listening port makes the script just re-report the URL.)
 5. **Report:** for each target, on `STARTING:` probe `/dev/tcp/127.0.0.1/<port>` until it listens, then give the clickable

@@ -21,17 +21,6 @@ export type TicketPhase = {
   isGate: boolean
 }
 
-export type PullRequest = {
-  num: number
-  /** open · merged · closed */
-  state: string
-  /** pass · fail · pending · none */
-  ci: string
-  review: string
-  /** mergeable · conflict · unknown */
-  mergeable: string
-}
-
 /** A spec in the diff that differs from its frozen RED copy (work/<KEY>/specs.red/). */
 export type SpecMark = {
   path: string
@@ -148,7 +137,6 @@ export type TicketInfo = {
   title: string
   phase: TicketPhase | null
   port: number | null
-  pr: PullRequest | null
   /** https://github.com/<owner>/<repo>, '' when unknown */
   gh: string
   /** The ticket's Jira page. */
@@ -162,13 +150,13 @@ export type TicketInfo = {
   findings: Finding[]
   /** Where `findings` came from: 'fix round 3' · 'review round 2' · '' */
   findingsFrom: string
-  /** The status line's probe of this worktree's serve; null when it has none. */
-  serve: 'up' | 'boot' | 'down' | null
-  git: GitState | null
-  /** Files a merge into origin/dev would conflict on, work in progress included; null when not checked. */
+  /** Files a merge into origin/dev would conflict on, work in progress included, as scripts/freshness.sh
+   * last found them (its cache, istl-cache/freshness/<KEY>.json); null when it has not run. */
   conflicts: string[] | null
-  /** When origin/dev was last fetched (FETCH_HEAD), ms; null when unknown. */
-  devFetchedAt: number | null
+  /** When freshness.sh wrote that answer, ms; null when unknown. Absent in a snapshot an older module kept. */
+  freshAt?: number | null
+  /** freshness.sh's own error, or a cache that does not parse; null when fine. Absent in older snapshots. */
+  freshError?: string | null
   /** The acceptance criteria as a checklist; [] when the ticket and the plan name none. */
   acs: AcItem[]
   /** Where the list came from: the ticket's own field, or the plan for a ticket without one. */
@@ -202,15 +190,6 @@ export type HistoryInfo = {
   returns: HistoryReturn[]
   retros: { name: string; verdict: string; escapes: { step: string; text: string }[] }[]
   lessons: { id: string; step: string; scope: string; lesson: string }[]
-}
-
-export type GitState = {
-  /** Commits not on origin/<branch>; null when the branch is not on origin at all. */
-  unpushed: number | null
-  /** Commits on the branch past origin/main. */
-  ahead: number
-  /** Commits origin/main has that the branch lacks (a rebase is due before the push). */
-  behind: number
 }
 
 export type DiffSnapshot = {
@@ -313,33 +292,6 @@ export type Run = {
   progress: RunProgress
 }
 
-/** A subagent of the session, as its tool calls show it working. */
-export type AgentRun = {
-  id: string
-  type: string
-  description: string
-  startedAt: number
-  endedAt: number | null
-  /** AgentStatus as $.agent.list() last said; running until it says otherwise. */
-  status: string
-  tools: number
-  /** The tool in flight, else the last one; '' before the first. */
-  tool: string
-  isInTool: boolean
-  /** When `tool` started (in flight) or ended. */
-  toolAt: number
-  /** What `tool` is about (toolWhat): the command, the file, the pattern. Absent in state an older module kept. */
-  what?: string
-  /** Calls per tool (short names), for `Read 5 · Bash 3`. */
-  kinds?: Record<string, number>
-  /** The calls before the current one, newest first, a few. */
-  trail?: { tool: string; what: string }[]
-  /** Files it edited or wrote, by name, in order. */
-  edited?: string[]
-  /** Started in the background. */
-  isBackground?: boolean
-}
-
 /** The animation clock: a frame counter and the time it was taken. */
 export type Tick = { frame: number; now: number }
 
@@ -391,16 +343,12 @@ declare module 'claude-code' {
       isFeedOpen: boolean
       /** The person opened the test runs (t); folded to the newest run by default. */
       isTestsOpen: boolean
-      /** The person opened the subagents (w); folded to the one to look at by default. */
-      isAgentsOpen: boolean
       /** The person opened «Історія» (h); folded to one line by default. */
       isHistoryOpen: boolean
       /** Open returns last seen per ticket, so a new one is told once; absent until first looked at. */
       historySeen: Record<string, number>
       /** The question Claude waits on; null when it waits on nothing. */
       waiting: Waiting | null
-      /** The session's subagents, running or just finished. */
-      agents: AgentRun[]
       /** Advances only while something runs; drives spinners, timers and bars. */
       tick: Tick
     }

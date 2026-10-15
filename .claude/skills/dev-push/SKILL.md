@@ -1,6 +1,6 @@
 ---
 name: dev-push
-description: "Step 8 of 11 (Commit & PR) — lint-parity + full-suite ∥ the ticket's e2e tests (own + affected) pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically — plus the ticket's commit in the company e2e repo — then push and open the PR against dev (the e2e branch is pushed, its review PR waits for /dev-merge). Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 8 of 11 (Commit & PR) — lint-parity + the fe-check gate (tsc · lint · stylelint · full suite · build), then the ticket's e2e tests (own + planned) pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically — plus the ticket's commit in the company e2e repo — then push and open the PR against dev (the e2e branch is pushed, its review PR waits for /dev-merge). Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
@@ -39,12 +39,17 @@ Ticket flow only.
 ## Steps
 0. **Pre-flight (ticket flow only) — the gates CI will apply anyway, all BEFORE the commit gate.**
    Order: (a) → (b) → (c) ∥ (d). (b) rewrites files, so it runs before anything reads them; (c) and (d)
-   are independent and run at the same time.
+   are independent and run at the same time. (c) itself is SEQUENTIAL: the gate, then e2e — heavy jobs
+   never run side by side (2026-10-15: they slowed the machine and every Claude Code session on it).
    - (a) **Freshness:** `bash .claude/scripts/worktree-setup.sh <KEY>` — `READY:` proceed ·
      `NEEDS-DECISION` STOP and ask. It only fast-forwards (uncommitted changes ride along unless the
      incoming commits touch them → `skipped-dirty`, files named) or stops; it never rebases. Divergence
      is resolved by a human-approved rebase only, never by merging the base in.
      Note `git -C <worktree> rev-parse origin/main` — step 6 skips the second setup run when it has not moved.
+     Then `bash .claude/scripts/freshness.sh <KEY>` (the setup run just fetched): the conflict forecast vs
+     `origin/dev` on the tree about to ship, plus the reference trees. `READY:` → proceed ·
+     `NEEDS-DECISION (dev-conflicts)` → a dispute at the ship gate naming the files (resolved in the merge
+     commit at `/dev-merge`, never by merging dev in) · `NEEDS-DECISION (stale-branch)` → STOP and ask.
    - (b) **Lint-parity** (Angular ticket worktree; skip silently elsewhere) — so the PR's CI «Lint & Test» job
      doesn't go red (whole-file lint vs `origin/dev`, plus prettier; there is no per-edit lint hook).
      **Auto-fix first, STOP only on residue.** It runs here, before the commit,
@@ -56,30 +61,33 @@ Ticket flow only.
      moved `origin/dev` or a file changed since then misses the cache and runs for real.
      `RESULT: FAIL` → STOP and surface the residue (pre-existing debt in a touched file → decide with the
      user: scoped `eslint-disable-next-line` or a repo config fix; a real error → fix first).
-   - (c) **FULL unit suite ∥ the ticket's e2e tests — ONE Bash call with `run_in_background: true`**,
-     jobs + `wait` (the two together can pass a foreground call's 600 s cap, so the harness notifies on
-     exit instead; never a foreground `sleep`/poll, never a `pgrep` wait on `ng test`). The suite is
-     `fe-check.sh <KEY> suite` — a PASS on this tree from `/dev-implement` answers it from the cache.
-     This background call is the ONE named exception to `fe-check.sh` running in the foreground
-     (`CLAUDE.md` § Scripts). Logs under `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
-     ```bash
-     L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
-     bash .claude/scripts/fe-check.sh <KEY> suite >"$L/ship-suite.log" 2>&1 & S=$!
-     K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
-     bash .claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}" >"$L/ship-e2e.log" 2>&1 & E=$!
-     wait $S; echo "suite rc=$?"; tail -3 "$L/ship-suite.log"; wait $E; echo "e2e rc=$?"; grep -E '^(PASS|FAIL)|passed|failed|no ticket tests|^  · ' "$L/ship-e2e.log" | tail -30
-     ```
+   - (c) **The gate, then the ticket's e2e tests — two plain foreground calls, one after the other**
+     (`timeout: 600000` each; never `run_in_background`, never a `sleep`/poll, never a `pgrep` wait):
+     1. `bash .claude/scripts/fe-check.sh <KEY> gate` — tsc · lint · stylelint · FULL unit suite · `ng build`
+        (dev-CI configuration). `/dev-implement` ran the same gate, so on the tree it judged every step
+        prints `cached` and the call costs seconds; only what the tree invalidated runs (lint-parity's
+        fixes in (b) re-run the cheap steps and the suite). `RESULT: TIMEOUT` → call it once more (passed
+        steps are cached). The suite and build queue behind other sessions' heavy jobs (`WAITING: heavy
+        lock — <holder>`), so they never run next to an e2e run.
+     2. ```bash
+        K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
+        bash .claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}"
+        ```
+        The verify round's last run was the same `ticket` scope with the same known-red file, so on the
+        tree verify judged it answers `CACHED` without a browser; it runs only when the FE or e2e code
+        moved since.
      - The **full** unit suite, **not** just the affected specs: the implementer only ran what it touched,
        so a changed shared service can break a spec nothing re-ran. Green gates the ship; red → back to
-       `/dev-implement <KEY>`. Never push red.
-     - The **e2e run is `ticket` = own ∪ affected** — the ticket's tests in the company e2e repo plus the
-       existing tests its FE diff can break, against the ticket's serve. Never the whole suite (user,
-       2026-10-12): their CI runs that on stage.
-       - `rc=0` → green; `no ticket tests` is green too when the plan had no `verify·e2e` row and nothing is affected.
+       `/dev-implement <KEY>`. Never push red. A red build is red too: dev-CI builds the merged tree.
+     - The **e2e run is `ticket` = own ∪ planned** — the ticket's tests in the company e2e repo plus the
+       existing tests `plan.md § e2e to check` names (the person approved that list at the Plan gate),
+       against the ticket's serve. Never the whole suite and no computed `affected` run (user, 2026-10-12
+       and 2026-10-15): their CI runs the suite on stage.
+       - `rc=0` → green; `no ticket tests` is green too when the plan had no `verify·e2e` row and names no test to check.
          The `known-red skipped (n)` line (ids the verify rounds diagnosed env / seed / stale, `skills/dev-e2e/SKILL.md`
          step 4a) goes into the gate question as one `🔵` line — skipped is not green, and the person sees which.
-       - `rc=1` → re-run the red spec ALONE once (`e2e.sh run <spec file> --key <KEY>` — the parallel unit
-         suite loads the CPU; a timing flake must not read as a regression); still red → `/dev-e2e heal
+       - `rc=1` → re-run the red spec ALONE once (`e2e.sh run <spec file> --key <KEY>` — a timing flake
+         must not read as a regression); still red → `/dev-e2e heal
          <KEY>` before shipping. A red own test is a FAILED verify row → back to `/dev-implement`.
        - `rc=3` → environment (backend / serve / env file): fix it, never ship on it.
      - The e2e worktree with changes also needs `bash .claude/scripts/e2e.sh lint <KEY>` green (a parallel

@@ -1,18 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { AgentRun, DiffBase, DiffFile, DiffSnapshot, Finding, GitState, HistoryInfo, Note, NoteLevel, NoteMode, Run, RunProgress, RunState, SpecMark, Tick, TicketInfo, Waiting } from '../types'
+import type { DiffBase, DiffFile, DiffSnapshot, Finding, HistoryInfo, Note, NoteLevel, NoteMode, Run, RunProgress, RunState, SpecMark, Tick, TicketInfo, Waiting } from '../types'
 import type { Cells } from './activity'
 import { stageWord, uk } from './words'
-import { bounce, checkStage, checkSummary, clock, doneBar, estimate, fractionBar, isAbandoned, isRealRun, NO_PROGRESS, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, spinner, taskOutputOf, toolName, toolTally, toolWhat, verdictOf, visibleRuns } from './activity'
+import { bounce, checkStage, checkSummary, clock, doneBar, estimate, fractionBar, isAbandoned, isRealRun, NO_PROGRESS, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, spinner, taskOutputOf, verdictOf, visibleRuns } from './activity'
 import type { BarCells } from './layout'
 import { baseName, firstChangedLine, fit, isLarge, LARGE, layoutFiles, ratioBar, ROOT, sizeBar, step } from './layout'
 import { acLint, criteria, signOf as markOf } from './criteria'
 import { historySummary, openReturns, parseHistory, returnDot, returnNote, roundLine, sourceWord } from './history'
 import type { NoteBody } from './notify'
-import { AGENT_SILENT_MS, channels, DOT, FEED_KEPT, gateNote, hungAgentNote, hungRunNote, IDLE_NOTE, MODE_WORD, parseMode, permissionNote, questionLine, REMIND_MS, REPEAT_MS, runNote, toastText, waitLine } from './notify'
+import { channels, DOT, FEED_KEPT, gateNote, hungRunNote, IDLE_NOTE, MODE_WORD, parseMode, permissionNote, questionLine, REMIND_MS, REPEAT_MS, runNote, toastText, waitLine } from './notify'
 import { aboutOf, batches, isStaleKey, MODEL, parseReply, requestOf, scenarioContext, storeKey, SYSTEM, ticketItems, VERSION } from './translate'
-import { gateOf, isPlanned, parseConflicts, parsePhase, parsePort, parsePr, parseServe, parseTamper, parseTitle, scopeTokens } from './ticket'
+import { gateOf, isPlanned, parsePhase, parsePort, parseTamper, parseTitle, scopeTokens } from './ticket'
 
 // The built-in /diff panel follows the session's cwd only. The ispeedtolead
 // workspace root is the Agentic OS repo, with the product repos and ticket
@@ -45,7 +45,6 @@ const showNoiseAtom = atom({ plugin: 'dev-hud', key: 'showNoise' } as const, fal
 const collapsedAtom = atom({ plugin: 'dev-hud', key: 'collapsed' } as const, [] as string[])
 const flaggedOnlyAtom = atom({ plugin: 'dev-hud', key: 'isFlaggedOnly' } as const, false)
 const runsAtom = atom({ plugin: 'dev-hud', key: 'runs' } as const, [] as Run[])
-const agentsAtom = atom({ plugin: 'dev-hud', key: 'agents' } as const, [] as AgentRun[])
 // Criteria the person opened, and the list folded to its header.
 const openAcsAtom = atom({ plugin: 'dev-hud', key: 'openAcs' } as const, [] as number[])
 const acFoldedAtom = atom({ plugin: 'dev-hud', key: 'isAcFolded' } as const, false)
@@ -64,8 +63,6 @@ const notesAtom = atom({ plugin: 'dev-hud', key: 'notes' } as const, [] as Note[
 const feedOpenAtom = atom({ plugin: 'dev-hud', key: 'isFeedOpen' } as const, false)
 // The test runs are folded to one line (the newest run) until the person opens them (t).
 const testsOpenAtom = atom({ plugin: 'dev-hud', key: 'isTestsOpen' } as const, false)
-// The subagents are folded to one line (the one to look at) until the person opens them (w).
-const agentsOpenAtom = atom({ plugin: 'dev-hud', key: 'isAgentsOpen' } as const, false)
 // «Історія» is folded to one line until the person opens it (h).
 const historyOpenAtom = atom({ plugin: 'dev-hud', key: 'isHistoryOpen' } as const, false)
 // Open returns last seen per ticket: a new one is told once, the first look only remembers.
@@ -312,54 +309,19 @@ export const worktreeKey = (repo: string) => {
   return m === null ? null : { root: m[1] ?? '', key: m[2] ?? '' }
 }
 
-// Phases where a merge into dev is close: the conflict check runs only there
-// (or whenever the PR already reports a conflict).
-const CONFLICT_PHASES = new Set(['review', 'ship', 'report-back', 'merge'])
 
-// The tree as it stands, uncommitted work included, merged into origin/dev in a
-// throwaway index: the worktree's own index and files are never touched. Prints
-// merge-tree's answer, then `exit:<code>` (0 clean, 1 conflicts).
-const CONFLICT_PROBE = `set -e
-idx=$(mktemp); trap 'rm -f "$idx"' EXIT
-export GIT_INDEX_FILE="$idx"
-git -C "$1" rev-parse --verify -q "$2" >/dev/null
-git -C "$1" read-tree HEAD
-git -C "$1" add -A
-c=$(git -C "$1" commit-tree "$(git -C "$1" write-tree)" -p HEAD -m dev-hud-probe)
-set +e
-git -C "$1" merge-tree --write-tree --name-only --no-messages "$2" "$c"
-echo "exit:$?"`
-
-// The probe writes throwaway objects into the shared store, so it runs again only when its
-// inputs moved: HEAD, origin/dev, or the working tree (`git status` as the fingerprint).
-const probeCache = new Map<string, { inputs: string; conflicts: string[] | null }>()
-const devConflicts = async ($: EngineInterface, repo: string) => {
-  const [heads, status] = await Promise.all([
-    git($, repo, ['rev-parse', 'HEAD', 'origin/dev']),
-    git($, repo, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
-  ])
-  const inputs = `${heads ?? ''}\u0000${status ?? ''}`
-  const kept = probeCache.get(repo)
-  if (heads !== null && status !== null && kept?.inputs === inputs) return kept.conflicts
-  const out = await $.process.run(['sh', '-c', CONFLICT_PROBE, 'sh', repo, 'origin/dev'], { timeoutMs: 20_000 }).catch(() => null)
-  const conflicts = out === null ? null : parseConflicts(out.stdout)
-  if (heads !== null && status !== null && conflicts !== null) probeCache.set(repo, { inputs, conflicts })
-  return conflicts
-}
-
-// When origin/dev was last fetched: FETCH_HEAD in the repo's common git dir.
-const fetchedAt = async ($: EngineInterface, repo: string) => {
-  const dir = (await git($, repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']))?.trim()
-  if (!dir) return null
-  return (await $.fs.stat(`${dir}/FETCH_HEAD`).catch(() => null))?.mtimeMs ?? null
-}
-
-const gitState = async ($: EngineInterface, repo: string, branch: string): Promise<GitState | null> => {
-  const lr = (await git($, repo, ['rev-list', '--left-right', '--count', 'origin/main...HEAD']))?.trim().split(/\s+/)
-  if (lr === undefined || lr.length !== 2) return null
-  // origin/<branch>, not @{u}: a worktree branch may track origin/main.
-  const remote = await git($, repo, ['rev-list', '--count', `refs/remotes/origin/${branch}..HEAD`])
-  return { unpushed: remote === null ? null : Number(remote.trim()), behind: Number(lr[0]), ahead: Number(lr[1]) }
+// Conflicts with origin/dev come from scripts/freshness.sh, which probes them (a merge-tree in a
+// throwaway index) at Workspace / Implement / Push and leaves its answer in the cache:
+// {at, head, dev, status, behindMain, shipped, conflicts, error}. No file → nothing is known (null).
+export const parseFreshness = (text: string | null): { conflicts: string[] | null; at: number | null; error: string | null } => {
+  if (text === null) return { conflicts: null, at: null, error: null }
+  try {
+    const j = JSON.parse(text) as { at?: unknown; conflicts?: unknown; error?: unknown }
+    const conflicts = Array.isArray(j.conflicts) ? j.conflicts.filter((c): c is string => typeof c === 'string') : null
+    return { conflicts, at: typeof j.at === 'number' ? j.at : null, error: typeof j.error === 'string' && j.error !== '' ? j.error : null }
+  } catch {
+    return { conflicts: null, at: null, error: 'freshness.json не читається' }
+  }
 }
 
 // «Історія»: history.sh answers for the ledger, but only when something it reads moved —
@@ -403,7 +365,7 @@ const tellReturns = async ($: EngineInterface, ticket: TicketInfo | null) => {
 const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: string | null, branch: string, files: readonly DiffFile[]): Promise<TicketInfo> => {
   const work = `${root}/.claude/work/${key}`
   const cache = `${(await $.env.get('XDG_RUNTIME_DIR').catch(() => null)) || '/tmp'}/istl-cache`
-  const [ticketMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, acRunsMd, ports, prCache, gh, jira, probes] = await Promise.all([
+  const [ticketMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, acRunsMd, ports, gh, jira, freshMd] = await Promise.all([
     readOr($, `${work}/ticket.md`),
     readOr($, `${work}/state.md`),
     readOr($, `${work}/plan.md`),
@@ -414,10 +376,9 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
     readOr($, `${work}/review.md`),
     readOr($, `${work}/ac-runs.md`),
     readOr($, `${root}/.worktrees/.ports`),
-    readOr($, `${cache}/pr-status`),
     readOr($, `${cache}/gh-repo`),
     readOr($, `${cache}/jira-base`),
-    readOr($, `${cache}/probes`),
+    readOr($, `${cache}/freshness/${key}.json`),
   ])
   const tamper = parseTamper(tamperMd ?? '')
   const judgedAt = await $.fs.stat(`${work}/spec-tamper.md`).then(s => s.mtimeMs).catch(() => 0)
@@ -437,28 +398,20 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
     })
   }
   const phase = parsePhase(stateMd ?? '')
-  const pr = parsePr(prCache ?? '', branch)
-  const isNearMerge = repo !== null && (CONFLICT_PHASES.has(phase?.token ?? '') || pr?.mergeable === 'conflict')
+  const fresh = repo === null ? { conflicts: null, at: null, error: null } : parseFreshness(freshMd)
   return {
     key,
     title: parseTitle(ticketMd ?? '', key),
     phase,
     port: parsePort(ports ?? '', key),
-    pr,
     gh: (gh ?? '').trim(),
     jira: `${(jira ?? '').trim() || 'https://ispeedtolead.atlassian.net'}/browse/${key}`,
     scope: planMd === null ? null : scopeTokens(planMd, [fixMd ?? '', scenMd ?? '']),
     specs,
     ...gateOf(phase, { plan: planMd ?? '', fix: fixMd ?? '', verify: verifyMd ?? '', review: reviewMd ?? '' }),
-    serve: parseServe(probes ?? '', key),
-    ...(await (async () => {
-      const [gs, conflicts, devFetchedAt] = await Promise.all([
-        repo === null ? null : gitState($, repo, branch),
-        isNearMerge ? devConflicts($, repo) : null,
-        isNearMerge ? fetchedAt($, repo) : null,
-      ])
-      return { git: gs, conflicts, devFetchedAt }
-    })()),
+    conflicts: fresh.conflicts,
+    freshAt: fresh.at,
+    freshError: fresh.error,
     // criteria() once per read: the lint reuses it
     ...((docs => (computed => ({ acs: computed.items, acSource: computed.source, acExtras: computed.extras, acFindings: acLint(docs, computed) }))(criteria(docs)))(
       { ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '', state: stateMd ?? '', acRuns: acRunsMd ?? '' },
@@ -541,7 +494,6 @@ const refreshNow = async ($: EngineInterface) => {
     return
   }
   await update($, snapAtom, () => ({ ...snap, ticket }))
-  if (ticket?.serve === 'boot') startTicker($)
   if (at !== null) translateSoon($, ticket, at.root)
   await tellReturns($, ticket)
 }
@@ -569,7 +521,6 @@ const ticketOnly = async ($: EngineInterface, key: string) => {
     return
   }
   await update($, snapAtom, () => ({ repo: '', branch: '', base: 'head' as DiffBase, files: [], error: '', at, ticket }))
-  if (ticket.serve === 'boot') startTicker($)
   translateSoon($, ticket, root)
   await tellReturns($, ticket)
 }
@@ -656,7 +607,7 @@ const refreshSoon = ($: EngineInterface) => {
 // The ticket's files change without a tool call of this session: a background subagent's heredoc,
 // another session on the same ticket, state-log.sh from a hook. Their mtimes are read every
 // WATCH_MS while the pane is open, so the criteria tick when the file does, not at the next call.
-const WATCH_MS = 2000
+const WATCH_MS = 5000
 const WATCHED = ['ticket.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md', 'ac-runs.md']
 let watcher: { cancel: () => void } | null = null
 let watchedSig = ''
@@ -997,24 +948,20 @@ const stopWaiting = async ($: EngineInterface) => {
   await markSeen($)
 }
 
-// Hangs are told once per run and per agent silence; an agent's next tool call starts it afresh.
+// Hangs are told once per run.
 const toldHung = new Set<string>()
 
-// ── Activity: tests, checks and agents at work ───────────────────────────────
+// ── Activity: tests and checks at work ───────────────────────────────────────
 // A run starts with the Bash call that launches it (this session's or a subagent's)
 // and ends with that call, or, backgrounded, when its log says it is over or the
 // task notification arrives. While anything runs a timer advances `tick` (spinners,
 // clocks, bars) and every POLL_EVERY frames reads the logs again.
 
-const FRAME_MS = 500
+// One frame a second: enough for a clock and a spinner, half the wake-ups of the old 500 ms.
+const FRAME_MS = 1000
 // Logs are read every POLL_EVERY frames (2 s).
-const POLL_EVERY = 4
+const POLL_EVERY = 2
 const RUNS_KEPT = 12
-const AGENT_LINGER_MS = 15_000
-// A finished subagent stays in «Агенти» this long, so its work can be read after it ends.
-const AGENT_KEPT_MS = 10 * 60_000
-// An agent $.agent.list() no longer names, this long after it started, has ended unseen.
-const AGENT_UNLISTED_MS = 30_000
 // A result stays bold this long after it lands, so the change catches the eye.
 const FLASH_MS = 6_000
 // Runs shorter than this end without a toast.
@@ -1120,7 +1067,8 @@ const startRuns = async ($: EngineInterface, callId: string, command: string, ag
   const specs = runsOfCommand(command, { root: await wsRoot($), xdg: await xdgDir($) })
   if (specs.length === 0) return []
   const now = await $.clock.now()
-  const agent = agentId === undefined ? '' : ((await read($, agentsAtom)) ?? []).find(a => a.id === agentId)?.type ?? 'agent'
+  // Which subagent started it is no longer tracked: a run of one says only that an agent runs it.
+  const agent = agentId === undefined ? '' : 'агент'
   // The last duration rides on the run, so drawing never reads the store.
   const history = ((await $.store.get(DURATIONS).catch(() => null)) ?? {}) as Record<string, number>
   const fresh: Run[] = specs.map(s => ({
@@ -1222,45 +1170,11 @@ const poll = async ($: EngineInterface, now: number) => {
       await notify($, 'red', run.key || (await noteKey($)), hungRunNote(run, now - r.progress.liveAt))
     }
   }
-  for (const a of ((await read($, agentsAtom)) ?? []).filter(x => x.endedAt === null && !x.isInTool && now - x.toolAt > AGENT_SILENT_MS)) {
-    if (toldHung.has(a.id)) continue
-    toldHung.add(a.id)
-    await notify($, 'red', await noteKey($), hungAgentNote(a, now - a.toolAt))
-  }
-  const listed = await $.agent.list().catch(() => null)
-  await update($, agentsAtom, list => {
-    const kept = (list ?? []).filter(a => a.endedAt === null || now - a.endedAt < AGENT_KEPT_MS)
-    if (listed === null) return kept
-    const known = kept.map(a => {
-      const info = listed.find(i => i.id === a.id)
-      if (info === undefined) {
-        return a.endedAt === null && now - a.startedAt > AGENT_UNLISTED_MS ? { ...a, status: 'ended', endedAt: now, isInTool: false } : a
-      }
-      const named = { ...a, type: a.type === 'agent' ? info.type : a.type, description: a.description || info.description }
-      return a.endedAt === null && !LIVE.has(info.status) ? { ...named, status: info.status, endedAt: now, isInTool: false } : named
-    })
-    const fresh = listed
-      .filter(i => LIVE.has(i.status) && !known.some(a => a.id === i.id))
-      .map(i => ({ id: i.id, type: i.type, description: i.description, startedAt: now, endedAt: null, status: i.status, tools: 0, tool: '', isInTool: false, toolAt: now }))
-    return [...known, ...fresh]
-  })
-  // The status line probes the serve; a starting one is worth re-reading until it is up.
-  const snap = await read($, snapAtom)
-  if (snap?.ticket?.serve === 'boot') {
-    const probes = (await readOr($, `${await xdgDir($)}/istl-cache/probes`)) ?? ''
-    const serve = parseServe(probes, snap.ticket.key)
-    if (serve !== 'boot') await update($, snapAtom, s => (s?.ticket ? { ...s, ticket: { ...s.ticket, serve } } : s))
-  }
 }
 
 const isBusy = async ($: EngineInterface, now: number) => {
   const runs = await read($, runsAtom)
-  const agents = (await read($, agentsAtom)) ?? []
-  return (
-    runs.some(r => r.state === 'running' || (r.endedAt !== null && now - r.endedAt < FLASH_MS)) ||
-    agents.some(a => a.endedAt === null || now - a.endedAt < AGENT_LINGER_MS) ||
-    (await read($, snapAtom))?.ticket?.serve === 'boot'
-  )
+  return runs.some(r => r.state === 'running' || (r.endedAt !== null && now - r.endedAt < FLASH_MS))
 }
 
 let ticker: { cancel: () => void } | null = null
@@ -1297,15 +1211,12 @@ const onTick = async ($: EngineInterface) => {
   }
 }
 
-const agentUpdate = ($: EngineInterface, id: string, fn: (a: AgentRun) => AgentRun) =>
-  update($, agentsAtom, list => (list ?? []).map(a => (a.id === id ? fn(a) : a)))
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Панель тікета — етап, критерії, прогони, агенти, події, дифф: /dev-hud [KEY|шлях|main|head|off] · /dev-hud notify all|important|off',
+        'Панель тікета — критерії, прогони, події, дифф: /dev-hud [KEY|шлях|main|head|off] · /dev-hud notify all|important|off',
     })
     // A new session starts empty: nothing opens until a /dev-* command names a
     // ticket, an edit or /dev-hud names a repo. Only a hot reload finds one here:
@@ -1348,27 +1259,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('agent.spawn', async ($, e, next) => {
-    const r = await next(e)
-    if (r.deny === undefined && r.agentId !== undefined) {
-      const id = r.agentId
-      const now = await $.clock.now()
-      await update($, agentsAtom, list => [
-        ...(list ?? []).filter(a => a.id !== id),
-        { id, type: e.subagentType, description: e.description, startedAt: now, endedAt: null, status: 'running', tools: 0, tool: '', isInTool: false, toolAt: now, isBackground: e.background === true },
-      ])
-      startTicker($)
-    }
-    return r
-  })
-
-  // A subagent's run is one turn: its end is the agent's.
+  // A subagent's run is one turn: its backgrounded test runs end with it.
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     const id = e.agentId
     if (id !== undefined) {
-      const now = await $.clock.now()
-      await agentUpdate($, id, a => (a.endedAt === null ? { ...a, endedAt: now, isInTool: false, status: e.reason === 'answer' ? 'completed' : e.reason } : a))
       // Its backgrounded commands die with it, and no notification says so.
       for (const run of (await read($, runsAtom)).filter(x => x.state === 'running' && x.agentId === id && x.isTiedToAgent === true)) {
         await endBackground($, run, 'stopped')
@@ -1451,35 +1346,11 @@ export const register: Register = on => {
     return { text: `Панель: ${label(repo)}, порівняння з ${shown === 'head' ? 'HEAD' : 'main'}.` }
   })
 
-  // Runs every tool call, the subagents' too: before the tool only what must be seen while
-  // it runs (a test run starting, an agent in a tool), one write each; the diff follows later.
+  // Runs every tool call, the subagents' too, so it stays cheap: a subagent's call touches no
+  // state unless it is a Bash call that starts a test run; the diff follows later.
   on('tool.call', async ($, e, next) => {
     const tool = String(e.tool)
     const agentId = (e as { agentId?: string }).agentId
-    if (agentId !== undefined) {
-      const now = await $.clock.now()
-      let isNew = false
-      const what = toolWhat(tool, e as unknown as Record<string, unknown>)
-      await update($, agentsAtom, list => {
-        const all = list ?? []
-        isNew = !all.some(a => a.id === agentId)
-        // One spawned before a reload: $.agent.list() names it on the next poll.
-        const known = isNew ? [...all, { id: agentId, type: 'agent', description: '', startedAt: now, endedAt: null, status: 'running', tools: 0, tool: '', isInTool: false, toolAt: now }] : all
-        const short = toolName(tool)
-        return known.map(a => {
-          if (a.id !== agentId) return a
-          const edited = a.edited ?? []
-          return {
-            ...a, tools: a.tools + 1, tool, what, isInTool: true, toolAt: now,
-            kinds: { ...(a.kinds ?? {}), [short]: ((a.kinds ?? {})[short] ?? 0) + 1 },
-            trail: [{ tool: short, what }, ...(a.trail ?? [])].slice(0, 4),
-            edited: EDIT_TOOLS.has(tool) && what !== '' && !edited.includes(what) ? [...edited, what] : edited,
-          }
-        })
-      })
-      if (isNew) startTicker($)
-      toldHung.delete(agentId)
-    }
     if (tool === 'AskUserQuestion' && agentId === undefined) {
       // Telling the person never stands between them and the question.
       await startWaiting($, e).catch(() => undefined)
@@ -1489,14 +1360,11 @@ export const register: Register = on => {
         await stopWaiting($).catch(() => undefined)
       }
     }
-    const callId = (e as { tool_use_id?: string }).tool_use_id ?? `call-${await $.clock.now()}`
-    const runIds = tool === 'Bash' ? await startRuns($, callId, String((e as { command?: unknown }).command ?? ''), agentId) : []
+    const runIds = tool === 'Bash'
+      ? await startRuns($, (e as { tool_use_id?: string }).tool_use_id ?? `call-${await $.clock.now()}`, String((e as { command?: unknown }).command ?? ''), agentId)
+      : []
     const result = await next(e)
     if (runIds.length > 0) await endRuns($, runIds, result)
-    if (agentId !== undefined) {
-      const now = await $.clock.now()
-      await agentUpdate($, agentId, a => (a.tool === tool ? { ...a, isInTool: false, toolAt: now } : a))
-    }
     if (EDIT_TOOLS.has(tool)) {
       const input = e as unknown as { file_path?: string; notebook_path?: string }
       const file = input.file_path ?? input.notebook_path
@@ -1548,10 +1416,9 @@ export const register: Register = on => {
     // What runs right now and the last results; `tick` moves only while something runs.
     const tick = (await read($, tickAtom)) ?? { frame: 0, now: 0 }
     const runs = visibleRuns((await read($, runsAtom)) ?? [], ticket?.key ?? '')
-    const agents = ((await read($, agentsAtom)) ?? []).filter(a => a.endedAt === null || tick.now - a.endedAt < AGENT_KEPT_MS)
     const now = Math.max(tick.now, snap.at)
     const spin = spinner(tick.frame)
-    const isRunning = runs.some(r => r.state === 'running') || agents.some(a => a.endedAt === null)
+    const isRunning = runs.some(r => r.state === 'running')
     const barWidth = Math.max(10, Math.min(32, width - 30))
     const flags = flagFiles(snap.files, ticket)
     const flagCount = { conflict: 0, outside: 0, red: 0, amber: 0 }
@@ -1617,10 +1484,6 @@ export const register: Register = on => {
       </Box>
     )
 
-    // The serve as the status line probed it: green listening, amber starting, grey stopped.
-    const serveDot = (state: 'up' | 'boot' | 'down' | null) =>
-      state === null ? undefined : <Text color={state === 'up' ? 'green' : state === 'boot' ? 'yellow' : undefined} dimColor={state === 'down'}>{state === 'boot' ? spinner(tick.frame) : '●'} </Text>
-
     const diffBody = (f: DiffFile) =>
       f.isBinary || f.hunks === '' ? (
         <Text dimColor>{f.status === 'D' ? '  видалено' : f.isBinary ? '  бінарний або завеликий, щоб показати' : '  текст не змінився'}</Text>
@@ -1633,45 +1496,11 @@ export const register: Register = on => {
         </Box>
       )
 
-    const pr = ticket?.pr ?? null
-    const phase =
-      ticket === null ? null : ticket.phase === null ? (
-        <Text dimColor>state.md ще нема</Text>
-      ) : (
-        <Text bold color={ticket.phase.isGate ? 'yellow' : undefined}>
-          {ticket.phase.label}
-          <Text dimColor={!ticket.phase.isGate}>{ticket.phase.step <= 11 ? ` ${ticket.phase.step}/11` : ''}</Text>
-          {ticket.phase.isGate ? '  🔒 чекає на тебе' : ''}
-        </Text>
-      )
-
-    // Serve · PR · Jira: the only links, on their own row, never beside plain text.
+    // Jira and the e2e UI: the only links, on their own row, never beside plain text. The phase,
+    // the gate, the serve, the branch and the PR are the status line's: the card does not repeat them.
     const links =
       ticket === null ? null : (
         <Box flexDirection="row" flexWrap="wrap" columnGap={2} marginTop={1}>
-          {ticket.port !== null
-            ? chip(
-                'serve',
-                `http://localhost:${ticket.port}`,
-                <Text color="cyan" dimColor={ticket.serve === 'down'}>
-                  localhost:{ticket.port}
-                  {ticket.serve === 'down' ? ' зупинено' : ticket.serve === 'boot' ? ' стартує' : ''}
-                </Text>,
-                serveDot(ticket.serve ?? null),
-              )
-            : null}
-          {pr !== null && ticket.gh !== '' ? (
-            chip(
-              'pr',
-              `${ticket.gh}/pull/${pr.num}`,
-              <Text>
-                <Text color="cyan">PR #{pr.num}</Text>
-                <Text color={pr.state === 'merged' ? KW.branch : pr.state === 'open' ? 'green' : pr.state === 'closed' ? 'red' : undefined} dimColor={!['merged', 'open', 'closed'].includes(pr.state)}> {pr.state}</Text>
-                {pr.ci === 'fail' ? <Text color="red"> ✗ CI</Text> : pr.ci === 'pending' ? <Text color="yellow"> • CI</Text> : null}
-                {pr.mergeable === 'conflict' ? <Text color="yellow"> конфлікт</Text> : null}
-              </Text>,
-            )
-          ) : null}
           {chip('jira', ticket.jira, <Text color="cyan">Jira</Text>)}
           {/* The ticket's e2e tests in Playwright UI mode: open → the link, else `u` opens one. */}
           {ticket.port !== null
@@ -1825,94 +1654,6 @@ export const register: Register = on => {
       )
     }
 
-    // A subagent: who, the task, its clock; open — its tools by kind, what it does now, what before, what it changed.
-    const AG_LABEL = 11
-    const AG_TOOL = 6
-    const agLabel = (text: string) => <Text dimColor>{`  ${text}`.padEnd(AG_LABEL + 2)}</Text>
-    const agTool = (tool: string) => <Text bold>{toolName(tool).padEnd(AG_TOOL)}</Text>
-    const agentRow = (a: AgentRun) => {
-      const tally = toolTally(a.kinds ?? {})
-      // Calls made before this module counted them by tool.
-      const untallied = a.tools - Object.values(a.kinds ?? {}).reduce((n, k) => n + k, 0)
-      const edited = a.edited ?? []
-      const editedLine =
-        edited.length === 0 ? null : (
-          <Text key={`age:${a.id}`} wrap="truncate-end">
-            {agLabel('змінив')}
-            <Text color="yellow">{edited.slice(-4).join(', ')}</Text>
-            {edited.length > 4 ? <Text dimColor>{`  +${edited.length - 4}`}</Text> : null}
-          </Text>
-        )
-      if (a.endedAt !== null) {
-        const ok = a.status === 'completed'
-        return (
-          <Box key={`ag:${a.id}`} flexDirection="column">
-            {row(
-              `agd:${a.id}`,
-              <Text>
-                <Text color={ok ? 'green' : 'red'}>{ok ? '✓' : '✗'} </Text>
-                <Text color={KW.agent} dimColor>{a.type}</Text>
-                {a.description !== '' ? <Text dimColor>{`  ${a.description}`}</Text> : null}
-                <Text dimColor>{`  ${ok ? 'готово' : a.status === 'ended' ? 'завершився' : a.status}${a.tools > 0 ? ` · ${uk(a.tools, 'інструмент', 'інструменти', 'інструментів')}` : ''} · ${since(now - a.endedAt)} тому`}</Text>
-              </Text>,
-              right(clock(a.endedAt - a.startedAt)),
-            )}
-            {editedLine}
-          </Box>
-        )
-      }
-      const idle = now - a.toolAt
-      const isQuiet = !a.isInTool && idle > 180_000
-      const what = a.what ?? ''
-      const trail = (a.trail ?? []).slice(a.isInTool ? 1 : 0, (a.isInTool ? 1 : 0) + 3)
-      return (
-        <Box key={`ag:${a.id}`} flexDirection="column">
-          {row(
-            `agh:${a.id}`,
-            <Text>
-              <Text color="magenta" bold>{spin} </Text>
-              <Text bold color={KW.agent}>{a.type}</Text>
-              {a.description !== '' ? <Text>{`  ${a.description}`}</Text> : null}
-              {a.isBackground === true ? <Text dimColor>  · у фоні</Text> : null}
-            </Text>,
-            right(clock(now - a.startedAt), 'magenta'),
-          )}
-          <Text wrap="truncate-end">
-            {agLabel('зараз')}
-            {a.isInTool ? (
-              <Text>
-                {agTool(a.tool)}
-                <Text color="cyan">{`${since(idle).padEnd(6)}`}</Text>
-                {what !== '' ? <Text>{` ${what}`}</Text> : null}
-              </Text>
-            ) : (
-              <Text color={isQuiet ? 'yellow' : undefined} dimColor={!isQuiet}>
-                {a.tool === '' ? `стартує ${since(now - a.startedAt)}` : `думає ${since(idle)}`}
-                {isQuiet ? ' — давно мовчить' : ''}
-              </Text>
-            )}
-          </Text>
-          {/* The calls before, one a line, newest first: the tool in its column, then what it was about. */}
-          {trail.map((t, i) => (
-            <Text key={`agt:${a.id}:${i}`} wrap="truncate-end" dimColor>
-              {agLabel(i === 0 ? 'перед тим' : '')}
-              {agTool(t.tool)}
-              <Text>{`${''.padEnd(6)} ${t.what}`}</Text>
-            </Text>
-          ))}
-          {a.tools === 0 ? null : (
-            <Text wrap="truncate-end">
-              {agLabel('усього')}
-              <Text bold>{a.tools}</Text>
-              <Text dimColor>{` ${uk(a.tools, 'виклик', 'виклики', 'викликів').replace(/^\d+ /, '')}`}</Text>
-              {tally !== '' ? <Text dimColor>{`  ${tally}${untallied > 0 ? ` · ще ${untallied}` : ''}`}</Text> : null}
-            </Text>
-          )}
-          {editedLine}
-        </Box>
-      )
-    }
-
     // Folded: the newest run in a line — running, its count, its clock and a hang; done, its verdict.
     const foldedRun = (r: Run) => {
       if (r.state === 'running') {
@@ -1958,49 +1699,8 @@ export const register: Register = on => {
     const running = runs.filter(r => r.state === 'running')
     const foldedPick = (running.length > 0 ? running : runs).reduce<Run | undefined>((best, r) => (best === undefined || runAlarm(r) > runAlarm(best) ? r : best), undefined)
     const restAlarm = Math.max(0, ...runs.filter(r => r !== foldedPick).map(runAlarm))
-    const AGENTS_SHOWN = 5
-    const isAgentsOpen = (await read($, agentsOpenAtom)) ?? false
-    // Running ones first, the longest-running on top; finished ones newest first.
-    const liveAgents = agents.filter(a => a.endedAt === null).sort((x, y) => x.startedAt - y.startedAt)
-    const doneAgents = agents.filter(a => a.endedAt !== null).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))
-    // 2: failed, or silent too long · 0: fine.
-    const agentAlarm = (a: AgentRun) =>
-      a.endedAt !== null ? (a.status === 'completed' ? 0 : 2) : !a.isInTool && now - a.toolAt > 180_000 ? 2 : 0
-    // Folded: a silent one first, else the one working longest, else the newest finished.
-    const agentPick = liveAgents.find(a => agentAlarm(a) === 2) ?? liveAgents[0] ?? doneAgents[0]
-    const foldedAgent = (a: AgentRun) => {
-      if (a.endedAt !== null) {
-        const ok = a.status === 'completed'
-        return (
-          <Text wrap="truncate-end">
-            <Text color={ok ? 'green' : 'red'}>{`  ${ok ? '✓' : '✗'} `}</Text>
-            <Text color={KW.agent} dimColor>{a.type}</Text>
-            <Text dimColor>{`  ${ok ? 'готово' : a.status} · ${since(now - a.endedAt)} тому`}</Text>
-          </Text>
-        )
-      }
-      const idle = now - a.toolAt
-      const isQuiet = agentAlarm(a) === 2
-      return (
-        <Text wrap="truncate-end">
-          <Text color="magenta" bold>{`  ${spin} `}</Text>
-          <Text bold color={KW.agent}>{a.type}</Text>
-          <Text color="magenta">{`  ${clock(now - a.startedAt)}`}</Text>
-          {a.isInTool ? (
-            <Text>
-              <Text dimColor>  · </Text>
-              <Text bold>{toolName(a.tool)}</Text>
-              {(a.what ?? '') !== '' ? <Text dimColor>{` ${a.what}`}</Text> : null}
-              <Text color="cyan">{`  ${since(idle)}`}</Text>
-            </Text>
-          ) : (
-            <Text color={isQuiet ? 'yellow' : undefined} dimColor={!isQuiet}>{`  · ${a.tool === '' ? 'стартує' : `думає ${since(idle)}`}${isQuiet ? ' — давно мовчить' : ''}`}</Text>
-          )}
-        </Text>
-      )
-    }
     const activity =
-      runs.length === 0 && agents.length === 0 ? null : (
+      runs.length === 0 ? null : (
         <Box flexDirection="column" paddingX={1} marginTop={1}>
           {runs.length === 0 ? null : (
             <Box key="tests-head" flexDirection="row" hover={{ backgroundColor: HOVER_BG }} columnGap={1}>
@@ -2013,24 +1713,6 @@ export const register: Register = on => {
           {isTestsOpen ? (
             <Box key="tests-body" flexDirection="column" paddingLeft={2}>
               {runs.map(r => (r.state === 'running' ? runningRow(r) : resultRow(r)))}
-            </Box>
-          ) : null}
-          {agents.length === 0 ? null : (
-            <Box key="agents-head" flexDirection="row" hover={{ backgroundColor: HOVER_BG }} columnGap={1} marginTop={runs.length > 0 && isTestsOpen ? 1 : 0}>
-              <Text>{isAgentsOpen ? '▾' : '▸'}</Text>
-              <Button key="agents-fold" plain hotkey="w" label="Агенти" hover={{ bold: true }} onPress={() => update($, agentsOpenAtom, v => !(v ?? false))} />
-              {isAgentsOpen || agentPick === undefined ? (
-                <Text dimColor>{`  ${[liveAgents.length > 0 ? `${liveAgents.length} працює` : '', doneAgents.length > 0 ? `${doneAgents.length} готово` : ''].filter(x => x !== '').join(' · ')}`}</Text>
-              ) : (
-                foldedAgent(agentPick)
-              )}
-              {!isAgentsOpen && agents.length > 1 ? <Text color={agents.some(x => x !== agentPick && agentAlarm(x) === 2) ? 'red' : undefined} dimColor={!agents.some(x => x !== agentPick && agentAlarm(x) === 2)}>{`  +${agents.length - 1}`}</Text> : null}
-            </Box>
-          )}
-          {isAgentsOpen ? (
-            <Box key="agents-body" flexDirection="column" paddingLeft={2}>
-              {[...liveAgents, ...doneAgents].slice(0, AGENTS_SHOWN).map(agentRow)}
-              {agents.length > AGENTS_SHOWN ? <Text dimColor>{`+${agents.length - AGENTS_SHOWN} ще`}</Text> : null}
             </Box>
           ) : null}
         </Box>
@@ -2593,21 +2275,6 @@ export const register: Register = on => {
 
     const baseWord = <Text dimColor>{base === 'head' ? 'незакомічене' : 'уся гілка'}</Text>
 
-    // Where the branch stands against origin: unpushed commits, and main moving on (a rebase before the push).
-    const gs = ticket?.git ?? null
-    const gitWords =
-      gs === null ? null : (
-        <Text wrap="truncate-end">
-          {gs.unpushed === null ? (
-            gs.ahead > 0 ? <Text color="yellow"><Text bold>{gs.ahead}</Text> не на origin</Text> : <Text dimColor>не на origin</Text>
-          ) : gs.unpushed > 0 ? (
-            <Text color="yellow"><Text bold>{gs.unpushed}</Text> не запушено</Text>
-          ) : (
-            <Text dimColor>запушено</Text>
-          )}
-          {gs.behind > 0 ? <Text><Text dimColor>{'  ·  '}</Text><Text color={KW.branch}>main</Text><Text bold color="yellow">{` +${gs.behind}`}</Text></Text> : null}
-        </Text>
-      )
     const identity =
       ticket === null ? (
         <Box flexDirection="column" borderStyle="round" borderColor={isRunning ? (tick.frame % 8 < 4 ? 'cyan' : 'blue') : 'gray'} paddingX={1}>
@@ -2618,34 +2285,33 @@ export const register: Register = on => {
           <Text wrap="truncate-middle"><Text dimColor>⎇ </Text><Text color={KW.branch}>{snap.branch}</Text></Text>
         </Box>
       ) : (
-        // Three rows: who and where on the board · what · which branch.
+        // The KEY and the title; the border turns yellow while a gate waits.
         <Box flexDirection="column" borderStyle="round" borderColor={ticket.phase?.isGate ? 'yellow' : isRunning ? (tick.frame % 8 < 4 ? 'cyan' : 'blue') : 'gray'} paddingX={1}>
           <Box flexDirection="row" justifyContent="space-between">
             <Text wrap="truncate-end">
               <Text bold color="cyan">{ticket.key}</Text>
-              <Text dimColor>  ·  </Text>
-              {phase}
             </Text>
             {snap.repo !== '' ? baseWord : null}
           </Box>
           {ticket.title !== '' ? <Text wrap="wrap">{tr(ticket.title)}</Text> : null}
-          {snap.repo === '' ? (
-            <Text dimColor>worktree ще нема</Text>
-          ) : (
-            <Box flexDirection="row" justifyContent="space-between" columnGap={2}>
-              <Text wrap="truncate-middle"><Text dimColor>⎇ </Text><Text color={KW.branch}>{snap.branch}</Text></Text>
-              {gitWords}
-            </Box>
-          )}
+          {snap.repo === '' ? <Text dimColor>worktree ще нема</Text> : null}
         </Box>
       )
 
-    // Near the merge: does the work, uncommitted included, merge cleanly into origin/dev?
+    // Does the work, uncommitted included, merge cleanly into origin/dev? freshness.sh's last answer;
+    // none yet → «—». An answer older than half an hour says its age.
     const conflicts = ticket?.conflicts ?? null
     const conflictsElsewhere = (conflicts ?? []).filter(c => !snap.files.some(f => f.path === c)).length
-    const fetched = ticket?.devFetchedAt ?? null
+    const freshAt = ticket?.freshAt ?? null
+    const freshError = ticket?.freshError ?? null
+    const FRESH_OLD_MS = 30 * 60_000
     const conflictLine =
-      conflicts === null ? null : (
+      ticket === null || snap.repo === '' ? null : conflicts === null ? (
+        <Text wrap="truncate-end">
+          <Text dimColor>—</Text>
+          {freshError !== null ? <Text color="yellow">{`  ${freshError}`}</Text> : null}
+        </Text>
+      ) : (
         <Text wrap="truncate-end">
           {conflicts.length === 0 ? (
             <Text color="green" dimColor>✓ зливається в dev без конфліктів</Text>
@@ -2653,7 +2319,7 @@ export const register: Register = on => {
             <Text color="magenta">≠ <Text bold>{conflicts.length}</Text> {uk(conflicts.length, 'файл конфліктує', 'файли конфліктують', 'файлів конфліктують').replace(/^\d+ /, '')} з <Text color={KW.branch}>dev</Text></Text>
           )}
           {conflictsElsewhere > 0 ? <Text dimColor>  (+{conflictsElsewhere} поза диффом)</Text> : null}
-          {fetched !== null ? <Text><Text dimColor>{'  ·  '}</Text><Text color={KW.branch}>origin/dev</Text><Text dimColor>{` оновлено ${ago(snap.at - fetched)} тому`}</Text></Text> : null}
+          {freshAt !== null && snap.at - freshAt > FRESH_OLD_MS ? <Text dimColor>{`  ·  перевірено ${ago(snap.at - freshAt)} тому`}</Text> : null}
         </Text>
       )
 

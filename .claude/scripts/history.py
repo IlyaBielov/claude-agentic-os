@@ -21,7 +21,7 @@ ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 # What a round keeps: the decisions and the evidence, not the code (git has it) and not the images
 # (INDEX.md has their captions). ticket.md stays — it is the requirement AS WE READ IT, which is what
 # tells «we missed it» from «the ticket changed after we shipped».
-KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "scenarios.md", "specs.red.md",
+KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "scenarios.md", "specs.red.md",
         "spec-tamper.md", "design.md", "design-feedback.md", "verify.md", "fix-list.md", "review.md",
         "best-of-n.md", "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
 SOURCES = ["jira", "slack", "dm", "user"]

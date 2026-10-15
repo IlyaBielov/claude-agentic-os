@@ -59,7 +59,8 @@ and reported nothing is a total loss — it costs the whole run again.
 The tests live in the company e2e repo, in the ticket's e2e worktree `e2e-tests/.worktrees/<KEY>/` (the
 caller names it). FIRST read `.claude/rules/e2e-repo.md` — whose rules bind you there, which tests run,
 the data rules.
-In the ticket flow the caller starts `e2e.sh run own` + `run affected` in the background at the moment it
+In the ticket flow the caller starts `e2e.sh run ticket` (the ticket's own tests ∪ the existing tests
+`plan.md § e2e to check` names — the person approved that list) in the background at the moment it
 spawns you (`suite: running`), so a round is two legs of the SAME agent:
 - **Leg 1 — drive by hand while the suite runs.** Drive every DRIVE row except the `e2e-wait:` ones (they
   have a test that may settle them; leave them `⏳`). Never call `e2e.sh run` in leg 1 — the suite job holds
@@ -68,18 +69,20 @@ spawns you (`suite: running`), so a round is two legs of the SAME agent:
   without `ac-status.sh` and WITHOUT closing the browser: reply `LEG 1 DONE: <n> judged · <m> ⏳ e2e-wait
   · <k> ⏳ visual` (or `PARTIAL …`) plus the file path.
 - **Leg 2 — the caller's message with the suite results** (and the visual verdicts, `author:`,
-  `final-eligible:`). Record both runs under `### e2e suite`; a green `e2e-wait` row → `PASS (e2e: <id>)`, a
-  red one → drive it by hand now; diagnose each affected red (below); write the visual rows; finish any
+  `final-eligible:`). Record the run under `### e2e suite`; a green `e2e-wait` row → `PASS (e2e: <id>)`, a
+  red one → drive it by hand now; diagnose each planned red (below); write the visual rows; finish any
   `⏳` left from a PARTIAL leg 1; then author (step 8), the red-proof, `ac-status.sh`, close the browser.
-Only when nothing was said about a suite (an ad-hoc run) do you run `own` and `affected` yourself, before
-driving anything. You never run the whole suite. A `CACHED` result is a real result; never `--no-cache`
+Only when nothing was said about a suite (an ad-hoc run) do you run `ticket` yourself, before driving
+anything. You never run the whole suite, and never `run affected` (a computed list — 2026-10-15 it left the
+flow: only own + planned tests run); an existing test you think the change reaches but the plan does not
+name → say so under `### e2e suite` as `unplanned: <spec> — <why>`, the caller asks the person. A `CACHED` result is a real result; never `--no-cache`
 to «confirm» it.
 **Every `e2e.sh run` YOU make is ONE plain foreground Bash call with `timeout: 600000`** — never
 `run_in_background`, never a `sleep`/`tail`/`grep` loop over its log. The run lock is per serve, so it
 waits only behind another run on YOUR port; a `WAITING: <holder> …` line means queued, not hung. Your
 verdicts go into `verify.md` BEFORE any confirmation re-run, and a confirmation re-run is optional.
 - A red **own** test is this ticket's row failing: a FAILED criterion.
-- A red **affected** test (an existing test, someone else's) is diagnosed in one line before anything is
+- A red **planned** test (an existing test, someone else's) is diagnosed in one line before anything is
   touched: `REGRESSION: <what the app now does wrong>` → a FAILED criterion, the test stays as it is; or
   `STALE: <what it looked for, what it is now>` because the feature legitimately changed it → update the
   Page Object or the expectation in the e2e worktree (3-cycle budget as below), re-run that spec, and list
@@ -260,7 +263,7 @@ You OWN this file (the caller no longer writes it). Append one `## round <N>` bl
 - LCP/CLS/TBT: <values> — <ok / regression>
 ### e2e suite
 - own: <n passed / m failed> · red: <ids> — or "no own tests yet"
-- affected: <n passed / m failed> · <id>: REGRESSION|STALE — <one line> — or "none"
+- planned: <n passed / m failed> · <id>: REGRESSION|STALE — <one line> — or "none" (plan.md § e2e to check)
 - known-red: <id> — env|seed|stale-awaiting-heal — <one line why it is not this ticket's> (one per such
   red; the caller lists these for the person and later rounds skip them — never a REGRESSION, never an own test)
 - authored: +<n> tests in e2e-tests (<ids> → <spec files>) · map: <map touched> — or why nothing was authored

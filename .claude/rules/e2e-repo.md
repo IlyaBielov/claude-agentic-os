@@ -21,7 +21,7 @@ stays only to promote a pre-2026-10-12 pending file at `/dev-spec-sync` and for 
 - `<ws>/e2e-tests/.worktrees/<KEY>/` — the ticket's e2e worktree (`e2e.sh setup <KEY>`): its own branch,
   named like the FE branch (`feature/ISTL-NNNN-<slug>`, which is their lane format), cut from `origin/main`.
   `node_modules` and `env/.env.local` are symlinks to the main checkout.
-- `.claude/scripts/e2e.sh` — the ONLY way to run the suite (`run own|affected|ticket`, `lint`, `pr`,
+- `.claude/scripts/e2e.sh` — the ONLY way to run the suite (`run own|planned|ticket`, `lint`, `pr`,
   `teardown`, `doctor`, and `ui` — Playwright UI mode for a person, never a phase's run); never
   `npx playwright test` by hand. `e2e-affected.py` decides which specs a
   ticket runs; `e2e-gateway.mjs` (:3005) gives their API client one host for `/api` (:3000) and `/api/v2` (:3001).
@@ -71,23 +71,28 @@ expect it (stage; prod for an `@prod` test). So, for agents and for the user's o
   first line; marking it ready is the user's call.
 
 ## Which tests run — never the whole suite
-A ticket runs its own tests and the tests its change can break, nothing else (user, 2026-10-12). Their CI
-runs the full suite on stage; a local full run is never part of the flow.
+A ticket runs its own tests and the tests its plan names, nothing else (user, 2026-10-12; 2026-10-15: the
+computed `affected` run left the flow — it ran every round and slowed the machine). Their CI runs the full
+suite on stage; a local full run is never part of the flow.
 - `own` — specs the ticket's e2e branch adds or changes, plus every spec that uses a Page Object, helper or
   fixture the branch changed.
-- `affected` — specs the FE diff can break: the selectors of changed components, removed `data-test*` /
+- `affected` — CANDIDATES, never a phase's run: specs the FE diff can break: the selectors of changed components, removed `data-test*` /
   `formControlName` / `aria-label` / `placeholder` values, removed multi-word texts and routes, looked up in
-  their Page Objects and UI specs and followed through their users to the specs. A candidate list, not a
-  verdict — the verify agent judges each red. A red it diagnosed as not this ticket's (env, seed data, a
+  their Page Objects and UI specs and followed through their users to the specs. The planner proposes
+  `plan.md § e2e to check` from it (and from its own read of the Page Objects); the person approves that
+  list at the Plan gate.
+- `planned` — the specs `plan.md § e2e to check` names (a backticked path, or a test id → the spec holding
+  it); the verify agent judges each red. A red it diagnosed as not this ticket's (env, seed data, a
   stale test awaiting heal) is a **known red**: listed in `work/<KEY>/e2e-known-red.txt` and skipped by
   every later run of the ticket (`e2e.sh run … --known-red`), named at each gate, never re-diagnosed.
-- `ticket` = `own` ∪ `affected` — the Commit & PR run.
+- `ticket` = `own` ∪ `planned` — the Verify round's run and the Commit & PR run (the same scope, so an
+  unchanged tree answers `CACHED` at `/dev-push`). Every run takes the machine-wide heavy lock, niced.
 All three run UI specs only (`tests/**/UI/**`, project `Desktop Chrome`). Their API / integration specs
 write state every developer on stl-dev shares — global `settings` (`updateSettingBySlug`), premiums,
 coupon clubs, one Mailosaur SMS number — so a local run would disturb other tickets and people; `e2e.sh`
 names them as "not run locally" and their stage CI runs them. A spec file named explicitly
 (`e2e.sh run <spec>`) is run as asked — never an API spec on stl-dev without the user saying so.
-A spec in `affected` that goes red is fixed IN THIS TICKET'S e2e branch (the locator or the expectation the
+A `planned` spec that goes red is fixed IN THIS TICKET'S e2e branch (the locator or the expectation the
 feature legitimately changed), after the REGRESSION-vs-STALE diagnosis — in the ticket flow by the verify agent in leg 2, asked about at the
 verify gate; ad hoc through `/dev-e2e heal` (Mode 3). A REGRESSION is
 an FE bug: the code is fixed, the test is not touched.
@@ -111,7 +116,7 @@ Code: one e2e worktree and branch per ticket. App: `BASE_URL` = that ticket's se
 users and leads (above). Runs: one lock per serve origin, artifacts per KEY. The gateway is stateless and
 shared. Two tickets can verify at the same time without touching each other.
 The shared pieces, and what guards each:
-- the main checkout — read by the planner and by a ticket with no e2e worktree (`affected`); such a run
+- the main checkout — read by the planner and by a ticket with no e2e worktree (`planned`); such a run
   holds a shared lock, and `e2e.sh setup` fast-forwards main to `origin/main` only under the exclusive one
   (skipped, with a note, while a run reads it). Nobody works in it;
 - `node_modules` (every worktree links to main's) — `e2e.sh install` refuses while any e2e run holds its lock;
@@ -134,7 +139,7 @@ locally and the PR fails `doc-freshness`. `e2e.sh doctor` checks both.
 | Phase | What happens in the e2e repo |
 |---|---|
 | Plan | the planner reads the e2e main checkout: which Page Objects cover the touched screens, which existing specs are at risk; each `verify·e2e` row names the test it becomes — an existing id it changes or `new UI-<DOMAIN>-<GROUP>` |
-| Verify | `e2e.sh setup <KEY>`; each round runs `own` + `affected`; the verify agent authors tests in the e2e worktree by their rules, fixes the affected reds it diagnosed STALE, runs `e2e.sh lint` and the specs |
+| Verify | `e2e.sh setup <KEY>`; each round runs `ticket` (own ∪ planned); the verify agent authors tests in the e2e worktree by their rules, fixes the planned reds it diagnosed STALE, runs `e2e.sh lint` and the specs |
 | Commit & PR | `e2e.sh run ticket`; the e2e worktree is committed (`ISTL-NNNN: …`, map reconciled) and its branch pushed with the FE push — no PR yet |
 | Merge | after the FE merge to dev, the merge gate's second question opens the review PR (`e2e.sh pr`) → `main`; `pr` first runs the range half of their PR CI (`check_map_freshness.py --range origin/main HEAD`, the AI-trailer scan) so the PR never opens red |
 | Spec sync | the living spec's Provenance names the test ids; `e2e.sh teardown` removes the e2e worktree (refuses unpushed work); the PR lives on, QA merges it once the feature reaches stage |

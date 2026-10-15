@@ -23,6 +23,12 @@
 # ng serve instead, for a human terminal.
 #   log:  .worktrees/.serves/<KEY>.log   pid: .worktrees/.serves/<KEY>.pid (session leader → stop kills the group)
 #   WORKTREE_SERVE_WAIT=<s> (default 90) — how long to wait for the bind before reporting STARTING.
+#
+# CAPS (lib/heavy.sh, 2026-10-15): a NEW detached serve starts only while fewer than ISTL_MAX_SERVE (3)
+# serves are alive and ≥ ISTL_MIN_FREE_GB (6) of RAM is available — parallel sessions stacked serves and
+# warm runners until the machine swapped. Over a cap → last line `NEEDS-DECISION (res-cap): …` naming the
+# idlest serve; nothing is stopped here. RES_GUARD_FORCE=1 starts it anyway (the person's call). A port
+# already listening, a serve still compiling and --foreground are never refused.
 set -euo pipefail
 
 KEY="${1:?usage: worktree-serve.sh <TICKET-KEY> [--remote-dev] [extra ng serve args...]}"
@@ -39,6 +45,7 @@ set -- ${ARGS[@]+"${ARGS[@]}"}
 # port_listening, serve_pid_alive, lock_path) — one ROOT for serve, stop and the backend scripts.
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/be-lib.sh" || { echo "FAILED: cannot load be-lib.sh"; exit 1; }
+. "$SDIR/lib/heavy.sh" || { echo "FAILED: cannot load lib/heavy.sh"; exit 1; }
 WT="$ROOT/.worktrees/$KEY"
 REG="$ROOT/.worktrees/.ports"
 
@@ -80,6 +87,11 @@ flock 8
 if [ "$FOREGROUND" = 0 ] && LIVE_PID="$(serve_pid_alive "$KEY")"; then
   echo "STARTING: http://localhost:$PORT/ — serve pid $LIVE_PID is still compiling (log $LOG)"
   exit 0
+fi
+
+# A NEW serve: only under the machine's caps (see the header)
+if [ "$FOREGROUND" = 0 ] && ! CAP="$(res_check serve "$KEY")"; then
+  printf '%s\n' "$CAP"; flock -u 8; exit 0
 fi
 
 # Choose the backend the served FE talks to.

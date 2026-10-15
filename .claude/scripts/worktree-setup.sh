@@ -281,6 +281,25 @@ if [ -n "$OTHER" ]; then
   echo "⚠ branch carries $(grep -c . <<<"$OTHER") commit(s) of $(sort -u <<<"$OTHER" | paste -sd, - | sed 's/,/, /g') — they ship with this ticket's PR/merge (informational, not a gate)"
 fi
 
+# «Свіжість» — the trees the agents READ must be as fresh as the one they write. The main checkout sat
+# 588 commits / 7 weeks behind origin/main (2026-10-15) while WebStorm MCP and the agents read reference
+# code from it. Fast-forward it only when clean with no commits of its own (never a stash, merge or rebase
+# of someone's checkout); anything else is a 🟠 row. Then freshness.sh's rows (refs as fetched above —
+# no second fetch). Advisory here: the gate below keeps its own semantics.
+echo "Свіжість:"
+MC_BEHIND="$(git -C "$REPO" rev-list --count "HEAD..origin/$DEF" 2>/dev/null || echo 0)"
+if [ "$MC_BEHIND" != "0" ] && [ "$(git -C "$REPO" branch --show-current 2>/dev/null)" = "$DEF_BARE" ]; then
+  if [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ] \
+     && [ "$(git -C "$REPO" rev-list --count "origin/$DEF..HEAD" 2>/dev/null || echo 1)" = "0" ] \
+     && git -C "$REPO" merge --ff-only --quiet "origin/$DEF" >/dev/null 2>&1; then
+    echo "  → main checkout підтягнуто на $MC_BEHIND коміт(ів) до origin/$DEF"
+  else
+    echo "  🟠 main checkout — $MC_BEHIND позаду origin/$DEF, але має свої зміни чи коміти: не чіпаю"
+  fi
+fi
+FR="$(bash "$SDIR/freshness.sh" "$KEY" 2>/dev/null)" || FR=""
+printf '%s\n' "$FR" | sed -e '/^$/d' -e '/^\(READY\|NEEDS-DECISION\|ERROR\)/d' -e 's/^/  /'
+
 # Node version sanity (engines is advisory — warn, don't fail)
 WANT="$(python3 -c "import json;print(json.load(open('$WT/package.json')).get('engines',{}).get('node',''))" 2>/dev/null || true)"
 HAVE="$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1 || true)"

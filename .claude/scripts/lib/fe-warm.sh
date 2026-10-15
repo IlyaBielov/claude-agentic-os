@@ -16,6 +16,9 @@
 # start is always a FULL one (~35 s, measured 2026-10-13, whatever changed — even a bare mtime touch);
 # paying it here, while nobody waits, gives the first real edit the 3 s incremental path. Not used on a
 # restart from inside `fe-check.sh … test` (a reader is waiting there; the prime would hold its verdict).
+# Idle stop: every `test` / `ac` / `warm` call touches <LOGS>/warm.used; a runner nobody asked for in
+# FE_WARM_IDLE seconds (default 1800) stops itself — ~5 GB a runner, and one left from a finished phase
+# stayed up for days (2026-10-15). The next `test` starts a fresh one (~50 s) if res-guard's caps allow.
 set -uo pipefail
 WT=$1 LOGS=$2 PIDFILE=$3; shift 3
 PRIME=0; [ "${1:-}" = --prime ] && PRIME=1
@@ -35,7 +38,19 @@ rotate() { [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt "${FE_WARM_LOG_MAX
 stamp "fe-warm: starting ng test --watch in $WT (pid $$, prime $PRIME)"
 # a group kill (fe-check.sh cold, worktree-stop.sh) ends the pipeline first, then this trap: the pidfile
 # must not outlive the runner, and the log must say the exit was an order, not a crash
-trap 'rm -f "$PIDFILE"; stamp "fe-warm: ng test exited (stopped)"; exit 0' TERM INT HUP
+trap '[ -z "${WD:-}" ] || kill "$WD" 2>/dev/null; rm -f "$PIDFILE"; stamp "fe-warm: ng test exited (stopped)"; exit 0' TERM INT HUP
+touch "$LOGS/warm.used"
+IDLE="${FE_WARM_IDLE:-1800}"
+# the watchdog: a TERM to this session leader's group is exactly what `fe-check.sh cold` sends
+( while sleep "${FE_WARM_IDLE_TICK:-60}"; do
+    kill -0 $$ 2>/dev/null || exit 0
+    u="$(stat -c %Y "$LOGS/warm.used" 2>/dev/null || echo 0)"
+    if [ $(( $(date +%s) - u )) -ge "$IDLE" ]; then
+      stamp "fe-warm: idle ${IDLE}s with no test request — stopping"
+      kill -TERM -- "-$$" 2>/dev/null || kill -TERM $$ 2>/dev/null; exit 0
+    fi
+  done ) &
+WD=$!
 kind=incremental n=0
 NG="${FE_WARM_NG:-node_modules/.bin/ng}"   # FE_WARM_NG: a stand-in for the self-test (lib/fe-warm-selftest.py)
 # nice 10: a cold ng test, the serve and the agent's own work win the CPU over a background rerun
@@ -57,4 +72,5 @@ nice -n 10 "$NG" test --watch --reporters=json --output-file="$LOGS/warm.json" <
     esac
   done
 stamp "fe-warm: ng test exited"
+kill "$WD" 2>/dev/null
 rm -f "$PIDFILE"
