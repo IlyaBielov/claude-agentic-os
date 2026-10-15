@@ -1,0 +1,9 @@
+{
+  "name": "istl-os-stylelint",
+  "private": true,
+  "description": "OS-owned stylelint for fe-check.sh gate: changed .scss only, warnings only (rules/scss-bem.md). The FE repo has no stylelint of its own.",
+  "dependencies": {
+    "stylelint": "17.15.0",
+    "stylelint-config-standard-scss": "17.0.0"
+  }
+}

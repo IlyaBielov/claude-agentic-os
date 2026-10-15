@@ -80,7 +80,7 @@ expected; no up-front reverse-engineering.
 | `game-mode-access-control` | 2 | ISTL-7125 | 2026-07-20 |
 | `signup-demo-booking` | 1 | ISTL-7356 | 2026-07-20 |
 | `orders-list-filters` | 21 | ISTL-7556 | 2026-09-03 |
-| `company-lead-refund` | 13 | ISTL-7689 | 2026-10-07 |
+| `company-lead-refund` | 13 | ISTL-7689 | 2026-10-15 |
 | `coupon-club-landing` | 29 | ISTL-7789 | 2026-10-08 |
 | `get-leads` | 1 | ISTL-7354 | 2026-07-21 |
 | `ai-search` | 6 | ISTL-7455 | 2026-08-26 |

@@ -114,3 +114,18 @@
 - з: ISTL-7787 retro-2 · 2026-10-14
 - урок: A hook's python body lives in a quoted heredoc (read -r -d '' PY <<'PY'), never in python3 -c '…', so an apostrophe cannot break a fail-closed hook
 - зміна: hook · .claude/hooks/path-guard.sh § judge body (also secrets-read-blocker, spec-nudge, session-handoff-end) — applies only on the user's own typed words
+
+## L-023 · system · planner · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: A departure from a ticket people's user-visible rule (description, AC, BE handoff, QA) is an Open question to the reporter, ticket rule recommended, with a per-viewer example — never a Decision
+- зміна: agent · .claude/agents/planner.md § Decisions — paragraph under the template
+
+## L-024 · system · planner · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: A Decision or Open question resting on BE behavior cites the BE guard file:line, or says the premise is unproven
+- зміна: agent · .claude/agents/planner.md § Do 2 Premises — BE premises
+
+## L-025 · system · phase-report · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: Обговорити re-presents the same selector with the question rewritten as an example, consequences and who decides — never a prose answer
+- зміна: rule · .claude/rules/phase-report.md § After the answer step 2
