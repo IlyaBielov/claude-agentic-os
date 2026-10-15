@@ -1,0 +1,116 @@
+# Уроки Agentic OS
+
+Кожен урок — висновок ретро (`/dev-retro`) з повернутого тікета, затверджений на гейті. Пише лише
+`history.sh lessons add|set`. Заголовок: `## L-<nnn> · <клас> · <scope: capability | glob | *> · <статус>`.
+Статуси: proposed (запропоновано) · applied (діє) · rejected (відхилено) · retired (прибрано).
+`brief`-уроки читає planner через `plan.md § Brief`; урок, що правив файл системи, живе в тому файлі.
+
+## L-001 · system · scenarios-lint · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: A spec-map spec cited by another capability's living spec needs that capability's block or an Also touches line; lint checks each Capability block against its own spec
+- зміна: script · .claude/scripts/scenarios-lint.sh — per-block capability parsing + § 6 UNDECLARED? via provenance
+
+## L-002 · system · dev-implement · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: With no RED baseline, freeze the specs (spec-tamper snapshot) before the implementer, so the gate shows only this round's spec changes
+- зміна: skill · .claude/skills/dev-implement/SKILL.md § 1 — No RED baseline paragraph
+
+## L-003 · system · merge-to-dev · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: For each CONTENT conflict with dev, print whether the branch's own commits touch the file and mark --take-dev candidates
+- зміна: script · .claude/scripts/merge-to-dev.sh § report_categories — own-commit count per CONTENT file
+
+## L-004 · system · lead-hub-filters · applied
+- з: ISTL-7691 retro-2 · 2026-10-12
+- урок: Removing an opt-out input that kept a shared component from navigating also drops the host's own constructor/ngOnInit redirects; inventory them, move them to canActivate, add a paired-negative row
+- зміна: agent · .claude/agents/planner.md § Do 2 — Removal inventory: opt-out inputs + host navigations
+
+## L-005 · system · search-filters · applied
+- з: ISTL-7691 retro-2 · 2026-10-12
+- урок: When code starts WRITING query params it only read before, every key it reads (aliases, legacy, retired) gets a scenario for the URL after the first write and after one ×
+- зміна: agent · .claude/agents/planner.md § Do 2 — new URL read ⇄ write bullet
+
+## L-006 · system · * · applied
+- з: ISTL-7691 retro-3 · 2026-10-12
+- урок: A return's fix round sweeps every producer of the broken input and every destination it reaches; each destination that mounts the same component/flow gets the return's scenario as its own row, or a Decisions entry
+- зміна: agent · .claude/agents/planner.md § Do 8 — new paragraph «Sweep the trigger, not the mechanism»
+
+## L-007 · system · agent · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: A choice for the person is never a Risk: BE merged on dev but missing locally becomes an Open question (sync or mock), sync recommended
+- зміна: agent · agents/planner.md § Risks — paragraph under the Risks template
+
+## L-008 · system · script · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: A scenario name holds no em-dash separator: verify rows are name — verdict, so lint refuses it at Plan
+- зміна: script · scripts/scenarios-lint.sh § 4b — refuse ' — ' in #### Scenario names
+
+## L-009 · system · script · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: On a re-merged branch, ac-ledger unmapped counts only commits not yet in origin/dev
+- зміна: script · scripts/lib/ac-ledger.ts § unmapped — range origin/dev..HEAD
+
+## L-010 · system · * · applied
+- з: ISTL-7787 retro-1 · 2026-10-14
+- урок: a typing scenario is driven one character at a time; setting the whole value proves only the paste path
+- зміна: agent · .claude/agents/spec-author.md — Do 2: Typing is key by key
+
+## L-011 · system · * · applied
+- з: ISTL-7787 retro-1 · 2026-10-14
+- урок: a mirrored boundary whose branch the diff adds is introduced; on a snapped scale near-inside is a raw value that lands on the boundary, and its Then names the payload
+- зміна: rule · .claude/rules/verify-design.md — Technique per shape
+
+## L-012 · tech · e2e · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: A known BE time-of-day gate is checked by the runner before the run: specs seeding a published lead are ENV-SKIPped by name while no US publish window is open
+- зміна: script · .claude/scripts/e2e.sh § cmd_run — publish-window gate
+
+## L-013 · system · plan · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: Every rule the Plan gate checks by script is also written in the planner's instructions: no invented AC numbers, Also touches for specs other living specs cite
+- зміна: agent · .claude/agents/planner.md § Spec map — AC numbering + Also touches paragraph
+
+## L-014 · system · verify · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: When verify authoring edits an existing e2e file, own re-runs before the gate and the gate names the edited files with their users' tally
+- зміна: skill · .claude/skills/dev-e2e/SKILL.md § 4 — re-run own after an edited existing file
+
+## L-015 · system · planner · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: A scope cut is never the default on an unproven premise: a disproven premise re-asks with the AC in this round; a measured mismatch is diagnosed before it decides scope
+- зміна: agent · .claude/agents/planner.md — paragraph under ### Open questions
+
+## L-016 · system · planner · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: A changed shared method lists every caller on origin/main (a unit row with its input) or the change is opt-in
+- зміна: agent · .claude/agents/planner.md § Do 2 — Changed shared method → every caller
+
+## L-017 · system · dev-hud · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: The AC parser judges only by evidence that can exist at that step: unjudged only after a verify round begun after the latest plan; every-commit ticks on ship done
+- зміна: script · .claude/skills/dev-hud/hooks/criteria.ts — shippedGreen + isVerifyAfterPlan
+
+## L-018 · system · verify · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: Mock before you skip: a write/event the agent may not cause is proven via page.route or an injected transport event; 🟤 only when no mock reaches the Then
+- зміна: agent · .claude/agents/verify.md — Mock before you skip
+
+## L-019 · system · ac-ledger · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: After a rebase only files of the ticket's own diff (merge-base → tree) re-drive a verify row
+- зміна: script · .claude/scripts/lib/ac-ledger.ts § changedSince — ownFiles filter
+
+## L-020 · system · claude-db · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: An unindexed name is never reported as unused: uses shows its text call sites on origin/main
+- зміна: script · .claude/scripts/claude-db.sh § uses — git grep fallback
+
+## L-021 · system · * · applied
+- з: ISTL-7787 retro-2 · 2026-10-14
+- урок: scan-jira also lists human reviews and comments on the ticket's PR after the ship, and research A4 runs it for a returning ticket
+- зміна: script · .claude/scripts/history.py § cmd_scan_jira — PR reviews/comments via gh api; skills/dev-research/SKILL.md § A4 — Pass B runs scan-jira --key
+
+## L-022 · system · * · proposed
+- з: ISTL-7787 retro-2 · 2026-10-14
+- урок: A hook's python body lives in a quoted heredoc (read -r -d '' PY <<'PY'), never in python3 -c '…', so an apostrophe cannot break a fail-closed hook
+- зміна: hook · .claude/hooks/path-guard.sh § judge body (also secrets-read-blocker, spec-nudge, session-handoff-end) — applies only on the user's own typed words
