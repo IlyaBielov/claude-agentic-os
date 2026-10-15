@@ -85,7 +85,7 @@ lane before the gate (once, never twice).
 **The panel's result** (`plan` · `disputes` ≤ 3 · `disputesNamed` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
 `markdown` · `coverageGaps` · `unanswered`):
 - `plan` → `plan.md` (below). `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence,
-  and what step 7's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
+  and what step 6's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
   Brief's `### Тести поруч` (step 3).
 - `disputes` → each becomes its own § 4 dispute at the gate (step 4), with its `question` as the text
   and the gap's `evidence` in the `preview`; `disputesNamed` are named in the launch question.
@@ -165,11 +165,8 @@ scenario-less requirement (nothing to certify or prove). Findings → send the p
 Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, option set
 and answer handling per `rules/phase-report.md § The selector`; the question itself carries the Already true / ADDS /
 MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item, every
-`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question (≤ 3 in all, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question) (`rules/phase-report.md` § 4 Спірне). A `[fork]` entry's
-question also offers `Порівняти 3 варіанти` (third, before `Обговорити`) with the cost line `Це ~3× токенів кроку plan і
-~10 хв.`; picked → `/dev-best-of-n <KEY> plan`, then this gate again on the rewritten plan. An untagged Decision never
-gets that option — the tag is the planner's judgment against the skill's four conditions. The launch option
-`Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) records the approval and launches in one pick. The `plan gate: approved <ISO>`
+`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question (≤ 3 in all, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question) (`rules/phase-report.md` § 4 Спірне). The launch option
+`Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) records the approval and launches in one pick; its description says that a clean red run goes on into Implement without a stop (`skills/dev-specs/SKILL.md` § 2). The `plan gate: approved <ISO>`
 line is appended when the answer arrives (`bash .claude/scripts/state-log.sh <KEY> approve plan`) — or,
 if the user just runs the next command, by its first action (`approve plan --if-pending`); never a raw
 echo (`rules/phase-report.md`, "Who writes `gate: approved`").

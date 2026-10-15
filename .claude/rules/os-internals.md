@@ -5,7 +5,6 @@ paths:
   - ".claude/agents/**"
   - ".claude/workflows/**"
   - ".claude/settings.local.json"
-  - ".claude/e2e/*.ts"
 ---
 # Agentic OS internals — hooks, script contracts, the review panel, the `.claude/` map
 
@@ -38,8 +37,8 @@ tools.
   test the runner on a live ticket's worktree — a parallel session may own it (`cold` kills its runner).
 - **limits-selftest** (`bash .claude/scripts/lib/limits-selftest.sh`, ~10 s, temp dirs only) — `fe-check`'s
   `ac_path` (the `src/…` → `rc/…` bug), the heavy lock (serial · nested · wait 75 · timeout 124 · the fd never
-  inherited), `res_check` caps, `e2e-affected.py planned`, `stylelint-diff.py`. Run it after touching
-  `lib/heavy.sh`, `res-guard.sh`, fe-check's `ac` parsing, the `planned` mode or the stylelint filter.
+  inherited), `res_check` caps, `e2e-affected.py planned`. Run it after touching
+  `lib/heavy.sh`, `res-guard.sh`, fe-check's `ac` parsing or the `planned` mode.
 - **spec-sync-selftest** (`python3 -I .claude/scripts/lib/spec-sync-selftest.py`, ~2 s, temp dirs only)
   drives `spec-sync.sh` through synthetic deltas: ADDED placement before a later `## ` section, layout,
   provenance per route (unit · e2e · e2e-todo · check, `|` inside backticks), MODIFIED keeping other
@@ -75,7 +74,9 @@ tools.
   read the permission layer cannot resolve statically.
 - **phase-launch-guard** accepts only the user's pick of an offered label naming `/dev-<phase> <KEY>`
   (last question, this turn). Free text launches only when it is a bare command. Fail-closed, one
-  pick one launch.
+  pick one launch — with ONE chain: `/dev-implement` after `/dev-specs` from the same pick (or typed
+  `/dev-specs`) when the KEY's last phase line is `certify done (clean)` (`PLG_WORK_DIR` points the
+  fixtures at a temp work dir).
 - **dangerous-actions-blocker** refuses: recursive / force rm of root or `$HOME`, force-push (lease
   allowed), a branch cut from any integration branch or the `WORKTREE_BASE_BRANCH` override,
   `merge` / `rebase` / `pull` / `reset` onto an integration ref (dev never flows into a feature),
@@ -197,9 +198,8 @@ a rename or delete on either side); a new run, a push or `--abandon` drops the d
 selector and routes, from project.db or the worktree route file) and prints one stdout-only
 `PR #<n>: state · mergeable · checks` line for the gate — the Jira-bound doc never carries CI state.
 
-**`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [stylelint] [build] [gate]`** — the
-ONLY way agents run tsc / lint / unit specs / the build. `gate` = tsc → lint → stylelint (the OS's own config in
-`.claude/tools/stylelint/`, the added `.scss` lines only via `lib/stylelint-diff.py`, advisory) → the cold
+**`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [build] [gate]`** — the
+ONLY way agents run tsc / lint / unit specs / the build. `gate` = tsc → lint → the cold
 suite → `ng build` in the dev-CI configuration (read from the worktree's angular.json); after a failed step
 the heavy ones are skipped, every passed step is cached, a TIMEOUT is resumed by calling `gate` again. `ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
 spec map by `lib/ac-specs.ts`), judged on the warm runner, the verdict appended to `work/<KEY>/ac-runs.md`
@@ -227,10 +227,11 @@ line shows a live runner as a `∿` separator before the ticket's serve link. ~5
 forces the cold path. One runner per worktree is enforced by a lock: parallel spec-authors share it.
 
 **`fix-scope.sh <KEY> [--from <tree>] [--to <tree>]`** — the implement gate's scope answer on a FIX round,
-from files: the files that moved since the tree the last verify round judged vs the paths and file names
+from files: the files that moved since the tree the round's source judged (`from review` → review.md's
+last `tree`, `from verify` → verify.md's) vs the paths and file names
 the open `fix-list.md` round cites (a cited component covers its own `.ts/.html/.scss/.spec.ts`). `READY:` →
 no scope dispute, the gate is the launch question alone; `NEEDS-DECISION (n file(s) outside the fix list)` →
-one dispute per file; `SKIP:` → no mechanical answer (no fix list, no verify tree), the gate judges by hand.
+one dispute per file; `SKIP:` → no mechanical answer (no fix list, no tree id), the gate judges by hand.
 
 **`spec-sync.sh <KEY> plan|apply`** (+ `spec_sync.py`) — `/dev-spec-sync`'s text merge, measured at ~36
 hand commands and ~20k output tokens per run before it existed. `plan` folds every `**Capability:**` section
@@ -287,8 +288,7 @@ background job named in its skill: `/dev-e2e`'s round suite (`ticket`), which ru
 leg 1 (`skills/dev-e2e/SKILL.md` step 4). `planned` reads `plan.md § e2e to check` (or the older `§ e2e at
 risk`); `affected` is a by-hand run of the candidate list, never a phase's. `e2e-affected.py` picks the
 specs, `e2e-gateway.mjs` (:3005, started on demand) joins `/api` and `/api/v2` for their API client.
-`e2e-legacy.sh` (+ `e2e-trace.py`, `e2e-record.py`) is the frozen `.claude/e2e/` suite — out of the flow, not ported;
-`e2e-coverage.py` still imports `e2e-trace.py`'s spec parser.
+`e2e-coverage.py` imports `e2e-trace.py`'s living-spec parser.
 
 **`res-guard.sh heavy <label> -- <cmd> · check warm|serve [<KEY>] · status`** (+ `lib/heavy.sh`, sourced by
 fe-check, e2e.sh and worktree-serve) — ONE heavy job at a time machine-wide (`$XDG_RUNTIME_DIR/istl-locks/
@@ -298,7 +298,7 @@ runner (2) / serve (3) and ≥ 6 GB available RAM: over them `NEEDS-DECISION (re
 it never stops anything (another session may own it); `RES_GUARD_FORCE=1` is the person's override. A warm
 runner stops itself after 30 min without a `test` / `ac` request (`FE_WARM_IDLE`, `warm.used` stamp).
 
-**`perf/perf.sh` · `best-of-n.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` · `ac-status.sh` · `ac-ledger.sh` ·
+**`perf/perf.sh` · `design-tokens.sh` · `spec-tamper.sh` · `scenarios-lint.sh` · `ac-status.sh` · `ac-ledger.sh` ·
 `spec-coverage.sh` · `claude-db.sh` · `gb.sh`** — see their headers; the skill or rule
 that runs each one owns its usage.
 
@@ -311,7 +311,7 @@ Models are set in each agent's frontmatter and in `~/.claude/settings.json`; rea
 - Finders and models are listed in the script; ONE refuter judges only blocking + security findings,
   the rest pass through labelled `unrefuted`.
 
-**`plan-panel.js`** (step 3) · **`plan-critic.js`** (the critic alone: a second opinion, a backtest)
+**`plan-panel.js`** (step 3)
 
 - Facts: blind Chain-of-Verification questions per criterion from the ticket alone (`agents/plan-critic.md`,
   mode `questions`) ∥ a BE-contract scout on `origin/dev` ∥ the code-map scout (skipped when `/dev-plan`
@@ -322,18 +322,11 @@ Models are set in each agent's frontmatter and in `~/.claude/settings.json`; rea
 - In JS, never the critic's call: a refuted premise is a gap; `hidden-decision` / `contradicts-ticket` /
   `false-premise` are blocking; a sonnet merger groups duplicates from 2 blocking gaps (never drops one);
   a dead checker or an unanswered question is a coverage gap, not clean; the gate asks ≤ 3 disputes.
-- The critic core is ONE region `// <critic-core>` copied byte for byte into both scripts (no imports; a
-  nested `workflow()` renders as separate groups) — `system-doctor.sh` 🔴 when the copies differ.
+- The critic is inline in `plan-panel.js`, not a nested `workflow()` (that renders as separate groups);
+  the standalone `plan-critic.js` was removed 2026-10-15 — a backtest passes `history/<KEY>/r<N>/` as `work`.
 - Backtest 2026-10-15 (`history/ISTL-7793/r2`, `ISTL-7689/r1`, blind, detached worktrees at the round
   base): 2 of 3 plan escapes caught; the author-label rule of 7689 was read as admin-only (L-023 in
   `planner.md` covers it).
-
-**`verify-visual.js`** (step 6, `visual: workflow`, ≥2 Figma frames)
-
-- One judge per frame over two static PNGs + the node's token table from `design.md`; no browser, so
-  judges cannot disturb each other. The verify agent screenshots in leg 1 and writes the rows in leg 2.
-- A dead judge is `UNCHECKED` (re-judged by the agent), never PASS; `UNUSABLE` = the screenshot shows
-  the wrong state, never FAIL.
 
 **Invariants**
 
@@ -351,9 +344,9 @@ tell you:
 **Browser driving is `playwright-cli`**, a CLI over Bash (`skills/playwright-cli/`).
 
 - Per-ticket sessions `-s=<KEY>`; never `close-all`. Run it from the workspace root.
-- Profile: `.claude/e2e/cli.config.json`, handed over by `PLAYWRIGHT_MCP_CONFIG` in
+- Profile: `.claude/browser/cli.config.json`, handed over by `PLAYWRIGHT_MCP_CONFIG` in
   `settings.local.json` (`env`).
-- Snapshots go to `.claude/e2e/.artifacts/cli/`, logins to `.claude/e2e/.state/` (verify and `perf.sh`;
+- Snapshots go to `.claude/browser/.artifacts/cli/`, logins to `.claude/browser/.state/` (verify and `perf.sh`;
   the company suite logs in by itself). `e2e.sh prune` is the housekeeping.
 
 **Mods live in `skills/` too.** `skills/dev-hud/` has no SKILL.md: it is a function-hooks plugin

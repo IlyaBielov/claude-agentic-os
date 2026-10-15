@@ -510,6 +510,36 @@ out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$H/pha
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) non-Skill tool passes through"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: non-Skill tool passes through"; fi
 out=$(printf '{"tool_name":"Skill","tool_input":' | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell it is a phase)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: malformed JSON fails open"; fi
+say "phase-launch-guard — the one chain: /dev-specs → /dev-implement on a clean certify"
+mkdir -p "$_GT/work/ISTL-7398" "$_GT/work/ISTL-7399" "$_GT/work/ISTL-7397"
+_SF=state.md
+printf 'plan gate: approved 2026-10-15T10:00:00+03:00\ncertify started: 2026-10-15T10:01:00+03:00\ncertify done (clean): 2026-10-15T10:09:00+03:00 · agents:1\nnote: x\n' > "$_GT/work/ISTL-7398/$_SF"
+printf 'plan gate: approved 2026-10-15T10:00:00+03:00\ncertify done: 2026-10-15T10:09:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7399/$_SF"
+printf 'certify done (clean): 2026-10-15T10:09:00+03:00 · agents:1\nimplement started: 2026-10-15T10:10:00+03:00\n' > "$_GT/work/ISTL-7397/$_SF"
+SP="Затвердити → /dev-specs"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7398; t_bash; } > "$_GT/chain"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7399; t_bash; } > "$_GT/chain-dirty"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7397; t_bash; } > "$_GT/chain-implement-begun"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7398; t_launch tI dev-implement ISTL-7398; t_bash; } > "$_GT/chain-twice"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_bash; } > "$_GT/chain-no-specs"
+{ t_prompt "x"; t_ask "Затвердити → /dev-implement" "Поки що зупинитися"; t_answer "Поки що зупинитися"; t_launch tS dev-specs ISTL-7398; } > "$_GT/chain-stop"
+{ t_prompt "<command-name>/dev-specs</command-name> ISTL-7398"; t_meta "skill body"; t_bash; } > "$_GT/chain-typed"
+{ t_prompt "<command-name>/dev-plan</command-name> ISTL-7398"; t_meta "skill body"; t_bash; } > "$_GT/chain-typed-plan"
+{ t_prompt "<command-name>/dev-specs</command-name> ISTL-7398"; t_meta "skill body"; t_bash; t_prompt "продовжуй"; t_bash; } > "$_GT/chain-typed-then-free"
+IMPL='{"skill":"dev-implement","args":"ISTL-7398"}'
+export PLG_WORK_DIR="$_GT/work"
+guard_case 0 "picked /dev-specs, specs ran clean → /dev-implement chains"          chain       "$IMPL"
+guard_case 0 "typed /dev-specs, specs ran clean → /dev-implement chains"           chain-typed "$IMPL"
+guard_case 2 "specs NOT clean (plain certify done) → the certify selector"         chain-dirty '{"skill":"dev-implement","args":"ISTL-7399"}'
+guard_case 2 "implement already begun after the clean certify"                     chain-implement-begun '{"skill":"dev-implement","args":"ISTL-7397"}'
+guard_case 2 "the chain is spent (implement already launched once)"                chain-twice "$IMPL" tJ
+guard_case 2 "picked /dev-specs but specs never launched"                          chain-no-specs "$IMPL"
+guard_case 2 "the pick was the stop option"                                        chain-stop  "$IMPL"
+guard_case 2 "typed /dev-plan is no /dev-specs pick"                               chain-typed-plan "$IMPL"
+guard_case 2 "typed /dev-specs, then a free-text prompt — the chain is spent"         chain-typed-then-free "$IMPL"
+guard_case 2 "the chain names another KEY"                                         chain       '{"skill":"dev-implement","args":"ISTL-7399"}'
+guard_case 2 "only /dev-implement chains — /dev-e2e after specs is refused"        chain       '{"skill":"dev-e2e","args":"ISTL-7398"}'
+unset PLG_WORK_DIR
 
 say ""
 say "path-guard — state.md only through state-log.sh; spec.md only inside /dev-spec-sync"

@@ -19,7 +19,7 @@
 # board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · closed.
 #
 # approve:
-#   - token ∈ research plan certify implement verify review ship report-back merge retro; analyze/workspace → REFUSED.
+#   - token ∈ research plan certify implement review verify ship report-back merge retro; analyze/workspace → REFUSED.
 #   - pending (the open round's done has no gate) → appended.
 #   - approved / held → ALREADY (nothing appended). ship/merge `approved` + `--next-round` → appended as a
 #     held gate: the human's OK for the NEXT push/merge, recorded BEFORE that round's done. Only
@@ -66,8 +66,8 @@ else
 fi
 DIR="${STATE%/*}"
 
-TOKENS="research analyze workspace plan certify implement verify review ship report-back merge retro"
-GATED="research plan certify implement verify review ship report-back merge retro"
+TOKENS="research analyze workspace plan certify implement review verify ship report-back merge retro"
+GATED="research plan certify implement review verify ship report-back merge retro"
 TOK_RE="(${TOKENS// /|})"
 now() { date +%Y-%m-%dT%H:%M:%S%:z; }
 ISO_P='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)'

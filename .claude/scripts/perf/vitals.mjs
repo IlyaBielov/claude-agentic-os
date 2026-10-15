@@ -2,7 +2,7 @@
 // Mobile (Pixel 7 emulation, CPU throttled ×4), fresh context per run, 13 s settle. Navigates only.
 import fs from 'fs';
 import { createRequire } from 'module';
-const ROOT = new URL('../../e2e/package.json', import.meta.url).pathname;
+const ROOT = new URL('../../../e2e-tests/package.json', import.meta.url).pathname; // Playwright from the company e2e repo's checkout
 const { chromium, devices } = createRequire(ROOT)('playwright');
 
 const [BASE, ROUTES, STATES, RUNS = '3'] = process.argv.slice(2);

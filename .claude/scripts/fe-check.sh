@@ -9,7 +9,7 @@
 # whole process group — vitest workers included), inside one deadline below the tool's 600 s ceiling,
 # and the script prints a verdict instead of leaving something to poll.
 #
-# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [stylelint] [build] [gate] [warm] [cold]
+# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]
 #         (no step = tsc lint test)
 #   tsc         tsc --noEmit on tsconfig.app.json and tsconfig.spec.json (whichever exist)
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
@@ -38,12 +38,9 @@
 #               round and /dev-push reads the cached result; a `test` run on the same tree already answers it.
 #               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
 #               Under the machine-wide heavy lock (res-guard.sh: one cold suite · ng build · e2e run at a time).
-#   stylelint   the OS's own stylelint (.claude/tools/stylelint — the FE repo has none) on the ticket's changed
-#               .scss, rules/scss-bem.md as checks (no ID / tag selector, BEM class names, no NEW em/rem/calc()),
-#               reported only on the lines the ticket ADDED (lib/stylelint-diff.py). Advisory: never fails.
 #   build       `ng build` in the configuration dev-CI builds (angular.json: `dev`, else `development`, else the
 #               default), output to the worktree's gitignored dist/. Under the machine-wide heavy lock.
-#   gate        the end-of-round check, ONE call: tsc → lint → stylelint → suite → build, each answered from the
+#   gate        the end-of-round check, ONE call: tsc → lint → suite → build, each answered from the
 #               cache when it passed on this tree; after a failure the heavy steps (suite, build) are skipped.
 #               /dev-implement runs it once per round, before Review; /dev-push runs it again and gets
 #               `cached` for every step the tree did not invalidate. A TIMEOUT here: call `gate` again —
@@ -86,7 +83,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/lib/heavy.sh"
 
 KEY=${1:-}
-[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [stylelint] [build] [gate] [warm] [cold]"; exit 2; }
+[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]"; exit 2; }
 shift
 WT="$(ws_root)/.worktrees/$KEY"
 [ -f "$WT/angular.json" ] || { echo "ERROR: no worktree with angular.json at $WT"; exit 2; }
@@ -94,8 +91,8 @@ WT="$(ws_root)/.worktrees/$KEY"
 STEPS=() SPECS=() s="" AC_N="" GATE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    tsc|lint|fix|test|suite|stylelint|build|warm|cold) STEPS+=("$1") ;;
-    gate) STEPS+=(tsc lint stylelint suite build); GATE=1 ;;
+    tsc|lint|fix|test|suite|build|warm|cold) STEPS+=("$1") ;;
+    gate) STEPS+=(tsc lint suite build); GATE=1 ;;
     ac) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ac needs a criterion number: fe-check.sh <KEY> ac <n>"; exit 2; }
         [ -z "$AC_N" ] || { echo "ERROR: one ac <n> per call"; exit 2; }
         STEPS+=(ac); AC_N=$2; shift ;;
@@ -484,30 +481,7 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
   return $rc   # 0, or 1 when a green criterion regressed
 }
 
-# ── stylelint / build (the gate's last steps, see the header) ────────────────────────────────────
-STYLELINT_DIR="$(ws_root)/.claude/tools/stylelint"
-step_stylelint() {
-  local files=() f out kept
-  mapfile -t files < <(changed_files | grep -E '\.scss$')
-  if [ ${#files[@]} -eq 0 ]; then echo "🟤 stylelint — no changed .scss"; return 0; fi
-  if [ ! -x "$STYLELINT_DIR/node_modules/.bin/stylelint" ]; then
-    echo "🟤 stylelint — not installed (npm ci in $STYLELINT_DIR); advisory, the gate goes on"; return 0
-  fi
-  : >"$LOGS/stylelint.log"
-  run stylelint "$STYLELINT_DIR/node_modules/.bin/stylelint" --config "$STYLELINT_DIR/stylelint.config.mjs" \
-    --config-basedir "$STYLELINT_DIR" --formatter json -o "$LOGS/stylelint.json" "${files[@]}"
-  [ -z "$TIMED_OUT" ] || { echo "🔴 stylelint — TIMEOUT"; return 124; }
-  out="$(python3 -I "$HERE/lib/stylelint-diff.py" "$WT" "$LOGS/stylelint.json" 2>>"$LOGS/stylelint.log")"
-  kept="$(printf '%s\n' "$out" | tail -1 | awk '{print $2}')"
-  if [ "${kept:-0}" = 0 ]; then echo "🟢 stylelint — clean on the added lines of ${#files[@]} .scss file(s)"
-  else
-    STYLE_WARN=1   # not cached: the next gate shows the warnings again until they are gone
-    echo "🟠 stylelint — $kept warning(s) on added lines (rules/scss-bem.md; advisory, not a failure)"
-    printf '%s\n' "$out" | sed '$d' | head -15 | sed 's/^/    /'
-  fi
-  return 0
-}
-
+# ── build (the gate's last step, see the header) ──────────────────────────────────────────────────
 # the configuration dev-CI builds (`npm run build:dev` → `ng build --configuration=dev`), read from the
 # worktree's angular.json at runtime — the OS never hardcodes the FE repo (CLAUDE.md § Constraint)
 build_config() {
@@ -548,7 +522,7 @@ TREE=""
 cache_key() { # <step> → the key of that step on the current tree (lint/fix: + the base refs their file list comes from)
   local extra="" bases=""
   [ "$1" = test ] && extra="${TEST_SPECS[*]}"
-  case "$1" in lint|fix|stylelint) bases="$BASES" ;; esac
+  case "$1" in lint|fix) bases="$BASES" ;; esac
   printf '%s\n' "$TREE" "$bases" "$1" "$extra" | sha1sum | cut -c1-40
 }
 cache_hit() { # <step> → 0 when that step (or one that implies it) passed on this tree; no step → never
@@ -577,7 +551,6 @@ for step in "${STEPS[@]}"; do
     lint|fix) implied=(lint fix) ;;
     test)  implied=(test suite) ;;
     suite) implied=(suite) ;;
-    stylelint) implied=(stylelint) ;;
     build) implied=(build) ;;
     ac)    implied=("ac$AC_N" suite) ;;
     warm|cold) implied=() ;;
@@ -594,7 +567,6 @@ for step in "${STEPS[@]}"; do
     test)  step_test ;;
     suite) step_suite ;;
     ac)    step_ac ;;
-    stylelint) step_stylelint ;;
     build) step_build ;;
     warm)  step_warm ;;
     cold)  step_cold ;;
@@ -608,7 +580,6 @@ for step in "${STEPS[@]}"; do
       test) if [ "$TEST_RAN_AS_SUITE" = 1 ]; then cache_put suite; ac_stamp_all PASS "full suite green"; else cache_put test; fi ;;   # a suite answers every later `test`
       suite) cache_put suite; ac_stamp_all PASS "full suite green" ;;
       ac)    cache_put "ac$AC_N" ;;
-      stylelint) [ "${STYLE_WARN:-0}" = 1 ] || cache_put stylelint ;;
       warm|cold) ;;
       *) cache_put "$step" ;;
     esac

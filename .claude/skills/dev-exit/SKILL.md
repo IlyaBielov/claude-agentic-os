@@ -42,7 +42,7 @@ the session review + writes the session note — that's the case the mechanical 
    - unpushed: if an upstream exists, `git -C .worktrees/<KEY> rev-list --count '@{u}..HEAD'`;
    - **serve** — port from `.worktrees/.ports`, listening? `(exec 3<>/dev/tcp/127.0.0.1/<port>)`;
    - **unapproved gate work** — `bash .claude/scripts/state-log.sh <KEY> status`: every gated token
-     (plan · certify · implement · verify · review · ship · report-back · merge; research only when its
+     (plan · certify · implement · review · verify · ship · report-back · merge; research only when its
      conditional gate was presented) that is
      `pending` (reported, no gate) → note it, resume will re-present that gate (don't try to "approve" it
      here); a `held` ship/merge gate = the user OK'd a push/merge that has not reported `done` (failed or

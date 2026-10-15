@@ -64,8 +64,8 @@ Where the points come from — never invented, always from the phase's own outpu
 | plan | the plan panel's `disputes` (`plan-critic.md`: a contradicted people's rule, a person's choice hidden in Risks, a refuted premise — they outrank a plain Decision) · `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` · a criterion left without a `★`, a `★ check` chosen over e2e, a `★ unit (no e2e: …)` |
 | certify | a spec whose red reason is borderline (fails, but near setup) · a scenario re-routed or left without a spec |
 | implement | every file / behavior outside `plan.md` (the drift itself, one question each) · a plan step done differently · each `TAMPERED?` / `PROVES-NOTHING` spec from `spec-tamper.sh` |
-| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · each EXISTING e2e test or Page Object the round changed (a planned spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a test (not a `test deferred — user` row: the person decided — one line in the launch question), a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
 | review | a blocking finding the refuter disputed · a non-blocking finding the phase RECOMMENDS fixing — only a correctness finding with a user-reachable failing input qualifies; style, typing, comments and spec hygiene are never recommended, they are listed by count in the launch question and recorded in `review.md` · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
+| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · each EXISTING e2e test or Page Object the round changed (a planned spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a test (not a `test deferred — user` row: the person decided — one line in the launch question), a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
 | ship | what is left out of the commit · the grouping when >1 commit · files changed after the review (`review-bundle.sh --check` STALE) |
 | report-back | each BE ask and each «why it was decided» claim the team will read |
 | merge | every `--take-dev` / `--take-feature` / `--resolve` choice |
@@ -83,13 +83,9 @@ scope + verify + review and seeds new findings in the fix itself. So:
   verify and review alike): `n = grep -c '^## round' work/<KEY>/fix-list.md`; every gate that can loop
   back states it in its launch question (`Раунд виправлень: n`), and from n ≥ 3 the recommended option
   moves forward (`Прийняти …`) — a further round needs a blocking finding or the user's explicit pick.
-  **Review rounds**: at most 2 per ticket (`## round N` headers in `review.md`); a blocking finding
+  **Review rounds**: at most 2 per ticket opened by review's own blocking findings (`## round N` headers in
+  `review.md`; the one-reviewer delta review after a verify FAIL does not count); a blocking finding
   still open after round 2 is escalated to the user, never looped again.
-
-**`Порівняти 3 варіанти`** is an extra option on a dispute question at exactly two points — a
-`[fork]` Decision at the plan gate, and a defect that beat one honest attempt (implement STOP ·
-review round 2 · a criterion failing twice in verify) with a spec that reproduces it. Conditions,
-cost line and protocol: `skills/dev-best-of-n/SKILL.md`. Anywhere else it is padding.
 
 **Answers that change the artifact.** A dispute answered with anything but its first option (or with
 free text) means the artifact is no longer what the gate asked about: apply the change, record
@@ -103,7 +99,9 @@ launch.
 The next phase starts only from a HUMAN pick (a launch option `… → /dev-<next> <KEY>`) or a typed
 command — the same permission; `hooks/phase-launch-guard.sh` refuses a `Skill` call of any of the 12 phase
 commands it names (`dev-research · workspace · plan · specs · implement · e2e · review · push · impact ·
-merge · spec-sync · retro`) without that pick in the current turn (§ The selector); other skills pass.
+merge · spec-sync · retro`) without that pick in the current turn (§ The selector); other skills pass. ONE chain: `/dev-specs` →
+`/dev-implement` from the same pick when `state.md` ends in `certify done (clean)` — zero disputes, so the
+plan-gate pick carries through to code.
 
 A **🔒 gate** is the narrower thing: the phase produced something the human must *judge*, and that
 judgement is **recorded** as `<token> gate: approved <ISO>` in `state.md`. An **ungated step** has
@@ -132,10 +130,10 @@ line via `… start` / `… line "<text>"` (grammar-checked); `… status [token
 | 1 | Research | 🔒 **conditional** — on 🔴 signals in the digest, a digest that says `gate: NEEDED` (open uncertainties, an unchecked fetch box or a scope conflict the judge could not resolve — `agents/jira-ticket.md`), or `git.md decision: NEEDS-DECISION` |
 | 2 | Workspace | — (but `NEEDS-DECISION`/`REFUSED` from `worktree-setup.sh` is always STOP-and-ask) |
 | 3 | Plan | 🔒 the plan **and** the BDD scenarios-as-contract |
-| 4 | Specs | 🔒 red for the right reason |
-| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan, or did it drift? Nothing later checks this: step 6 judges behavior, step 7 judges correctness and rules. Do NOT re-litigate code quality here; that is what 6 and 7 are for |
-| 6 | Verify | 🔒 the PASS/FAIL verdict |
-| 7 | Review | 🔒 proceed with the findings as resolved |
+| 4 | Specs | 🔒 red for the right reason — only on a dispute; a clean red run chains into Implement (`skills/dev-specs/SKILL.md` § 2) |
+| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan, or did it drift? Nothing later checks this: step 6 judges correctness and rules, step 7 behavior. Do NOT re-litigate code quality here; that is what 6 and 7 are for |
+| 6 | Review | 🔒 proceed with the findings as resolved |
+| 7 | Verify | 🔒 the PASS/FAIL verdict — the last check before the push gate |
 | 8 | Commit & PR | 🔒 before push — outward-facing (`/dev-push`) |
 | 9 | FE-Impact | 🔒 before the Jira upload — outward-facing (`/dev-impact`); runs BEFORE the merge so BE gets its asks early |
 | 10 | Merge | 🔒 PR → dev (`/dev-merge`) |
@@ -273,10 +271,10 @@ selector.
 | research 🔒? — `NEEDS-DECISION` | one option per unreleased branch (description: in `dev`? · commits · last commit), the ≤3 most recent, + `Нова гілка від origin/main`; more branches → named in the question, chosen via `Other`. Never auto-pick. Then the `Далі` question |
 | plan | `Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) · `Змінити план` · `Скласти план заново` · `Поки що зупинитися` |
 | certify | `Затвердити → /dev-implement` · `Переписати специ` · `Перенести сценарій у verify` · `Поки що зупинитися` |
-| implement (scope) | `Усе за планом → /dev-e2e` · `Повернути → /dev-implement` · `Прийняти й оновити план` · `Поки що зупинитися` |
-| verify — PASS | `Прийняти → /dev-review` · `Перевірити ще раз` (visual ticket: `Пройти разом (--annotate)`) · `Доробити → /dev-implement` · `Поки що зупинитися` |
+| implement (scope) | `Усе за планом → /dev-review` · `Повернути → /dev-implement` · `Прийняти й оновити план` · `Поки що зупинитися` |
+| review | 0 confirmed blocking and no fix picked in a dispute → `Прийняти → /dev-e2e` first; `Виправити → /dev-implement` is first only when blocking > 0 or a dispute answer picked a fix · `Ще один раунд` · `Поки що зупинитися`; «обговорити» = a dispute question or `Other` |
+| verify — PASS | `Прийняти → /dev-push --push` · `Перевірити ще раз` (visual ticket: `Пройти разом (--annotate)`) · `Доробити → /dev-implement` · `Поки що зупинитися` |
 | verify — FAIL | `Виправити → /dev-implement` · `Перевірити ще раз` · `Вердикт хибний` · `Поки що зупинитися` |
-| review | 0 confirmed blocking and no fix picked in a dispute → `Прийняти → /dev-push --push` first; `Виправити → /dev-implement` is first only when blocking > 0 or a dispute answer picked a fix · `Ще один раунд` · `Поки що зупинитися`; «обговорити» = a dispute question or `Other` |
 | ship — Q1 Commit | `Так, комітити` · `Змінити повідомлення` · `Змінити групування`; `preview` = the commit message(s), the e2e repo's `ISTL-NNNN: …` commit as its own block |
 | ship — Q2 Push + PR (only with `--push`, same call) | `Push + відкрити PR → dev` · `Тільки коміт, без push`; after the push the closing `Далі` call: `Далі → /dev-impact` · `Поки що зупинитися` |
 | report-back | `Завантажити в Jira` · `Відредагувати перед завантаженням` · `Не завантажувати`; then the closing `Далі` call: `Далі → /dev-merge` (CI green) · `Поки що зупинитися` |

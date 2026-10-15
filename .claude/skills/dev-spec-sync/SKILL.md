@@ -18,8 +18,7 @@ Runs in MAIN context; the merge is gated on a human diff review. The text merge 
 e2e repo (`rules/e2e-repo.md`): its review PR was opened at `/dev-merge` and QA merges it once the
 feature reaches stage. Here the living spec's Provenance names those tests by id, the PR is confirmed
 open (or opened now), and the ticket's e2e worktree is removed — its branch is on origin, so nothing is
-lost. A ticket from before 2026-10-12 may still hold a legacy `.claude/e2e/<capability>/<KEY>.pending.spec.ts`;
-that one is promoted the old way (`e2e-legacy.sh promote`, step 4b).
+lost.
 
 ## Two modes
 - **`<KEY>` → single ticket.** Sync one ticket's delta.
@@ -87,8 +86,6 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    - Uncommitted files in the e2e worktree → STOP: they were never shipped (`/dev-push` first).
    - Commits but no open PR (the merge gate said `Поки що не відкривати`) → the gate gets a `PR тестів`
      question (`Відкрити PR з тестами` · `Поки що не відкривати`), run as `/dev-merge` step 3b does.
-   - Legacy only: a `.claude/e2e/*/<KEY>.pending.spec.ts` → `bash .claude/scripts/e2e-legacy.sh promote <KEY>`
-     (dry run; its `PROVENANCE` lines give those scenarios' routes, `REFUSED` → STOP and fix the name first).
    - Nothing on either side → the line `e2e: нічого` in the gate, move on.
 
 5. **GATE — show the before/after diff and confirm.** Present `work/<KEY>/spec-sync/diff.md` (old block →
@@ -100,8 +97,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    refuses it outside this phase. The gate is the `spec-sync — diff` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
    the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in `preview` when it fits).
    The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
-   не відкрито`). On approval run `apply` (above); a legacy pending file → `bash .claude/scripts/e2e-legacy.sh
-   promote <KEY> --apply` (ends with `lint ok`; a failed lint → STOP, never tear down over it).
+   не відкрито`). On approval run `apply` (above).
    The gate's three options (`rules/phase-report.md`): `Застосувати diff у spec.md` → steps 6–8 in
    full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
    6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
@@ -138,7 +134,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      the cleanup and report. Then `rm -rf .claude/work/<KEY>/`.
    - **(b) worktree teardown** — ONE script, shared with `/dev-ticket-close` Mode B step 5:
      `bash .claude/scripts/worktree-teardown.sh <KEY> --merged-head <headRefOid of the merged PR from step 2>`.
-     It re-checks precondition (0) itself (REFUSED otherwise, nothing touched), then: best-of-n candidates ·
+     It re-checks precondition (0) itself (REFUSED otherwise, nothing touched), then:
      serve + watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock ·
      the `.idea/vcs.xml` mapping · the local branch (`-d`; `-D` only when its tip is `--merged-head` or
      already in `origin/dev`). Its last line is the verdict: `READY:` done · `NEEDS-DECISION (…)` (more
@@ -149,16 +145,14 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      `e2e-tests/.worktrees/<KEY>/` and keeps the pushed branch (its PR lives on). `REFUSED:` (uncommitted or
      unpushed e2e work) → STOP and report; never `--force` without the user. QA's later review comments
      bring it back with `e2e.sh setup <KEY>`, which checks the pushed branch out again.
-   **NEVER touch `.claude/specs/` or `.claude/e2e/`** (a legacy promotion in step 5 already moved its tests). Report the removals + reclaimed size in the step-7 summary. After
+   **NEVER touch `.claude/specs/`**. Report the removals + reclaimed size in the step-7 summary. After
    removal a re-run of `/dev-spec-sync <KEY>` finds no `scenarios.md` and correctly reports "nothing to
    sync" (absence of the delta IS the idempotency). Skip the whole cleanup only under `--force` re-sync
    of a still-open re-opened ticket whose `work/<KEY>/`/worktree you still need.
 
 ## Reliability rules
 - Never write a `spec.md` without the before/after diff gate confirmed (step 5).
-- Never tear down while the ticket's e2e work is uncommitted or unpushed (`e2e.sh teardown` refuses), and
-  never while a legacy `<KEY>.pending.spec.ts` remains unpromoted — without `scenarios.md` nothing can
-  promote it by name any more.
+- Never tear down while the ticket's e2e work is uncommitted or unpushed (`e2e.sh teardown` refuses).
 - Never sync a delta that isn't deployed truth unless `--force` (step 2).
 - A phantom `MODIFIED`/`REMOVED` (name not in the living spec) → STOP, never guess which requirement
   was meant (`spec-sync.sh plan` answers `REFUSED`).

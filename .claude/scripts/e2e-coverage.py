@@ -10,8 +10,8 @@ This reads both sides and says, per capability, where each cited id actually is:
               the PR waits for the feature to reach stage — expected, not a gap
   missing   — cited in spec.md, found nowhere: a renamed / retired id, or a branch deleted unmerged
 
-The frozen `.claude/e2e/<capability>/` suite (not ported, user 2026-10-12) is still counted, by NAME, through
-e2e-trace.py — its tests stay valid history until a ticket replaces them.
+The old OS-local `.claude/e2e/<capability>/` suite was removed 2026-10-15 (frozen since 2026-10-12, never
+ported); e2e-trace.py stays as the living-spec parser.
 
   e2e-coverage.py                 the per-capability table
   e2e-coverage.py --cap <cap>     the per-requirement detail
@@ -96,42 +96,38 @@ def cited(provenance: str) -> tuple[list[str], list[str]]:
 
 def capability_rows(idx: Index, cap: str) -> dict:
     reqs = trace.parse_spec(os.path.join(trace.SPECS, cap, "spec.md"))
-    promoted, _ = trace.suite_files(cap)
-    legacy_hit, _ = trace.covered(reqs, [t for f in promoted for t in trace.parse_suite_file(f)])
     row = dict(reqs=len(reqs), scen=sum(len(r.scenarios) for r in reqs.values()), main=0, review=0,
-               missing=0, legacy=len(legacy_hit), todo=0, detail=[])
-    legacy_reqs = {r for r, _ in legacy_hit}
+               missing=0, todo=0, detail=[])
     for r in reqs.values():
         ids, keys = cited(r.provenance)
         states = [(i, idx.status(i, keys)) for i in ids]
         for _, s in states:
             row[s] += 1
-        if trace.BACKLOG_RE.search(r.provenance) and not ids and r.name not in legacy_reqs:
+        if trace.BACKLOG_RE.search(r.provenance) and not ids:
             row["todo"] += 1
-        n_legacy = sum(1 for s in r.scenarios if (r.name, s) in legacy_hit)
-        row["detail"].append((r, states, n_legacy))
+        row["detail"].append((r, states))
     return row
 
 
 def table(idx: Index) -> int:
     caps = trace.spec_caps()
-    print(f"{'CAPABILITY':<34} {'REQS':>4} {'SCEN':>5} {'ON MAIN':>7} {'REVIEW':>6} {'MISSING':>7} {'LEGACY':>6} {'E2E-TODO':>8}")
-    tot = dict(reqs=0, scen=0, main=0, review=0, missing=0, legacy=0, todo=0)
+    print(f"{'CAPABILITY':<34} {'REQS':>4} {'SCEN':>5} {'ON MAIN':>7} {'REVIEW':>6} {'MISSING':>7} {'E2E-TODO':>8}")
+    tot = dict(reqs=0, scen=0, main=0, review=0, missing=0, todo=0)
     rows = []
     for cap in caps:
         row = capability_rows(idx, cap)
         rows.append((cap, row))
         for k in tot:
             tot[k] += row[k]
-    for cap, r in sorted(rows, key=lambda x: (-(x[1]["main"] + x[1]["review"]), -x[1]["legacy"], -x[1]["reqs"])):
+    for cap, r in sorted(rows, key=lambda x: (-(x[1]["main"] + x[1]["review"]), -x[1]["reqs"])):
         cell = lambda v: v or "-"
         print(f"{cap:<34} {r['reqs']:>4} {r['scen']:>5} {cell(r['main']):>7} {cell(r['review']):>6} "
-              f"{cell(r['missing']):>7} {cell(r['legacy']):>6} {cell(r['todo']):>8}")
+              f"{cell(r['missing']):>7} {cell(r['todo']):>8}")
     print()
     print(f"Living specs: {len(caps)} capabilities · {tot['reqs']} requirements · {tot['scen']} scenarios")
     print(f"Company e2e ids cited: {tot['main']} on main · {tot['review']} in review · {tot['missing']} missing"
           f"  ({len(idx.main)} ids on {E2E_REPO.rsplit('/', 1)[-1]} origin/main)")
-    print(f"Frozen .claude/e2e suite: {tot['legacy']} scenario(s) matched by name · routed e2e, no test yet: {tot['todo']}")
+    print(f"Routed e2e, no test yet: {tot['todo']}")
     if tot["missing"]:
         print(f"⚠ {tot['missing']} cited id(s) exist nowhere — `--cap <cap>` names them (renamed or retired there, or the branch was dropped).")
     return 0
@@ -145,20 +141,18 @@ def detail(idx: Index, cap: str) -> int:
     print(f"# {cap} — requirement → test")
     bare = 0
     mark = {"main": "🟢", "review": "🔵", "missing": "🔴"}
-    for r, states, n_legacy in row["detail"]:
-        if not states and not n_legacy and not trace.BACKLOG_RE.search(r.provenance):
+    for r, states in row["detail"]:
+        if not states and not trace.BACKLOG_RE.search(r.provenance):
             bare += 1
             continue
         print(f"{r.name}")
         for i, s in states:
             print(f"    {mark[s]} {i} — {'on main' if s == 'main' else 'in review (ticket branch)' if s == 'review' else 'MISSING in the e2e repo'}")
-        if n_legacy:
-            print(f"    🟤 frozen suite — {n_legacy}/{len(r.scenarios)} scenario(s) by name")
-        if not states and not n_legacy:
+        if not states:
             print("    🟠 routed e2e, no test yet")
     if bare:
         print(f"· {bare} more requirement(s) with no e2e claim (unit / verify-only / never routed)")
-    print("\nLegend: 🟢 on main · 🔵 in review · 🔴 cited but missing · 🟤 frozen legacy suite · 🟠 e2e-todo")
+    print("\nLegend: 🟢 on main · 🔵 in review · 🔴 cited but missing · 🟠 e2e-todo")
     return 0
 
 

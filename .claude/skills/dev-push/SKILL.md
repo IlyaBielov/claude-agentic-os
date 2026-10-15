@@ -1,6 +1,6 @@
 ---
 name: dev-push
-description: "Step 8 of 11 (Commit & PR) — lint-parity + the fe-check gate (tsc · lint · stylelint · full suite · build), then the ticket's e2e tests (own + planned) pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically — plus the ticket's commit in the company e2e repo — then push and open the PR against dev (the e2e branch is pushed, its review PR waits for /dev-merge). Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 8 of 11 (Commit & PR) — lint-parity + the fe-check gate (tsc · lint · full suite · build), then the ticket's e2e tests (own + planned) pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically — plus the ticket's commit in the company e2e repo — then push and open the PR against dev (the e2e branch is pushed, its review PR waits for /dev-merge). Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
@@ -31,10 +31,12 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
 3. `bash .claude/scripts/state-log.sh <KEY> begin ship`.
 
-Ticket flow only.
+Ticket flow only. Exception to step 2: a `pending` round whose last `verify done` is `FAIL` is never
+approved here — STOP and re-present the verify gate (its loop-back is `/dev-implement`); `verify skipped`
+answers `SKIP` and the push proceeds.
 
 ## Steps
 0. **Pre-flight (ticket flow only) — the gates CI will apply anyway, all BEFORE the commit gate.**
@@ -63,7 +65,7 @@ Ticket flow only.
      user: scoped `eslint-disable-next-line` or a repo config fix; a real error → fix first).
    - (c) **The gate, then the ticket's e2e tests — two plain foreground calls, one after the other**
      (`timeout: 600000` each; never `run_in_background`, never a `sleep`/poll, never a `pgrep` wait):
-     1. `bash .claude/scripts/fe-check.sh <KEY> gate` — tsc · lint · stylelint · FULL unit suite · `ng build`
+     1. `bash .claude/scripts/fe-check.sh <KEY> gate` — tsc · lint · FULL unit suite · `ng build`
         (dev-CI configuration). `/dev-implement` ran the same gate, so on the tree it judged every step
         prints `cached` and the call costs seconds; only what the tree invalidated runs (lint-parity's
         fixes in (b) re-run the cheap steps and the suite). `RESULT: TIMEOUT` → call it once more (passed
@@ -95,7 +97,7 @@ Ticket flow only.
    - (d) **Reviewed = shipped**, a parallel tool call in the same message as (c):
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
-     after the step-7 review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
+     after the step-6 review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
      Its `CHANGED_SINCE_REVIEW:` files become a § 4 dispute question at the step-4 gate, `header: "Рев'ю"`:
      `Комітити як є` · `Спершу рев'ю → stop, ▸ /dev-review <KEY>`; recommend the first only when the moved
      files are lint-parity / formatting output. No bundle (review skipped, standalone) → say so and move on.

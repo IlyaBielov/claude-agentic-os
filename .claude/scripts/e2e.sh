@@ -3,8 +3,7 @@
 #
 # Since 2026-10-12 a ticket's browser tests are written in the company Playwright repo, by ITS rules
 # (its PROJECT_MANIFEST.md Gates, Page Objects, test-id grammar, Subsystem Maps), against the ticket's
-# LOCAL stack: its worktree serve + the shared local backend. The OS's old suite in .claude/e2e/ is
-# frozen, out of the flow and not ported (e2e-legacy.sh). rules/e2e-repo.md is the why.
+# LOCAL stack: its worktree serve + the shared local backend. rules/e2e-repo.md is the why.
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
@@ -64,7 +63,7 @@
 #   <ws>/e2e-tests/                       the main checkout — read, never worked in
 #   <ws>/e2e-tests/.worktrees/<KEY>/      the ticket's e2e worktree (their gitignored worktree root);
 #                                         node_modules + env/.env.local are symlinks to the main checkout
-#   .claude/e2e/.artifacts/runs/<KEY>/    run.log (`# e2e` header, `# exit` footer — dev-hud reads it live),
+#   .claude/browser/.artifacts/runs/<KEY>/    run.log (`# e2e` header, `# exit` footer — dev-hud reads it live),
 #                                         html/, results/, cache
 #
 # Exit codes: 0 pass · 1 test failure · 2 usage · 3 environment not ready.
@@ -76,7 +75,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 E2E_REMOTE_SLUG="iSpeedToLead/e2e-tests"
 E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/e2e-repo.md § Merge into main)
-ART_ROOT="$ROOT/.claude/e2e/.artifacts"
+ART_ROOT="$ROOT/.claude/browser/.artifacts"
 AFFECTED="$ROOT/.claude/scripts/e2e-affected.py"
 GW_PORT="${E2E_GATEWAY_PORT:-3005}"
 GW_LOG="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/e2e-gateway.log"

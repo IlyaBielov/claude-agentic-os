@@ -3,14 +3,15 @@
 #
 # WHY: the implement gate asks one thing — scope. On a fix round the scope is the open round of
 # work/<KEY>/fix-list.md, so the question has a mechanical answer: which files moved since the round
-# the previous verify judged, and are they the files the fix-list items cite? Answered here for 0
+# the phase that wrote the round judged (review or verify), and are they the files the fix-list items cite? Answered here for 0
 # tokens, the gate on a clean fix round is the launch question alone (rules/phase-report.md § 4:
 # a point the phase would not change is not a question) — ISTL-7707 paid 10 scope gates for 10
 # one-file fixes.
 #
 # Inputs:  the LAST `## round N` of fix-list.md (its `- ` items; every `src/…` path in them, with or without
-#          backticks and `:line`), the tree id of the last `## round N · … · tree <sha>` in verify.md (the code the
-#          previous verify judged), and the worktree's tree id now (lib/ws.sh tree_id — tracked edits + untracked).
+#          backticks and `:line`), the tree id of the code the round's source judged — `from review` → the last
+#          `## round N · … · tree <sha>` of review.md, `from verify` → the same in verify.md, any other source → the
+#          newer of the two — and the worktree's tree id now (lib/ws.sh tree_id — tracked edits + untracked).
 #          --from / --to override the two trees (a replay of an archived round, a test).
 # In scope: a cited file, anything under a cited directory, the sibling spec of a cited file (`x.ts` → `x.spec.ts`)
 #          and the source of a cited spec, and work-dir / .md files (never runtime).
@@ -49,10 +50,24 @@ mapfile -t NAMES < <(grep -oE "[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.$EXT" <<<"$RAW
 stem() { local n=${1##*/}; n=${n%.spec.ts}; n=${n%.ts}; n=${n%.html}; n=${n%.scss}; printf '%s' "$n"; }   # x.component.scss → x.component
 
 # ── the two trees ──────────────────────────────────────────────────────────────────────────────────
-if [ -z "$FROM" ] && [ -f "$WORK/verify.md" ]; then
-  FROM=$(grep -oE '^## round [0-9]+ .*\btree [0-9a-f]{40}' "$WORK/verify.md" | tail -1 | grep -oE '[0-9a-f]{40}$' || true)
+# Review runs before Verify (2026-10-15): a fix round is compared with the tree its own source judged.
+last_tree() {   # <file> → the tree id of its last `## round N … tree <sha>` header, else empty
+  [ -f "$1" ] || return 0
+  grep -oE '^## round [0-9]+ .*\btree [0-9a-f]{40}' "$1" | tail -1 | grep -oE '[0-9a-f]{40}$' || true
+}
+SRC=$(grep -oE 'from (review|verify|scope)' <<<"$HEADER" | head -1 | cut -d' ' -f2)
+if [ -z "$FROM" ]; then
+  case "$SRC" in
+    review) FROM=$(last_tree "$WORK/review.md"); SRCF=review.md ;;
+    verify) FROM=$(last_tree "$WORK/verify.md"); SRCF=verify.md ;;
+    *)      # the later header of the two files wins
+            if [ "$WORK/review.md" -nt "$WORK/verify.md" ]; then FROM=$(last_tree "$WORK/review.md"); SRCF=review.md
+            else FROM=$(last_tree "$WORK/verify.md"); SRCF=verify.md; fi ;;
+  esac
+  # a header written before the tree id was recorded there (an older review.md) → the other file's tree
+  if [ -z "$FROM" ] && [ "${SRCF:-}" = review.md ]; then FROM=$(last_tree "$WORK/verify.md"); [ -n "$FROM" ] && SRCF=verify.md; fi
 fi
-[ -n "$FROM" ] || { echo "SKIP: no verify round with a tree id to compare against (verify.md) — the gate judges by hand"; exit 0; }
+[ -n "$FROM" ] || { echo "SKIP: no ${SRCF:-review/verify} round with a tree id to compare against — the gate judges by hand"; exit 0; }
 [ -n "$TO" ] || TO=$(tree_id "$WT" 2>/dev/null) || TO=""
 [ -n "$TO" ] || { echo "ERROR: cannot compute the worktree's tree id"; exit 2; }
 git -C "$WT" cat-file -e "$FROM^{tree}" 2>/dev/null || { echo "SKIP: tree $FROM is not in this repo (an older round, a rebuilt worktree)"; exit 0; }
@@ -76,9 +91,9 @@ for f in "${CHANGED[@]}"; do [ -n "$f" ] || continue; if in_scope "$f"; then IN+
 
 echo "fix-scope $KEY · fix-list line $ROUND: $HEADER"
 echo "cited: ${#CITED[@]} path(s) ${CITED[*]} · ${#NAMES[@]} name(s) ${NAMES[*]}"
-echo "trees: ${FROM:0:9} (last verify round) → ${TO:0:9} (now) · ${#CHANGED[@]} file(s) changed"
+echo "trees: ${FROM:0:9} (last ${SRCF:-given} round) → ${TO:0:9} (now) · ${#CHANGED[@]} file(s) changed"
 echo "IN-SCOPE ${#IN[@]}"; for f in "${IN[@]}"; do echo "- $f"; done
 echo "DRIFT ${#DRIFT[@]}"; for f in "${DRIFT[@]}"; do echo "- $f"; done
-if [ ${#CHANGED[@]} -eq 0 ]; then echo "READY: no file changed since the last verify round (${FROM:0:9})"
+if [ ${#CHANGED[@]} -eq 0 ]; then echo "READY: no file changed since the last ${SRCF:-given} round (${FROM:0:9})"
 elif [ ${#DRIFT[@]} -eq 0 ]; then echo "READY: no drift — every changed file is cited by the open fix-list round"
 else echo "NEEDS-DECISION (${#DRIFT[@]} file(s) outside the fix list — each is a dispute at the implement gate)"; fi

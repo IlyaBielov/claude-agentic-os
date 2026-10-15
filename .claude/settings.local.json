@@ -1,6 +1,6 @@
 {
   "env": {
-    "PLAYWRIGHT_MCP_CONFIG": "/home/ilya/WebstormProjects/ispeedtolead/.claude/e2e/cli.config.json"
+    "PLAYWRIGHT_MCP_CONFIG": "/home/ilya/WebstormProjects/ispeedtolead/.claude/browser/cli.config.json"
   },
   "permissions": {
     "allow": [

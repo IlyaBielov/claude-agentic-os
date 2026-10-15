@@ -11,7 +11,6 @@
 #      branch), or HEAD equals --merged-head (the merged PR's headRefOid). Otherwise REFUSED: nothing is
 #      touched; the caller reports what is unsynced and the user pushes or discards. --force skips this
 #      check ONLY (the user confirmed discarding), never the branch rule below.
-#   1. best-of-n.sh <KEY> clean          — leftover /dev-best-of-n candidate worktrees
 #   2. worktree-stop.sh <KEY>            — the serve AND its watcher (a watcher that survived a failed build
 #                                           holds no port, so a port kill alone misses it) AND the warm
 #                                           unit-test runner (fe-check.sh <KEY> warm)
@@ -28,7 +27,7 @@
 #      match → NEEDS-DECISION (a re-setup can leave a second branch of the KEY; never blind-delete).
 #
 # Never touches .claude/work/<KEY>/ (history.sh archive + rm are the caller's, in that order),
-# .claude/specs/, .claude/e2e/. Last line is the verdict: READY: · NEEDS-DECISION (…) · REFUSED: · ERROR:
+# .claude/specs/, .claude/browser/. Last line is the verdict: READY: · NEEDS-DECISION (…) · REFUSED: · ERROR:
 set -uo pipefail
 
 KEY="${1:?usage: worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <sha|branch>] [--force]}"; shift
@@ -66,10 +65,7 @@ if [ -d "$WT" ] && git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1 
   fi
 fi
 
-# ── 1–3. candidates, serve, browser ───────────────────────────────────────────────────────────────
-if [ -f "$HERE/best-of-n.sh" ] && [ -d "$WT" ]; then
-  out="$(bash "$HERE/best-of-n.sh" "$KEY" clean 2>&1 | tail -1)"; done_lines+=("best-of-n: ${out:-ok}")
-fi
+# ── 2–3. serve, browser ───────────────────────────────────────────────────────────────────────────
 out="$(bash "$HERE/worktree-stop.sh" "$KEY" 2>&1 | tail -1)"; done_lines+=("serve: ${out:-stopped}")
 if command -v playwright-cli >/dev/null 2>&1; then
   ( cd "$ROOT" && timeout 15 playwright-cli -s="$KEY" close >/dev/null 2>&1 ); done_lines+=("browser session $KEY: closed (best effort)")

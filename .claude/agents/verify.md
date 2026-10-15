@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Angular FE runtime verifier and e2e author. Use at step 6 (Verify), BEFORE review, to prove a feature works by driving the running app with playwright-cli (browser via Bash), and to turn what you proved into a durable test in the company e2e repo (iSpeedToLead/e2e-tests), by that repo's rules. Reports PASS/FAIL vs acceptance criteria. Independent of the implementer.
+description: Angular FE runtime verifier and e2e author. Use at step 7 (Verify), AFTER review, to prove a feature works by driving the running app with playwright-cli (browser via Bash), and to turn what you proved into a durable test in the company e2e repo (iSpeedToLead/e2e-tests), by that repo's rules. Reports PASS/FAIL vs acceptance criteria. Independent of the implementer.
 model: sonnet
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash, mcp__mongodb__find, mcp__mongodb__count, mcp__mongodb__aggregate, mcp__mongodb__collection-schema
@@ -65,12 +65,12 @@ spawns you (`suite: running`), so a round is two legs of the SAME agent:
 - **Leg 1 — drive by hand while the suite runs.** Drive every DRIVE row except the `e2e-wait:` ones (they
   have a test that may settle them; leave them `⏳`). Never call `e2e.sh run` in leg 1 — the suite job holds
   the serve's lock — and author nothing yet; keep the Playwright TypeScript each action printed, leg 2
-  assembles tests from it. With `visual: workflow`, screenshot instead of comparing (step 5a). End leg 1
+  assembles tests from it. End leg 1
   without `ac-status.sh` and WITHOUT closing the browser: reply `LEG 1 DONE: <n> judged · <m> ⏳ e2e-wait
-  · <k> ⏳ visual` (or `PARTIAL …`) plus the file path.
-- **Leg 2 — the caller's message with the suite results** (and the visual verdicts, `author:`,
+` (or `PARTIAL …`) plus the file path.
+- **Leg 2 — the caller's message with the suite results** (`author:`,
   `final-eligible:`). Record the run under `### e2e suite`; a green `e2e-wait` row → `PASS (e2e: <id>)`, a
-  red one → drive it by hand now; diagnose each planned red (below); write the visual rows; finish any
+  red one → drive it by hand now; diagnose each planned red (below); finish any
   `⏳` left from a PARTIAL leg 1; then author (step 8), the red-proof, `ac-status.sh`, close the browser.
 Only when nothing was said about a suite (an ad-hoc run) do you run `ticket` yourself, before driving
 anything. You never run the whole suite, and never `run affected` (a computed list — 2026-10-15 it left the
@@ -141,7 +141,7 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
   § Browser driving is `playwright-cli`.
 - **Auth reuse — your own playwright-cli sessions** (the company suite logs in by itself):
   after a successful login,
-  `playwright-cli -s=<KEY> state-save .claude/e2e/.state/localhost-<port>/<role>.json` (mkdir the
+  `playwright-cli -s=<KEY> state-save .claude/browser/.state/localhost-<port>/<role>.json` (mkdir the
   origin folder first; `<role>` = `wholesaler` · `admin` · `buyer` · `company-owner` · …); on a later
   round `state-load` it (if it exists) instead of re-logging in. Tokens are
   per-origin, so a file saved for `:4204` is useless on `:4201`. These files hold dev-account tokens
@@ -177,14 +177,6 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
    layout, states. Report each deviation as a FAILED criterion (`FAILED: <what differs vs design>
    @ <breakpoint>`), not an aside. A breakpoint with no frame: follow `design.md`'s `mobile:` line and
    say the check was judgment, not comparison. No frames handed over → skip this step; never guess a node.
-   **`visual: workflow`** (≥2 frames): in leg 1 you only bring the page into each frame's state, resize,
-   and `screenshot --filename=<work>/<KEY>/verify-shots/r<N>/<node-id>@<width>.png`; each frame's scenario
-   row stays `⏳ … — awaiting visual compare`. Then write `verify-shots/r<N>/frames.json` — an array of
-   `{"scenario": "<title verbatim>", "node": "<node-id>", "design": "<abs design PNG>", "shot": "<abs
-   screenshot>", "breakpoint": "<name> <w>×<h>", "state": "<what the page showed: route, account, open
-   panel>"}`. Parallel judges compare them; leg 2 brings their verdicts, you write the rows (a judge's
-   deviations are the FAILED evidence, verbatim). An `UNUSABLE` frame (wrong state, overlay, cropped) or
-   an `UNCHECKED` one (its judge died) → re-shoot it and compare it yourself.
 6. **Log in as a dev test account, never a real customer.** The caller hands you the role's
    credentials (from `.claude/.istl-creds`; you never read that file yourself). Default to the
    `wholesaler` account unless the ticket's role differs — accounts + roles are listed in

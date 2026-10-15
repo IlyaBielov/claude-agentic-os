@@ -1,7 +1,7 @@
 export const meta = {
   name: 'plan-panel',
   description: 'Plan a ticket: blind CoV questions and the BE contract first, ONE planner with them inline, the Chain-of-Verification critic over its output, one revise pass - returns the plan and the disputes for the Plan gate',
-  whenToUse: 'Step 3 (Plan) of the /dev-* flow. To judge a plan that already exists (a second opinion, a backtest on history/<KEY>/r<N>/) run workflows/plan-critic.js alone. The main loop saves the plan and holds the gate.',
+  whenToUse: 'Step 3 (Plan) of the /dev-* flow. The main loop saves the plan and holds the gate.',
   phases: [
     { title: 'Facts', detail: 'вимоги з тікета ∥ blind CoV questions (awaited only by the Critique) ∥ the BE contract on origin/dev ∥ the code map (unless the caller passes one) → living spec ∥ unit-test map ∥ e2e-test map (each with how the feature works today)' },
     { title: 'Plan', detail: 'ONE planner with the facts inline' },
@@ -11,14 +11,24 @@ export const meta = {
 }
 
 // ── args ────────────────────────────────────────────────────────────────────
-// { key, ws, work, worktree — as workflows/plan-critic.js (work = work/<KEY>/, worktree = the ticket's),
+// { key: 'ISTL-1234',
+//   ws: workspace root (absolute) — the BE repos are <ws>/ispeedtolead-be and <ws>/istl-monorepo,
+//   work: ABSOLUTE dir holding ticket.md + research.md (work/<KEY>/, or history/<KEY>/r<N>/ in a backtest),
+//   worktree: ABSOLUTE FE tree as it stands BEFORE this round's code,
 //   plannerPrompt: the prompt /dev-plan step 2 composes (rules, lessons, the retro path…) — REQUIRED,
 //   map: optional — the file:line map + claude-db rows /dev-plan already has (a re-plan's ### Index, or
 //        research.md's analysis rows); without it the scout runs in Facts, in parallel with the readers,
 //   specs: optional — the living-spec dir (default <ws>/.claude/specs; a backtest passes a snapshot),
 //   hot: optional — `freshness.sh <KEY> hot` output (files dev changed that main lacks),
 //   plannerModel / plannerEffort: optional — the small-ticket lane (/dev-plan step 2: 'sonnet' / 'medium'),
-//   criticType / criticBrief: as plan-critic.js }
+//   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt }
+//
+// WHY. Retros 2026-10: of the escapes traced to a step, most were born at Plan — a scenario nobody
+// wrote for a boundary, a rule of the ticket's people the plan overrode as a «Decision», a BE «fact»
+// written from memory, a person's choice parked in `### Risks` where the gate never asks it. The
+// planner cannot see these in its own output. Chain-of-Verification: questions are written BLIND to
+// the plan (from the ticket alone), then answered against it, so the plan's reasoning cannot shape them.
+// Backtest 2026-10-15 on ISTL-7689 r1 and ISTL-7793 r2: see the comments at MUST_ASK and at q.id.
 //
 // The questions are written ONCE, blind to the plan, before the planner: the planner gets the people's
 // rules they found as facts, and the critic answers the same questions against the plan afterwards.
@@ -35,9 +45,9 @@ const BRIEF = A.criticBrief ? `\n\n${A.criticBrief}\n` : ''
 const SPECS = A.specs || `${WS}/.claude/specs`
 const PLANNER_OPTS = { ...(A.plannerModel ? { model: A.plannerModel } : {}), ...(A.plannerEffort ? { effort: A.plannerEffort } : {}) }
 
-// <critic-core> ── shared verbatim with plan-panel.js; system-doctor.sh diffs the two copies.
-// Workflow scripts cannot import, and a nested workflow() renders as its own «▸ plan-critic» groups
-// beside the parent's phases (the parent's Critique stayed empty) — so the core is copied, not called.
+// ── the critic core ─────────────────────────────────────────────────────────
+// Inline, not a nested workflow(): a nested one renders as its own «▸ …» groups beside the parent's
+// phases (the parent's Critique stayed empty).
 const WHERE =
   `Ticket ${KEY}. Inputs: ${WORK}/research.md (digest · user-context · analysis) and ${WORK}/ticket.md ` +
   `(the full ticket: description, ACs, comments, handoffs). FE code as it stood before this round: ${TREE} ` +
@@ -310,7 +320,6 @@ async function critique(questions, planRef) {
 
   return { questions, plannerGaps, personGaps, advisory, premises, answers, unanswered, coverageGaps, markdown }
 }
-// </critic-core>
 
 // ── Facts ───────────────────────────────────────────────────────────────────
 // The scout runs HERE, next to the two readers: the planner used to start cold or wait for a serial
@@ -321,7 +330,7 @@ phase('Facts')
 // ~40 s and the blind questions ~3 min, so the test scouts finish inside the questions' shadow and cost
 // no wall time. Measured on the ISTL-7793 backtest: the planner spent 8.7 of its 13.4 min in 132 tool
 // calls of discovery — 30 of them in e2e-tests, the rest locating FE code and specs. What the scouts
-// hand over is also what spec-author (step 4) and verify (step 6) would otherwise hunt for again: the
+// hand over is also what spec-author (step 4) and verify (step 7) would otherwise hunt for again: the
 // Brief carries it (/dev-plan step 3).
 const mapAndTests = async () => {
   const map = A.map || await agent(

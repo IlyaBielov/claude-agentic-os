@@ -156,16 +156,6 @@ for f in FILES:
     for i,line in enumerate(read(f).splitlines(),1):
         for m in re.findall(r"Workflow\(\{\s*name:\s*['\"]([\w-]+)['\"]",line):
             add('🟠',f,i,f"`Workflow({{name:'{m}'}})` — named workflows are not registered here; use `scriptPath`")
-# 6b. a region a workflow copies from another (scripts cannot import) must stay byte-identical
-def region(p,tag):
-    t=read(p); a=t.find(f'// <{tag}>'); b=t.find(f'// </{tag}>')
-    return t[a:b] if a>=0 and b>a else None
-_crit,_pan='.claude/workflows/plan-critic.js','.claude/workflows/plan-panel.js'
-if os.path.exists(_crit) and os.path.exists(_pan):
-    rc,rp=region(_crit,'critic-core'),region(_pan,'critic-core')
-    if rc is None or rp is None: add('🔴',_pan,0,"`// <critic-core>` markers missing in plan-critic.js or plan-panel.js")
-    elif rc!=rp: add('🔴',_pan,0,"the `<critic-core>` region differs from plan-critic.js — Step 3 would run a different critic than the backtests proved; copy the region over")
-
 # ── 7. a skill that is referenced but does not exist ──────────────────────
 # Found the `figma-design-to-code` class: the Figma MCP renamed its skills, and rules/figma.md,
 # agents/implementer.md and skills/dev-figma/SKILL.md all still demanded the old name as a

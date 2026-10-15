@@ -177,11 +177,6 @@ repo stays one step at the end under `#### e2e`. Numbering runs on across the gr
 (every judgement call a reviewer could reasonably make differently: approach, scope edge, a
 `verify`-not-`unit` route, a MODIFIED/REMOVED of living-spec behavior. The Plan gate asks each one as
 its own question — `rules/phase-report.md` § 4 — so list only real forks, ≤ 3; none → `- none`)
-Prefix `[fork]` to AT MOST ONE entry — only when it meets ALL four conditions of
-`skills/dev-best-of-n/SKILL.md` § `plan` (architectural · diverges in code · costly to reverse ·
-scorable by the scenarios) — and end that line with `· fork: <which condition 3 applies>`. The gate
-then offers to compare 3 independent candidates for it. When in doubt, no tag: an untagged fork is
-still asked as a normal dispute.
 A call that departs from a rule the ticket's own people wrote down for what a user sees — the
 description, an AC, a BE handoff or a QA comment — is not a Decision: the developer cannot own it.
 Write it under `### Open questions`, addressed by name to the ticket's reporter (the digest's
@@ -348,7 +343,7 @@ list (a BE comment item, a research-gate decision) — such a row hangs under th
 (a scope cut is never the default answer to a premise nobody proved. When the plan disproves the
 premise a deferral rested on — a «blocked by BE» endpoint that already exists, a «dead» component that
 renders — the question re-asks it with the ticket's AC IN this round recommended, and states what
-deferring costs: a second plan → verify → review cycle on the same branch before push. When a
+deferring costs: a second plan → review → verify cycle on the same branch before push. When a
 measurement decides scope — two numbers that should match and do not — the branch first names how to
 tell which side is wrong (page the list to its end, count in the source of truth) and recommends the
 cut only once the AC's own side is proven right. Say the consequence in the person's words: «AC7 on

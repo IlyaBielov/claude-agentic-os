@@ -42,7 +42,7 @@ export const toastText = (level: NoteLevel, key: string, note: NoteBody) =>
   [`${DOT[level]} ${key !== '' ? `${key} · ` : ''}${note.title}`, ...note.lines].join('\n')
 
 // What a run is, in words: fe-check's steps by what they check.
-const STEP_WORD: Record<string, string> = { tsc: 'типи', lint: 'лінт', test: 'юніт-тести', fix: 'автофікс', stylelint: 'стилі', suite: 'повний набір тестів', build: 'збірка' }
+const STEP_WORD: Record<string, string> = { tsc: 'типи', lint: 'лінт', test: 'юніт-тести', fix: 'автофікс', suite: 'повний набір тестів', build: 'збірка' }
 const runWhat = (run: Run) => (run.kind === 'check' ? 'Перевірка коду' : run.kind === 'unit' ? 'Юніт-тести' : 'Тести e2e')
 // `e2e · coupon-club-landing` → `coupon-club-landing`; fe-check's steps as words.
 const runScope = (run: Run) => {

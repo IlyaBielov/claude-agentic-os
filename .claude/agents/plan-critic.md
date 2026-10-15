@@ -1,6 +1,6 @@
 ---
 name: plan-critic
-description: Read-only critic of ONE ticket's plan, by Chain-of-Verification. Spawned only by workflows/plan-panel.js and workflows/plan-critic.js, in one of three modes the prompt names — `questions` (blind to the plan: the checks a correct plan must pass, per criterion, from the ticket alone) · `check` (answers those questions against plan.md + scenarios.md) · `premises` (every claim the plan's calls rest on, proved or refuted against the code). Returns structured gaps; never writes the plan, never edits files.
+description: Read-only critic of ONE ticket's plan, by Chain-of-Verification. Spawned only by workflows/plan-panel.js, in one of three modes the prompt names — `questions` (blind to the plan: the checks a correct plan must pass, per criterion, from the ticket alone) · `check` (answers those questions against plan.md + scenarios.md) · `premises` (every claim the plan's calls rest on, proved or refuted against the code). Returns structured gaps; never writes the plan, never edits files.
 model: opus
 effort: high
 tools: Read, Bash

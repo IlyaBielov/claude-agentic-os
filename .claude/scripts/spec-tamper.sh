@@ -2,7 +2,7 @@
 # spec-tamper.sh — "did a spec get weaker?" as a diff, not as an LLM's reading of the spec-author's prose.
 #
 # WHY: specs.red.md is the spec-author's MESSAGE — paths and red reasons, not the spec text. The
-# tamper check used to be a sonnet finder comparing that prose to the current specs at step 7, and
+# tamper check used to be a sonnet finder comparing that prose to the current specs at step 6 (Review), and
 # nothing at all guarded the specs during step 5. LLM reviewers can agree, unanimously, on something
 # that is not there; a byte-level reference cannot. And specs the implementer WRITES come from the same
 # agent as the code, so they may only encode its implementation — `prove-new` runs them on the base

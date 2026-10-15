@@ -16,7 +16,7 @@
 #   vitals  each route, mobile (Pixel 7, CPU ×4), N runs → median LCP · TBT · long tasks · 3rd-party JS KB
 #   net     each route, desktop, 12 s → every 3rd-party request (host · KB · start s) + console errors
 # Routes: work/<KEY>/perf/routes.json — [{"role":"guest","path":"/"},{"role":"wholesaler","path":"/leads"}]
-#   (the default when absent). A role other than guest needs .claude/e2e/.state/localhost-<port>/<role>.json;
+#   (the default when absent). A role other than guest needs .claude/browser/.state/localhost-<port>/<role>.json;
 #   a state saved on another port is ported here (the JWT is not origin-bound), never re-logged in.
 # Output: work/<KEY>/perf/<label>/{bundle,vitals,net}.json + <label>.md — small summaries only, no raw
 #   stats.json (regenerable), no build log. ▲ vitals/net run against the DEV serve (`ng serve`): absolute
@@ -27,7 +27,7 @@ set -uo pipefail
 
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="${SDIR%%/.claude/*}"
-E2E="$ROOT/.claude/e2e"
+E2E="$ROOT/.claude/browser"
 . "$SDIR/../lib/ws.sh"
 
 usage() { sed -n '9,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }

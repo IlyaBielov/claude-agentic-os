@@ -129,7 +129,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "ISTL-7524" "Jira key, clickable (cyan).  PERIWINKLE key + title (+ bold link) = this session's"
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
-  _r "Review 7/11" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
+  _r "Review 6/11" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
   _c "11-step board (/dev-research … /dev-merge, /dev-retro)."
   _r "     ↳ amber bold" "a 🔒 GATE IS WAITING ON YOU; the one colour on this line that means \"act now\""
   _c "(that step reported done, its gate is not recorded — Commit & PR · Impact · Merge · Retro too)."
@@ -771,9 +771,9 @@ while IFS=$'\037' read -r _k _pn _ps _sy _be _gd _ti _dd _aa _bb _hg _br _ci _rv
   W_CI[$_k]=$_ci; W_RV[$_k]=$_rv; W_MG[$_k]=$_mg; W_BS[$_k]=$_bs2
 done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
   BEGIN {
-    n = split("research workspace plan certify implement verify review ship report-back merge retro", o, " ")
+    n = split("research workspace plan certify implement review verify ship report-back merge retro", o, " ")
     for (i = 1; i <= n; i++) rank[o[i]] = i                # k/11 = the board step; analyze has no rank
-    ng = split("plan certify implement verify review ship report-back merge retro", G, " ")
+    ng = split("plan certify implement review verify ship report-back merge retro", G, " ")
     for (i = 1; i <= ng; i++) gated[G[i]] = 1              # the research gate is conditional → never 🔒 here
     sm_init()
   }
@@ -834,7 +834,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
 ROWS=(); MAXK=0; MAXP=0; MAXT=0; MAXAGE=0; ANYPORT=0
 for K in "${KEYS[@]}"; do
   BEST=${W_BEST[$K]:-0}
-  case "$BEST" in 12) PLABEL="synced";; 11) PLABEL="retro";; 10) PLABEL="merge";; 9) PLABEL="impact";; 8) PLABEL="Commit & PR";; 7) PLABEL="review";; 6) PLABEL="verify";; 5) PLABEL="implement";; 4) PLABEL="specs";; 3) PLABEL="plan";; 2) PLABEL="workspace";; 1) PLABEL="research";; *) PLABEL="active";; esac
+  case "$BEST" in 12) PLABEL="synced";; 11) PLABEL="retro";; 10) PLABEL="merge";; 9) PLABEL="impact";; 8) PLABEL="Commit & PR";; 7) PLABEL="verify";; 6) PLABEL="review";; 5) PLABEL="implement";; 4) PLABEL="specs";; 3) PLABEL="plan";; 2) PLABEL="workspace";; 1) PLABEL="research";; *) PLABEL="active";; esac
   PN=0; (( BEST >= 1 && BEST <= 11 )) && PN=$BEST            # synced → no k/11
   PORT=${PORT_OF[$K]:-}; SVC=""; [[ -n "$PORT" ]] && SVC=${SVC_OF[$K]:-🟤}
   TITLE=""

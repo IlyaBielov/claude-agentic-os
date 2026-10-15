@@ -1,6 +1,6 @@
 ---
 name: dev-specs
-description: Step 4 of 11 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate. No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 4 of 11 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate only on a dispute (a clean red run chains straight into /dev-implement). No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
@@ -19,7 +19,7 @@ The TDD red step; `rules/tdd-bdd.md` is authoritative for it.
 is), because this step RUNS the specs. Not ready → stop and re-run `/dev-workspace <KEY>`, don't spawn.
 
 **Scope.** Covers only the scenarios the plan routed **`unit`** in the spec map. **`verify`**-routed
-scenarios (visual/design/responsive/a11y) are NOT unit-specced — they prove out at step 6.
+scenarios (visual/design/responsive/a11y) are NOT unit-specced — they prove out at step 7 (Verify).
 
 **Skip condition.** ZERO `unit` scenarios in the spec map (pure SCSS/copy/config) → after the first
 action (the plan approval), mark the step `🟤 skipped` with the reason, write
@@ -68,26 +68,36 @@ came back. Save the authors' outputs, merged in spec-map order, plus the final r
 Single author → its one run IS the red run; save its output to `specs.red.md` as is. Then freeze the baseline itself, once, after
 every author is done:
 `bash .claude/scripts/spec-tamper.sh <KEY> snapshot` copies every changed `*.spec.ts` to `work/<KEY>/specs.red/`
-(`SNAPSHOT: n spec files`). `specs.red.md` explains the red run; `specs.red/` is what step 5 and step 7
+(`SNAPSHOT: n spec files`). `specs.red.md` explains the red run; `specs.red/` is what step 5 and step 6
 diff against. After `Переписати специ` only the authors whose files change run again; the combined run
 and the snapshot always run again.
 
-## 2 — 🔒 GATE
+## 2 — 🔒 GATE only on a dispute
 
 Show `specs.red.md`. The user confirms the specs are RED **for the right reason** and that they
 faithfully certify the `unit` scenarios. Put the honest count in the report
 (`specs.red.md · <r> red / <g> green`) and say in **Лишилось** how many scenarios are still owed to
-step 6 as `verify`-routed.
+step 7 as `verify`-routed.
 
 If a scenario could not become a sound red spec, resolve the contract with the user before implementing
 — a scenario that resists a sound unit spec is usually really a `verify` one, so re-route it in
 `scenarios.md` rather than forcing a hollow spec.
 
-This baseline is what the reviewer diffs against for **spec-tampering** at step 7, so it must be
+This baseline is what the reviewer diffs against for **spec-tampering** at step 6, so it must be
 recorded before any feature code exists.
 
+**Clean red → no gate** (2026-10-15, user). Nothing to judge when EVERY unit scenario has a spec, every
+red spec fails on its assertion (none borderline — failing near setup, an import, a missing provider) and no
+scenario was re-routed or left without a spec — i.e. zero § 4 disputes (`rules/phase-report.md` § 4,
+certify row). Then write `certify done (clean): <ISO> · agents:<n>` and call `Skill(dev-implement, <KEY>)`
+in the same turn, no selector: the plan-gate pick that launched this phase authorized the run through to
+code, and `phase-launch-guard.sh` lets exactly this one chain through (it reads that `(clean)` line).
+`/dev-implement`'s first action writes `certify gate: approved` (`--if-pending`). The red/green count
+travels in the implement gate's question instead (`🟢 specs.red.md — r red / g green`).
+Any dispute → the gate below, unchanged.
+
 **Recording.** After the
-last spec-author returns (and the combined run, ≥2 authors), write `certify done: <ISO> · agents:<n>` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present this gate as the `certify` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
+last spec-author returns (and the combined run, ≥2 authors), with a dispute, write `certify done: <ISO> · agents:<n>` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present this gate as the `certify` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
 the red/green count and `specs.red.md` path in the question, failing reasons summarized; a borderline red reason or an unspecced scenario is a § 4 dispute), record the answer — `Затвердити → /dev-implement` approves and launches in one pick; `certify gate: approved` lands the
 same way (token stays `certify` — `statusline.sh` and `phase-times.sh` grep it).
 `▸ Next: /dev-implement <KEY>`

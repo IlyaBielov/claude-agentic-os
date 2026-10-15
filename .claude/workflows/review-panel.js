@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-panel',
   description: 'Fan out Angular FE review into parallel dimensions over a pre-computed diff bundle, adversarially refute the blocking findings, return ranked findings for a human gate',
-  whenToUse: 'Step 7 (Review) of the /dev-* flow, or /dev-review standalone, on a non-trivial diff — replaces the single-reviewer pass with a panel + adversarial verification. The main loop still holds the gate.',
+  whenToUse: 'Step 6 (Review) of the /dev-* flow, or /dev-review standalone, on a non-trivial diff — replaces the single-reviewer pass with a panel + adversarial verification. The main loop still holds the gate.',
   phases: [
     { title: 'Review', detail: 'one adversarial finder per dimension, in parallel, over the shared bundle' },
     { title: 'Refute', detail: 'ONE clean-prior refuter judges the blocking + security findings; everything else is surfaced as unrefuted, never dropped' },
@@ -77,7 +77,9 @@ const FINDER_CONTEXT =
       `from the diff, and flag anything the diff implies that the runtime report contradicts. It is ` +
       `evidence of what DID happen on the paths that were driven — never treat it as proof that an ` +
       `undriven path is correct, and never downgrade a finding merely because verify passed.`
-    : '')
+    : `\n\nNO RUNTIME EVIDENCE: Verify (step 7) runs after this review. A claim about what renders, what ` +
+      `the network call sends or what the console shows is yours to prove from the code — cite the ` +
+      `lines; never assume a runtime result either way.`)
 
 // Model tier per finder: correctness / rxjs-signals / security need open-ended reasoning, so they
 // inherit the reviewer agent's opus. The rest judge the diff against EXPLICIT written checklists
@@ -240,7 +242,7 @@ phase('Refute')
 // The refuter stage, re-scoped on measured evidence: over 24 runs the old per-dimension refuters
 // cost 8.6M tokens (32% of ALL panel spend) to kill 35 of 297 findings — ~246k tokens per
 // refutation. So refutation now goes where a false positive actually costs something: a wrong
-// BLOCKING finding sends the work back to /dev-implement and invalidates the verify run. A wrong
+// BLOCKING finding sends the work back to /dev-implement for a fix + a delta review. A wrong
 // non-blocking one costs the human a glance. Blocking + security findings are refuted; the rest
 // are passed through and LABELLED unrefuted — surfaced with lower confidence, never dropped.
 // Pre-existing bugs are not refuted: they never block, and the gate only asks whether to fix them here.
@@ -272,7 +274,7 @@ if (!toRefute.length) {
     `concrete failing input/state or cite the exact rule in ${BUNDLE}/rules/ that it violates. A vague ` +
     `"could be risky" is a refutation. Return one verdict per finding, keyed by its #index; a finding ` +
     `you omit counts as UNVERIFIED, not refuted.\n\nFindings:\n${numbered}`,
-    // fable: one small call whose verdict decides a full implement→verify→review loop (false real) or a
+    // fable: one small call whose verdict decides a full implement→review→verify loop (false real) or a
     // shipped bug (false refute) — the highest-stakes judgment in the panel, on the strongest judge.
     { label: 'refute:blocking+security', phase: 'Refute', model: 'fable', effort: 'medium', schema: BATCH_VERDICT_SCHEMA },
   )

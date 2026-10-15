@@ -132,7 +132,7 @@ verdict: ours | not-ours | mixed
 out of scope by a gate decision, too specific, or no cheap check would have caught it. Otherwise omit.>
 ```
 `## Втеча <n> · <class> · …` headers are parsed by `history.sh stats` — keep the class one of
-`research plan specs implement verify review merge env not-ours`, lowercase, exactly.
+`research plan specs implement review verify merge env not-ours`, lowercase, exactly.
 
 ## Return to the caller (≤12 lines, nothing else)
 ```

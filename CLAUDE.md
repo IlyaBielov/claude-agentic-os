@@ -31,7 +31,7 @@ fits the existing codebase instead of a generic default.
 | Tests   | Vitest via the `@angular/build:unit-test` builder |                               | `angular-unit-testing` skill                       |
 | State   | NgRx Signal Store                                 |                               | `rules/signal-store.md`                            |
 | Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/domain-knowledge.md`                        |
-| E2E     | the company e2e repo, by its rules, on the local stack | new tests in `.claude/e2e/` · a full-suite run | `rules/e2e-repo.md`                  |
+| E2E     | the company e2e repo, by its rules, on the local stack | new tests inside `.claude/` · a full-suite run | `rules/e2e-repo.md`                  |
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/measurement.md`                  |
 | Verify design | one `★` headline test per AC, the rest by technique, sized to the delta (planner; loads on `scenarios.md` / `plan.md`) | a restated row per AC beyond its `★` · a `★` on a hand check | `rules/verify-design.md` |
 
@@ -61,10 +61,10 @@ Eleven phase commands, one per board step:
 | 1  | `/dev-research`  | Research    | 🔒?  | `research`        | `jira-ticket`, `jira-captions`, `jira-related`, `digest-editor` · `claude-reseed.sh` |
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
 | 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `workflows/plan-panel.js`: `scout` ∥ `plan-critic` questions ∥ BE contract → `planner` → `plan-critic` → revise |
-| 4  | `/dev-specs`     | Specs (RED) | 🔒   | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios                                   |
+| 4  | `/dev-specs`     | Specs (RED) | 🔒?  | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios · no dispute → straight on to 5   |
 | 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`) · `fe-check.sh fix gate` — gate = SCOPE vs `plan.md` |
-| 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent · `workflows/verify-visual.js` |
-| 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
+| 6  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
+| 7  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent                    |
 | 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` · lint-parity · `fe-check.sh gate` → e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
 | 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
@@ -76,10 +76,10 @@ each gate's option set, the frozen `state.md` tokens.
 
 **Ordering**
 
-- Verify (6) runs before Review (7): the panel receives `verify.md`, so findings are grounded in
-  observed behavior.
-- A blocking review finding sends work back to step 5 and stales the verify run.
-  Re-drive only the scenarios the fix touches.
+- Review (6) runs before Verify (7) (2026-10-15): 9 of 12 rounds looped back from review, and each
+  loop re-drove the browser on code the review then changed. The browser now drives only reviewed code.
+- A blocking review finding sends work back to step 5: implement → a delta review → verify.
+  A FAILED verify row loops the same way; verify re-drives only the scenarios the fix touches.
 
 **Owners**
 
@@ -169,13 +169,8 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for caus
 - The command name IS the entry point; `k/11` on the status line says where you are.
 - Ad-hoc commands run with no work dir. Review is read-only. Push only with `--push` + a second
   confirmation. A hook rejection means STOP — never `--no-verify`.
-- Durable browser tests live in the company e2e repo `iSpeedToLead/e2e-tests` (`rules/e2e-repo.md`):
-  written at Verify in the ticket's e2e worktree by THAT repo's rules, run against the ticket's local
-  serve + local backend, committed at `/dev-push`, opened for QA review at `/dev-merge` — after the
-  feature is on dev — and merged by QA once stage has it. `spec.md` links them by test id.
-- A ticket runs only its own tests and the ones `plan.md § e2e to check` names (`e2e.sh run ticket` = own ∪
-  planned; `e2e.sh affected` is only the planner's candidate list), never the whole suite. The old `.claude/e2e/<capability>/` suite is frozen
-  and not ported — new tickets get new tests; `e2e-legacy.sh` only promotes an old pending file.
+- Durable browser tests live in the company e2e repo, written at Verify by THAT repo's rules; a ticket
+  runs only its own tests ∪ `plan.md § e2e to check`, never the whole suite — `rules/e2e-repo.md`.
 
 ### Environment
 
@@ -232,36 +227,21 @@ Each SKILL owns the how.
 
 - A `wait / revert / blocked / reopened / QA failed` comment signal, recency-weighted, overrides a
   merged-BE status and fires the conditional Research gate.
-- Mockups are captioned by `jira-captions` into `attachments/INDEX.md`; the main loop reads the
-  captions, never the images.
-- A mixed design ticket routes behavioral scenarios `unit` and visual ones `verify`.
-- A scenario that resists a sound RED spec is re-routed with the user, not implemented on an
-  unsound red.
+- The main loop reads mockup captions (`attachments/INDEX.md`), never the images.
+- A scenario that resists a sound RED spec is re-routed with the user (`unit` → `verify`), never
+  implemented on an unsound red.
 - Blocking review findings loop back to implement; the review-round cap and the fix-round count are
   defined once, in `rules/phase-report.md` § Loop budget.
-- **Self-improvement — from every run and from returns.** Step 11 `/dev-retro <KEY>` reads how the
-  run really went (`session-trace.sh`: every session's REFUSED / hook block / error / loop-back / gate
-  answered against the recommendation / instruction the user had to type) and the `retro` agent sorts the
-  frictions into system / tech / business / decision, naming the Agentic OS file behind each system one;
-  `history.sh stats` adds them up across tickets («Де болить Agentic OS»). A bug reported after we shipped
-  is filed in `.claude/history/<KEY>/returns.md`; `/dev-retro <KEY> <report>` finds the step it slipped
-  through. Either way the user approves at most one class-level lesson per finding. Lessons edit a
-  script / skill / agent / rule (a hook only on the user's own typed words), or become a capability
-  `brief` the planner gets for that area (`history/README.md`). The system never edits its own rules
-  without that gate.
-- `/dev-best-of-n <KEY> plan|fix` (3 blind-scored candidates) is offered, never run unasked, at two
-  points only: a `[fork]` Decision at Plan, and a defect that beat one attempt with a reproducing spec.
-  The skill owns the conditions; `best-of-n.sh` gives `fix` candidates their own worktrees.
-- Spec-tamper (final specs vs the frozen `specs.red/`, `spec-tamper.sh`) and delta-conformance
-  (phantom MODIFIED / REMOVED, undeclared regression) are BLOCKING.
-- A red full suite at step 8 goes back to implement; only a green suite is pushed.
-- PR assignee is always set; `gh api` is the fallback when `gh pr edit` fails.
+- **Self-improvement.** `/dev-retro` turns a run's frictions (step 11) or a returned bug into at most
+  one class-level lesson per finding, each approved by the user; the system never edits its own rules
+  without that gate (`skills/dev-retro/SKILL.md`, `history/README.md`).
+- Spec-tamper and delta-conformance findings are BLOCKING; only a green full suite is pushed.
 
 ## Scripts, hooks, tools — what binds at runtime
 
 The internals (every hook, every script contract, the review panel, the `.claude/` map, project.db,
 config) live in `rules/os-internals.md`, which loads when you touch `.claude/{scripts,hooks,agents,
-workflows}/**`, `.claude/settings.local.json` or `.claude/e2e/*.ts` (not on a skill: a phase must not
+workflows}/**`, or `.claude/settings.local.json` (not on a skill: a phase must not
 drag it in); the artifact table lives in `rules/artifacts.md`, which loads on `.claude/work/**` only.
 What binds on every call:
 
@@ -270,18 +250,13 @@ What binds on every call:
 - A script's last line is its verdict: `READY:` proceed · `NEEDS-DECISION (…)` / `REFUSED:` stop and
   ask · `ERROR:` stop and report.
 - `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
-  polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
-  [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [stylelint] [build] [gate] [warm] [cold]` is the ONLY way
-  agents run tsc / lint / unit specs / the build; a step that passed on the same tree is answered from its cache. `ac <n>` = ONE criterion's
-  unit specs, the implementer's loop unit (`rules/tdd-bdd.md` § The criterion is the unit of work): its
-  verdict lands in `work/<KEY>/ac-runs.md`, which `ac-status.sh` and the HUD tick the criterion from. `test` is answered by the
-  ticket's WARM runner — one detached `ng test --watch` per worktree (`warm` starts it, `cold` stops it,
-  `test` starts one when none is alive): ~5 s from edit to verdict instead of a ~55 s cold build.
-  `gate` (tsc → lint → stylelint → the full cold suite → `ng build`) runs once per Implement round and again
-  at `/dev-push`, which gets `cached` on an unchanged tree. Heavy jobs (cold suite · build · e2e run) take
-  ONE machine-wide lock and run niced (`res-guard.sh`); a new warm runner / serve starts only under its caps
-  (≤ 2 / ≤ 3, ≥ 6 GB RAM) — over them `NEEDS-DECISION (res-cap)`, the person picks what to stop. The one
-  background exception left is `/dev-e2e`'s round suite next to the verify agent.
+  polled (`pgrep -f "ng test"` matches its own loop and hangs the phase); the one background exception is
+  `/dev-e2e`'s round suite next to the verify agent. `fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test
+  [<spec>…]] [suite] [build] [gate] [warm] [cold]` is the ONLY way agents run tsc / lint / unit
+  specs / the build, cached per tree: `ac <n>` = one criterion on the warm runner (~5 s) · `gate` = tsc →
+  lint → cold suite → `ng build`, once per Implement round and cached at `/dev-push`. Heavy jobs
+  share one machine-wide lock; over the warm / serve caps → `NEEDS-DECISION (res-cap)`, the person picks
+  what to stop. Contracts: `rules/os-internals.md`.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
   other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
   has answered a gate, recording it through the script is the agent's work.

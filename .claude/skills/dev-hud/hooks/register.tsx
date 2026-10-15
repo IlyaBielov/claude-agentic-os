@@ -423,7 +423,7 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
 
 // The ticket's Playwright UI mode: e2e.sh ui writes `<pid> <port>` to its run dir; a dead pid is a closed one.
 const e2eUiOf = async ($: EngineInterface, root: string, key: string): Promise<{ port: number } | null> => {
-  const m = /^(\d+) (\d+)/.exec((await readOr($, `${root}/.claude/e2e/.artifacts/runs/${key}/ui.pid`)) ?? '')
+  const m = /^(\d+) (\d+)/.exec((await readOr($, `${root}/.claude/browser/.artifacts/runs/${key}/ui.pid`)) ?? '')
   if (m === null) return null
   const alive = await $.process.run(['kill', '-0', m[1]!], { timeoutMs: 5000 }).catch(() => null)
   return alive?.exitCode === 0 ? { port: Number(m[2]) } : null
@@ -2404,7 +2404,7 @@ export const register: Register = on => {
     }
 
     // The tests' share of the diff, so «+1046» says how much of it is code.
-    const isTestFile = (p: string) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(p) || p.startsWith('.claude/e2e/')
+    const isTestFile = (p: string) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(p) 
     const testFiles = snap.files.filter(f => isTestFile(f.path))
     const testAdded = testFiles.reduce((n, f) => n + f.added, 0)
     const codeLine = field('code', 'Код', [

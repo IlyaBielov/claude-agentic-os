@@ -11,7 +11,7 @@ export type DiffFile = {
 }
 
 export type TicketPhase = {
-  /** The state.md token: research · workspace · plan · certify · implement · verify · review · ship · report-back · merge · spec-sync */
+  /** The state.md token: research · workspace · plan · certify · implement · review · verify · ship · report-back · merge · spec-sync */
   token: string
   /** The board step's name as the status line shows it: Implement, Review, Commit & PR, … */
   label: string

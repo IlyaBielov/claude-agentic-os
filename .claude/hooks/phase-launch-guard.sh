@@ -19,6 +19,11 @@
 # unknown transcript shape, stale answer from an earlier turn). A wrong block costs one typed command;
 # a wrong pass costs the whole flow's permission model. Only the answer LABELS count — the question
 # text carries the board, whose `▸ Next` line names the very command the user may have declined.
+# ONE chain (2026-10-15, user): `/dev-specs` → `/dev-implement` from the same pick when the specs came
+# out clean — the Specs gate has nothing to judge then. Allowed iff the pick (or the typed command) was
+# /dev-specs, /dev-specs is the only phase launched since, and the KEY's state.md shows its LAST phase
+# line as `certify done (clean): …` (dev-specs writes that only with zero § 4 disputes). Anything else
+# → the certify selector, as before.
 # Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
@@ -33,7 +38,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   fi
   exit 0
 fi
-printf '%s' "$INPUT" | python3 -c '
+printf '%s' "$INPUT" | PLG_SELF="${BASH_SOURCE[0]}" python3 -c '
 import sys, json, os, re
 
 PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-e2e",
@@ -47,6 +52,28 @@ def block(reason, skill, args):
         "(AskUserQuestion whose last question offers a «… → /%s <KEY>» option) and launch from that answer, or let the "
         "user type the command. Never retry this call as-is.\n" % (skill, args, reason, skill))
     sys.exit(2)
+
+TOKENS = {"research","analyze","workspace","plan","certify","implement","review","verify","ship",
+          "report-back","merge","retro"}
+WORK = os.environ.get("PLG_WORK_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(os.environ.get("PLG_SELF", ".")))), "work")
+
+def clean_certify(args):
+    # the last phase line of the KEY (any token line: started, done, gate) is
+    # `certify done (clean)` — a started / done / gate line of any later phase ends the chain
+    keys = KEY_RE.findall(args)
+    if not keys:
+        return False
+    last = ""
+    try:
+        with open(os.path.join(WORK, keys[0], "state.md"), encoding="utf-8") as fh:
+            for l in fh:
+                l = l.strip().lower()
+                if l and l.split(" ", 1)[0] in TOKENS:
+                    last = l
+    except Exception:
+        return False
+    return last.startswith("certify done (clean):")
 
 try:
     d = json.load(sys.stdin)
@@ -75,6 +102,8 @@ def text_of(content):
 # One pass over the JSONL: remember the index of the last typed prompt (turn boundary), every
 # AskUserQuestion answer (labels only) and every phase-Skill launch, in file order.
 boundary = -1
+typed = (-1, "")                                  # (idx, text) of the last typed /dev-<cmd> prompt
+human = -1                                        # idx of the last prompt a person typed (not a skill body)
 answers = []                                      # (idx, labels-text, offered-labels-or-None)
 asked = {}                                        # AskUserQuestion tool_use id → its questions
 launches = []                                     # (idx, tool_use_id, skill)
@@ -110,6 +139,11 @@ try:
                 results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
                 if not results:
                     boundary = idx                # a typed prompt (or a typed /command) → new turn
+                    if not e.get("isMeta"):
+                        human = idx
+                    t = text_of(content)
+                    if re.search(r"(^|<command-name>)\s*/dev-[a-z-]+", t.strip()):
+                        typed = (idx, t)
                     continue
                 # Only the LAST question of the call counts: the launch question is always last, and the
                 # gate labels before it name commands too (`Blocking → /dev-implement`) — reading them
@@ -149,6 +183,24 @@ except Exception as ex:
     block("could not read the transcript (%s)" % ex, skill, args)
 
 turn_answers = [a for a in answers if a[0] > boundary]
+
+# The specs → implement chain (header): one launch of /dev-specs from this pick, then this call.
+if skill == "dev-implement" and clean_certify(args):
+    if turn_answers:
+        c_idx, c_lab, c_off = turn_answers[-1]
+        c_ok = ((c_lab in c_off) if c_off is not None else ("→" in c_lab)) and "/dev-specs" in c_lab
+    else:
+        c_idx, c_txt = typed
+        c_ok = c_idx >= 0 and c_idx == human and re.search(r"(^|<command-name>)\s*/dev-specs\b", c_txt.strip()) is not None \
+            and not [a for a in answers if a[0] > c_idx]
+    prior = [l[2] for l in launches if l[0] > c_idx and l[1] != cur_id]
+    if prior and prior[-1] == "dev-implement" and not cur_id and len(prior) >= 1 and launches[-1][0] == idx:
+        prior = prior[:-1]                        # the harness already wrote THIS call as the last entry
+    want_c = KEY_RE.findall(args)
+    have_c = KEY_RE.findall(c_lab) if turn_answers else KEY_RE.findall(typed[1])
+    if c_ok and prior == (["dev-specs"] if turn_answers else []) and not (want_c and have_c and want_c[0] not in have_c):
+        sys.exit(0)
+
 if not turn_answers:
     block("no AskUserQuestion answer in this turn — the user has not picked a ▸ Next option", skill, args)
 a_idx, labels, offered = turn_answers[-1]

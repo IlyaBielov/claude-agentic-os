@@ -135,9 +135,9 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
 - Keys: `b` vs HEAD / vs main · `r` refresh · `a` all diffs · `f` flagged only · `g` lockfiles · `c` fold criteria · `e` criteria in the original · `t` open the test runs · `v` open the «Події» feed · `h` open «Історія» · `n` `p` `l` in a file · `o` WebStorm · `u` e2e UI.
 
 It reads what the OS already writes — `work/<KEY>/` (ticket, state, plan, fix-list, scenarios,
-specs.red, spec-tamper, verify, review), `history.sh show KEY --json`, `.worktrees/.ports`, the status line's caches in
+specs.red, spec-tamper, review, verify), `history.sh show KEY --json`, `.worktrees/.ports`, the status line's caches in
 `$XDG_RUNTIME_DIR/istl-cache/`, and for the activity rows fe-check's `istl-check/<KEY>/<step>.log`, a
-suite's redirected log, `.claude/e2e/.artifacts/runs/<KEY>/run.log` (written by `e2e.sh run` per slot: `# e2e` header,
+suite's redirected log, `.claude/browser/.artifacts/runs/<KEY>/run.log` (written by `e2e.sh run` per slot: `# e2e` header,
 Playwright's list output, `# exit` footer) and a background call's task output — and writes nothing but
 its own state (`$.store` keeps each kind of run's last duration for the estimate). Parsers: `hooks/activity.ts`.
 

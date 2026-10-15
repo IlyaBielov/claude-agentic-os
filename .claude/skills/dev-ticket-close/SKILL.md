@@ -39,7 +39,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
      merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
    - e2e work: `bash .claude/scripts/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —
-     uncommitted / unpushed / PR) and a legacy `ls .claude/e2e/*/<KEY>.pending.spec.ts`
+     uncommitted / unpushed / PR)
 2. **Classify & recommend** (recommendation only — user decides):
    - 🟢 KEEP — active/recent (activity <14d) or PR open
    - 🟡 CANDIDATE — PR merged AND no activity ≥14d (worktree is safe to drop; work/ artifacts optional — they're small and are the actual "cache")
@@ -47,9 +47,8 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    - Suggest the space-smart middle ground: drop the WORKTREE (heavy), keep `work/<KEY>/` (light research cache) — resume later just re-runs `worktree-setup.sh`.
 2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
    sessions are named by KEY; offer `playwright-cli -s=<KEY> close` per stale one) and the browser
-   artifact dirs under `.claude/e2e/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
-   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` (and `e2e-legacy.sh prune` for the
-   frozen suite's old slots) drops what is older than 14 days
+   artifact dirs under `.claude/browser/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
+   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` drops what is older than 14 days
    (pure run artifacts, safe). A `.playwright-cli/` dir appearing at the workspace root (or inside a
    worktree) means some `playwright-cli` call ran without the profile — safe to delete, but report it
    as a cwd bug, not as normal litter.
@@ -77,15 +76,10 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    pushed → it goes with the worktree (step 4b), the branch and its PR stay on GitHub; uncommitted or
    unpushed → say so and recommend `/dev-push` first, or drop it only on the user's explicit word
    (`e2e.sh teardown <KEY> --force` — the tests never shipped).
-   **Legacy pending e2e tests** (`.claude/e2e/*/<KEY>.pending.spec.ts`) are part of the same question when they
-   exist, because dropping `work/<KEY>/` takes `scenarios.md` — the only thing they can be promoted
-   against: PR merged → recommend `/dev-spec-sync <KEY>` first (it promotes them with the delta) and keep
-   `work/<KEY>/`; ticket abandoned / not merged → offer to delete them with it (they certify code that
-   never shipped). Never leave pending tests behind a deleted `work/<KEY>/` without saying so.
 
 4. **Delete chosen artifacts.** `bash .claude/scripts/history.sh archive <KEY>` first (a shipped run →
    `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
-   one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.) Pending tests the user chose to drop: `rm .claude/e2e/<capability>/<KEY>.pending.spec.ts` per file.
+   one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.)
 
 4b. **The e2e worktree** — `bash .claude/scripts/e2e.sh teardown <KEY>` (`--force` only on the user's word
    from step 3). `REFUSED:` → report it, the rest of the cleanup goes on.
@@ -93,7 +87,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 5. **Remove the worktree/branch** — ONE script, shared with `/dev-spec-sync` step 8(b):
    `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
    It refuses (`REFUSED:`, nothing touched) while the worktree has uncommitted or unpushed work — pass
-   `--force` ONLY when the user confirmed discarding it in step 3 — then: best-of-n candidates · serve +
+   `--force` ONLY when the user confirmed discarding it in step 3 — then: serve +
    watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock · the
    `.idea/vcs.xml` mapping · the local branch (`-d`; `-D` only when its tip is `--merged-head` — the
    verified-merged PR's head — or already in `origin/dev`). Last line = verdict: `READY:` · `NEEDS-DECISION

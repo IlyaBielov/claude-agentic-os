@@ -146,5 +146,5 @@ echo "capability=${CAP:-<none>} spec=${SPEC:-<none>}$([ -n "$SPEC" ] && [ ! -f "
 echo "requirements=$REQ scenarios=$SCN findings=$N"
 [ "$N" -eq 0 ] && { echo "CLEAN"; exit 0; }
 echo "FINDINGS=$N — fix these at the Plan gate; every one of them is either dropped silently at"
-echo "/dev-spec-sync or becomes a BLOCKING review finding at step 7."
+echo "/dev-spec-sync or becomes a BLOCKING review finding at step 6 (Review)."
 exit 1

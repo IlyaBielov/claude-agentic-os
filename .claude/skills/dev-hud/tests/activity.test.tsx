@@ -16,8 +16,8 @@ describe('runs a command starts', () => {
     const [one] = runsOfCommand('fe-check.sh ISTL-7 test src/a.spec.ts', PATHS)
     expect(one?.label).toBe('unit · 1 спек')
     const [gate] = runsOfCommand('bash /w/.claude/scripts/fe-check.sh ISTL-7 fix gate', PATHS)
-    expect(gate?.steps).toEqual(['fix', 'tsc', 'lint', 'stylelint', 'suite', 'build'])
-    expect(gate?.label).toBe('fe-check · fix tsc lint stylelint suite build')
+    expect(gate?.steps).toEqual(['fix', 'tsc', 'lint', 'suite', 'build'])
+    expect(gate?.label).toBe('fe-check · fix tsc lint suite build')
   })
 
   test("/dev-push's pre-flight: the full suite and the whole e2e suite, each with its own log", () => {
@@ -30,7 +30,7 @@ describe('runs a command starts', () => {
     const runs = runsOfCommand(cmd, PATHS)
     expect(runs.map(r => [r.kind, r.key, r.label, r.log, r.suffix])).toEqual([
       ['unit', 'ISTL-7', 'unit · весь набір', '/run/istl-logs/ISTL-7/ship-suite.log', ':unit'],
-      ['e2e', 'ISTL-7', 'e2e · --all · diff', '/w/.claude/e2e/.artifacts/runs/ISTL-7/run.log', ':e2e'],
+      ['e2e', 'ISTL-7', 'e2e · --all · diff', '/w/.claude/browser/.artifacts/runs/ISTL-7/run.log', ':e2e'],
     ])
   })
 
@@ -227,7 +227,7 @@ test('a backgrounded e2e run counts its tests from the run log, waits on the loc
   const time = mock.clock(on, { now: 1_700_000_100_000 })
   mock.store(on)
   const t0 = time.now()
-  const RUN = '/w/.claude/e2e/.artifacts/runs/ISTL-21/run.log'
+  const RUN = '/w/.claude/browser/.artifacts/runs/ISTL-21/run.log'
   const files: Record<string, string> = {
     // an earlier run on the same serve (slot) still holds its lock
     [RUN]: `# e2e --all key=ISTL-21 started=${Math.floor(t0 / 1000) - 60}\nRunning 40 tests using 1 worker\n  ✓   1 [chromium] › a › b (1s)\n`,
@@ -300,9 +300,9 @@ describe('what a command really runs', () => {
 
   test('the e2e scope stands anywhere among the flags; --url picks its origin slot', () => {
     const [r] = runsOfCommand('bash .claude/scripts/e2e.sh run --key ISTL-7 search-filters --grep Smoke', PATHS)
-    expect([r?.label, r?.sig, r?.log]).toEqual(['e2e · search-filters', 'e2e:search-filters', '/w/.claude/e2e/.artifacts/runs/ISTL-7/run.log'])
+    expect([r?.label, r?.sig, r?.log]).toEqual(['e2e · search-filters', 'e2e:search-filters', '/w/.claude/browser/.artifacts/runs/ISTL-7/run.log'])
     const [u] = runsOfCommand('bash .claude/scripts/e2e.sh run static-assets --url http://localhost:4204', PATHS)
-    expect(u?.log).toBe('/w/.claude/e2e/.artifacts/runs/localhost-4204/run.log')
+    expect(u?.log).toBe('/w/.claude/browser/.artifacts/runs/localhost-4204/run.log')
     expect(runsOfCommand('e2e.sh run --key ISTL-7. x', PATHS)[0]?.key).toBe('')
   })
 

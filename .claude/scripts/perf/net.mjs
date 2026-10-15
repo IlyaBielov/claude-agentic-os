@@ -2,7 +2,7 @@
 // Desktop 1920×1080, fresh context, 12 s window from the document request. Navigates only, never clicks.
 import fs from 'fs';
 import { createRequire } from 'module';
-const ROOT = new URL('../../e2e/package.json', import.meta.url).pathname;
+const ROOT = new URL('../../../e2e-tests/package.json', import.meta.url).pathname; // Playwright from the company e2e repo's checkout
 const { chromium } = createRequire(ROOT)('playwright');
 
 const [BASE, ROUTES, STATES] = process.argv.slice(2);

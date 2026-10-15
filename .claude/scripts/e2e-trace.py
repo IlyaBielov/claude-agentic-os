@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """e2e-trace.py — the ONE place that links the living spec to the capability e2e suite.
 
+The `.claude/e2e/` suite was removed 2026-10-15 (durable tests live in the company e2e repo,
+rules/e2e-repo.md): only the living-spec parser below is still used, by e2e-coverage.py. The suite
+modes (coverage · check · promote · counts) now find no suite and report empty.
+
 Prose truth lives in .claude/specs/<capability>/spec.md (`### Requirement:` / `#### Scenario:`).
 Executable truth lives in .claude/e2e/<capability>/*.spec.ts, where a top-level
 `test.describe('Requirement: <name>')` holds `test('Scenario: <name>')` — the names ARE the link.

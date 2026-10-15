@@ -23,10 +23,10 @@ ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 # tells «we missed it» from «the ticket changed after we shipped».
 KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "scenarios.md", "specs.red.md",
         "spec-tamper.md", "design.md", "design-feedback.md", "verify.md", "fix-list.md", "review.md",
-        "best-of-n.md", "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
+        "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
-CLASSES = ["research", "plan", "specs", "implement", "verify", "review", "merge", "env", "not-ours"]
+CLASSES = ["research", "plan", "specs", "implement", "review", "verify", "merge", "env", "not-ours"]
 # A session retro (step 11) classifies FRICTION — what cost time or accuracy while we worked — not escapes.
 FRICTION = ["system", "tech", "business", "decision"]
 LESSON_STATUS = ["proposed", "applied", "rejected", "retired"]

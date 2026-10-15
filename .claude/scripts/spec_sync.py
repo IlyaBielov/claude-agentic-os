@@ -237,7 +237,7 @@ def segments_for(key, rows, shipped, warn, req):
             ids = [(bool(n), i) for n, i in re.findall(r"(new\s+)?(" + ID_RE + ")", target)]
             legacy = re.findall(r"([\w-]+)\.pending\.spec\.ts", target)
             if not ids and legacy:
-                # the frozen `.claude/e2e/` suite: `e2e-legacy.sh promote` drops `.pending` from the name
+                # a pre-2026-10-15 delta naming the removed `.claude/e2e/` suite's `.pending` file
                 for name in sorted(set(legacy)):
                     segs.add(("e2e", f"{key} · `{name}.spec.ts` · e2e"))
                 continue

@@ -17,11 +17,10 @@ Gitignored, persist after merge.
 | `specs.red.md`                     | main loop (`/dev-specs`) | the spec-authors' outputs + the combined red run, as a report |
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
-| `verify.md` / `design-feedback.md` | step 6            | inputs to step 7                               |
+| `verify.md` / `design-feedback.md` | step 7            | the verify gate · a FAIL's fix-list round · spec-sync's test ids |
 | `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope, items prefixed `AC<n> ·`; read by `/dev-implement` |
 | `ac-runs.md`                       | `fe-check.sh` (`ac <n>` · `suite`) | per-criterion unit verdicts, append-only, last line per criterion wins; `ac-status.sh` + the HUD tick unit rows from it |
-| `best-of-n.md`                     | `/dev-best-of-n`  | frozen rubric · every candidate's scores · winner — only when it ran |
-| `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N` |
+| `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N · <ISO> · tree <sha>` (fix-scope.sh reads the tree) |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
 | `session-trace.md`                 | `session-trace.sh` (`/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
@@ -29,7 +28,7 @@ Gitignored, persist after merge.
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
   `ticket.md`, `research.md`, `git.md`, `plan.md`, `plan-critic.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
-  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, `best-of-n.md`, the FE-IMPACT, `perf/compare.md`,
+  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, the FE-IMPACT, `perf/compare.md`,
   `session-trace.md` (Claude Code prunes the transcripts it came from) and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
   `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to
   `KEEP` in `scripts/history.py`.

@@ -28,6 +28,19 @@ unit specs stand under each criterion. Take the groups in that order:
    never re-run it for comfort. It also names a spec of an earlier criterion that went red (`AC<k>
    regressed`): fix that before moving on. `🔴 spec missing` = a unit row whose spec does not exist yet —
    STOP and report it (the spec-author's work, not yours).
+2b. **Refactor checkpoint — while AC<n> is green, before the next criterion.** The loop budget never opens
+   a fix round for style (`rules/phase-report.md` § Loop budget), so what is not tidied here ships as debt.
+   Re-read ONLY the code this ticket wrote so far (this criterion's group + `#### Foundation` + earlier
+   criteria's groups) and fix, in that code only:
+   - duplication — the same logic written twice across criteria → one helper in the Foundation's file;
+   - names — a variable / method / class that says how, not what, or reads differently from its neighbours;
+   - leftovers — dead branches, unused imports / inputs / members, debug output, commented-out code;
+   - the binding rules you read at start — comment density, SCSS px-only and BEM, signal / RxJS patterns,
+     UI state parity — the findings a reviewer would otherwise list as 🟡 and the gate would record unfixed.
+   No new behavior, no file the plan does not name, no code this ticket did not write (an old smell is a
+   reviewer's 🟣, never your drift). Then ONE `fe-check.sh <KEY> ac <n>` again — green, and no `AC<k>
+   regressed`. Nothing worth changing → move on; a checkpoint is not a rewrite. Your final message has one
+   line per criterion: `refactor AC<n>: <what changed> | нічого`.
 3. Only then the next criterion. No plain `test` (the whole suite) between criteria: the self-check below
    runs the suite once, and the gate runs it cold.
 A plan without groups (older plans): take the spec map's AC column — AC1's unit rows, then AC2's.
@@ -36,7 +49,7 @@ A plan without groups (older plans): take the spec map's AC column — AC1's uni
 A loop-back from the scope, verify or review gate hands you a `fix-list.md` round: findings or FAILED
 verify rows, each prefixed with its criterion (`AC<n> · …`, `own · …`), with a location and a proposed
 fix. That list IS this round's scope — fix every item in the order listed (the ticket's), touch nothing
-it does not name, and skip broad re-discovery (the plan and Brief still bind; read only the files the
+it does not name (no refactor checkpoint in a fix round — step 2b is a first-round step), and skip broad re-discovery (the plan and Brief still bind; read only the files the
 items cite). Close a criterion's items with `fe-check.sh <KEY> ac <n>`; an `own` item with the
 self-check's `test`. A fix that needs a change the plan never named is drift: report it,
 don't do it. The no-weakening rule is unchanged — a finding about a spec is fixed in the code, never
@@ -65,7 +78,7 @@ its token table comes before any `design-tokens.sh resolve` call of your own; on
 cover call `mcp__figma__get_design_context` yourself (you have no tools allow-list, so you can). A pasted
 Tailwind/React artifact or a hardcoded hex/spacing that duplicates a token is a self-check failure — catch
 it before handoff. Visual fidelity is NOT your job to certify (jsdom can't) — that is the verify agent's
-screenshot comparison at step 6 (Verify).
+screenshot comparison at step 7 (Verify).
 
 ## Do
 - Follow the plan's steps in order. Make focused, minimal diffs.

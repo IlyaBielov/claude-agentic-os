@@ -36,7 +36,7 @@ the first-load path. Don't pad: `measure: not needed — logic in one lazy compo
 - `net` — which third-party hosts load, when, and how much.
 - **Routes:** the routes the change affects + ONE unaffected control route (it proves the setup
   did not drift). Roles: `guest` for public pages, the roster role (`wholesaler`, …) whose login
-  exists in `.claude/e2e/.state/`. 2–4 routes; every route costs ~1 min of vitals.
+  exists in `.claude/browser/.state/`. 2–4 routes; every route costs ~1 min of vitals.
 
 ## How it shows up in the plan (fixed block — `/dev-implement` and `/dev-e2e` read it)
 ```

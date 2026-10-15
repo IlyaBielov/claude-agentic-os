@@ -185,8 +185,8 @@ test('an edit in the OS repo mid-ticket leaves the board on the ticket; /dev-hud
   on('tool.call', async () => ({ result: { text: 'ok' } }) as never)
 
   await $.prompt.submit({ text: '/dev-e2e ISTL-7' } as never)
-  // the verify agent writes the ticket's pending test into the suite, tracked by the root repo
-  await $.tool.call({ tool: 'Write', file_path: '/w/.claude/e2e/cap/ISTL-7.pending.spec.ts', content: 'x' } as never)
+  // the verify agent writes the ticket's verify.md in the root repo's work dir
+  await $.tool.call({ tool: 'Write', file_path: '/w/.claude/work/ISTL-7/verify.md', content: 'x' } as never)
   await time.advance(400)
   expect(await paneShows($, 'ISTL-7')).toBe(true)
 
@@ -428,6 +428,9 @@ describe('ticket artifacts', () => {
     expect(parsePhase('implement done: x\nimplement gate: approved y\nrun start: z')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: false })
     // a loop-back from review re-opens implement and closes the review round
     expect(parsePhase('review done: a\nreview gate: approved b\nimplement done: c')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: true })
+    // review is step 6 and verify step 7: a new review round voids the verify that came after the old one
+    expect(parsePhase('review done: a\nreview gate: approved b\nverify done (PASS, 1/1 runtime): c')).toEqual({ token: 'verify', label: 'Перевірка', step: 7, isGate: true })
+    expect(parsePhase('verify done (PASS, 1/1 runtime): a\nverify gate: approved b\nreview done: c')).toEqual({ token: 'review', label: "Рев'ю", step: 6, isGate: true })
     // ship: the gate comes before the done, so a done after it is not waiting
     expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
     // notes never move the board; analyze moves it to Plan in flight, but never past a Plan already there

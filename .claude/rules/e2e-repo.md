@@ -11,10 +11,8 @@ paths:
 The e2e suite is a project of its own: `iSpeedToLead/e2e-tests` (Playwright + TypeScript, owned by
 Automation QA, Oleksandr Kasianov). A ticket's durable browser tests are written THERE, by ITS rules, against
 the ticket's LOCAL stack — its worktree serve plus the shared local backend — and reach the repo through a
-review PR opened only after the feature is on dev. The OS's own suite in `.claude/e2e/<capability>/` is
-frozen and out of the flow: nothing new is written there, nothing in the phases runs it, and it is NOT
-ported — new tests are written the new way for new tickets only (user, 2026-10-12). `e2e-legacy.sh`
-stays only to promote a pre-2026-10-12 pending file at `/dev-spec-sync` and for a by-hand run.
+review PR opened only after the feature is on dev. The OS's own old suite (`.claude/e2e/`) was frozen
+2026-10-12 and removed 2026-10-15, never ported — new tests come only with new tickets.
 
 ## Layout
 - `<ws>/e2e-tests/` — the main checkout. Read it, never work in it (like the FE main checkout).
@@ -25,9 +23,9 @@ stays only to promote a pre-2026-10-12 pending file at `/dev-spec-sync` and for 
   `teardown`, `doctor`, and `ui` — Playwright UI mode for a person, never a phase's run); never
   `npx playwright test` by hand. `e2e-affected.py` decides which specs a
   ticket runs; `e2e-gateway.mjs` (:3005) gives their API client one host for `/api` (:3000) and `/api/v2` (:3001).
-- `.claude/e2e/` keeps only the browser layer the OS itself needs: `cli.config.json` (playwright-cli),
-  `.state/` (verify logins, perf), `.artifacts/runs/<KEY>/` (run logs the HUD reads). Its spec folders are
-  the frozen legacy suite.
+- `.claude/browser/` is the browser layer the OS itself needs: `cli.config.json` (playwright-cli),
+  `.state/` (verify logins, perf), `.artifacts/runs/<KEY>/` (run logs the HUD reads). `scripts/perf` loads
+  Playwright from `e2e-tests/node_modules`. The old `.claude/e2e/` folder is gone (2026-10-15).
 
 ## Whose rules win where
 **Inside the e2e repo, ITS documents decide HOW a test is written** — they bind our agents exactly as

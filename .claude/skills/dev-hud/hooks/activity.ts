@@ -17,9 +17,9 @@ export type RunSpec = Pick<Run, 'kind' | 'key' | 'label' | 'sig' | 'steps' | 'lo
 
 export type Paths = { root: string; xdg: string }
 
-const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test', 'suite', 'stylelint', 'build', 'gate', 'warm', 'cold', 'ac'])
+const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test', 'suite', 'build', 'gate', 'warm', 'cold', 'ac'])
 // `gate` is fe-check's own expansion; each step keeps its log (<step>.log).
-const GATE_STEPS = ['tsc', 'lint', 'stylelint', 'suite', 'build']
+const GATE_STEPS = ['tsc', 'lint', 'suite', 'build']
 
 // `L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/X"` then `"$L/ship-suite.log"`: the shell's own
 // expansion, for the plain assignments and the one env var the runbooks use.
@@ -132,8 +132,8 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
       // e2e.sh writes each run SLOT's log: the --key, else the origin of --url; with neither it picks
       // the serve itself, and only the `.artifacts/run.log` link to the newest slot is left to read.
       log: key !== '' || url !== ''
-        ? `${paths.root}/.claude/e2e/.artifacts/runs/${key !== '' ? key : originSlot(url)}/run.log`
-        : `${paths.root}/.claude/e2e/.artifacts/run.log`,
+        ? `${paths.root}/.claude/browser/.artifacts/runs/${key !== '' ? key : originSlot(url)}/run.log`
+        : `${paths.root}/.claude/browser/.artifacts/run.log`,
       suffix: out.length > 0 ? ':e2e' : '',
     })
   }

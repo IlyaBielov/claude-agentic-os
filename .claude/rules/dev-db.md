@@ -2,11 +2,10 @@
 name: dev-db
 description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and during Research/Analyze.
 paths:
-  # Loads when the main loop touches a ticket's artifacts or the e2e / spec trees — the phases where it
+  # Loads when the main loop touches a ticket's artifacts or the spec tree — the phases where it
   # seeds fixtures or reads the DB back. The planner and the verify agent read this file themselves
   # (agents/planner.md, agents/verify.md), so it need not be resident on every turn.
   - ".claude/work/**"
-  - ".claude/e2e/**"
   - ".claude/specs/**"
 ---
 
@@ -75,7 +74,7 @@ Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for
 seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
 other hand-seeded rows).
 
-## How verify/testing uses the DB (step 6 — via the verify agent)
+## How verify/testing uses the DB (step 7 — via the verify agent)
 - **Before:** the MAIN LOOP picks an existing `ilya-*` account, or seeds the fixture through a gated
   write the user authorized, and hands the verify agent the logins + expected values. The verify agent
   itself never writes (`agents/verify.md`); wrong data → it stops and reports.
@@ -116,7 +115,7 @@ What is actually in `stl-dev` beyond the accounts above — read before planning
   Some seeded orders (`Lead_Me N.` #100678) point at a lead id absent from `leads` → nothing renders;
   check the lead exists first.
 - **Game-mode attempts never exceed ~10 per lead** while `ATTEMPTS_PAGE_SIZE = 100` → paging is
-  unprovable by hand; only the route mock in `.claude/e2e/game-mode-results/` produces page 2.
+  unprovable by hand; only a route mock produces page 2.
 - `ilya-wholesaler@` has been found in **Game Mode ON** (set by someone else) → `/leads` redirects to
   `/game-mode`.
 - **AutoMatch programs of `ilya-wholesaler@`** (ISTL-7793, 2026-10-08): #6 `6a70673c41cb740c7644ffbb` =

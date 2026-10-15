@@ -45,7 +45,8 @@ phase (cheap cost telemetry):
 <token> done: <ISO> · agents:<n>
 ```
 Tokens are FROZEN and machine-read — display labels moved, tokens did not:
-`research · analyze · workspace · plan · certify · implement · verify · review · ship · report-back · merge · retro`
+`research · analyze · workspace · plan · certify · implement · review · verify · ship · report-back · merge · retro`
+(board order — review runs before verify since 2026-10-15; the order is what a loop-back closes)
 - `certify` → the "Specs" step (`/dev-specs`) · `ship` → "Commit & PR" (`/dev-push`) ·
   `report-back` → "FE-Impact" (`/dev-impact`) · `analyze` → logged by `/dev-plan`'s scout pre-pass;
   the board (status line, `dev-hud` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
@@ -57,6 +58,7 @@ Variants:
 ```
 research done: <ISO> · agents:<n>[ · captions:<n>]        # captions:<n> only when jira-captions ran (its report's count)
 certify skipped (<reason>): <ISO>                          # zero unit-routed scenarios — e.g. (0 unit scenarios)
+certify done (clean): <ISO> · agents:<n>                   # zero disputes: /dev-specs chains into /dev-implement (phase-launch-guard reads it)
 verify done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>   # written BEFORE the selector, PASS and FAIL alike
 verify skipped (<reason>): <ISO>                           # all-unit ticket skipping runtime verify for cause (🟠)
 ship done: <ISO> · agents:<n> · PR #<n>                    # PR number REQUIRED — the status line reads it here
@@ -75,7 +77,7 @@ note: <status> · NEXT: <command>                           # /dev-exit; the onl
 ```
 
 **Gate line** — appended when a human 🔒 gate is cleared (gated: research-conditional, plan, certify,
-implement, verify, review, ship, report-back, merge, retro):
+implement, review, verify, ship, report-back, merge, retro):
 ```
 <token> gate: approved <ISO>
 ```
@@ -106,10 +108,10 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 | 2 | `workspace` | after `READY:` | never (ungated) |
 | – | `analyze` | after `/dev-plan`'s scout pre-pass | never (ungated) |
 | 3 | `plan` | before the selector | on the answer · else `--if-pending` by `/dev-specs`, or by `/dev-implement` on a 0-unit plan |
-| 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval | on the answer · else `--if-pending` by `/dev-implement` |
-| 5 | `implement` | before the selector | on the answer · else `--if-pending` by `/dev-e2e` |
-| 6 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-review` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-review`, PASS only |
-| 7 | `review` | before the selector | on the answer · else `--if-pending` by `/dev-push` |
+| 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval · zero disputes → `certify done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-implement` (the clean chain always) |
+| 5 | `implement` | before the selector | on the answer · else `--if-pending` by `/dev-review` |
+| 6 | `review` | before the selector | on the answer · else `--if-pending` by `/dev-e2e` (not while a confirmed blocking finding is open) |
+| 7 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only |
 | 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither |
 | 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
 | 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
@@ -119,8 +121,8 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 
 **Resuming:** there is no `--from=` flag — run that step's command. Every step is an entry point and
 re-presents its own gate if the `gate: approved` line is missing:
-`1 /dev-research · 2 /dev-workspace · 3 /dev-plan · 4 /dev-specs · 5 /dev-implement · 6 /dev-e2e ·
-7 /dev-review · 8 /dev-push · 9 /dev-impact · 10 /dev-merge · 11 /dev-retro`.
+`1 /dev-research · 2 /dev-workspace · 3 /dev-plan · 4 /dev-specs · 5 /dev-implement · 6 /dev-review ·
+7 /dev-e2e · 8 /dev-push · 9 /dev-impact · 10 /dev-merge · 11 /dev-retro`.
 
 Example of a real file (follows the table exactly; the second `run start` is a resumed session):
 ```
@@ -134,10 +136,10 @@ certify done: 2026-07-08T17:20:44+03:00 · agents:1
 certify gate: approved 2026-07-08T17:25:00+03:00
 implement done: 2026-07-08T18:03:19+03:00 · agents:1
 implement gate: approved 2026-07-08T18:05:00+03:00
-verify done (PASS, 3/3 runtime): 2026-07-08T18:28:10+03:00 · agents:1
-verify gate: approved 2026-07-08T18:30:00+03:00
-review done: 2026-07-08T18:40:51+03:00 · agents:7
-review gate: approved 2026-07-08T19:02:00+03:00
+review done: 2026-07-08T18:16:51+03:00 · agents:7
+review gate: approved 2026-07-08T18:20:00+03:00
+verify done (PASS, 3/3 runtime): 2026-07-08T18:48:10+03:00 · agents:1
+verify gate: approved 2026-07-08T19:02:00+03:00
 ship gate: approved 2026-07-08T19:12:40+03:00
 ship done: 2026-07-08T19:15:33+03:00 · agents:1 · PR #673
 report-back done: 2026-07-08T19:24:10+03:00 · agents:0

@@ -112,7 +112,7 @@ in `.worktrees/.ports`; re-runs reuse it, a listening port just reports its URL.
 for the user's own serve of the main checkout — never take it.**
 
 **Backend:** the serve defaults to the LOCAL backend (v1 `:3000` / v2 `:3001`). If the ticket exercises
-the API — i.e. anything that will reach step 6 Verify — check `bash .claude/scripts/be-status.sh` and
+the API — i.e. anything that will reach step 7 Verify — check `bash .claude/scripts/be-status.sh` and
 bring it up with `/dev-be-serve` if it is down. Degraded (VPN, DNS) → surface it and STOP-and-ask.
 ⛔ NEVER auto-serve `--remote-dev`: strict user opt-in, never an agent fallback.
 

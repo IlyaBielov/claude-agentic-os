@@ -1,40 +1,43 @@
 ---
 name: dev-e2e
-description: Step 6 of 11 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its plan names (`### e2e to check`). Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 7 of 11 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its plan names (`### e2e to check`). Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[<TICKET-KEY> | heal <KEY> | run <KEY> | status] [--criteria] [--annotate]"
 ---
 
-# /dev-e2e — step 6 of 11 (Verify)  🔒 GATE  ·  tests in the company e2e repo
+# /dev-e2e — step 7 of 11 (Verify)  🔒 GATE  ·  tests in the company e2e repo
 
-In the ticket flow (`/dev-e2e <KEY>`, Mode 1) this is **step 6**: read
+In the ticket flow (`/dev-e2e <KEY>`, Mode 1) this is **step 7**: read
 `.claude/rules/phase-report.md` first — report contract, STOP rule. Modes 3–4 are ad-hoc (no state.md
 lines). Where the tests live and whose rules they follow: `.claude/rules/e2e-repo.md` — read it first.
 
-**Verify now runs BEFORE Review** (swapped 2026-08-31): the runtime report this step writes becomes an
-input to the step-7 panel, so review findings are grounded in observed behavior instead of inferred
-from the diff. The trade: a blocking review finding sends the work back to step 5 and stales this run
-too — on the re-loop re-drive only the scenarios the fix touches, not the whole pass (step 3b: `ac-ledger.sh`).
+**Verify runs AFTER Review** (swapped back 2026-10-15): 9 of 12 rounds looped back from review, and
+each loop used to re-drive this step on code the review then changed. Now the browser drives only code
+the review let through, and this step is the last check before the push gate. A FAILED row still loops
+back (implement → a delta review → here); the re-loop re-drives only the scenarios the fix touches,
+not the whole pass (step 3b: `ac-ledger.sh`).
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
 3. `bash .claude/scripts/state-log.sh <KEY> begin verify`.
 
-Ticket flow (Mode 1) only.
+Ticket flow (Mode 1) only. Exception to step 2: a `pending` review round whose `review.md` round still
+has a confirmed blocking finding is never approved here — STOP and re-present the review gate (its
+loop-back is `/dev-implement`).
 
 **MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario** (`rules/tdd-bdd.md`): those
 scenarios' ONLY certification is here, so skipping leaves the visual half of the contract proven by
 nothing. Optional only when every scenario was routed `unit`. If it must be skipped for cause (no
 served env), the step is `🟠`, never silently dropped: write
 `bash .claude/scripts/state-log.sh <KEY> line "verify skipped (<reason>): <ISO>"` (status line 🟤 + the `🟠`
-reason in **Лишилось**; `/dev-review`'s first action then has nothing to clear).
+reason in **Лишилось**; `/dev-push`'s first action then has nothing to clear).
 
 Runs in MAIN context. The durable half lives in the company e2e repo `iSpeedToLead/e2e-tests`
 (since 2026-10-12, user): a ticket's tests are written in ITS e2e worktree
 `e2e-tests/.worktrees/<KEY>/`, by that repo's rules (Page Objects, `UI-<DOMAIN>-<GROUP>-<NN>` ids,
 Subsystem Maps — `rules/e2e-repo.md` § Whose rules win where), run against the ticket's local serve +
 local backend, committed at `/dev-push`, and opened for QA review only after the FE merge to dev. The
-OS's old suite in `.claude/e2e/<capability>/` is frozen, out of the flow and not ported (user, 2026-10-12).
+OS's old suite in `.claude/e2e/` was removed 2026-10-15 (frozen since 2026-10-12, never ported).
 
 **Never the whole suite** (user, 2026-10-12): a round runs ONE scope, `ticket` = the ticket's own tests
 (new or changed in its e2e branch) ∪ the tests `plan.md § e2e to check` names — the list the planner
@@ -69,12 +72,12 @@ and changing an existing one carry a decision, so they stay inside this skill's 
 
 ## Mode 1 — `/dev-e2e <KEY>` · ticket runtime proof (the old /dev-verify)
 
-The step-6 (Verify) mode. Same contract as before — PASS/FAIL per criterion, nothing softened — plus the
+The step-7 (Verify) mode. Same contract as before — PASS/FAIL per criterion, nothing softened — plus the
 authoring step at the end.
 
 What runs in parallel: the read-only checks of steps 0–3b (`be-status.sh`, the `.ports` lookup,
 `e2e.sh setup`, `ac-ledger.sh plan`) go in ONE parallel call; the suite and the agent run side by side
-(step 4); the visual comparison fans out one judge per frame (step 4c). What never does: `perf.sh
+(step 4). What never does: `perf.sh
 after` (noise), the red-proof (it breaks the code the serve shows), two agents on one account.
 
 0. **Backend precheck.** `bash .claude/scripts/be-status.sh`. If v1 (:3000) or v2 (:3001) is not
@@ -165,22 +168,15 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    none. The agent leaves those `⏳` for leg 2 instead of driving work a green test may settle.
    **Design frames.** When `work/<KEY>/design.md` exists, hand over each node's `screenshot:` path,
    breakpoint, `w×h` and token table, plus its `breakpoints:` line — the agent has no Figma tools, so
-   this IS its reference (verify.md step 5a). With ≥2 frames add `visual: workflow`: the agent only
-   screenshots each frame's state and writes `work/<KEY>/verify-shots/r<N>/frames.json`, the comparison
-   runs in parallel in (c). One frame → the agent compares it itself. The ticket has node-scoped links
+   this IS its reference (verify.md step 5a); the agent compares every frame itself. The ticket has node-scoped links
    (`ticket.md` `## Design links (Figma)`) but no cache → run `/dev-figma <urls> <KEY>` first, here in
    the main loop.
    Then end the turn without a word: both legs end with a notification. No polling, no `sleep`.
-   (c) **Visual judges — when leg 1 returns with a `frames.json`**, at once (the suite may still be
-   running): `Workflow({ scriptPath: '.claude/workflows/verify-visual.js', args: { key: '<KEY>',
-   designMd: '<ABS work/<KEY>/design.md>', frames: <the frames.json array> } })` — one judge per frame,
-   in parallel, design PNG vs screenshot against the token table. Its `markdown` goes to leg 2 as is.
-   (d) **Leg 2 — ONE `SendMessage` to the SAME agent, once the suite job, leg 1 and (c) all returned.**
-   It carries: the run summary (passed / failed, `rc`, the red ids, the planned reds named), the
-   visual verdicts from (c), `author: yes|no` and `final-eligible: yes|no`. Leg 2 records `### e2e
+   (c) **Leg 2 — ONE `SendMessage` to the SAME agent, once the suite job and leg 1 both returned.**
+   It carries: the run summary (passed / failed, `rc`, the red ids, the planned reds named),
+   `author: yes|no` and `final-eligible: yes|no`. Leg 2 records `### e2e
    suite`, settles the `e2e-wait` rows (green → `PASS (e2e: <id>)`, red → driven by hand), diagnoses
-   each planned red, writes the visual rows (an `UNUSABLE` or `UNCHECKED` frame is re-shot and judged by the
-   agent itself), authors, runs the red-proof and closes the browser. The suite job's `rc=3` (environment) →
+   each planned red, authors, runs the red-proof and closes the browser. The suite job's `rc=3` (environment) →
    say which run; the rows that waited on it are driven by hand in leg 2.
    Ask for authoring (`author: yes`) on EVERY round that has a `verify·e2e` row with no test yet (its
    `plan.md` row names the target: an existing id it changes, or `new UI-<DOMAIN>-<GROUP>`) — except a
@@ -258,7 +254,7 @@ marked region's snapshot, and their words. Translate each into an actionable fin
 them — and `playwright-cli -s=<KEY> close` when done. Where to run the CLI and its profile:
 `rules/os-internals.md` § Browser driving is `playwright-cli`.
 
-### Step-6 close-out (ticket flow only)
+### Step-7 close-out (ticket flow only)
 
 `work/<KEY>/verify.md` already holds this round (step 3b opened it, the agent filled it) — never add a
 second header and never overwrite an earlier round: the loop's history is the evidence trail. For a design/visual ticket, offer the interactive pass at the gate:
@@ -272,13 +268,15 @@ measurement's 3–5 headline deltas from `perf/compare.md` when one ran; on a vi
 so the status line shows the 🔒 and phase-times measures the wait. An AC judged from indirect evidence, a
 `manual` / skipped row or an accepted Figma deviation — plus, on a final round, the items of
 `rules/phase-report.md` § 4 (verify row) — is a § 4 dispute question before the launch question.
-The same criterion FAILING in two consecutive rounds, with a spec that reproduces it, adds a `Варіанти` question
-offering `Порівняти 3 варіанти` (`/dev-best-of-n <KEY> fix`, conditions in that skill's § `fix`).
-Answer: PASS `Прийняти → /dev-review` / FAIL `Виправити → /dev-implement` →
+Answer: PASS `Прийняти → /dev-push --push` / FAIL `Виправити → /dev-implement` →
 `bash .claude/scripts/state-log.sh <KEY> approve verify` + launch (the verdict is what is judged, so an
 accepted FAIL is approved too) · `Перевірити ще раз` / `Пройти разом (--annotate)` / `Вердикт хибний` /
 PASS `Доробити → /dev-implement` → `… line "note: verify gate: <option> — <notes>"` only, the gate stays 🔒
 (a re-check writes a NEW `verify done` for its round). Options: `rules/phase-report.md § The selector`.
+The PASS label carries `--push` because step 8 IS commit + push + PR (a bare `/dev-push` commits and
+stops); `/dev-push`'s own Q2 stays the second confirmation, and `phase-launch-guard.sh` refuses a flag
+the picked label does not name. If the user instead just runs `/dev-push`, its first action clears a
+PASS round (`approve verify --if-pending`).
 Every pick that launches `/dev-implement` first appends a round to `work/<KEY>/fix-list.md`
 (`## round N — from verify · <ISO>`, one `- ` item per FAILED row with observed vs expected, plus the
 `design-feedback.md` items and the user's notes) — the implementer's fix round reads exactly that.
@@ -327,7 +325,7 @@ the whole job; editing the test before deciding is the same self-approval the im
 
 1. Run it and read the actual failure: `bash .claude/scripts/e2e.sh run <spec file> --key <KEY>`; the
    HTML report (`e2e.sh report --key <KEY>`) and the failure screenshot are under
-   `.claude/e2e/.artifacts/runs/<KEY>/`.
+   `.claude/browser/.artifacts/runs/<KEY>/`.
 2. Drive the live page for the disputed step with `playwright-cli -s=<KEY>` against the ticket's serve.
 3. **State the diagnosis before proposing an edit**, in one line: `REGRESSION: <what the app now does
    wrong>` or `STALE: <what the test looked for, what it is now>`. Compare with `origin/main`'s behavior
@@ -343,8 +341,6 @@ the whole job; editing the test before deciding is the same self-approval the im
 - `run <KEY>` — `e2e.sh run ticket --key <KEY>` against the ticket's serve: its own tests and the ones
   its change can break. There is no `--all`: full runs are their CI's, on stage.
 - `status` — `e2e.sh status`: every e2e worktree, its branch, uncommitted files, pushed or not, open PR.
-- The frozen legacy suite is out of the flow; `bash .claude/scripts/e2e-legacy.sh run <capability> --key <KEY>`
-  runs it by hand only when the user asks.
 
 ## Reliability rules
 - FAIL and 🟤 SKIPPED are never reworded into "mostly works".
@@ -353,5 +349,5 @@ the whole job; editing the test before deciding is the same self-approval the im
 - `playwright-cli` sessions are per-ticket (`-s=<KEY>`); the agent closes its own. Never `close-all` / `kill-all` — another ticket may be mid-run.
 - The suite's own browser (`e2e.sh run`) is separate from those sessions and cleans up after itself.
 - Nothing in the e2e worktree is committed before `/dev-push`; the user's `env/.env.local` is never read.
-- Everything under `.claude/e2e/.artifacts/` and `.state/` is disposable; never commit or copy dev
+- Everything under `.claude/browser/.artifacts/` and `.state/` is disposable; never commit or copy dev
   session state out of the workspace.
