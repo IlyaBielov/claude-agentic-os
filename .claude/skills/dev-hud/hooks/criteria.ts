@@ -7,6 +7,9 @@ import type { AcExtra, AcFate, AcFinding, AcItem, AcScenario, AcState } from '..
 // Where each scenario comes from is the spec map's AC cell: `AC3` the ticket's criterion as
 // written · `AC3*` our reading of it · `own` added by us · `user` the person's decision; what
 // the plan does with each criterion is its `- AC3 → <fate>: …` line in plan.md § Scope.
+// The list is a tree in the ticket's order: each criterion, its one headline test (`★` in the
+// Route cell), and under it the sub-criteria — every other scenario naming it, ours and the
+// person's included (`AC8 · own — …`). A row naming no criterion stands apart, as a regression.
 
 const tidy = (text: string) => text.replace(/\{\{([^}]*)\}\}/g, '$1').replace(/\s+/g, ' ').trim()
 
@@ -48,10 +51,65 @@ export const planCriteria = (planMd: string): { n: number; text: string }[] => {
   return glossed
 }
 
+/** plan.md § Scope's lines, up to the next heading; [] without the section. One slicer for titles and fates. */
+const scopeLines = (planMd: string): string[] => {
+  const at = planMd.search(/^### Scope\s*$/m)
+  if (at === -1) return []
+  const lines = planMd.slice(at).split('\n').slice(1)
+  const end = lines.findIndex(l => /^#{1,3} /.test(l))
+  return end === -1 ? lines : lines.slice(0, end)
+}
+
+// § Scope's criterion lines: `- AC3 …`, `- AC8–AC10 …`, `- AC7, AC8 …` → the criteria named and the rest of the line.
+const scopeEntries = (planMd: string): { ns: number[]; rest: string }[] => {
+  const out: { ns: number[]; rest: string }[] = []
+  for (const line of scopeLines(planMd)) {
+    const m = /^\s*-\s*(AC\s*\d+(?:\s*[–—-]\s*(?:AC\s*)?\d+)?(?:\s*,\s*AC\s*\d+(?:\s*[–—-]\s*(?:AC\s*)?\d+)?)*)(.*)$/.exec(line)
+    if (m === null) continue
+    const ns: number[] = []
+    for (const part of (m[1] ?? '').split(',')) {
+      const [first, end] = [...part.matchAll(/\d+/g)].map(d => Number(d[0]))
+      if (first === undefined) continue
+      for (let n = first; n <= (end ?? first) && n - first < 50; n++) ns.push(n)
+    }
+    out.push({ ns, rest: m[2] ?? '' })
+  }
+  return out
+}
+
+/** plan.md § Scope: `- AC1 «short title» → …` (a range or a list shares its title) — the plan's short title per criterion. */
+export const planTitles = (planMd: string): Map<number, string> => {
+  const out = new Map<number, string>()
+  for (const { ns, rest } of scopeEntries(planMd)) {
+    // the «title» before the arrow, after a (gloss) or not
+    const title = /^[^→«]*«([^»]+)»/.exec(rest.split('→')[0] ?? '')?.[1]
+    if (title === undefined) continue
+    for (const n of ns) if (!out.has(n)) out.set(n, tidy(title))
+  }
+  return out
+}
+
 export type MapRow = {
   name: string
+  /** The criteria it proves as the ticket asks them; [] for ours and the person's rows. */
   acs: number[]
+  /** Every criterion it names, whoever added it: the ones it stands under in the tree. */
+  parents: number[]
   route: string
+  /** `★` in the Route cell: the one acceptance test of the criterion the row stands under — the first it names. */
+  headline: boolean
+  /** The test it is, short: an e2e test id, a unit spec's file name, a check's command. */
+  target: string
+  /** The Target cell as written: `scripts/lib/ac-specs.ts` resolves a unit row's spec path from it. */
+  targetCell: string
+  /** The Files cell's globs (FE repo root): what the scenario depends on; [] without the column. */
+  files: string[]
+  /** `verify·e2e (test deferred — user, <gate>)`: an e2e row whose test the person put off — driven by hand meanwhile. */
+  isTestDeferred: boolean
+  /** A Route cell that says «deferred» in any other form (`e2e deferred`, `test deferred — later`): read as nothing. */
+  isDeferralTypo: boolean
+  /** `★ unit (no e2e: <why>)`: a headline only unit specs can prove, the reason stated — the person decides at the gate. */
+  isUnitHead: boolean
   /** ticket: answers to the criteria in `acs` · own: we added it · user: the person decided it */
   origin: 'ticket' | 'own' | 'user'
   /** The criteria it proves in our reading (`AC3*`), not as the ticket words them. */
@@ -62,15 +120,57 @@ export type MapRow = {
 
 // `AC1, AC3* — 6 pages, our pick` · `own — risk: logo.png is the push icon` · `user — plan gate`.
 // A row naming no criterion and no origin (a map written before the tags) is ours.
-export const acCell = (cell: string): Pick<MapRow, 'acs' | 'origin' | 'readings' | 'why'> => {
+export const acCell = (cell: string): Pick<MapRow, 'acs' | 'parents' | 'origin' | 'readings' | 'why'> => {
   const at = cell.search(/\s+—\s+/)
   const tags = at === -1 ? cell : cell.slice(0, at)
   const why = at === -1 ? '' : cell.slice(at).replace(/^\s+—\s+/, '').trim()
   const refs = [...tags.matchAll(/AC\s*(\d+)(\*?)/gi)]
   const acs = refs.map(m => Number(m[1]))
   const readings = refs.filter(m => m[2] === '*').map(m => Number(m[1]))
-  const origin = /\buser\b/i.test(tags) ? 'user' : /\bown\b/i.test(tags) || acs.length === 0 ? 'own' : 'ticket'
-  return { acs: origin === 'ticket' ? acs : [], origin, readings, why }
+  // `user` / `own` as a tag of their own (`AC3 · user`, a bare `own`), never inside a word like `user-facing`
+  const origin = /(?:^|[\s·,])user\s*$/i.test(tags.trim()) ? 'user' : /(?:^|[\s·,])own\s*$/i.test(tags.trim()) || acs.length === 0 ? 'own' : 'ticket'
+  return { acs: origin === 'ticket' ? acs : [], parents: [...new Set(acs)], origin, readings, why }
+}
+
+// `new UI-ASSETS-SMOKE` / `UI-LEADFEED-FLOW-04` · `src/app/x/x.component.spec.ts (component, NEW)` → its file name ·
+// a check's first `command`: what the test is, in a few words. A hand check is no test: '' (so is a
+// cell that names none — `same spec` takes the row above's).
+export const targetOf = (cell: string, route: string): string => {
+  if (/^same\b/i.test(cell.trim())) return 'same'
+  if (route === 'e2e') return /\b(?:new\s+)?UI-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/.exec(cell)?.[0] ?? ''
+  if (route === 'unit') return /([\w.-]+\.spec\.ts)\b/.exec(cell)?.[1] ?? ''
+  if (route !== 'check') return ''
+  const code = /`([^`]+)`/.exec(cell)?.[1]
+  const text = (code ?? cell).replace(/\\\|/g, '|').replace(/\s+/g, ' ').trim()
+  return text.length <= 40 ? text : `${text.slice(0, 39).trimEnd()}…`
+}
+
+// `★ verify·e2e` · `★ unit` · `check` → its route word and whether it is the criterion's headline test.
+// The route is the cell's leading word (`check (not e2e: dist size)` is a check); a cell that opens with
+// none of them — a map older than the words — falls back to what it mentions.
+const routeOf = (cell: string): { route: string; headline: boolean } => {
+  const headline = /^\s*★/.test(cell)
+  const r = cell.replace(/^\s*★\s*/, '').trim().toLowerCase()
+  const lead = /^(unit|check|e2e|manual|verify\s*·\s*e2e|verify\s*·\s*manual)(?![\w-])/.exec(r)?.[1]
+  const route = lead !== undefined
+    ? (lead === 'unit' ? 'unit' : lead === 'check' ? 'check' : lead.endsWith('e2e') ? 'e2e' : 'manual')
+    : r.startsWith('unit') ? 'unit' : r.includes('e2e') ? 'e2e' : r.includes('manual') ? 'manual' : r.split(/\s/)[0] ?? ''
+  return { route, headline }
+}
+
+// A `|` inside a backticked command (`grep -c x | wc -l`) splits the row: when it has more cells than the header,
+// cells rejoin while one holds an odd count of backticks — and only if that gives the header's count, so a stray
+// backtick in a name never swallows the row.
+const cellsOf = (line: string, expected: number): string[] => {
+  const raw = line.split(/(?<!\\)\|/)
+  if (expected === 0 || raw.length <= expected) return raw.map(c => c.trim())
+  const out: string[] = []
+  for (const c of raw) {
+    const last = out[out.length - 1]
+    if (last !== undefined && ((last.match(/`/g) ?? []).length % 2 === 1)) out[out.length - 1] = `${last}|${c}`
+    else out.push(c)
+  }
+  return (out.length === expected ? out : raw).map(c => c.trim())
 }
 
 /** scenarios.md § Spec map: `| Requirement · Scenario | AC1, AC3* | unit | …`. */
@@ -78,18 +178,32 @@ export const specMap = (scenariosMd: string): MapRow[] => {
   const at = scenariosMd.search(/^## Spec map/m)
   if (at === -1) return []
   const rows: MapRow[] = []
-  for (const line of scenariosMd.slice(at).split('\n').slice(1)) {
-    if (/^#{1,2} /.test(line)) break
-    const cells = line.split(/(?<!\\)\|/).map(c => c.trim())
+  const all = scenariosMd.slice(at).split('\n').slice(1)
+  const stop = all.findIndex(l => /^#{1,2} /.test(l))
+  const lines = stop === -1 ? all : all.slice(0, stop)
+  const header = lines.find(l => /^\|\s*Requirement/i.test(l))
+  const headCells = header === undefined ? [] : header.split(/(?<!\\)\|/).map(c => c.trim())
+  const expected = headCells.length
+  const filesCol = headCells.findIndex(c => /^files?$/i.test(c))
+  const fromEnd = filesCol === -1 ? -1 : expected - filesCol
+  for (const line of lines) {
+    const cells = cellsOf(line, expected)
     if (cells.length < 4 || /^-+$/.test(cells[1] ?? '') || /^Requirement/i.test(cells[1] ?? '')) continue
-    const route = (cells[3] ?? '').toLowerCase()
     // `| … | — unchanged (living spec) | — |`: context the round does not drive, no row of its own.
-    if (/^[—–-]*$/.test(route)) continue
-    rows.push({
-      name: cells[1] ?? '',
-      ...acCell(cells[2] ?? ''),
-      route: route.startsWith('unit') ? 'unit' : route.includes('e2e') ? 'e2e' : route.includes('manual') ? 'manual' : route.split(/\s/)[0] ?? '',
-    })
+    if (/^[—–-]*$/.test((cells[3] ?? '').trim())) continue
+    const { route, headline } = routeOf(cells[3] ?? '')
+    // a test carried on (`same spec`, `same test`) is the last earlier row's of the same route: the tree
+    // order puts other routes between them
+    const own = targetOf(cells[4] ?? '', route)
+    const target = own === 'same' ? ([...rows].reverse().find(r => r.route === route)?.target ?? '') : own
+    // only the person puts a test off: `(test deferred — user, <gate>)`; a deferral of ours is no deferral
+    const isTestDeferred = route === 'e2e' && /\btest deferred\s*[—–-]\s*user\b/i.test(cells[3] ?? '')
+    const isDeferralTypo = !isTestDeferred && /\bdeferred\b/i.test(cells[3] ?? '')
+    // a criterion no browser can reach deterministically (the no-verdict rule): `★ unit (no e2e: <why>)`
+    const isUnitHead = headline && route === 'unit' && /\(no e2e:\s*[^)]+\)/i.test(cells[3] ?? '')
+    const files = fromEnd === -1 || cells.length < expected ? []
+      : (cells[cells.length - fromEnd] ?? '').replace(/`/g, ' ').split(/[,\s]+/).filter(g => g !== '' && !/^[—–-]+$/.test(g))
+    rows.push({ name: cells[1] ?? '', ...acCell(cells[2] ?? ''), route, headline, target, targetCell: cells[4] ?? '', files, isTestDeferred, isDeferralTypo, isUnitHead })
   }
   return rows
 }
@@ -111,7 +225,12 @@ export const fateOf = (text: string): { fate: AcFate; note: string } => {
 }
 
 // ` (51 MB → ~10 MB; …) → commit 1` → ` → commit 1`: a criterion's gloss may hold an arrow of its own.
-const afterGloss = (text: string) => {
+const afterGloss = (text: string): string => {
+  // a «title» and a (gloss) may both stand before the arrow, in either order
+  const once = stripGloss(text)
+  return once === text.trimStart() ? once : stripGloss(once)
+}
+const stripGloss = (text: string) => {
   const t = text.trimStart()
   const close = t.startsWith('(') ? ')' : t.startsWith('«') ? '»' : ''
   if (close === '') return t
@@ -126,21 +245,10 @@ const afterGloss = (text: string) => {
 /** plan.md § Scope: `- AC3 → post-release: …`, `- AC8–AC10 (…) → step 5, out of scope`, `- AC7, AC8 → already true` — the first line per criterion. */
 export const planFates = (planMd: string): Map<number, { fate: AcFate; note: string }> => {
   const out = new Map<number, { fate: AcFate; note: string }>()
-  const at = planMd.search(/^### Scope\s*$/m)
-  if (at === -1) return out
-  const lines = planMd.slice(at).split('\n').slice(1)
-  const end = lines.findIndex(l => /^#{1,3} /.test(l))
-  for (const line of end === -1 ? lines : lines.slice(0, end)) {
-    const m = /^\s*-\s*(AC\s*\d+(?:\s*[–—-]\s*(?:AC\s*)?\d+)?(?:\s*,\s*AC\s*\d+(?:\s*[–—-]\s*(?:AC\s*)?\d+)?)*)(.*)$/.exec(line)
-    if (m === null) continue
-    const rest = afterGloss(m[2] ?? '')
+  for (const entry of scopeEntries(planMd)) {
+    const rest = afterGloss(entry.rest)
     if (!rest.startsWith('→')) continue
-    for (const part of (m[1] ?? '').split(',')) {
-      const [first, end] = [...part.matchAll(/\d+/g)].map(d => Number(d[0]))
-      if (first === undefined) continue
-      const last = end ?? first
-      for (let n = first; n <= last && n - first < 50; n++) if (!out.has(n)) out.set(n, fateOf(rest.slice(1)))
-    }
+    for (const n of entry.ns) if (!out.has(n)) out.set(n, fateOf(rest.slice(1)))
   }
   return out
 }
@@ -345,7 +453,47 @@ export const unitGreen = (stateMd: string) => {
   return done !== -1 && done > lastOf(/^certify started\b/) && done > lastOf(/^implement started\b/)
 }
 
-export const criteria = (docs: { ticket: string; plan: string; scenarios: string; verify: string; state?: string }): { items: AcItem[]; source: 'ticket' | 'plan' | 'verify' | ''; extras: AcExtra[] } => {
+/**
+ * work/<KEY>/ac-runs.md — written by fe-check.sh `ac <n>` (one criterion's unit specs on the warm runner)
+ * and `suite` (every criterion at once): `AC2 unit: PASS <ISO> · tree <sha> · 3 spec file(s) · a.spec.ts,
+ * b.spec.ts[ · <note>]`. The last line per key wins; `own` is the unit rows under no criterion.
+ */
+export type AcRun = { state: 'pass' | 'fail'; iso: string; tree: string; files: string[]; note: string }
+export const acRuns = (md: string): Map<string, AcRun> => {
+  const out = new Map<string, AcRun>()
+  for (const line of md.split('\n')) {
+    const m = /^(AC\d+|own) unit: (PASS|FAIL) (\S+) · tree (\S+) · \d+ spec file\(s\) · ([^·]*)(?: · (.*))?$/.exec(line.trim())
+    if (m === null) continue
+    out.set(m[1] as string, { state: m[2] === 'PASS' ? 'pass' : 'fail', iso: m[3] ?? '', tree: m[4] ?? '', files: (m[5] ?? '').split(/,\s*/).map(f => f.trim()).filter(Boolean), note: (m[6] ?? '').trim() })
+  }
+  return out
+}
+// a Files glob (`src/app/pages/x/**`, `src/assets/img/sphere.*`, a bare folder) → the paths it covers
+export const globRe = (glob: string): RegExp => {
+  const g = glob.replace(/^\.\//, '').replace(/\/+$/, '')
+  if (g === '*' || g === '**' || /^any$/i.test(g)) return /.*/
+  const body = g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\0/g, '.*')
+  return /[*?]/.test(g) ? new RegExp(`^${body}$`) : new RegExp(`^${body}(?:/.*)?$`)
+}
+
+/** `every commit` (lint · tests green) holds once /dev-push shipped the current code — it pushes only
+ *  after lint-parity and a green full suite; an implement round after the ship re-opens it. */
+export const shippedGreen = (stateMd: string) => {
+  const lines = stateMd.split('\n')
+  const lastOf = (re: RegExp) => lines.reduce((at, l, i) => (re.test(l) ? i : at), -1)
+  const ship = lastOf(/^ship done\b/)
+  return ship !== -1 && ship > lastOf(/^implement started\b/)
+}
+
+type Parsed = { list: { n: number; text: string }[]; map: MapRow[]; fates: Map<number, { fate: AcFate; note: string }> }
+export type AcDocs = {
+  ticket: string; plan: string; scenarios: string; verify: string; state?: string
+  /** work/<KEY>/ac-runs.md — per-criterion unit runs; without it (or a criterion it lacks) unit rows fall back to `unitGreen`. */
+  acRuns?: string
+  /** The runtime files changed since a recorded tree (ac-status.ts, with git); null = unknown. The pane passes none: it ticks the last run. */
+  moved?: (tree: string) => readonly string[] | null
+}
+export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'plan' | 'verify' | ''; extras: AcExtra[]; parsed: Parsed } => {
   const fromTicket = ticketCriteria(docs.ticket)
   const list = fromTicket.length > 0 ? fromTicket : planCriteria(docs.plan)
   const map = specMap(docs.scenarios)
@@ -357,6 +505,20 @@ export const criteria = (docs: { ticket: string; plan: string; scenarios: string
   // (`⏳ … re-drive` in the round still running).
   const settles = (v: VerifyRow | undefined) => verdict.word === 'PASS' && (v === undefined || (v.round ?? 0) <= verdict.round)
   const isUnitGreen = unitGreen(docs.state ?? '')
+  const runs = acRuns(docs.acRuns ?? '')
+  // the run that judged a unit row: the newest among the criteria it stands under; `own` for a row under none
+  const runOf = (row: MapRow): AcRun | undefined => {
+    const keys = row.parents.length > 0 ? row.parents.map(n => `AC${n}`) : ['own']
+    return keys.map(k => runs.get(k)).filter((r): r is AcRun => r !== undefined).sort((a, b) => (a.iso < b.iso ? 1 : -1))[0]
+  }
+  // a PASS whose tree is behind the worktree on a file the row depends on is owed a run again
+  const staleOn = (row: MapRow, run: AcRun): string | null => {
+    const changed = docs.moved?.(run.tree)
+    if (changed === null || changed === undefined || row.files.length === 0) return null
+    const res = row.files.map(globRe)
+    return changed.find(f => res.some(re => re.test(f))) ?? null
+  }
+  const isShippedGreen = shippedGreen(docs.state ?? '')
   // A row verify named only by its criterion (`R7 (AC6) prod build`) is that criterion's one runtime scenario.
   const byCriterion = (row: MapRow) =>
     row.route === 'unit' ? undefined
@@ -366,51 +528,117 @@ export const criteria = (docs: { ticket: string; plan: string; scenarios: string
         .find(r => r !== undefined)
   // ✓ only from a row that names the scenario, green specs or the plan; a PASS found by its words, by its
   // criterion's number or by the round's verdict alone is `likely` (≈) — verify never said it of THIS scenario
-  const judged = (row: MapRow): AcScenario => {
+  const judge = (row: MapRow, stands: Stands): AcScenario => {
     const how = matchHow(row.name, rows, map.map(r => r.name))
     const v = how?.row ?? byCriterion(row)
     const seen = v?.state ?? 'open'
-    const bySpecs = seen === 'open' && row.route === 'unit' && isUnitGreen
-    const byVerdict = seen === 'open' && !bySpecs && settles(v)
+    // a unit row: its criterion's recorded run (fe-check.sh ac / suite) first, else green once implement ended
+    const run = seen === 'open' && row.route === 'unit' ? runOf(row) : undefined
+    const stale = run?.state === 'pass' ? staleOn(row, run) : null
+    const runNote = run === undefined ? '' : run.state === 'fail' ? (run.note || 'червоний спек на прогоні AC') : stale === null ? '' : `файл змінився після прогону: ${stale}`
+    const bySpecs = seen === 'open' && row.route === 'unit' && (run === undefined ? isUnitGreen : run.state === 'pass' && stale === null)
+    const byVerdict = seen === 'open' && !bySpecs && run === undefined && settles(v)
     const isGuess = how === undefined || !how.exact
-    const state = bySpecs ? 'pass' : byVerdict || (seen === 'pass' && isGuess) ? 'likely' : seen
-    const basis = bySpecs ? 'specs' : byVerdict ? 'verdict' : v === undefined ? '' : how === undefined ? 'criterion' : how.exact ? 'row' : 'loose'
-    return { name: row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, ''), route: row.route, state, note: v?.note ?? '', reading: null, basis }
+    const state = bySpecs ? 'pass' : run?.state === 'fail' ? 'fail' : byVerdict || (seen === 'pass' && isGuess) ? 'likely' : seen
+    const basis = bySpecs || run?.state === 'fail' ? 'specs' : byVerdict ? 'verdict' : v === undefined ? '' : how === undefined ? 'criterion' : how.exact ? 'row' : 'loose'
+    return {
+      name: row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, ''),
+      route: row.route, state, note: v?.note ?? runNote, reading: null, basis,
+      origin: row.origin, why: row.origin === 'ticket' ? '' : row.why, headline: row.headline, target: row.target, parents: row.parents, key: row.name,
+      isTestDeferred: row.isTestDeferred,
+      home: homeOf(row, stands),
+    }
   }
+  const fates = planFates(docs.plan)
+  // the criteria a row can stand under: the ticket's, and not one the plan leaves (its children are not drawn)
+  const stands = standsOf(list, fates)
+  const live = stands.live
+  // every row judged once, here — after the sets its home needs
+  const judgedByRow = new Map(map.map(row => [row, judge(row, stands)] as const))
+  const judged = (row: MapRow): AcScenario => judgedByRow.get(row) as AcScenario
+  // ours and the person's rows stand under the criteria they name; a row naming none of the live ones stands
+  // apart, so a guard under a deferred criterion is still in sight (and its failure still counted)
   const extras: AcExtra[] = map
-    .filter((row): row is MapRow & { origin: 'own' | 'user' } => row.origin !== 'ticket')
-    .map(row => ({ ...judged(row), origin: row.origin, why: row.why }))
+    .filter((row): row is MapRow & { origin: 'own' | 'user' } => row.origin !== 'ticket' && (list.length === 0 || !row.parents.some(n => live.has(n))))
+    .map(row => ({ ...judged(row), headline: false, origin: row.origin, why: row.why }))
   if (list.length === 0) {
     // Neither the ticket nor the plan numbers its criteria: verify's own checklist is the list.
     return {
       source: rows.length > 0 ? 'verify' : '',
       items: rows.map((r, i) => {
         const state = r.state === 'open' && settles(r) ? 'likely' : r.state
-        return { n: i + 1, text: r.name, state, note: state === 'pass' ? '' : r.note, scenarios: [], fate: '' as AcFate, fateNote: '' }
+        return { n: i + 1, text: r.name, title: '', state, note: state === 'pass' ? '' : r.note, scenarios: [], children: [], fate: '' as AcFate, fateNote: '' }
       }),
       extras,
+      parsed: { list, map, fates },
     }
   }
   const source = fromTicket.length > 0 ? 'ticket' : 'plan'
-  const fates = planFates(docs.plan)
+  const titles = source === 'ticket' ? planTitles(docs.plan) : new Map<number, string>()
   const items = list.map(({ n, text }): AcItem => {
     const { fate, note: fateNote } = fates.get(n) ?? { fate: '' as AcFate, note: '' }
     const scenarios: AcScenario[] = map
       .filter(row => row.origin === 'ticket' && row.acs.includes(n))
-      .map(row => ({ ...judged(row), reading: row.readings.includes(n) ? row.why : null }))
+      .map(row => ({ ...judged(row), headline: isHeadOf(row, n, stands) && isValidHead(row), reading: row.readings.includes(n) ? row.why : null }))
+    // ours and the person's sub-criteria: they can hold a criterion back, never tick one alone
+    const children: AcScenario[] = map
+      .filter(row => row.origin !== 'ticket' && row.parents.includes(n))
+      .map(row => ({ ...judged(row), headline: false, reading: row.readings.includes(n) ? row.why : null }))
+    const worstOf = (l: readonly AcScenario[]) => l.reduce((w, s) => (RANK[s.state] > RANK[w] ? s.state : w), 'pass' as AcScenario['state'])
+    // ours and the person's hold a criterion back — failed, partly, not judged — but a skipped one never does
+    const held = worstOf(children.filter(s => s.state !== 'skipped'))
     let state: AcState
     // What the plan leaves for later or for after the release is neither done nor a gap.
     if (DEFERRED.has(fate)) state = 'deferred'
-    else if (scenarios.length === 0) state = fate === 'already' ? 'pass' : map.length === 0 || fate === 'every' ? 'open' : 'uncovered'
-    else {
-      const worst = scenarios.reduce((w, s) => (RANK[s.state] > RANK[w] ? s.state : w), 'pass' as AcScenario['state'])
-      state = worst === 'skipped' && scenarios.some(s => s.state === 'pass') ? 'pass' : worst
+    else if (scenarios.length === 0) {
+      const base: AcState = fate === 'already' || (fate === 'every' && isShippedGreen) ? 'pass' : map.length === 0 || fate === 'every' ? 'open' : 'uncovered'
+      // already true is held back by any of ours not done; a gap stays a gap — no ticket row proves it,
+      // whatever ours say (a failed one of ours shows under it, the pane counts it)
+      state = base === 'pass' ? held : base === 'uncovered' ? 'uncovered' : held === 'fail' || held === 'partial' ? held : base
+    } else {
+      // skipped rows count as done only beside a passing row that stands here (not one shared from another
+      // criterion), and never when the criterion's own headline test is the one skipped
+      const own = worstOf(scenarios)
+      const homed = scenarios.filter(s => (s.home ?? n) === n)
+      const isHeadSkipped = scenarios.some(s => s.headline === true && s.state === 'skipped')
+      const ticketState: AcState = own === 'skipped' && !isHeadSkipped && homed.some(s => s.state === 'pass') ? 'pass' : own
+      // ours hold a done criterion back by anything not done; a skipped one only by a failure; the rest by what is worse
+      state = ticketState === 'pass' ? held
+        : ticketState === 'skipped' ? (held === 'fail' || held === 'partial' ? held : 'skipped')
+        : RANK[held] > RANK[ticketState as AcScenario['state']] && held !== 'pass' ? held : ticketState
     }
-    const why = scenarios.find(s => s.state === state && s.note !== '' && (state === 'fail' || state === 'partial' || state === 'skipped'))
-    return { n, text, state, note: why === undefined ? '' : `${why.name}: ${why.note}`, scenarios, fate, fateNote }
+    const why = [...scenarios, ...children].find(s => s.state === state && s.note !== '' && (state === 'fail' || state === 'partial' || state === 'skipped'))
+    // the criterion's recorded unit run, read off its judged unit rows: red → fail · a row owed a run again → stale · else pass
+    const run = runs.get(`AC${n}`)
+    const units = [...scenarios, ...children].filter(s => s.route === 'unit')
+    const unitRun = run === undefined || units.length === 0 ? null
+      : { state: run.state === 'fail' || units.some(s => s.state === 'fail' && s.basis === 'specs') ? 'fail' as const : units.some(s => s.state === 'open' && s.note !== '') ? 'stale' as const : 'pass' as const, iso: run.iso }
+    return { n, text, title: titles.get(n) ?? '', state, note: why === undefined ? '' : `${why.name}: ${why.note}`, scenarios, children, fate, fateNote, unitRun }
   })
-  return { items, source, extras }
+  return { items, source, extras, parsed: { list, map, fates } }
 }
+
+/** A proof's mark, the same on the pane and at the gate: ★ the headline · + ours · ◆ the person's · ✎ our reading · '' the rest. */
+export const signOf = (s: Pick<AcScenario, 'headline' | 'origin' | 'reading'>): '★' | '+' | '◆' | '✎' | '' =>
+  s.headline === true ? '★' : s.origin === 'own' ? '+' : s.origin === 'user' ? '◆' : s.reading !== null && s.reading !== undefined ? '✎' : ''
+
+// The criteria a row can stand under in the tree: the ticket's, and not one the plan leaves.
+// `live`: not deferred, its children are drawn · `round`: this round proves it (an already-true or every-commit
+// criterion is live but carries no ★)
+type Stands = { live: ReadonlySet<number>; round: ReadonlySet<number> }
+const standsOf = (list: readonly { n: number }[], fates: Map<number, { fate: AcFate }>): Stands => {
+  const fate = (n: number) => fates.get(n)?.fate ?? ''
+  return {
+    live: new Set(list.map(a => a.n).filter(n => !DEFERRED.has(fate(n)))),
+    round: new Set(list.map(a => a.n).filter(n => fate(n) === 'round' || fate(n) === '')),
+  }
+}
+// Where a row stands in full: the first live criterion it names (a deferred one draws nothing); under the others it is shared.
+const homeOf = (row: MapRow, st: Stands) => row.parents.find(n => st.round.has(n)) ?? row.parents.find(n => st.live.has(n)) ?? row.parents[0]
+// A ★ row naming two criteria (`AC7/AC1`) heads the one it stands under, its home; under the other it is a sub-criterion.
+const isHeadOf = (row: MapRow, n: number, st: Stands) => row.headline && homeOf(row, st) === n && st.round.has(n)
+// The lint's headline: the ticket's own row (only it can tick the criterion) and a test, e2e or a check.
+const isValidHead = (row: MapRow) => row.origin === 'ticket' && (row.route === 'e2e' || row.route === 'check' || row.isUnitHead)
 
 // `- [x] [extra] Prod dedup on the raw payload — PASS`: a check the gate asked for, outside the spec map.
 const isExtraRow = (name: string) => /^\[extra\]/i.test(name.trim())
@@ -422,24 +650,59 @@ const isExtraRow = (name: string) => /^\[extra\]/i.test(name.trim())
  * side, the newest finished round only: a runtime scenario it has no row for under its own title, a
  * row that names a scenario loosely (`R7 prod build`, several at once), a row that names none.
  */
-export const acLint = (docs: { ticket: string; plan: string; scenarios: string; verify: string; state?: string }): AcFinding[] => {
+export const acLint = (docs: AcDocs, computed?: ReturnType<typeof criteria>): AcFinding[] => {
   const out: AcFinding[] = []
-  const fromTicket = ticketCriteria(docs.ticket)
-  const list = fromTicket.length > 0 ? fromTicket : planCriteria(docs.plan)
-  const map = specMap(docs.scenarios)
+  // one parse, the same one criteria() made: the list, the map and the fates can never differ from the pane's
+  const c = computed ?? criteria(docs)
+  const { list, map, fates } = c.parsed
   const short = (name: string) => name.slice(name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()
   if (/^### Scope\s*$/m.test(docs.plan) && list.length > 0) {
-    const fates = planFates(docs.plan)
     const missing = list.filter(a => !fates.has(a.n)).map(a => `AC${a.n}`)
     if (missing.length > 0) out.push({ kind: 'no-fate', text: `plan.md § Scope не каже, що робимо з ${missing.join(', ')} — рядка «- AC<n> → <доля>» нема` })
     const known = new Set(list.map(a => a.n))
     for (const row of map) {
-      const strange = row.acs.filter(n => !known.has(n))
+      const strange = row.parents.filter(n => !known.has(n))
       if (strange.length > 0) out.push({ kind: 'unknown-ac', text: `сценарій «${short(row.name)}» посилається на ${strange.map(n => `AC${n}`).join(', ')}, якого в тікеті нема` })
     }
-    const c = criteria(docs)
     const owed = c.items.filter(a => a.state === 'uncovered' && (a.fate === 'round' || a.fate === '')).map(a => `AC${a.n}`)
     if (map.length > 0 && owed.length > 0) out.push({ kind: 'uncovered', text: `${owed.join(', ')}: план бере в цей раунд, але жоден сценарій spec map їх не перевіряє` })
+  }
+  // The tree, once the map marks headline tests (`★`; a map written before them is not held to it):
+  // one headline per criterion this round proves, a test under every sub-criterion of ours or the person's.
+  if (list.length > 0 && map.some(r => r.headline)) {
+    const stands = standsOf(list, fates)
+    for (const r of map.filter(x => x.headline && (!isValidHead(x) || !stands.round.has(homeOf(x, stands) ?? -1)))) {
+      // the first thing wrong, in the order a planner fixes it: who wrote the row, its route, where it stands
+      const why = r.origin !== 'ticket'
+        ? `це рядок ${r.origin === 'own' ? 'наш (own)' : 'твого рішення (user)'}, а головний тест — рядок самого тікета`
+        : r.route === 'manual'
+        ? 'маршрут verify·manual, а головний тест — e2e або check; e2e відкладено твоїм рішенням → `★ verify·e2e (test deferred — user, <гейт>)`'
+        : r.route === 'unit' && !isValidHead(r)
+        ? 'unit-головний тест лише з причиною: `★ unit (no e2e: <чому браузер цього не доведе>)` — і це питання до тебе на гейті'
+        : !isValidHead(r)
+        ? `маршрут ${r.route}, а головний тест — e2e або check`
+        : 'він стоїть під критерієм, який цей раунд не доводить (вже так, кожен коміт, відкладено) — там ★ не ставлять'
+      out.push({ kind: 'bad-headline', text: `★ на «${short(r.name)}» не рахується: ${why}` })
+    }
+    for (const a of list) {
+      const fate = fates.get(a.n)?.fate ?? ''
+      if (fate !== 'round' && fate !== '') continue
+      const heads = map.filter(r => isHeadOf(r, a.n, stands) && isValidHead(r))
+      const hasRows = map.some(r => r.origin === 'ticket' && r.acs.includes(a.n))
+      // a ★ that does not count is already named (bad-headline): the same gap is not named twice
+      const hasStar = map.some(r => r.headline && homeOf(r, stands) === a.n)
+      if (heads.length === 0 && hasRows && !hasStar) out.push({ kind: 'no-headline', text: `AC${a.n} без головного тесту — позначити ★ один сценарій: e2e; check, якщо браузер цього не бачить; \`★ unit (no e2e: …)\`, якщо браузер не дійде детерміновано` })
+      else if (heads.length > 1) out.push({ kind: 'two-headlines', text: `AC${a.n}: ★ у ${heads.length} сценаріях (${heads.map(r => `«${short(r.name)}»`).join(', ')}) — головний тест один, решта під-AC` })
+    }
+    for (const r of map) {
+      if (r.isDeferralTypo) out.push({ kind: 'bad-deferral', text: `«${short(r.name)}»: відкладений тест пишеться \`verify·e2e (test deferred — user, <гейт>)\` — інша форма не рахується ні тестом, ні відкладенням` })
+      if (r.origin === 'user' && r.parents.length === 0) out.push({ kind: 'no-ac', text: `твоє рішення «${short(r.name)}» не стоїть під жодним AC — дописати AC<n> у клітинку AC` })
+      const isTest = r.route === 'unit' || r.route === 'e2e' || r.route === 'check'
+      // ours must be tests; a decision of the person's may be proven by a judgment (a look, a read-back)
+      if (r.origin === 'own' && r.parents.some(n => stands.live.has(n)) && !isTest) {
+        out.push({ kind: 'no-test', text: `під-AC «${short(r.name)}» без тесту (${r.route === 'manual' ? 'verify·manual' : r.route}) — unit, e2e або check` })
+      }
+    }
   }
   const rounds = roundsOf(docs.verify)
   const last = rounds[rounds.length - 1] ?? ''
@@ -447,6 +710,19 @@ export const acLint = (docs: { ticket: string; plan: string; scenarios: string; 
   // thing): the agent lints before its verdict line, and the pane shows the names as they land
   const rows = docs.verify.trim() === '' ? [] : roundRows(last).filter(r => !isExtraRow(r.name))
   if (rows.length === 0) return out
+  // The last verify round is stale when a plan or an implement round started after it: the contract may have
+  // moved (a scenario added or renamed by a gate answer), and the next verify round owes those rows. Its
+  // verify-side findings are then pending, not disagreements; a verify round begun since makes them real again.
+  const stateLines = (docs.state ?? '').split('\n')
+  const lastAt = (re: RegExp) => stateLines.reduce((a, l, i) => (re.test(l) ? i : a), -1)
+  const verifyAt = lastAt(/^verify (started|done)\b/)
+  const isVerifyAfterPlan = docs.state === undefined || verifyAt > lastAt(/^plan done\b/)
+  // A FAIL verdict the person already answered sends the ticket back to Implement: the next verify round owes
+  // the rows, including those of scenarios the gate's answer added (ISTL-7710 — 4 «розбіжності» that were the fix round's own).
+  const verifyDoneAt = lastAt(/^verify done\b/)
+  const isFailAnswered = verifyDoneAt >= 0 && /^verify done \(FAIL\b/.test(stateLines[verifyDoneAt] ?? '') && lastAt(/^verify gate: approved\b/) > verifyDoneAt
+  const isVerifyStale = docs.state !== undefined && (isFailAnswered || verifyAt < Math.max(lastAt(/^plan done\b/), lastAt(/^implement started\b/)))
+  const pending = isVerifyStale ? { pending: true as const } : {}
   const keys = map.map(r => scenarioKey(r.name))
   const exact = new Set<string>()
   for (const row of rows) {
@@ -461,13 +737,15 @@ export const acLint = (docs: { ticket: string; plan: string; scenarios: string; 
     const near = nearRows.map(m => `«${short(m.name)}»`)
     out.push(
       near.length > 0
-        ? { kind: 'loose', text: `рядок verify «${row.name}» — назвати дослівно як сценарій ${near.slice(0, 3).join(', ')}, по рядку на сценарій` }
+        ? { kind: 'loose', text: `рядок verify «${row.name}» — назвати дослівно як сценарій ${near.slice(0, 3).join(', ')}, по рядку на сценарій`, ...pending }
         : { kind: 'orphan', text: `рядок verify «${row.name}» не називає жодного сценарію spec map — перейменувати або позначити [extra]` },
     )
   }
+  // a scenario the plan added after the newest verify round cannot have a row yet; only a verify round
+  // begun after the latest plan leaves one unjudged — and one an implement round reopened is pending
   for (const m of map) {
-    if (m.route === 'unit' || exact.has(scenarioKey(m.name))) continue
-    out.push({ kind: 'unjudged', text: `сценарій «${short(m.name)}» (${m.route}) без рядка в останньому раунді verify.md` })
+    if (m.route === 'unit' || exact.has(scenarioKey(m.name)) || !isVerifyAfterPlan) continue
+    out.push({ kind: 'unjudged', text: `сценарій «${short(m.name)}» (${m.route}) без рядка в останньому раунді verify.md`, scenario: short(m.name), route: m.route, ...pending })
   }
   return out
 }

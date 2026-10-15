@@ -246,7 +246,8 @@ def parse_delta(key: str) -> Delta:
                 d.sections[sec][req].append(m.group(1))
         if in_map and line.startswith("|"):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 3 and re.search(r"verify\s*·\s*e2e", cells[2]):
+            # the route is the cell's leading word (an optional ★ before it), never a word in its note
+            if len(cells) >= 3 and re.match(r"\s*★?\s*verify\s*·\s*e2e", cells[2]):
                 d.e2e_rows.append(cells[0].split(" · ")[-1].strip())
     return d
 

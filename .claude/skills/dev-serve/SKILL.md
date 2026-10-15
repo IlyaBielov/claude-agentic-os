@@ -34,8 +34,9 @@ Wraps `scripts/worktree-serve.sh` (which owns port assignment + the `.ports` loc
    `node_modules` is missing, tell the user to run `/dev-workspace <KEY>` first (worktree-setup owns
    creation) — do not create the worktree from this skill. On `--all`, skip such a key with a note
    and continue the rest.
-3. **`--restart` only:** first `bash .claude/scripts/worktree-stop.sh <KEY>` (fast, foreground) to
-   kill the listener + watcher, then proceed to start.
+3. **`--restart` only:** first `bash .claude/scripts/worktree-stop.sh <KEY> --keep-warm` (fast,
+   foreground) to kill the listener + watcher — `--keep-warm` leaves the ticket's warm unit-test runner
+   alone (a restart mid-implement must not cost the implementer a cold start) — then proceed to start.
 4. **Start** — `bash .claude/scripts/worktree-serve.sh <KEY> [--remote-dev]` as a plain FOREGROUND
    call (`timeout: 150000`). The script detaches `ng serve` itself (setsid, log in
    `.worktrees/.serves/<KEY>.log`) and returns once the port binds — ⛔ never `run_in_background`: a

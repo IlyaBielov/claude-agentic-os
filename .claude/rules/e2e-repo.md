@@ -22,7 +22,8 @@ stays only to promote a pre-2026-10-12 pending file at `/dev-spec-sync` and for 
   named like the FE branch (`feature/ISTL-NNNN-<slug>`, which is their lane format), cut from `origin/main`.
   `node_modules` and `env/.env.local` are symlinks to the main checkout.
 - `.claude/scripts/e2e.sh` — the ONLY way to run the suite (`run own|affected|ticket`, `lint`, `pr`,
-  `teardown`, `doctor`); never `npx playwright test` by hand. `e2e-affected.py` decides which specs a
+  `teardown`, `doctor`, and `ui` — Playwright UI mode for a person, never a phase's run); never
+  `npx playwright test` by hand. `e2e-affected.py` decides which specs a
   ticket runs; `e2e-gateway.mjs` (:3005) gives their API client one host for `/api` (:3000) and `/api/v2` (:3001).
 - `.claude/e2e/` keeps only the browser layer the OS itself needs: `cli.config.json` (playwright-cli),
   `.state/` (verify logins, perf), `.artifacts/runs/<KEY>/` (run logs the HUD reads). Its spec folders are
@@ -54,9 +55,20 @@ difference is a known deviation to settle with QA, not a silent one:
   never touch their shared files (`Documentation/_ideas/`, `GLOSSARY.md`), which is what their rule protects;
 - no `Documentation/_specs/<slug>/` per ticket — our `plan.md` + `scenarios.md` are the spec;
 - the review PR is opened by us after the FE merge to dev, reviewed and merged by QA (theirs: the user
-  opens and merges). We never merge it and never mark its threads resolved.
+  opens and merges) — § Merge into `main` is never ours.
 Their `CLAUDE.md` loads when an agent reads files there; its routing table, lanes and autonomous commits do
 not apply to our runs — their Gates and conventions do.
+
+## Merge into `main` is never ours (user, 2026-10-14)
+Our push access to `iSpeedToLead/e2e-tests` covers the ticket's own branch and its PR, nothing more.
+Oleksandr Kasianov (`kasianov-kas`) merges every PR into `main`, when the feature is where the tests
+expect it (stage; prod for an `@prod` test). So, for agents and for the user's own commands alike:
+- we push only `feature/<KEY>-<slug>`, never `main` (no `git push … main`, no local merge into `main`);
+- we open the PR → `main` with `kasianov-kas` as reviewer, and that is where our part ends;
+- never `gh pr merge` (no `--auto`, no `--admin`), never `gh pr review --approve` on our own PR, never mark
+  his threads resolved — a review comment is answered with a commit on the same branch and a reply;
+- a PR whose prerequisite is not out yet (the FE change not on prod) opens as a draft and says so in its
+  first line; marking it ready is the user's call.
 
 ## Which tests run — never the whole suite
 A ticket runs its own tests and the tests its change can break, nothing else (user, 2026-10-12). Their CI
@@ -66,7 +78,9 @@ runs the full suite on stage; a local full run is never part of the flow.
 - `affected` — specs the FE diff can break: the selectors of changed components, removed `data-test*` /
   `formControlName` / `aria-label` / `placeholder` values, removed multi-word texts and routes, looked up in
   their Page Objects and UI specs and followed through their users to the specs. A candidate list, not a
-  verdict — the verify agent judges each red.
+  verdict — the verify agent judges each red. A red it diagnosed as not this ticket's (env, seed data, a
+  stale test awaiting heal) is a **known red**: listed in `work/<KEY>/e2e-known-red.txt` and skipped by
+  every later run of the ticket (`e2e.sh run … --known-red`), named at each gate, never re-diagnosed.
 - `ticket` = `own` ∪ `affected` — the Commit & PR run.
 All three run UI specs only (`tests/**/UI/**`, project `Desktop Chrome`). Their API / integration specs
 write state every developer on stl-dev shares — global `settings` (`updateSettingBySlug`), premiums,

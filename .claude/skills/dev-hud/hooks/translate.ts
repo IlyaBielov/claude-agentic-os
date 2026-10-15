@@ -24,7 +24,7 @@ export const ticketItems = (ticket: TicketInfo | null): TextItem[] => {
   const all: TextItem[] = [{ text: ticket.title, kind: 'title' }]
   for (const a of ticket.acs ?? []) {
     all.push({ text: a.text, kind: listKind(ticket, a.text) }, { text: a.note, kind: 'note' }, { text: a.fateNote, kind: 'note' })
-    for (const s of a.scenarios) all.push({ text: s.name, kind: 'scenario' }, { text: s.note, kind: 'note' }, { text: s.reading ?? '', kind: 'reason' })
+    for (const s of [...a.scenarios, ...(a.children ?? [])]) all.push({ text: s.name, kind: 'scenario' }, { text: s.note, kind: 'note' }, { text: s.reading ?? '', kind: 'reason' }, { text: s.why ?? '', kind: 'reason' })
   }
   for (const x of ticket.acExtras ?? []) all.push({ text: x.name, kind: 'scenario' }, { text: x.why, kind: 'reason' }, { text: x.note, kind: 'note' })
   const out: TextItem[] = []

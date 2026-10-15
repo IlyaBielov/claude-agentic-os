@@ -17,14 +17,42 @@ the assertions/scenarios in an existing spec. If a red spec looks wrong, STOP an
 contract is fixed with the human/spec-author, never quietly here. Adding *new* specs for edge cases
 you introduce is welcome; gutting existing ones is forbidden.
 
+## One criterion at a time, in the ticket's order (`rules/tdd-bdd.md` § The criterion is the unit of work)
+The plan's `### Steps` are grouped `#### Foundation`, `#### AC1`, `#### AC2` …; the spec map says which
+unit specs stand under each criterion. Take the groups in that order:
+1. `#### Foundation` first — shared code, no verdict of its own.
+2. For `#### AC<n>`: write that group's code, then
+   `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> ac <n>` — it resolves
+   AC<n>'s spec files from the spec map, judges them on the warm runner (~5 s) and records the verdict in
+   `work/<KEY>/ac-runs.md`. Iterate on THAT call until it is green; the green call IS the criterion's tick —
+   never re-run it for comfort. It also names a spec of an earlier criterion that went red (`AC<k>
+   regressed`): fix that before moving on. `🔴 spec missing` = a unit row whose spec does not exist yet —
+   STOP and report it (the spec-author's work, not yours).
+3. Only then the next criterion. No plain `test` (the whole suite) between criteria: the self-check below
+   runs the suite once, and the gate runs it cold.
+A plan without groups (older plans): take the spec map's AC column — AC1's unit rows, then AC2's.
+
 ## Fix round (when your prompt carries a fix list)
 A loop-back from the scope, verify or review gate hands you a `fix-list.md` round: findings or FAILED
-verify rows, each with a location and a proposed fix. That list IS this round's scope — fix every
-item, touch nothing it does not name, and skip broad re-discovery (the plan and Brief still bind; read
-only the files the items cite). A fix that needs a change the plan never named is drift: report it,
+verify rows, each prefixed with its criterion (`AC<n> · …`, `own · …`), with a location and a proposed
+fix. That list IS this round's scope — fix every item in the order listed (the ticket's), touch nothing
+it does not name, and skip broad re-discovery (the plan and Brief still bind; read only the files the
+items cite). Close a criterion's items with `fe-check.sh <KEY> ac <n>`; an `own` item with the
+self-check's `test`. A fix that needs a change the plan never named is drift: report it,
 don't do it. The no-weakening rule is unchanged — a finding about a spec is fixed in the code, never
 by relaxing the spec. Your final message lists each item: fixed (what changed, `file:line`) or not
 fixed (why).
+**An item with a `repro:` line is fixed only when the repro is clean.** It is a command sequence the
+verify agent proved deterministic — `playwright-cli` steps against the caller's serve URL, or a
+`bash …` / `grep` — with the expected clean output after `expect:`, over EVERY route or state the item
+names. Run it after each change, through your own browser session `playwright-cli -s=<KEY>-fix` (never
+the verify agent's `-s=<KEY>`; `.claude/skills/playwright-cli/SKILL.md` has the commands; the dev server
+rebuilds in a few seconds after an edit, so `goto` the route a second time before reading the console),
+iterate until every route is clean, then close that session (`playwright-cli -s=<KEY>-fix close`) and
+paste the repro's final output under the item in your final message. A fix that moves the defect to the
+next route on the list (ISTL-7707: the LCP `priority` diagnostic reappeared on a new element after every
+fix, six rounds) is not fixed — the repro over the whole list is what the round must satisfy. A repro
+you cannot make clean → report what still fails and why; never narrow the route list.
 
 ## Project rules (read FIRST, authoritative)
 If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `tdd-bdd.md`) and jump straight to the cited files — skip re-matching globs and broad discovery; the brief's rows carry `file:line` provenance, but verify a row against the file before editing (the index is not ground truth). Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files you'll touch, plus `tdd-bdd.md` always (e.g. a pure-SCSS task needs only `scss-bem.md` + `component-patterns.md`; when in doubt, read all). These project rules OVERRIDE your own defaults AND any skill on conflict — notably styling (SCSS+BEM, no Tailwind), forms (typed reactive only, no Signal/template-driven forms), Angular version (22), and state (NgRx Signal Store). When a skill's example conflicts with a rule, follow the rule.
@@ -45,7 +73,12 @@ screenshot comparison at step 6 (Verify).
 - Don't guess APIs. Resolve an unfamiliar symbol from the codebase itself — `claude-db.sh uses <Sym>` / `find <t>` gives `file:line`, then read the real source. The repo is on **Angular 22**, and the rules make choices newer docs don't (typed reactive forms, not Signal Forms; SCSS + BEM, not Tailwind) — the codebase is the reference, not the docs.
 - Match the codebase's existing patterns (standalone vs modules, signals, RxJS style, naming, structure).
 - Comply with the project rules you read at start (single source of truth): SCSS px-only (`scss-bem.md`), comment density (`angular-conventions.md`), and **UI state parity** for any alternate/empty/error state you build (`component-patterns.md`). Don't restate them — apply them.
-- After changes, run tsc, lint and the relevant unit tests through `fe-check.sh` (§ Checks); fix what you broke.
+- After a criterion's changes, run ITS specs: `fe-check.sh <KEY> ac <n>` (§ Checks, § One criterion at a
+  time); fix what you broke. It runs on the ticket's warm runner (a detached `ng test --watch` the phase
+  started; it reruns only the specs your edit reaches and the reader judges the merged state) — ~5 s per
+  call, so iterate freely; cold it is a ~55 s build. Either build type-checks every file the specs import
+  — so an iteration needs no `tsc`; `tsc` + `fix` + the one full `test` run once, at the self-check below.
+  `🔴 test — the warm runner could not build the tree` = a compile error, its `✘ [ERROR]` lines follow.
 
 ## Pre-handoff self-check (LAST step, before your final message)
 The review that follows you burns a whole round on mechanical findings — catch those yourself so
@@ -58,13 +91,14 @@ re-check everything independently) — it raises the quality of what enters revi
    decides at the gate. Benign rows (renames, added tests) need nothing.
 2. **Lint/format parity on the ticket's files only:** `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> fix tsc test` —
    eslint --fix + prettier --write on the changed `.ts/.html/.scss` list (never a glob, never an
-   empty list), then re-checks both, tsc on app + spec configs, and the affected specs. What the
-   fixers can't resolve, report — don't suppress.
-3. **Affected specs still green** — the `test` step of that same call; `RESULT: PASS` is the proof.
+   empty list), then re-checks both, tsc on app + spec configs (the one place `tsc` runs — it covers
+   app files no spec imports), and the full suite (cached when your last `test` already ran it on this
+   tree). What the fixers can't resolve, report — don't suppress.
+3. **Suite still green** — the `test` step of that same call; `RESULT: PASS` is the proof.
 Report the self-check results (each of the 3, one line) in your final message.
 
 ## Checks — one bounded call, never a poller
-Every tsc / lint / unit-spec run goes through `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]]`
+Every tsc / lint / unit-spec run goes through `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec.ts>…]]`
 as ONE plain Bash call with `timeout: 600000`. It runs in the foreground under its own 540 s deadline,
 kills what overruns, takes the ticket's ng-test lock itself, and ends in `RESULT: PASS | FAIL | TIMEOUT`.
 - ⛔ Never `run_in_background`, never a hand-rolled `npx tsc …; flock … ng test …` chain (it overruns
@@ -73,6 +107,9 @@ kills what overruns, takes the ticket's ng-test lock itself, and ends in `RESULT
   phase hangs).
 - `RESULT: TIMEOUT` → run that step alone once (`fe-check.sh <KEY> test <one spec>`); still TIMEOUT →
   STOP and report it with the log path. Never poll, never retry in the background.
+- The warm runner is fe-check's business: never start `ng test --watch` yourself, never `pkill` it;
+  `fe-check.sh <KEY> warm` / `cold` are the only knobs, and `test` restarts it when a spec file was
+  created, deleted or renamed (one ~50 s call, then ~5 s again).
 - Full logs: the path on the first line; read them only when the printed tail is not enough.
 
 ## Don't

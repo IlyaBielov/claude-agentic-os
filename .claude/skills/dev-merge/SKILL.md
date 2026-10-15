@@ -1,7 +1,7 @@
 ---
 name: dev-merge
 description: "Step 10 of 11 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
-argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
+argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push | --pr-state] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
 ---
 
 # /dev-merge — step 10 of 11 (Merge)  🔒 GATE
@@ -57,8 +57,9 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
   gets ONE green merge commit and the branch stays untouched. Case that made the rule: PR #825
   (ISTL-7517) — pr-ci red on the first head (spec stub without the new `bonusVerdictStale` input), fixed
   by an extra branch commit + a `main`-into-feature merge, pr-ci never re-ran, merged on faith.
-  Deps for the merged tree come from a checkout/worktree with the same `package-lock.json` (symlinked),
-  else one `npm ci --force` cached under `.worktrees/.merge/.deps/<lock-sha>/`. Whole check ≈ 1.5 min.
+  Deps for the merged tree are a hardlink clone from the shared deps store `.worktrees/.deps/`
+  (`scripts/lib/deps-store.sh`); a lock no worktree holds yet costs one `npm ci --force`, stored for
+  later merges and worktrees. Whole check ≈ 1.5 min.
 - **A pushed merge that left dev's lint red (2026-10-07, ISTL-7700).** The one dev-only commit:
   `merge-to-dev.sh <KEY> --format-dev <path|@list>… [--push]` — prettier only, only paths that KEY's merge
   commit changed, eslint-checked, one `[KEY] style(merge)` commit. The dry-run diff goes in the gate's
@@ -93,6 +94,13 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
        author rebases the feature onto latest `origin/main` + re-push, then re-run; or resolve together;
        or stop). Do NOT proceed to `--push`. NEVER resolve by merging dev into
        the feature.
+       The script has already exported every file that needs a human to
+       `.worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks}` and printed one line per
+       file (`• <path> — <n> hunk(s), <m> conflicted line(s) · dev renamed it from … / the feature deleted it`).
+       Build the selector from those lines and files — a file's `.hunks` (or a `.dev` / `.feature` excerpt)
+       is the option `preview`, a `--resolve <path>=<file>` content is written next to them. Never
+       re-derive the sides with `git show :1:/:2:/:3:` or a hand-made merge in the scratchpad: the export
+       IS that, for the exact tips the run analyzed. A clean re-run, a push and `--abandon` drop the dir.
 1b. **Freeze check — Slack, in the same message as the `--verify` call** (parallel tool calls; 2026-10-05, the user's pick).
    A dev freeze is announced in chat, never in git: «в dev нічого не мержіть до кінця робочого дня,
    перезбираю його» (Dmytro, #99-technical, 2026-09-30). Read `slack_read_channel`,
@@ -173,14 +181,21 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
    feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
    `Поки що не відкривати` → `… line "note: merge gate: PR тестів — later"`; `/dev-spec-sync` asks again.
-4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state
-   (`gh pr view <n> --json state,mergedAt`). In the ticket flow write
-   **Зроблено** / **Лишилось** in the `Далі` question per `rules/phase-report.md`, and append to `work/<KEY>/state.md` — the gate
+4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state —
+   all printed by the push itself: after the push the script polls GitHub (≤ 30 s, `MERGE_PR_WAIT=<s>`)
+   and prints `PR #<n> MERGED <at> <url>` (or `PR #<n> OPEN … ▲ GitHub has not marked it merged after
+   30 s` · `PR: unknown — gh: …`), then a ready line `RECORD: merge done: <ISO> · agents:0 · PR #<n> →
+   dev <sha>`. No hand `gh pr view`. A later re-check: `merge-to-dev.sh <KEY> --pr-state` (read-only;
+   `MERGE_PR_WAIT=60` polls). In the ticket flow write **Зроблено** / **Лишилось** in the `Далі`
+   question per `rules/phase-report.md`, and append the RECORD text to `work/<KEY>/state.md` — the gate
    line is already there from step 2:
    ```
    merge done: <ISO> · agents:0 · PR #<n> → dev <sha>
    ```
-   (via `bash .claude/scripts/state-log.sh <KEY> line "merge done: …"`.)
+   (via `bash .claude/scripts/state-log.sh <KEY> line "<the RECORD text>"`; set `agents:<n>` when an
+   implementer fixed the merged tree; `PR #?` — gh could not tell — is replaced by the PR number from
+   `state.md`'s `ship done` line.) A PR still `OPEN` after the push goes in the question as `🔵`, it is
+   not a failure: the push to dev is the merge.
    Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
    were folded into the merge commit (list the files — they are part of what landed on dev), and the e2e
    review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like

@@ -23,6 +23,7 @@
 #   history.sh next-retro <KEY>           the path the next retro file goes to (return and session retros share it)
 #   history.sh candidates [--days 45]     shipped tickets a bug report could belong to (live work/ + history)
 #   history.sh scan-jira [--days 45] [--key K] their Jira comments after our ship + Bug tickets naming them
+#                                         + human reviews / comments on our PR after the ship (gh api)
 #                                         (reads through jira/jira-get.sh; 🔴 = a bug word, 🟡 = any other comment)
 #   history.sh lessons add --class <c> --scope <cap|glob|*> --from "<KEY> retro-<n>" --lesson "<one line>"
 #                          --change "<brief | `<file>` — what changed>" [--status proposed|applied]

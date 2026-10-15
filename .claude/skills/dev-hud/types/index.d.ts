@@ -67,7 +67,7 @@ export type AcFate = 'round' | 'later' | 'post-release' | 'every' | 'not-fe' | '
 /** A scenario of the spec map that proves a criterion, with verify's judgement of it. */
 export type AcScenario = {
   name: string
-  /** unit · e2e · manual */
+  /** unit · e2e · check · manual */
   route: string
   /** likely: a PASS verify did not name this scenario by its title — a row found by its words, by the
    * criterion's number, or the round's PASS verdict alone. Not done until a row names it. */
@@ -82,14 +82,37 @@ export type AcScenario = {
    * a verify row that names only its criterion (`(AC6)`). '' while nothing has. Absent in older state.
    */
   basis?: 'row' | 'loose' | 'verdict' | 'specs' | 'criterion' | ''
+  /** Who put it in the map: the ticket's criterion, ours (`own`), the person's decision (`user`). Absent in older state. */
+  origin?: 'ticket' | 'own' | 'user'
+  /** For ours and the person's: why it is there, where it was decided. */
+  why?: string
+  /** `★` in the spec map's Route cell: the criterion's one acceptance test. */
+  headline?: boolean
+  /** The test, short: an e2e test id, a unit spec's file name, a check's command; '' when the map does not say. */
+  target?: string
+  /** Every criterion it names, the one it stands under first. Absent in older state. */
+  parents?: number[]
+  /** The map row's full name (`Requirement · Scenario`): one identity for a row drawn under two criteria. */
+  key?: string
+  /** The criterion it stands under in full: the first live one it names; under the others it is shared. */
+  home?: number
+  /** An e2e row whose test the person put off (`verify·e2e (test deferred — user, <gate>)`): driven by hand meanwhile. */
+  isTestDeferred?: boolean
 }
 
 /** Where the criteria files disagree: what the pane and the gate must not paper over. */
 export type AcFinding = {
   /** no-fate · unknown-ac · uncovered (plan) · unjudged · loose · orphan (verify) */
-  kind: 'no-fate' | 'unknown-ac' | 'uncovered' | 'unjudged' | 'loose' | 'orphan'
+  kind: 'no-fate' | 'unknown-ac' | 'uncovered' | 'unjudged' | 'loose' | 'orphan' | 'no-headline' | 'two-headlines' | 'bad-headline' | 'bad-deferral' | 'no-ac' | 'no-test'
   /** One line in Ukrainian, the file's own words quoted. */
   text: string
+  /** A verify-side finding (unjudged · loose) while the contract has moved past the last verify round — a
+   *  plan or an implement round opened after it. The next verify round owes the row, so it is shown as
+   *  «чекає перевірки», not as a disagreement, and is not counted in FINDINGS. */
+  pending?: true
+  /** unjudged: the scenario as the criteria tree names it, and its route — the pane marks that row «наступний раунд». */
+  scenario?: string
+  route?: string
 }
 
 /** A scenario the ticket did not ask for: one we added (`own`) or one the person decided (`user`). */
@@ -103,13 +126,20 @@ export type AcExtra = AcScenario & {
 export type AcItem = {
   n: number
   text: string
+  /** The plan's short title for it (`- AC3 «…» →` in § Scope); '' without one. Absent in older state. */
+  title?: string
   state: AcState
   /** For a failed / partial / skipped one: which scenario and why, in a line. */
   note: string
   scenarios: AcScenario[]
+  /** Ours and the person's sub-criteria under it (`AC3 · own — …`, `AC3 · user — …`). Absent in older state. */
+  children?: AcScenario[]
   fate: AcFate
   /** The plan's words after the fate: the step that owns it, why it waits; '' without one. */
   fateNote: string
+  /** The criterion's own unit run (work/<KEY>/ac-runs.md, fe-check.sh ac <n> / suite): green · red · green but a
+   * file a row depends on moved since (`stale`, ac-status only). null without a run or without unit rows. Absent in older state. */
+  unitRun?: { state: 'pass' | 'fail' | 'stale'; iso: string } | null
 }
 
 /** A ticket worktree's context from work/<KEY>/, null for any other repo. */
@@ -143,12 +173,15 @@ export type TicketInfo = {
   acs: AcItem[]
   /** Where the list came from: the ticket's own field, or the plan for a ticket without one. */
   acSource: 'ticket' | 'plan' | 'verify' | ''
-  /** Scenarios that answer to no ticket criterion: ours, and the person's decisions. */
+  /** Ours and the person's scenarios that name no criterion of the ticket: regressions, self-checks. */
   acExtras: AcExtra[]
   /** What the plan, the spec map and verify.md disagree on (`acLint`). Absent in a snapshot an older module kept. */
   acFindings?: AcFinding[]
   /** The ledger in .claude/history/ (history.sh show --json); null with nothing to show. Absent in a snapshot an older module kept. */
   history?: HistoryInfo | null
+
+  /** The ticket's Playwright UI mode, open (`e2e.sh ui` → runs/<KEY>/ui.pid, its pid alive); null when none. Absent in a snapshot an older module kept. */
+  e2eUi?: { port: number } | null
 }
 
 /** A bug reported after we shipped, filed by history.sh return. */

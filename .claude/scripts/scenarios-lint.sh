@@ -28,6 +28,8 @@ if [ -z "$CAP" ]; then
   fail 1 "no 'Capability: <kebab-name>' declaration — /dev-spec-sync cannot tell which living spec this delta targets"
 fi
 
+CAPS=(); while IFS= read -r c; do CAPS+=("$c"); done < <(grep -oP '^\*\*Capability:\s*\K[a-z0-9-]+' "$F")
+
 SPEC=""
 if [ -n "$SPEC_OVERRIDE" ]; then SPEC="$SPEC_OVERRIDE"
 elif [ -n "$CAP" ]; then SPEC="$WS/.claude/specs/$CAP/spec.md"; fi
@@ -59,6 +61,10 @@ flush_req() {
 while IFS= read -r line; do
   ln=${line%%:*}; text=${line#*:}
   case "$text" in
+    "**Capability: "*)   # a multi-capability delta: each block is checked against ITS living spec
+      flush_req; CUR_REQ=""; SECTION=""
+      c=$(grep -oP '^\*\*Capability:\s*\K[a-z0-9-]+' <<<"$text")
+      [ -n "$SPEC_OVERRIDE" ] || SPEC="$WS/.claude/specs/$c/spec.md" ;;
     "## ADDED Requirements")    flush_req; CUR_REQ=""; SECTION=ADDED ;;
     "## MODIFIED Requirements") flush_req; CUR_REQ=""; SECTION=MODIFIED ;;
     "## REMOVED Requirements")  flush_req; CUR_REQ=""; SECTION=REMOVED ;;
@@ -85,7 +91,7 @@ while IFS= read -r line; do
     "## "*) flush_req; CUR_REQ=""; SECTION="" ;;   # any other `## ` (e.g. `## Spec map`) ends the delta section
     "### "*) [ -n "$SECTION" ] && fail "$ln" "'$text' is a '###' heading that is not '### Requirement: <Name>' — spec-sync only recognises requirement blocks at this level" ;;
   esac
-done < <(grep -n "^#\{2,4\} " "$F")
+done < <(grep -nE '^#{2,4} |^\*\*Capability: ' "$F")
 flush_req
 
 # ── 4. scenarios must actually be Given/When/Then ──────────────────────────
@@ -96,6 +102,11 @@ GWT=$(awk -v f="$F" '
   END{ if(open && !(g&&w&&t)) printf "%s:%d  scenario \"%s\" is missing %s%s%s — tdd-bdd.md requires a Given/When/Then example\n", f, ln, name, (g?"":"Given "), (w?"":"When "), (t?"":"Then") }
 ' "$F" 2>/dev/null)
 if [ -n "$GWT" ]; then printf '%s\n' "$GWT"; N=$((N+$(printf '%s\n' "$GWT" | wc -l))); fi
+
+# ── 4b. a scenario name holds no " — ": verify.md rows are `<name> — <verdict>` and ac-status / dev-hud
+# (criteria.ts) split at the FIRST " — " → the row names nothing, the scenario reads unjudged (ISTL-7793)
+DASH=$(awk -v f="$F" '/^#### Scenario: .* — /{ printf "%s:%d  scenario \"%s\" holds \" — \" — verify rows split at the first \" — \"; write \"Browser: …\" instead\n", f, NR, substr($0,16) }' "$F" 2>/dev/null)
+if [ -n "$DASH" ]; then printf '%s\n' "$DASH"; N=$((N+$(printf '%s\n' "$DASH" | wc -l))); fi
 
 # ── 5. every spec-map row names the files it depends on ────────────────────
 # `ac-ledger.sh` re-opens a verify row only when a file in its `Files` cell changed; an empty cell (or
@@ -114,6 +125,18 @@ FILES=$(awk -v f="$F" '
     if (cell == "" || cell ~ /^[—–-]+$/) printf "%s:%d  spec-map row \"%s\" has an empty Files cell — name the globs its behavior depends on\n", f, NR, name }
 ' "$F" 2>/dev/null)
 if [ -n "$FILES" ]; then printf '%s\n' "$FILES"; N=$((N+$(printf '%s\n' "$FILES" | wc -l))); fi
+
+# ── 6. a spec another capability's living spec cites, with no block for that capability ──
+# A shared guard / util is owned by the capability whose spec proves it; the planner maps ONE capability
+# by feature folder and a gate answer can widen the change without the planner (ISTL-7691: credentialGuard).
+declare -A DECL; for c in "${CAPS[@]}"; do DECL[$c]=1; done
+while IFS= read -r b; do
+  for s in $(grep -l "_Provenance:_.*\`$b\`" "$WS"/.claude/specs/*/spec.md 2>/dev/null); do
+    c=$(basename "$(dirname "$s")")
+    [ -n "${DECL[$c]:-}" ] || grep -qE "^Also touches: .*\b$c\b" "$F" || {
+      fail 1 "UNDECLARED? \`$b\` is cited by the living spec of '$c' — add a '**Capability: $c**' block with the MODIFIED requirement, or a line 'Also touches: $c — <why no requirement of it changes>'"; DECL[$c]=1; }
+  done
+done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/' "$F" | grep -oE '[A-Za-z0-9._-]+\.spec\.ts' | sort -u)
 
 # ── report ────────────────────────────────────────────────────────────────
 REQ=$(grep -c "^### Requirement: " "$F" || true)

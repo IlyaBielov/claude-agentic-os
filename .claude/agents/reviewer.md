@@ -23,7 +23,7 @@ Run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 - **Security:** unsanitized HTML/`innerHTML`, injection, secrets, unsafe URLs.
 - **Tests:** are the acceptance criteria actually covered? Missing/weak specs.
 - **BDD/TDD conformance** (see `tdd-bdd.md`): every acceptance criterion maps to a `Given/When/Then`
-  scenario AND a spec; specs are black-box (no private/protected access, query by role/`data-testid`)
+  scenario AND a test — a unit spec, an e2e test or a `check` command, its `★` headline first; specs are black-box (no private/protected access, query by role/`data-testid`)
   and semantically named (no `should work` / `toBeTruthy()`-only shells). **Spec-tamper check:** start from
   `work/<KEY>/spec-tamper.md` (the deterministic diff vs the frozen `specs.red/` baseline) when it exists,
   else diff the final spec files against the `work/<KEY>/specs.red.md` report — any weakened, deleted, or

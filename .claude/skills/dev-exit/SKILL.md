@@ -72,8 +72,10 @@ the session review + writes the session note — that's the case the mechanical 
      `e2e-tests N uncommitted` meanwhile; an orphaned e2e worktree → `/dev-push <KEY>` or
      `e2e.sh teardown <KEY> --force` (drops the tests — only on the user's word);
    - **unpushed** → push now (respect git flow: PR targets `dev`, never force) or leave;
-   - **running serves** → `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
-     is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`);
+   - **running serves** (and the ticket's warm test runner, `.worktrees/.serves/<KEY>.warm.pid`, ~5 GB) →
+     `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
+     is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`, the runner restarts
+     itself on the next `fe-check.sh <KEY> test`);
    - **shared local backend up** → `bash .claude/scripts/be-stop.sh` to free RAM (docker + nodemon), or **leave warm**
      (default *leave* — a `/dev-be-serve` restart is cheap); either way, make it a reported choice;
    - **ephemeral mutations** → confirm each is restored or deliberately left; restore now if asked

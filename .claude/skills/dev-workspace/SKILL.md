@@ -28,11 +28,13 @@ Research gate resolved a multi-branch pick). The main checkout ALWAYS stays on m
 in `<workspace>/.worktrees/<KEY>` on `feature/<KEY>-<slug>`. The script runs `npm ci --force` itself
 (the project's install command — plain `npm ci` always hits ERESOLVE; there is no
 `npm install --legacy-peer-deps` fallback, it would rewrite the lock) and **blocks until it is done**,
-so `READY:` means node_modules is in place and the serve below can start. It is skipped when
-`node_modules` is newer than `package-lock.json`, and replaced by a ~1 min copy when a sibling worktree's
-`node_modules/.istl-deps` marker matches (same lock + `patches/`, same `node --version`) — the script
-prints `→ copying node_modules from <KEY>`; any mismatch falls back to the install. Call it plainly (no `run_in_background`); a first
-install takes a few minutes, so give the Bash call a 600 s timeout. Every later step operates INSIDE
+so `READY:` means node_modules is in place and the serve below can start. Deps come from the shared
+store `.worktrees/.deps/` (`scripts/lib/deps-store.sh`): one install per lock + `patches/` + `node
+--version`, hardlink-cloned into the worktree in ~2 s (`✓ node_modules linked from the deps store`);
+`npm ci --force` runs only for a key the store does not hold yet. Store files are read-only — an
+in-place edit under `node_modules/` fails with EACCES instead of leaking into other worktrees.
+`deps-store.sh status` lists the entries and how many trees link each. Call it plainly (no
+`run_in_background`); a first install takes a few minutes, so give the Bash call a 600 s timeout. Every later step operates INSIDE
 the worktree path.
 
 Gate on the script's FINAL line: `READY:` → proceed · `NEEDS-DECISION (...)` / `REFUSED` → STOP and

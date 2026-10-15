@@ -125,7 +125,7 @@ verdict: ours | not-ours | mixed
 - існуючий урок: <L-nnn — why it did not fire> | немає
 
 ## Регресійний сценарій для фіксу
-- Given … / When … / Then … — unit | verify·e2e
+- Given … / When … / Then … — unit | verify·e2e · AC<n> (the criterion the return breaks; none → `own`)
 
 ## Без уроку
 <only when an escape gets no lesson, or to dismiss a secondary reading of the report: why — not ours,

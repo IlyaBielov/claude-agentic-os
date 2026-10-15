@@ -800,23 +800,24 @@ test('far from the merge the dev check does not run', async ($, on) => {
   expect(probed).toBe(0)
 })
 
-test('criteria split by origin: the ticket, what we added, what the person decided; deferred ones apart', async ($, on) => {
+test('criteria in the ticket order as a tree: the headline test in sight, ours and the person\'s under their criterion', async ($, on) => {
   const time = mock.clock(on)
   const repo = '/w/.worktrees/ISTL-8'
   const files: Record<string, string> = {
     '/w/.claude/work/ISTL-8/ticket.md': '# ISTL-8 — Assets\n### Acceptance criteria\n1. Folder shrinks.\n\n2. No 404 on key pages.\n\n3. CloudFront has no 404 after a week.\n\n7. AI asset is at most 200 KB.\n',
     '/w/.claude/work/ISTL-8/state.md': 'verify done: a\n',
-    '/w/.claude/work/ISTL-8/plan.md': '### Scope\n- `src/a.ts` — the change\n- AC1 → this round: commit 1\n- AC2 → this round: smoke\n- AC3 → post-release: logs only after a week\n- AC7 → later: step 4 owns sphere.gif\n### Decisions\n',
+    '/w/.claude/work/ISTL-8/plan.md': '### Scope\n- `src/a.ts` — the change\n- AC1 «Папка схудла» → this round: commit 1\n- AC2 → this round: smoke\n- AC3 → post-release: logs only after a week\n- AC7 → later: step 4 owns sphere.gif\n### Decisions\n',
     '/w/.claude/work/ISTL-8/scenarios.md': [
       '## Spec map',
       '| Requirement · Scenario | AC | Route | Target | Assert via |',
       '|---|---|---|---|---|',
-      '| Assets · Folder size after cleanup | AC1* — ≤ 12 MB, our number | verify·manual | du | x |',
-      '| Smoke · Smoke pages request no missing image asset | AC2 | verify·e2e · Smoke pages request no missing image asset | app | x |',
-      '| Assets · Keep-list entries are never reported | own — risk: logo.png is the push icon | verify·manual | x | x |',
-      '| Phone · Phone image stays small | user — answered at the plan gate | verify·manual | x | x |',
+      '| Assets · Folder size after cleanup | AC1* — ≤ 12 MB, our number | ★ check | `du -sb src/assets/img` | x |',
+      '| Smoke · Smoke pages request no missing image asset | AC2 | ★ verify·e2e | new UI-ASSETS-SMOKE | x |',
+      '| Assets · Keep-list entries are never reported | AC1 · own — risk: logo.png is the push icon | unit | `keep.spec.ts` | x |',
+      '| Phone · Phone image stays small | AC2 · user — answered at the plan gate | verify·e2e | UI-ASSETS-PHONE-01 | x |',
+      '| Pro · Pro plan renders unchanged | own — regression of the pro-plan page | verify·e2e | UI-PRO-01 | x |',
     ].join('\n'),
-    '/w/.claude/work/ISTL-8/verify.md': '## round 1 · t\n### Acceptance criteria\n- [x] Folder size after cleanup — PASS\n- [x] Smoke pages request no missing image asset — PASS\n- [x] Keep-list entries are never reported — PASS\n- [ ] Phone image stays small — FAILED: 180 KB\n### Verdict: FAIL\n',
+    '/w/.claude/work/ISTL-8/verify.md': '## round 1 · t\n### Acceptance criteria\n- [x] Folder size after cleanup — PASS\n- [x] Smoke pages request no missing image asset — PASS\n- [x] Keep-list entries are never reported — PASS\n- [ ] Phone image stays small — FAILED: 180 KB\n- [x] Pro plan renders unchanged — PASS\n### Verdict: FAIL\n',
   }
   on('env.get', async (_$, e) => ({ value: (e as { name: string }).name === 'XDG_RUNTIME_DIR' ? '/run' : '/home/me' }) as never)
   on('fs.read', async (_$, e) => {
@@ -831,25 +832,47 @@ test('criteria split by origin: the ticket, what we added, what the person decid
   await $.tool.call({ tool: 'Edit', file_path: `${repo}/src/a.ts`, old_string: 'a', new_string: 'b' } as never)
   await time.advance(400)
   const ui = await $.ui.mount({ plugin: 'dev-hud', surface: 'terminal', component: 'Pane', requestId: 'dev-hud', props: { title: 'Diff', isFocused: false, bodyColumns: 120, placement: 'dock' } as never })
-  // the head counts this round's ticket criteria only; the rest by origin
-  expect(await ui.find({ type: 'Text', text: /відкладено 2/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /наші 1/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /твої 1/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Button', label: 'З тікета'.padEnd(14) } as never)).toBeTruthy()
-  // a section's head: how many, the tally, what it is
-  expect(await ui.find({ type: 'Text', text: /^\s+4\s+▰+▱*\s+.*· 2 відкладено\s+критерії з тікета$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /тікет не просить, додали самі$/ })).toBeTruthy()
+  // the head: this round's criteria, the tests behind them by kind, what waits, what stands apart
+  expect(await ui.find({ type: 'Text', text: /2 відкладено/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: / з 2 виконано/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /перевірок 4 з 5/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /1 поза AC/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', text: /З тікета/ })).toBeFalsy()
+  // one list in the ticket's order: the plan's title over the ticket's words, a deferred one in its place
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => /^acb:/.test(k))
+  expect(labels).toEqual(['acb:1', 'acb:2', 'acb:3', 'acb:7'])
+  expect(await ui.find({ type: 'Button', key: 'acb:1', text: /^Папка схудла/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /після релізу/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /крок 4/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /✎ наше: ≤ 12 MB, our number/ })).toBeTruthy()
+  // the headline test is in sight folded; a failed sub-criterion of the person's too, with verify's words
+  expect(await ui.find({ type: 'Text', text: /new UI-ASSETS-SMOKE/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /UI-ASSETS-PHONE-01/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /180 KB/ })).toBeTruthy()
+  // a passing one adds up to a line until the criterion opens
+  expect(await ui.find({ type: 'Text', text: /ще 1 перевірка — unit 1 ✓/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^keep$/ })).toBeFalsy()
+  await ui.press({ key: 'acb:1' })
+  expect(await ui.find({ type: 'Text', text: /^keep$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /risk: logo.png is the push icon/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /наше прочитання: ≤ 12 MB, our number/ })).toBeTruthy()
+  // opened: the ticket's words and the plan under labels, the proofs grouped, the kind on the right
+  expect(await ui.find({ type: 'Text', text: /^Тікет просить/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Ми робимо/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'Головний тест' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^команда\s+$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^du -sb src\/assets\/img$/ })).toBeTruthy()
+  // one criterion open at a time
+  await ui.press({ key: 'acb:2' })
+  expect(await ui.find({ type: 'Text', text: /^keep$/ })).toBeFalsy()
+  await ui.press({ key: 'acb:2' })
   // no gap is raised for what the plan put off
   expect(await ui.find({ type: 'Text', text: /питання до плану/ })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: /risk: logo.png is the push icon/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /↳ 180 KB/ })).toBeTruthy()
-  await ui.press({ key: 'axb:own:Keep-list entries are never reported' })
+  // a row naming no criterion stands apart, and folds
+  expect(await ui.find({ type: 'Text', text: /не стоять під критерієм цього раунду/ })).toBeTruthy()
+  await ui.press({ key: 'axb:own:Pro plan renders unchanged' })
   expect(await ui.find({ type: 'Text', text: /Тікет цього не просить/ })).toBeTruthy()
-  await ui.press({ key: 'acgb:own' })
-  expect(await ui.find({ type: 'Button', key: 'axb:own:Keep-list entries are never reported' } as never)).toBeFalsy()
+  await ui.press({ key: 'acgb:extra' })
+  expect(await ui.find({ type: 'Button', key: 'axb:own:Pro plan renders unchanged' } as never)).toBeFalsy()
 })
 
 test('research before a worktree shows the ticket card, and the diff joins once Workspace makes it', async ($, on) => {

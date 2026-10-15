@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# ship-preflight.sh <KEY> [--pr-only] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
+#
+# WHY: /dev-push assembled this by hand on every run — ~33 commands per run over 36 runs (2026-10-06 …
+# 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, the same on the
+# e2e worktree, a grep of the diff for secrets and debug leftovers, `gh pr list` before and after the push.
+# All of it is deterministic, so it is answered here for 0 tokens and the skill only judges the result.
+#
+# READ-ONLY: no fetch (the skill fetches at step 0(b)), no write, no ref moved. The age of the last fetch
+# is printed so a stale view is visible. gh failures degrade to one line, never abort.
+#
+# Sections (each a `## ` header, lines ragged and compact):
+#   branch   name, merge-base vs origin/main, commits ahead / behind origin/main, how many of the branch's own
+#            commits origin/dev already has, and FOREIGN commits — branch commits not naming the KEY that
+#            origin/dev carries (dev flowed into the feature; git-flow rule 3)
+#   tree     staged / modified / untracked counts and every file changed vs the merge-base (committed +
+#            working tree + untracked), grouped by area (src/app/<1>/<2>, else the top two path segments)
+#   scan     ADDED lines only (diff vs the merge-base + whole untracked files), text sources only:
+#            secret · debug (console.log|debug|trace, debugger — under src/, tests/, pages/ only: a CLI script under
+#            scripts/ logs on purpose) · focus (fdescribe / fit / .only, spec files) ·
+#            key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
+#            environments/ and specs)
+#   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
+#   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
+#            assignees, url (--pr-only prints just this section — the step-7 re-check after the push)
+#
+# Last line:
+#   READY: <files> file(s) · <commits> commit(s) · <pr>          nothing blocks the commit gate
+#   READY: nothing to ship — …                                     FE and e2e clean, nothing unpushed, an open PR
+#   READY: committed and pushed — only the PR is left …            the same, but no open PR (step 7 opens it)
+#   NEEDS-DECISION (<reason>[; <reason>…])                        scan hits · foreign dev commits · an open
+#                                                                  PR whose base is not dev · >1 open PR ·
+#                                                                  a branch name without the KEY
+#   ERROR: <why>                                                   no worktree, no merge-base, bad usage
+# Exit: 0 for READY / NEEDS-DECISION · 1 ERROR · 2 usage.
+set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/git-branch.sh"
+
+KEY=""; PR_ONLY=0; USE_GH=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --pr-only) PR_ONLY=1; shift ;;
+    --no-gh) USE_GH=0; shift ;;
+    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--no-gh]"; exit 2 ;;
+    *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
+  esac
+done
+[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--no-gh]"; exit 2; }
+WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"; EWT="${SHIP_PREFLIGHT_E2E_WT:-$WS/e2e-tests/.worktrees/$KEY}"
+[ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
+g() { git -C "$WT" "$@"; }
+BR=$(g symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+REASONS=()
+
+# ── pr: started first, read last (gh pr list can take seconds) ─────────────────────────────────────
+PRTMP=""; PR_BG=""; SLUG=""
+if [ "$USE_GH" = "1" ] && [ -n "$BR" ] && command -v gh >/dev/null 2>&1; then
+  URL="$(sed -E 's#//[^@/]*@#//#; s#/+$##; s#\.git$##' "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo" 2>/dev/null | head -1 || true)"
+  [ -n "$URL" ] || URL="$(g remote get-url origin 2>/dev/null | sed -E 's#^git@([^:]+):#https://\1/#; s#//[^@/]*@#//#; s#\.git$##; s#/+$##')"
+  SLUG="$(sed -E 's#^https?://[^/]+/##' <<<"$URL")"
+  if [[ "$SLUG" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    PRTMP="$(mktemp)"
+    # an early ERROR exit must not leave the gh job behind to re-create $PRTMP after it was removed
+    trap 'kill "$PR_BG" 2>/dev/null; wait "$PR_BG" 2>/dev/null; rm -f "$PRTMP" "$PRTMP.err"' EXIT
+    ( timeout 15 gh pr list -R "$SLUG" --head "$BR" --state all --limit 10 \
+        --json number,state,baseRefName,isDraft,mergeable,url,assignees,title >"$PRTMP" 2>"$PRTMP.err"
+      rc=$?
+      if [ "$rc" = 124 ]; then echo "gh-failed: timed out after 15 s" >"$PRTMP"
+      elif [ "$rc" != 0 ]; then echo "gh-failed: $(head -c 160 "$PRTMP.err" | tr '\n' ' ')" >"$PRTMP"; fi
+      rm -f "$PRTMP.err" ) &
+    PR_BG=$!
+  fi
+fi
+
+PR_SUMMARY="no PR"
+pr_section() {
+  echo "## pr"
+  if [ "$USE_GH" = "0" ]; then echo "  skipped (--no-gh)"; return; fi
+  if [ -z "$BR" ]; then echo "  detached HEAD — no branch to look up"; return; fi
+  if [ -z "$PR_BG" ]; then echo "  gh unavailable or repo unknown (${SLUG:-no slug}) — PR state not checked"; PR_SUMMARY="PR unknown"; return; fi
+  wait "$PR_BG" 2>/dev/null
+  local out
+  out="$(python3 -I - "$PRTMP" "$KEY" <<'PY'
+import json, sys
+raw = open(sys.argv[1]).read().strip()
+if raw.startswith("gh-failed") or not raw:
+    print("LINE  🟠 gh pr list failed — " + (raw[10:].strip() or "no output") + " (PR state unknown)")
+    print("SUMMARY PR unknown"); sys.exit()
+try:
+    prs = json.loads(raw)
+except Exception:
+    print("LINE  🟠 gh pr list returned no JSON (PR state unknown)"); print("SUMMARY PR unknown"); sys.exit()
+if not prs:
+    print("LINE  none for this branch — step 7 opens one after the push"); print("SUMMARY no PR yet"); sys.exit()
+opn = [p for p in prs if p.get("state") == "OPEN"]
+for p in prs:
+    who = ",".join(a.get("login", "?") for a in p.get("assignees") or []) or "NO ASSIGNEE"
+    flags = []
+    if p.get("isDraft"): flags.append("draft")
+    if p.get("state") == "OPEN" and p.get("mergeable") == "CONFLICTING": flags.append("CONFLICTING with base — CI does not run")
+    print("LINE  #%s %s → %s · %s · %s%s · %s" % (p.get("number"), p.get("state"), p.get("baseRefName"),
+          p.get("mergeable", "?").lower(), who, (" · " + ", ".join(flags)) if flags else "", p.get("url")))
+    if p.get("state") == "OPEN" and p.get("baseRefName") != "dev":
+        print("REASON open PR #%s targets %s, not dev" % (p.get("number"), p.get("baseRefName")))
+    if p.get("state") == "OPEN" and who == "NO ASSIGNEE":
+        print("NOTE  🟠 PR #%s has no assignee — set it (gh api fallback in the skill)" % p.get("number"))
+if len(opn) > 1:
+    print("REASON %d open PRs for one branch" % len(opn))
+if opn:
+    print("SUMMARY PR #%s open → %s" % (opn[0].get("number"), opn[0].get("baseRefName")))
+else:
+    last = prs[0]
+    print("SUMMARY PR #%s %s — a push needs a NEW follow-up PR" % (last.get("number"), last.get("state", "").lower()))
+PY
+)"
+  local l
+  while IFS= read -r l; do
+    case "$l" in
+      "LINE  "*) echo "  ${l#LINE  }" ;;
+      "NOTE  "*) echo "  ${l#NOTE  }" ;;
+      "REASON "*) REASONS+=("${l#REASON }") ;;
+      "SUMMARY "*) PR_SUMMARY="${l#SUMMARY }" ;;
+    esac
+  done <<<"$out"
+}
+
+verdict() {   # verdict <ready-text>
+  if [ "${#REASONS[@]}" -gt 0 ]; then
+    local out="" r
+    for r in "${REASONS[@]}"; do out="${out:+$out; }$r"; done
+    echo "NEEDS-DECISION ($out)"
+  else
+    echo "READY: $1"
+  fi
+}
+
+if [ "$PR_ONLY" = "1" ]; then
+  pr_section
+  verdict "$PR_SUMMARY"
+  exit 0
+fi
+
+# ── branch ─────────────────────────────────────────────────────────────────────────────────────────
+MB=$(g merge-base origin/main HEAD 2>/dev/null) || { echo "ERROR: no merge-base with origin/main in $WT"; exit 1; }
+FH="$(g rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/FETCH_HEAD"
+AGE="never"; [ -f "$FH" ] && AGE="$(( ($(date +%s) - $(stat -c %Y "$FH")) / 60 )) min ago"
+AHEAD=$(g rev-list --count origin/main..HEAD 2>/dev/null || echo 0)
+BEHIND=$(g rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+HAS_DEV=0; g rev-parse -q --verify origin/dev >/dev/null 2>&1 && HAS_DEV=1
+KRE="$(key_msg_re "$KEY")"
+OWN_IN_DEV=0; FOREIGN=()
+if [ "$AHEAD" -gt 0 ] && [ "$HAS_DEV" = "1" ]; then
+  while IFS=$'\t' read -r sha subj; do
+    [ -n "$sha" ] || continue
+    indev=0; g merge-base --is-ancestor "$sha" origin/dev 2>/dev/null && indev=1
+    if grep -qE "$KRE" <<<"$subj"; then
+      [ "$indev" = "1" ] && OWN_IN_DEV=$((OWN_IN_DEV + 1))
+    elif [ "$indev" = "1" ]; then
+      FOREIGN+=("${sha:0:9} $subj")
+    fi
+  done < <(g log --format='%H%x09%s' --no-merges origin/main..HEAD 2>/dev/null)
+fi
+MERGES=$(g rev-list --count --merges origin/main..HEAD 2>/dev/null || echo 0)
+# what the push would send: commits not on the branch's upstream (no upstream yet → every commit ahead)
+if UPSTREAM=$(g rev-parse --abbrev-ref '@{u}' 2>/dev/null); then
+  UNPUSHED=$(g rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0); UPS_TXT="unpushed vs $UPSTREAM $UNPUSHED"
+else
+  UNPUSHED=$AHEAD; UPS_TXT="no upstream yet ($AHEAD commit(s) to push)"
+fi
+
+echo "## branch"
+echo "  ${BR:-DETACHED HEAD} · merge-base ${MB:0:9} · origin refs fetched $AGE"
+echo "  ahead of origin/main $AHEAD · behind $BEHIND$([ "$HAS_DEV" = "1" ] && [ "$AHEAD" -gt 0 ] && echo " · own commits already in origin/dev $OWN_IN_DEV") · $UPS_TXT"
+[ -n "$BR" ] && ! grep -qE "$(key_branch_re "$KEY")" <<<"$BR" && REASONS+=("branch $BR does not carry $KEY")
+[ -z "$BR" ] && REASONS+=("detached HEAD — commit on the ticket branch")
+if [ "${#FOREIGN[@]}" -gt 0 ]; then
+  echo "  🔴 ${#FOREIGN[@]} commit(s) from origin/dev that do not name $KEY — dev flowed into the feature:"
+  printf '     %s\n' "${FOREIGN[@]:0:8}"
+  REASONS+=("${#FOREIGN[@]} foreign dev commit(s) in the branch")
+fi
+[ "$MERGES" -gt 0 ] && echo "  🟠 $MERGES merge commit(s) on the branch since origin/main"
+if [ "$BEHIND" -gt 0 ]; then
+  if [ "$OWN_IN_DEV" -gt 0 ]; then echo "  🔵 behind origin/main by $BEHIND — a commit is in dev, so no rebase (fix commits on the same branch)"
+  else echo "  🔵 behind origin/main by $BEHIND — worktree-setup.sh (step 0a) decides ff / rebase"; fi
+fi
+
+# ── tree ───────────────────────────────────────────────────────────────────────────────────────────
+PORC="$(g status --porcelain 2>/dev/null)"
+STAGED=$(grep -c '^[MADRC]' <<<"$PORC" || true)
+MODIFIED=$(grep -c '^.[MD]' <<<"$PORC" || true)
+UNTR=$(grep -c '^??' <<<"$PORC" || true)
+CHANGED="$( { g diff --name-only "$MB" 2>/dev/null; g ls-files --others --exclude-standard 2>/dev/null; } | sort -u)"
+NFILES=$(grep -c . <<<"$CHANGED" || true)
+echo "## tree"
+echo "  staged $STAGED · modified $MODIFIED · untracked $UNTR · files changed vs merge-base $NFILES"
+if [ "$NFILES" -gt 0 ]; then
+  AREAS="$(awk -F/ '{ if ($1=="src" && $2=="app" && NF>4) a=$1"/"$2"/"$3"/"$4; else if (NF>2) a=$1"/"$2; else a=$0; n[a]++; f[a]=f[a] (f[a]?", ":"") $NF }
+           END { for (a in n) printf "  %3d  %s  — %s\n", n[a], a, (length(f[a])>100 ? substr(f[a],1,97)"…" : f[a]) }' <<<"$CHANGED" | sort -k1,1nr -k2,2)"
+  NAREAS=$(grep -c . <<<"$AREAS" || true)
+  head -15 <<<"$AREAS"
+  [ "$NAREAS" -gt 15 ] && echo "  … $((NAREAS - 15)) more area(s), $(tail -n +16 <<<"$AREAS" | awk '{s+=$1} END{print s}') file(s)"
+fi
+
+# ── scan: added lines only ─────────────────────────────────────────────────────────────────────────
+# scan_added <tree> <base> — prints "<kind>\t<file>:<line>\t<text>" for each hit
+scan_added() {
+  local tree=$1 base=$2
+  {
+    git -C "$tree" diff -U0 --no-color --no-ext-diff "$base" -- . ':(exclude)package-lock.json' ':(exclude)*.svg' 2>/dev/null \
+      | awk '/^diff --git /{h=1; next}
+             h && /^\+\+\+ /{f=substr($0,7); sub(/\t$/, "", f); h=0; next}
+             /^@@/{h=0; split($3,a,","); n=substr(a[1],2)+0; next}
+             !h && /^\+/{print f "\t" n "\t" substr($0,2); n++}'
+    git -C "$tree" ls-files --others --exclude-standard -z 2>/dev/null | while IFS= read -r -d '' u; do
+      case "$u" in *.ts|*.js|*.mjs|*.html|*.scss|*.json) ;; *) continue ;; esac
+      [ -f "$tree/$u" ] && awk -v f="$u" '{print f "\t" NR "\t" $0}' "$tree/$u"
+    done
+  } | python3 -I -c '
+import re, sys
+key = sys.argv[1]
+TEXT = re.compile(r"\.(ts|js|mjs|cjs|html|scss|css|json)$")
+SECRET = re.compile(r"""(-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.|(api[_-]?key|secret|passw(or)?d|token|auth)["\x27]?\s*[:=]\s*["\x27][^"\x27\s]{12,}["\x27])""", re.I)
+DEBUG = re.compile(r"(\bconsole\.(log|debug|trace|dir)\s*\(|^\s*debugger\s*;?\s*$|\bdebugger;)")
+FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")
+LOCAL = re.compile(r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?")
+KEYC = re.compile(r"((?<!:)//|/\*|^\s*\*|<!--).*\b" + re.escape(key) + r"\b") if key else None  # `https://…` is not a comment
+FAKE = re.compile(r"fake|mock|dummy|stub|test|example|placeholder|x{6,}", re.I)
+for ln in sys.stdin:
+    try:
+        f, n, t = ln.rstrip("\n").split("\t", 2)
+    except ValueError:
+        continue
+    if not TEXT.search(f) or f.endswith(("package-lock.json", ".min.js")):
+        continue
+    spec = re.search(r"\.(spec|test|e2e)\.[jt]s$", f) is not None
+    s = t.strip()
+    kind = None
+    generic = SECRET.search(t)
+    if generic and spec and FAKE.search(generic.group(0)):
+        generic = None  # a spec fixture value (`token: \x27fake-token-for-tests\x27`) is not a secret
+    if (generic and "environment" not in f.lower()) or re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}", t):
+        kind = "secret"
+    elif FOCUS.search(t) and spec:
+        kind = "focus"
+    elif DEBUG.search(t) and not s.startswith(("//", "*", "/*")) and f.startswith(("src/", "tests/", "pages/")):
+        kind = "debug"
+    elif KEYC and KEYC.search(t):
+        kind = "key-comment"
+    elif LOCAL.search(t) and not spec and "environment" not in f.lower() and not f.endswith(".json"):
+        kind = "localhost"
+    if kind:
+        print("%s\t%s:%s\t%s" % (kind, f, n, s[:110]))
+' "$KEY"
+}
+
+HITS="$(scan_added "$WT" "$MB")"
+NHITS=$(grep -c . <<<"$HITS" || true)
+echo "## scan (added lines vs merge-base)"
+if [ "$NHITS" -eq 0 ]; then
+  echo "  clean — no secret · debug · focus · key-comment · localhost"
+else
+  awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$HITS" | head -25
+  [ "$NHITS" -gt 25 ] && echo "  … $((NHITS - 25)) more"
+  REASONS+=("scan: $(cut -f1 <<<"$HITS" | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')")
+fi
+
+# ── e2e worktree ───────────────────────────────────────────────────────────────────────────────────
+E2E_DIRTY=0; E2E_AHEAD=0
+echo "## e2e"
+if [ -e "$EWT/.git" ]; then
+  eg() { git -C "$EWT" "$@"; }
+  EBR=$(eg symbolic-ref --quiet --short HEAD 2>/dev/null || echo "DETACHED")
+  EPORC="$(eg status --porcelain 2>/dev/null)"
+  E2E_DIRTY=$(grep -c . <<<"$EPORC" || true)
+  EUNTR=$(grep -c '^??' <<<"$EPORC" || true)
+  if eg rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    E2E_AHEAD=$(eg rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0); UPS="unpushed vs $(eg rev-parse --abbrev-ref '@{u}')"
+  else
+    E2E_AHEAD=$(eg rev-list --count origin/main..HEAD 2>/dev/null || echo 0); UPS="commits vs origin/main, no upstream yet"
+  fi
+  echo "  $EBR · changed $E2E_DIRTY (untracked $EUNTR) · $E2E_AHEAD $UPS"
+  [ "$E2E_DIRTY" -gt 0 ] && grep -v '^??' <<<"$EPORC" | head -6 | sed 's/^/     /'
+  [ "$EUNTR" -gt 0 ] && grep '^??' <<<"$EPORC" | head -6 | sed 's/^/     /'
+  EMB=$(eg merge-base origin/main HEAD 2>/dev/null || echo "")
+  if [ -n "$EMB" ]; then
+    EHITS="$(scan_added "$EWT" "$EMB" | grep -E '^(secret|focus|debug)' || true)"
+    if [ -n "$EHITS" ]; then
+      awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$EHITS" | head -10
+      REASONS+=("e2e scan: $(cut -f1 <<<"$EHITS" | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')")
+    fi
+  fi
+else
+  echo "  no e2e worktree for $KEY"
+fi
+
+# ── pr + verdict ───────────────────────────────────────────────────────────────────────────────────
+pr_section
+# nothing to ship = nothing uncommitted and nothing unpushed, on both repos (a committed, pushed ticket
+# still differs from origin/main — that is the PR, not work for this step)
+TREE_DIRTY=$(grep -c . <<<"$PORC" || true)
+if [ "$TREE_DIRTY" -eq 0 ] && [ "$UNPUSHED" -eq 0 ] && [ "$E2E_DIRTY" -eq 0 ] && [ "$E2E_AHEAD" -eq 0 ]; then
+  case "$PR_SUMMARY" in
+    *" open → "*) verdict "nothing to ship — FE and e2e committed and pushed · $NFILES file(s) in $PR_SUMMARY" ;;
+    *) verdict "committed and pushed — only the PR is left ($PR_SUMMARY) · $NFILES file(s)" ;;
+  esac
+else
+  verdict "$NFILES file(s) · $TREE_DIRTY uncommitted · $UNPUSHED unpushed · e2e $E2E_DIRTY changed / $E2E_AHEAD unpushed · $PR_SUMMARY"
+fi
+exit 0

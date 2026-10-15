@@ -61,10 +61,10 @@ Where the points come from — never invented, always from the phase's own outpu
 
 | Gate | Спірне = |
 |---|---|
-| plan | `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` |
+| plan | `plan.md ### Open questions` (each one MUST be asked — they block implementation) · `### Decisions` (approach chosen over an alternative) · a MODIFIED/REMOVED of existing living-spec behavior · a scenario routed `verify` that could be `unit` · `measure:` · a criterion left without a `★`, a `★ check` chosen over e2e, a `★ unit (no e2e: …)` |
 | certify | a spec whose red reason is borderline (fails, but near setup) · a scenario re-routed or left without a spec |
 | implement | every file / behavior outside `plan.md` (the drift itself, one question each) · a plan step done differently · each `TAMPERED?` / `PROVES-NOTHING` spec from `spec-tamper.sh` |
-| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · each EXISTING e2e test or Page Object the round changed (an affected spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a test, a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
+| verify | an AC judged from indirect evidence · a `manual` / skipped row · a visual deviation from Figma accepted as OK · each EXISTING e2e test or Page Object the round changed (an affected spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a test (not a `test deferred — user` row: the person decided — one line in the launch question), a test whose authoring stopped at the 3-cycle budget, a core test without `red-proof` |
 | review | a blocking finding the refuter disputed · a non-blocking finding the phase RECOMMENDS fixing — only a correctness finding with a user-reachable failing input qualifies; style, typing, comments and spec hygiene are never recommended, they are listed by count in the launch question and recorded in `review.md` · a finder that died (coverage gap) · 🟣 pre-existing bugs, one question for all |
 | ship | what is left out of the commit · the grouping when >1 commit · files changed after the review (`review-bundle.sh --check` STALE) |
 | report-back | each BE ask and each «why it was decided» claim the team will read |

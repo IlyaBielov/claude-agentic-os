@@ -33,7 +33,7 @@ fits the existing codebase instead of a generic default.
 | Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/domain-knowledge.md`                        |
 | E2E     | the company e2e repo, by its rules, on the local stack | new tests in `.claude/e2e/` · a full-suite run | `rules/e2e-repo.md`                  |
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/measurement.md`                  |
-| Verify design | `verify` rows by technique, sized to the delta (planner; loads on `scenarios.md` / `plan.md`) | one row per AC restated | `rules/verify-design.md` |
+| Verify design | one `★` headline test per AC, the rest by technique, sized to the delta (planner; loads on `scenarios.md` / `plan.md`) | a restated row per AC beyond its `★` · a `★` on a hand check | `rules/verify-design.md` |
 
 **Who sees what**
 
@@ -62,13 +62,13 @@ Eleven phase commands, one per board step:
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
 | 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `scout` → `planner`                                                              |
 | 4  | `/dev-specs`     | Specs (RED) | 🔒   | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios                                   |
-| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` · `fe-check.sh fix tsc suite` — gate = SCOPE vs `plan.md`          |
+| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`) · `fe-check.sh fix tsc suite` — gate = SCOPE vs `plan.md` |
 | 6  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent · `workflows/verify-visual.js` |
 | 7  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
-| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | lint-parity · full suite ∥ e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
+| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` · lint-parity · full suite ∥ e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
 | 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
 | 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
-| 11 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync`, outside the 11       |
+| 11 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync` (`spec-sync.sh plan` → diff gate → `apply`), outside the 11 |
 
 **How a phase ends · Gates** → `rules/phase-report.md` (resident): one selector call per phase end
 (report + disputes + a launch question whose approve option also launches), `phase-launch-guard.sh`,
@@ -271,10 +271,14 @@ What binds on every call:
   ask · `ERROR:` stop and report.
 - `worktree-serve.sh` and `fe-check.sh` are plain foreground calls — never `run_in_background`, never
   polled (`pgrep -f "ng test"` matches its own loop and hangs the phase). `fe-check.sh <KEY> [tsc]
-  [lint] [fix] [test [<spec>…]] [suite]` is the ONLY way agents run tsc / lint / unit specs; a step
-  that passed on the same tree is answered from its cache. `suite` (the full unit suite) runs once per
-  Implement round; `/dev-push` reads it back — its background `suite ∥ e2e` job is the one named
-  exception to the foreground rule.
+  [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [warm] [cold]` is the ONLY way agents run tsc / lint /
+  unit specs; a step that passed on the same tree is answered from its cache. `ac <n>` = ONE criterion's
+  unit specs, the implementer's loop unit (`rules/tdd-bdd.md` § The criterion is the unit of work): its
+  verdict lands in `work/<KEY>/ac-runs.md`, which `ac-status.sh` and the HUD tick the criterion from. `test` is answered by the
+  ticket's WARM runner — one detached `ng test --watch` per worktree (`warm` starts it, `cold` stops it,
+  `test` starts one when none is alive): ~5 s from edit to verdict instead of a ~55 s cold build.
+  `suite` (the full unit suite, always cold) runs once per Implement round; `/dev-push` reads it back —
+  its background `suite ∥ e2e` job is the one named exception to the foreground rule.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
   other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
   has answered a gate, recording it through the script is the agent's work.

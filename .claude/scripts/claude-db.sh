@@ -125,6 +125,11 @@ case "$cmd" in
     L=$(nlist <<<"$NM")
     C=$(qs "SELECT COUNT(*) FROM edges WHERE dst IN ($L)")
     if [ -z "$NM" ] && [ "$C" = 0 ]; then
+      # not an indexed symbol — a class method never is: show its call sites on origin/main by text
+      # instead of claiming nothing calls it (ISTL-7706: «getCount … nothing references it», 10 callers)
+      FE=$(qs "SELECT value FROM meta WHERE key='fe_root'"); RX=$(IFS='|'; echo "${ALTS[*]}" | tr -d ' ')
+      HITS=$([ -n "$FE" ] && git -C "$FE" grep -n -E "\.($RX)\(" origin/main -- 'src/**/*.ts' 2>/dev/null | grep -v '\.spec\.ts:' | head -60 || true)
+      [ -n "$HITS" ] && { echo "# $L is not an indexed symbol (class methods are not) — call sites on origin/main by text; read each receiver:"; printf '%s\n' "$HITS"; exit 0; }
       echo "# $L is not declared in origin/main and nothing references it — a typo, a third-party name, or new in this ticket (grep the worktree)"; exit 0
     fi
     echo "# $C reference(s) to $L — by relation: $(qs "SELECT group_concat(rel || ' ' || n, ' · ') FROM (SELECT rel, COUNT(*) n FROM edges WHERE dst IN ($L) GROUP BY rel)")"

@@ -166,9 +166,58 @@ bash_case 0 "tracked script through \${VAR}"               "S=$WS/.claude/script
 bash_case 2 "bare env dumps secrets"                       'env'
 bash_case 2 "bare printenv dumps secrets"                  'printenv | head'
 bash_case 2 "printenv of a token"                          'printenv JIRA_API_TOKEN'
+# pgrep -f wait loops — the real hung shapes (2026-09-17 … 10-14)
+bash_case 2 "until ! pgrep -f ng test"                     'until ! pgrep -f "ng test" >/dev/null; do sleep 5; done; cat /x/out'
+bash_case 2 "while pgrep -f, verify shape"                 'while pgrep -f "ISTL-7707-g run-code" >/dev/null; do sleep 3; done'
+bash_case 2 "until [ -d … ] && ! pgrep -f npm ci"          "until [ -d /x/node_modules/@angular/core ] && ! pgrep -f 'npm ci --force' >/dev/null; do sleep 10; done"
+bash_case 2 "pgrep -af in a loop"                          'until ! pgrep -af "e2e.sh run fonts"; do sleep 3; done'
+# fixed-name files under /tmp — shared by every parallel session
+bash_case 2 "redirect into /tmp/x"                         "ps -eo args | sort -u > /tmp/x 2>/dev/null"
+bash_case 2 "test output to /tmp/test_out.txt"             "npx ng test --no-watch > /tmp/test_out.txt 2>&1; tail -5 /tmp/test_out.txt"
+bash_case 2 "data heredoc into /tmp/qa.js"                 $'cat > /tmp/qa.js <<\'EOF\'\nasync page => {}\nEOF'
+bash_case 2 "quoted /tmp target"                           'echo hi >> "/tmp/notes.txt"'
+bash_case 2 "tee into /tmp"                                'git log | tee /tmp/log.txt'
+bash_case 2 "cp into /tmp"                                 'cp src/app/x.ts /tmp/x.bak'
+bash_case 2 "mkdir -p /tmp/dir"                            'mkdir -p /tmp/castcheckdir'
+# review 2026-10-15: the bypasses that passed the first version
+bash_case 2 ">| clobber into /tmp"                         'echo hi >| /tmp/x'
+bash_case 2 "&> into /tmp"                                 'npm test &> /tmp/t.log'
+bash_case 2 "sort -o /tmp"                                 'sort -o /tmp/s input.txt'
+bash_case 2 "curl -o /tmp"                                 'curl -s -o /tmp/x.json http://localhost:3000/api'
+bash_case 2 "touch /tmp"                                   'touch /tmp/marker'
+bash_case 2 "ln -s into /tmp"                              'ln -s /x/a /tmp/x'
+bash_case 2 "git diff --output=/tmp"                       'git -C /x diff --output=/tmp/p.diff'
+bash_case 2 "dd of=/tmp"                                   'dd if=/dev/zero of=/tmp/x bs=1 count=1'
+bash_case 2 "a shared /tmp/claude-* name is not the scratchpad" 'npm test > /tmp/claude-sessions.log'
+bash_case 2 "while pgrep --full"                           'while pgrep --full "ng test"; do sleep 2; done'
+bash_case 2 "until pgrep -f inside bash -c"                "timeout 280 bash -c 'until ! pgrep -f \"ng test\"; do sleep 5; done'"
+# second review 2026-10-15
+bash_case 2 "while true; do pgrep -f … in the body"        'while true; do pgrep -f "ng test" >/dev/null || break; sleep 5; done'
+bash_case 2 "a flag with a value before -f"                'until ! pgrep -u ilya -f ng; do sleep 2; done'
+bash_case 2 "bash -c body writing to /tmp"                 "bash -c 'npm test > /tmp/out.txt'"
+bash_case 2 "sh -c body teeing to /tmp"                    'sh -c "ng test 2>&1 | tee /tmp/t.log"'
+bash_case 2 "an apostrophe inside a double quote"          "echo \"don't\" > /tmp/x; echo 'ok now'"
 
 say ""
 say "dangerous-actions-blocker — MUST ALLOW (exit 0); a false block trains people to disable the hook"
+bash_case 0 "pgrep -f once, no loop"                       'pgrep -fa "ng serve --port 4207"'
+bash_case 0 "a while-read loop, no pgrep"                  'git log --format=%H | while read h; do echo $h; done'
+bash_case 0 "write into the session scratchpad"            'ps -eo args > /tmp/claude-1000/-home-x/abc/scratchpad/ps.txt'
+bash_case 0 "mktemp under /tmp"                            'D=$(mktemp -d /tmp/x.XXXX); echo $D'
+bash_case 0 "read from /tmp"                               'cat /tmp/claude-1000/a.log; grep -c x /tmp/b.log; cp /tmp/a.ts /x/src/a.ts'
+bash_case 0 "stderr to /dev/null"                          'ls /x 2>/dev/null'
+bash_case 0 "TMPDIR-relative copy"                         'cp ${TMPDIR:-/tmp}/store.bak src/x.ts'
+bash_case 0 "cp -n FROM /tmp (a pasted screenshot)"        'cp -n /tmp/pasted-image-9.png /x/.claude/work/ISTL-1/user-screenshot.png'
+# review 2026-10-15: prose that only MENTIONS the shapes is not one
+bash_case 0 "commit message mentioning > /tmp/x"           'git commit -m "docs: never write > /tmp/x from an agent"'
+bash_case 0 "echo a sentence about /tmp"                   'echo "write to > /tmp/x is blocked"'
+bash_case 0 "gh pr body mentioning /tmp"                   'gh pr create --base dev --body "logs went to > /tmp/x before"'
+bash_case 0 "commit message mentioning while pgrep -f"     'git commit -m "docs: never use while pgrep -f loops"'
+bash_case 0 "commit message STARTING with while pgrep -f"  'git commit -m "while pgrep -f hangs, use Monitor"'
+bash_case 0 "a while-loop that ends before pgrep runs"     'while read l; do echo "$l"; done < list.txt; pgrep -fa "ng serve"'
+bash_case 0 "ls -o /tmp is a long listing, not an output"  'ls -o /tmp/claude-x /tmp/foo'
+bash_case 0 "mkdir in the session scratchpad"              'mkdir -p /tmp/claude-1000/-home-x/abc/scratchpad/run'
+bash_case 0 "curl -o into the scratchpad"                  'curl -s -o /tmp/claude-1000/-home-x/abc/scratchpad/x.json http://localhost:3000/api'
 # The new rules must not catch their read-only / dry-run / main-based neighbours.
 bash_case 0 "commit message quoting --no-verify"           'git commit -m "docs: never use --no-verify or commit -n"'
 bash_case 0 "git push -n is --dry-run, not --no-verify"    'git push -n origin feature/x'
@@ -292,6 +341,81 @@ secret_case 0 "WebStorm read_file on source"      mcp__webstorm__read_file '{"pa
 secret_case 0 "WebStorm search_text plain query"  mcp__webstorm__search_text '{"query":"environment","projectPath":"/x"}'
 secret_case 0 "Bash id_rsa.pub glob-free"         Bash '{"command":"cat ~/.ssh/id_rsa.pub | head -c 20"}'
 secret_case 0 "Bash .env.example* (docs)"         Bash '{"command":"ls .env.example"}'
+
+say ""
+say "scout-bash-guard — the scout's Bash is the project index + read-only git -C, nothing else"
+# <expected-exit> <description> <extra top-level JSON fields, e.g. "agent_type":"scout"> <command-string>
+scout_case(){
+  local exp=$1 desc=$2 who=$3 cmd=$4 out rc
+  out=$(printf '{"tool_name":"Bash",%s"tool_input":{"command":%s}}' "${who:+$who,}" "$(jstr "$cmd")" \
+        | bash "$H/scout-bash-guard.sh" 2>&1); rc=$?
+  if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
+  else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT $exp :: $desc"; echo "       ${out:0:100}"; fi
+}
+S='"agent_type":"scout"'
+# MUST BLOCK — the shapes the ISTL-7711 scout actually ran (2026-10-15), and their neighbours
+scout_case 2 "cd + relative grep"                  "$S" 'W=/ws/.worktrees/ISTL-1; cd $W; grep -rln "subscription-cards" src | head -20'
+scout_case 2 "stdin-less cat > file (the 39-min hang)" "$S" 'cat > /home/ilya/.scout_tmp_placeholder 2>/dev/null'
+scout_case 2 "raw grep, absolute path"             "$S" 'grep -rn HideOnScroll /ws/.worktrees/ISTL-1/src'
+scout_case 2 "find"                                "$S" 'find /ws/.worktrees/ISTL-1/src -name "*.routes.ts"'
+scout_case 2 "sed -n read"                         "$S" "sed -n '1,9p' /ws/src/app/x.ts"
+scout_case 2 "multi-line script"                   "$S" $'bash '"$WS"$'/.claude/scripts/claude-db.sh uses X\ngrep -rn X /ws/src'
+scout_case 2 "heredoc"                             "$S" $'cat > /tmp/s.sh <<EOF\necho hi\nEOF'
+scout_case 2 "index call chained with ;"           "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses X; rm -f /tmp/y'
+scout_case 2 "index call chained with &&"          "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses X && cat /ws/a.ts'
+scout_case 2 "index output redirected to a file"   "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses X > /tmp/out'
+scout_case 2 "command substitution"                "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses $(cat /tmp/n)'
+scout_case 2 "pipe into a non-filter"              "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses X | xargs cat'
+scout_case 2 "git that writes"                     "$S" 'git -C /ws/.worktrees/ISTL-1 checkout -- .'
+scout_case 2 "other script under .claude/scripts"  "$S" 'bash /ws/.claude/scripts/fe-check.sh ISTL-1 tsc'
+# review 2026-10-15: git flags that run a program or write a file
+scout_case 2 "git grep -O<cmd> runs a program"     "$S" 'git -C /w grep -Orm -e foo -- src'
+scout_case 2 "git grep --open-files-in-pager"      "$S" 'git -C /w grep --open-files-in-pager=vi -e foo'
+scout_case 2 "git grep -lO cluster"                "$S" 'git -C /w grep -lOecho -e foo'
+scout_case 2 "git diff --output writes a file"     "$S" 'git -C /w diff --output=/w/x'
+scout_case 2 "git log --ext-diff"                  "$S" 'git -C /w log -p --ext-diff'
+scout_case 2 "|| outside quotes"                   "$S" 'git -C /w log -1 || rm -f /w/x'
+scout_case 2 "unbalanced quote"                    "$S" "git -C /w grep -e 'foo"
+# second review 2026-10-15: env prefixes, writing / following filters, abbreviated long options, look-alike paths
+scout_case 2 "GIT_EXTERNAL_DIFF prefix"            "$S" 'GIT_EXTERNAL_DIFF=/bin/touch git -C /w diff'
+scout_case 2 "GIT_CONFIG_* prefix"                 "$S" 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=/bin/id git -C /w status'
+scout_case 2 "BASH_ENV prefix"                     "$S" 'BASH_ENV=/w/x.sh bash '"$WS"'/.claude/scripts/claude-db.sh find x'
+scout_case 2 "| sort -o writes a file"             "$S" 'git -C /w log | sort -o /home/x/y'
+scout_case 2 "| uniq IN OUT writes a file"         "$S" 'git -C /w log | uniq - out.txt'
+scout_case 2 "| tail -f never ends"                "$S" 'git -C /w status | tail -f /var/log/syslog'
+scout_case 2 "| grep -rn over a directory"         "$S" 'git -C /w log | grep -rn secret /home/x'
+scout_case 2 "| grep PATTERN FILE reads a file"    "$S" 'git -C /w log | grep secret /home/x/.bashrc'
+scout_case 2 "git grep --open= (abbreviated)"      "$S" 'git -C /w grep --open=vi -e foo'
+scout_case 2 "git diff --out= (abbreviated)"       "$S" 'git -C /w diff --out=/w/x'
+scout_case 2 "a look-alike claude-db.sh elsewhere" "$S" 'bash /tmp/evil/.claude/scripts/claude-db.sh find x'
+# MUST NOT BLOCK — the scout's sanctioned commands, and every other caller
+scout_case 0 "claude-db uses"                      "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses HideOnScrollService'
+scout_case 0 "claude-db relative path"             "$S" 'bash .claude/scripts/claude-db.sh find lead-card'
+scout_case 0 "claude-db sql with a quoted >"       "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh sql "SELECT name FROM components WHERE n > 3" | head -20'
+scout_case 0 "per-tree index (CLAUDE_DB= prefix)"  "$S" 'CLAUDE_DB=/tmp/t.db bash '"$WS"'/.claude/scripts/claude-db.sh component app-lead-card 2>/dev/null'
+scout_case 0 "per-tree reseed"                     "$S" 'bash '"$WS"'/.claude/scripts/claude-reseed.sh --repo /ws/.worktrees/ISTL-1'
+scout_case 0 "index piped into filters"            "$S" 'bash '"$WS"'/.claude/scripts/claude-db.sh uses X 2>&1 | grep -v spec | sort | uniq | wc -l'
+scout_case 0 "git -C log"                          "$S" 'git -C /ws/.worktrees/ISTL-1 log --oneline -5'
+scout_case 0 "git -C grep"                         "$S" 'git -C /ws/.worktrees/ISTL-1 grep -n micro-survey -- src'
+# the scout's text search and file listing — it has NO Grep / Glob tools while it has Bash
+scout_case 0 "git -C grep --untracked (text search)" "$S" "git -C /ws/.worktrees/ISTL-1 grep -n --untracked -e 'subscription-cards' -- src | head -20"
+scout_case 0 "git -C ls-files (file listing)"      "$S" "git -C /ws/.worktrees/ISTL-1 ls-files --cached --others --exclude-standard -- 'src/**/hide-on-scroll*.ts'"
+scout_case 0 "quoted && / ; / () are grep patterns" "$S" "git -C /w grep -n -e '&&' -e ';' -e '()' -- src"
+scout_case 0 "quoted | inside a pattern, then a pipe" "$S" "git -C /w grep -nE 'a|b' -- src | head -5"
+scout_case 0 "git grep -o (lower-case, only-matching)" "$S" "git -C /w grep -no -e 'UI-[A-Z]*-[0-9]*' -- src"
+scout_case 0 "git log -O<orderfile> is a read"     "$S" 'git -C /w log --author=Oleg -O order.txt'
+scout_case 0 "filters with values"                 "$S" "git -C /w log --oneline | grep -v -e spec | sort -k 2 -t , | uniq -c | cut -d' ' -f1 | head -n 20 | tail -5 | wc -l"
+scout_case 0 "main loop (no agent fields)"         ""   'cd /ws; grep -rn x src'
+scout_case 0 "another agent type"                  '"agent_type":"implementer"' 'cd /ws; grep -rn x src'
+_FX=$(mktemp -d); mkdir -p "$_FX/sess1/subagents"
+printf '{"agentType":"scout"}' > "$_FX/sess1/subagents/agent-a1.meta.json"
+printf '{"agentType":"planner"}' > "$_FX/sess1/subagents/agent-a2.meta.json"
+scout_case 2 "scout found via agent_id → meta.json" "\"session_id\":\"sess1\",\"transcript_path\":\"$_FX/sess1.jsonl\",\"agent_id\":\"a1\"" 'cd /ws; grep -rn x src'
+scout_case 0 "non-scout via agent_id → meta.json"   "\"session_id\":\"sess1\",\"transcript_path\":\"$_FX/sess1.jsonl\",\"agent_id\":\"a2\"" 'cd /ws; grep -rn x src'
+rm -rf "$_FX"
+if printf '{"tool_name":"Bash","agent_type":"scout","tool_input":{"command":' | bash "$H/scout-bash-guard.sh" >/dev/null 2>&1; then
+  PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open"
+else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard blocked on malformed JSON — it must fail open"; fi
 
 say ""
 say "spec-nudge — advisory only, MUST NEVER block (always exit 0)"
@@ -420,6 +544,14 @@ pg_case 2 "Edit spec.md while /dev-implement runs"  Edit  "{\"file_path\":\"$SP\
 pg_case 2 "Edit spec.md after sync, then research"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-sync-then-other
 pg_case 2 "Bash cat > spec.md, no transcript"       Bash  '{"command":"cat > .claude/specs/lead-hub-filters/spec.md <<EOF\nx\nEOF"}'
 pg_case 2 "Bash git checkout -- spec.md"            Bash  '{"command":"git -C /x checkout -- .claude/specs/lead-hub-filters/spec.md"}' pg-implement
+pg_case 2 "spec-sync.sh apply, no transcript"       Bash  '{"command":"bash /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}'
+pg_case 2 "spec-sync.sh apply while /dev-implement" Bash  '{"command":"bash .claude/scripts/spec-sync.sh ISTL-1 apply 2>&1 | tail -3"}' pg-implement
+pg_case 2 "spec_sync.py apply after sync, then research" Bash '{"command":"python3 -I .claude/scripts/spec_sync.py ISTL-1 apply"}' pg-sync-then-other
+pg_case 2 "spec-sync apply via sh"                  Bash  '{"command":"sh /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-implement
+pg_case 2 "spec-sync apply via bash -x"             Bash  '{"command":"bash -x /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-implement
+pg_case 2 "spec-sync apply via timeout"             Bash  '{"command":"timeout 60 bash /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-implement
+pg_case 2 "spec-sync apply with \$K"                Bash  '{"command":"K=ISTL-1; bash /x/.claude/scripts/spec-sync.sh $K apply"}' pg-implement
+pg_case 2 "spec_sync.py apply via python3 -I -u"    Bash  '{"command":"python3 -I -u /x/.claude/scripts/spec_sync.py ISTL-1 apply"}' pg-implement
 # MUST ALLOW (exit 0)
 pg_case 0 "Bash cat state.md (read)"                Bash  '{"command":"cat .claude/work/ISTL-1/state.md"}'
 pg_case 0 "Bash grep state.md (read)"               Bash  "{\"command\":\"grep -c done $ST\"}"
@@ -431,6 +563,12 @@ pg_case 0 "Bash cat spec.md (read)"                 Bash  "{\"command\":\"cat $S
 pg_case 0 "Write spec.md inside /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync
 pg_case 0 "Write spec.md, typed /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync-typed
 pg_case 0 "Bash cp over spec.md inside spec-sync"   Bash  '{"command":"cp /tmp/new.md .claude/specs/lead-hub-filters/spec.md"}' pg-sync
+pg_case 0 "spec-sync.sh apply inside /dev-spec-sync" Bash '{"command":"bash /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-sync
+pg_case 0 "spec-sync.sh plan anywhere (a read)"     Bash  '{"command":"bash .claude/scripts/spec-sync.sh ISTL-1 plan"}' pg-implement
+pg_case 0 "commit message naming a real-KEY apply"   Bash  '{"command":"git commit -m \"docs: run spec-sync.sh ISTL-1 apply only at the gate\""}' pg-implement
+pg_case 0 "notes heredoc naming a real-KEY apply"   Bash  $'{"command":"cat > /w/notes.md <<EOF\\nthen spec-sync.sh ISTL-1 apply\\nEOF"}' pg-implement
+pg_case 2 "spec-sync apply with \"\$1\""             Bash  '{"command":"bash /x/.claude/scripts/spec-sync.sh \"$1\" apply"}' pg-implement
+pg_case 0 "prose naming the apply call (a doc edit)" Bash $'{"command":"python3 - <<EOF\\nb=\\"run `bash .claude/scripts/spec-sync.sh <KEY> apply` after the gate\\"\\nEOF"}' pg-implement
 pg_case 0 "Write an archived state.md (history/)"   Write '{"file_path":"/x/.claude/history/ISTL-1/r1/state.md","content":"x"}'
 pg_case 0 "Write specs/README.md (not a spec.md)"   Write '{"file_path":"/x/.claude/specs/README.md","content":"x"}'
 pg_case 0 "Write scenarios.md"                      Write '{"file_path":"/x/.claude/work/ISTL-1/scenarios.md","content":"x"}'

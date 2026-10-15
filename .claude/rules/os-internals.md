@@ -30,6 +30,17 @@ tools.
   (`--cap <c>` for one capability's detail). `e2e-coverage.py` resolves each test id a Provenance line
   cites against the e2e repo — on `origin/main` · in review on the ticket's branch · missing — and counts
   the frozen suite by name. It is a priority list.
+- **fe-warm-selftest** (`python3 -I .claude/scripts/lib/fe-warm-selftest.py`, ~8 s, no worktree) drives
+  the warm runner's reader through synthetic watcher logs (pass / fail tally, waits, build failure, a
+  deleted or unknown spec, a dead runner, a failed merge) and the wrapper + reader end to end on a
+  stand-in `ng` (`FE_WARM_NG`): full run, prime, red edit, log rotation, a clean exit on SIGTERM. Run
+  it after touching `lib/fe-warm.py` or `lib/fe-warm.sh`; never
+  test the runner on a live ticket's worktree — a parallel session may own it (`cold` kills its runner).
+- **spec-sync-selftest** (`python3 -I .claude/scripts/lib/spec-sync-selftest.py`, ~2 s, temp dirs only)
+  drives `spec-sync.sh` through synthetic deltas: ADDED placement before a later `## ` section, layout,
+  provenance per route (unit · e2e · e2e-todo · check, `|` inside backticks), MODIFIED keeping other
+  tickets' segments, REMOVED, phantoms / duplicates refused, a new capability, abbreviated Spec-map rows,
+  `apply` refusing a moved input. Run it after touching `spec-sync.sh` / `spec_sync.py`.
 - **scenarios-lint** catches malformed delta headings (spec-sync drops those requirements
   SILENTLY), phantom MODIFIED / REMOVED, scenario-less requirements.
 - **ac-status** ticks the acceptance criteria with the `/dev-hud` pane's own parser
@@ -48,6 +59,7 @@ tools.
 | `phase-launch-guard.sh`                              | phase skill launches only from a pick   |
 | `dangerous-actions-blocker.sh`                       | blocks destructive commands             |
 | `path-guard.sh`                                      | `state.md` only via `state-log.sh`; `spec.md` only inside `/dev-spec-sync` |
+| `scout-bash-guard.sh`                                | the scout's Bash = `claude-db.sh` / `claude-reseed.sh --repo` / read-only `git -C` only |
 | `spec-nudge.sh`                                      | non-blocking missing-spec hint          |
 | `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason. A row carries `e2e-tests N uncommitted · M unpushed` for the ticket's e2e worktree; an e2e worktree without an FE one gets its own row |
 
@@ -67,8 +79,11 @@ tools.
   `curl | sh`, dropDatabase. Additionally: `--remote-dev` on `worktree-serve.sh` unless the user's
   last typed prompt asks for it; running an UNTRACKED script under `.claude/scripts/` (a freshly
   written script must be `git add`ed first — staged counts); the discard forms `git checkout -- .` /
-  `checkout -f` / `restore --worktree` / `stash drop|clear` / `reset --keep`; `push +ref` and `-uf`.
-  Command-boundary anchored (a newline counts as a boundary), sees
+  `checkout -f` / `restore --worktree` / `stash drop|clear` / `reset --keep`; `push +ref` and `-uf`;
+  an `until`/`while` loop that runs `pgrep -f` (it matches its own command line and never ends); a write
+  to a fixed-name file under `/tmp` outside `/tmp/claude-<uid>/` (redirection, `-o`/`--output=`/`of=`,
+  tee/mkdir/touch, cp/mv/ln/rsync target) — these two are judged on the command minus its quoted prose,
+  with a `bash -c '…'` body judged as a command. Command-boundary anchored (a newline counts as a boundary), sees
   through git's global options (`git -C <dir>`, `-c k=v`), skips data heredoc bodies but not a
   heredoc fed to a shell. Fail-open on parse errors.
 - **path-guard** (`Write|Edit|MultiEdit|NotebookEdit|Bash`) is the mechanical half of two single-writer
@@ -81,6 +96,18 @@ tools.
   and Write/Edit/Bash writes to `.claude/hooks/*`, `.claude/settings.local.json` and
   `hooks-contract-test.sh` unless the user's last typed prompt names hooks / settings / doctor or the
   file itself — the OS is developed through Claude, so the user's own words are the key.
+- **scout-bash-guard** (`Bash`, only when the caller is the `scout` agent — `agent_type`, else
+  `agent_id` → the subagent's `meta.json`): one command, `bash …/claude-db.sh …`,
+  `bash …/claude-reseed.sh --repo …` or `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`,
+  optionally piped into `head|tail|grep|wc|sort|uniq|cut` reading stdin only. Refused: `cd`, `;` / `&&`
+  outside quotes, redirection, heredoc, `$(…)`, raw grep / find / sed / cat, any env prefix but
+  `CLAUDE_DB=`, a script path that is not this workspace's, git flags that run or write (`grep -O`,
+  `--output`, `--ext-diff`, `--textconv`, abbreviations included), a filter with a file argument,
+  `-o`, `-f` (tail) or `-r` (grep). ⚠ An agent with Bash gets NO Grep / Glob tools
+  (verified 2026-10-15), so the scout searches with `git -C <tree> grep --untracked` and lists with
+  `git -C <tree> ls-files`; only Bash-less agents (the planner) have Grep / Glob.
+  Added 2026-10-15 after an ISTL-7711 scout ran 14 `cd; grep` pipelines and 0 index calls, and a
+  stdin-less `cat >` hung for 39 min. Main loop and other agents untouched; fail-open on parse errors.
 - **Permissions are narrow on purpose.** `python3 -c`, `node -e`, `bash /tmp/…`, `claude mcp`, `gh api`
   and a bare `gh pr *` are NOT allow-listed (removed 2026-10-09): each is arbitrary execution or an
   outward write, and under auto mode the classifier judges them per call. `bash .claude/scripts/*` stays
@@ -97,6 +124,14 @@ tools.
 - `NEEDS-DECISION (…)` stop & ask
 - `REFUSED:` forbidden base
 - `ERROR:` hard failure (e.g. `npm ci --force failed (log …)`) — stop & report
+
+**`lib/deps-store.sh`** — `node_modules` for every FE worktree and merge tree: one install per lock +
+`patches/` + node version in `.worktrees/.deps/<key>-<node>/`, `cp -al`-cloned into each tree (ext4 has
+no reflink). Store files are read-only, so an in-place write fails in the tree that tried it instead of
+leaking; the `.istl-deps` marker is a shared inode, its link count = trees using the entry. `status` ·
+`prune [keep]` (unlinked entries beyond the 2 most recent; `worktree-setup.sh`, `merge-to-dev.sh` and the
+teardown run it) · `adopt <dir>` (a current tree joins the store without a reinstall). A clone skips
+`prepare`, so `worktree-setup.sh` generates husky's per-tree `.husky/_` (untracked; without it git runs no hooks).
 
 **`worktree-serve.sh <KEY> [--remote-dev]`** / **`worktree-stop.sh <KEY>`**
 
@@ -135,14 +170,78 @@ tools.
   `--check` says FRESH / STALE because worktrees are shared with parallel sessions.
 
 **`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`. A conflict case its flags do not
-cover → extend the script; the hook stays in force.
+cover → extend the script; the hook stays in force. After a push it polls GitHub (≤ `MERGE_PR_WAIT` s,
+default 30) and prints `PR #<n> MERGED <at> <url>` (or `OPEN … ▲`, or `PR: unknown — gh: …`; it never fails
+the merge) plus a `RECORD: merge done: …` line for `state-log.sh`; `--pr-state` prints the PR line
+read-only. On exit 3 every file that needs a human goes to `.worktrees/.merge/<KEY>.conflicts/<path>.{base,
+dev,feature,merged,hunks}` (index stages 1/2/3) with a one-line summary per file (hunks, conflicted lines,
+a rename or delete on either side); a new run, a push or `--abandon` drops the dir.
 
-**`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]] [suite]`** — the ONLY way agents run tsc /
-lint / unit specs: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
+**`dev-impact.sh`** fills `## Entry points` (`path:line` of each changed file's main export, a component's
+selector and routes, from project.db or the worktree route file) and prints one stdout-only
+`PR #<n>: state · mergeable · checks` line for the gate — the Jira-bound doc never carries CI state.
+
+**`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite]`** — the ONLY way agents run tsc /
+lint / unit specs. `ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
+spec map by `lib/ac-specs.ts`), judged on the warm runner, the verdict appended to `work/<KEY>/ac-runs.md`
+(fe-check is its only writer; `suite` stamps every criterion); `ac-status.sh` and the HUD tick the
+criterion's unit rows from it, `≈` when a file the row depends on moved since the run. Every step: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
 TIMEOUT`. Never backgrounded (except `/dev-push`'s `suite ∥ e2e` job), never polled (`pgrep -f "ng test"`
 matches its own loop and hangs the phase). A PASS is cached per step under the worktree's tree id
-(`lib/ws.sh tree_id`) + `origin/main` + `origin/dev`: the same code is never checked twice — Implement
-runs `fix tsc suite` once per round, `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+(`lib/ws.sh tree_id`); only `lint` / `fix` add `origin/main` + `origin/dev` (their file list comes from
+those refs), so a fetch that moves dev does not re-run tsc or the suite. `test` with no file list IS the
+full suite (the ~42 s build is the cost of any COLD ng test call, the affected filter saved ~4 s; its build
+type-checks what the specs import), so the implementer iterates with `test` alone, Implement's
+`fix tsc suite` is then a cache hit, and `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+**Warm runner** (`warm` / `cold`, `lib/fe-warm.sh` + `lib/fe-warm.py`): one detached `ng test --watch`
+per worktree, pid in `.worktrees/.serves/<KEY>.warm.pid`, log + merged state under `istl-check/<KEY>/`.
+While it is alive, `test` waits until the watcher's last cycle began after the newest edit under `src/`
+and judges the merged state (the requested files, or every spec it knows): ~5 s per call (measured
+2026-10-13: edit → verdict 4–6 s, cold `ng test` ~55 s). `/dev-implement` starts it at phase start
+(`warm`, self-priming — the first rebuild after a start is a full ~35 s one); `test` starts one itself
+when none is alive. A spec file created, deleted or renamed after the start makes the watcher restart
+(the Angular builder fixes its entry points at start; ~50 s once). `suite` never uses it — the CI-equivalent
+proof stays a cold run, and every cold `ng test` freezes every live runner (SIGSTOP/SIGCONT; a runner
+runs under nice 10; a reader resumes its own runner first) so they never starve each other. The status
+line shows a live runner as a `∿` separator before the ticket's serve link. ~5 GB RSS; `worktree-stop.sh` (so `/dev-serve --restart`,
+`/dev-exit`'s stop, the teardown) and a deps reinstall in `worktree-setup.sh` kill it; `FE_CHECK_COLD=1`
+forces the cold path. One runner per worktree is enforced by a lock: parallel spec-authors share it.
+
+**`fix-scope.sh <KEY> [--from <tree>] [--to <tree>]`** — the implement gate's scope answer on a FIX round,
+from files: the files that moved since the tree the last verify round judged vs the paths and file names
+the open `fix-list.md` round cites (a cited component covers its own `.ts/.html/.scss/.spec.ts`). `READY:` →
+no scope dispute, the gate is the launch question alone; `NEEDS-DECISION (n file(s) outside the fix list)` →
+one dispute per file; `SKIP:` → no mechanical answer (no fix list, no verify tree), the gate judges by hand.
+
+**`spec-sync.sh <KEY> plan|apply`** (+ `spec_sync.py`) — `/dev-spec-sync`'s text merge, measured at ~36
+hand commands and ~20k output tokens per run before it existed. `plan` folds every `**Capability:**` section
+of `scenarios.md` into copies under `work/<KEY>/spec-sync/` (ADDED at the end of `## Requirements`,
+MODIFIED / REMOVED by name, a new file from the skeleton; untouched requirements byte for byte), stamps the
+one `_Provenance:_` line per touched requirement from the Spec map (rows are matched to a requirement by
+name, then scenario name, then a shared prefix — planners abbreviate; `same spec` inherits the row above;
+a MODIFIED keeps other tickets' segments), bumps the registry copy (extra columns kept) and writes `diff.md`
+(registry rows included). A requirement block ends at any heading of level 1–3, so a hand-written `###`
+section never goes with a REMOVED. Test ids: the e2e branch diff, else `verify.md`'s `authored:` /
+`changed:` lines; the two disagreeing (or a failed git) is a warning, never a silent guess. Last line
+`READY` · `NEEDS-DECISION` (warnings = gate disputes) · `REFUSED` (phantom MODIFIED / REMOVED, the same name
+MODIFIED and REMOVED, an empty MODIFIED, ADDED already present) · `SKIP` · `ERROR` (a crash). `apply` writes
+exactly the plan: it refuses when an input (`scenarios.md`, a `spec.md`, `README.md`, `verify.md`, the e2e
+branch HEAD) or a candidate moved since, and swaps all files in or none (a failure restores them);
+`--resync` treats an already-applied REMOVED as done. `path-guard.sh` refuses `apply` outside
+`/dev-spec-sync`. Golden-tested 2026-10-15 against the hand syncs of ISTL-7684 (byte-identical new specs),
+7691, 7787, 7793, 7799 (only provenance wording differs).
+
+**`ship-preflight.sh <KEY> [--pr-only] [--no-gh]`** — `/dev-push`'s survey in one read-only call (no fetch;
+the age of the last fetch is printed): branch vs origin/main and origin/dev (own commits already in dev,
+foreign dev commits), the tree by area, a scan of ADDED lines only (secret · debug under src/tests/pages ·
+focus in specs · ticket-key comment · localhost outside environments/), the e2e worktree, and the branch's
+PRs (gh failures degrade to one line). Last line `READY: …` · `READY: nothing to ship` ·
+`NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate · `ERROR:`. `--pr-only` is step 7's PR re-check.
+
+**`spec-tamper.sh … prove-new` cache** — the verdict of a base-tree run is kept in
+`work/<KEY>/prove-new.cache/<key>.out`, key = base sha + every candidate's content hash; only `PROVED` /
+`PROVES-NOTHING` are cached. A repeat on unchanged specs answers in 0 s instead of ~60–100 s
+(`SPEC_TAMPER_NO_CACHE=1` bypasses it).
 
 **`ac-ledger.sh <KEY> [plan|open]`** — the verify round's checklist from files: a runtime scenario is
 re-driven only when it has no row, was not PASS / 🟤, or a file in its spec-map `Files` cell changed since

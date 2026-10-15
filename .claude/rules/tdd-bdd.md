@@ -24,9 +24,13 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
    `Given / When / Then` scenarios, plus a **spec map** (scenario → target spec file → kind:
    store/service/component/pipe/directive). The human approves the scenarios at the Plan gate —
    **the approved scenarios ARE the contract.** The spec map's AC cell records where each scenario
-   comes from (`AC3` · `AC3*` our reading · `own — why` · `user — where decided`, `agents/planner.md`);
-   whoever adds or rewrites a scenario after a gate answer (plan, verify, a fix round) writes
-   `user — <gate>` there.
+   comes from (`AC3` · `AC3*` our reading · `AC3 · own — why` · `AC3 · user — where decided`,
+   `agents/planner.md`). A scenario added or rewritten after a gate answer (plan, verify, a fix round):
+   one that proves the ticket's criterion keeps `AC<n>` / `AC<n>*` and says where it was decided after
+   ` — ` (`AC2 — added at the plan gate 2026-10-12`) — it may be the `★`; one that exists only because of
+   the person's decision is `AC<n> · user — <gate>` — a sub-criterion, never the `★`. The map is a tree per criterion, in the ticket's order:
+   one `★` headline test per criterion of the round, and under it the sub-criteria, each a test
+   (`rules/verify-design.md` § One headline test per criterion).
 2. **TDD red — the certification (Specs phase, step 4, `/dev-specs` → spec-author).** Write the specs from the scenarios
    and run them. Each MUST **fail for the right reason** — an assertion or a missing implementation,
    **not** a compile/import/setup error. A spec that errors on setup certifies nothing. Output the
@@ -35,6 +39,31 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
    written in this phase.
 3. **Feature — green then refactor (Implement phase, implementer).** Write the **minimum** code to
    turn the red specs green, then refactor with the specs green.
+
+## The criterion is the unit of work (since 2026-10-14)
+The person reads the ticket top to bottom, one criterion at a time, and the loop moves the same way —
+not file by file, not "everything green at the end":
+- **Plan:** `### Steps` are grouped `#### Foundation` (what several criteria share) and then `#### AC1`,
+  `#### AC2` … in the ticket's order (`agents/planner.md`); the spec map already says which unit specs
+  and which e2e tests stand under each criterion.
+- **Implement:** the implementer takes the groups in that order. A criterion is done when ONE
+  `fe-check.sh <KEY> ac <n>` is green: the script resolves the unit specs under AC<n> from the spec map
+  (`scripts/lib/ac-specs.ts`), judges them on the warm runner (~5 s) and records the verdict in
+  `work/<KEY>/ac-runs.md` (fe-check is its only writer). It iterates inside a criterion as TDD needs, but
+  runs no full suite between criteria — `suite` runs once per round, at the gate, and stamps every
+  criterion. The same call names a spec of an already-green criterion that went red (`AC<k> regressed`), and
+  holds a criterion red for a unit row no test names (`scenario without a test`) — a row added at a gate or in
+  a fix round whose RED spec nobody wrote; it finds a scenario's test by its `describe('Scenario: <title>')`
+  block (`agents/spec-author.md`), in files that use that form.
+- **Verify:** `ac-ledger.sh` drives the runtime rows in the same order; a `verify·e2e` row is authored and
+  run ONCE right after its criterion passed by hand, before the next criterion is driven
+  (`skills/dev-e2e/SKILL.md` step 6). One run per test is the norm; the 3-cycle budget is the ceiling.
+- **Fix rounds:** every `fix-list.md` item is prefixed with its criterion (`AC<n> · …`; `own · …` for a
+  regression guard under none), in the ticket's order; the implementer closes each criterion's items with
+  `ac <n>`.
+- **The board** (`ac-status.sh`, the HUD) ticks a criterion's unit rows from `ac-runs.md`: ✓ green on the
+  current files · ≈ a file the row depends on moved since the run · ✗ red · — no run yet. A ticket
+  without the file keeps the old rule, green once an implement round ended.
 
 ## Capability specs — the deployed-truth baseline (the loop's memory)
 The per-ticket loop above is **ephemeral**: its scenarios describe one change and are thrown away.
@@ -134,6 +163,9 @@ So each scenario is routed independently (the planner's spec map does this):
   **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
   dev data). See "Durable e2e tests" above.
+- **`check` → a deterministic command at step 6.** What no browser can observe — a build, the dist, a
+  file size, a grep: the Target names the command, Assert via the expected output; the verify agent runs
+  it and records the output as the evidence. No judgment, so it is a test, unlike `manual`.
 
 A **mixed** design ticket splits: its behavioral scenarios go RED at step 4 (Specs); its visual scenarios
 prove out in verify. Only when a ticket has **zero** `unit`-routed scenarios (pure SCSS/copy/config)

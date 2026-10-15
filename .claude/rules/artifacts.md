@@ -17,7 +17,8 @@ Gitignored, persist after merge.
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
 | `verify.md` / `design-feedback.md` | step 6            | inputs to step 7                               |
-| `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope; read by `/dev-implement` |
+| `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope, items prefixed `AC<n> ·`; read by `/dev-implement` |
+| `ac-runs.md`                       | `fe-check.sh` (`ac <n>` · `suite`) | per-criterion unit verdicts, append-only, last line per criterion wins; `ac-status.sh` + the HUD tick unit rows from it |
 | `best-of-n.md`                     | `/dev-best-of-n`  | frozen rubric · every candidate's scores · winner — only when it ran |
 | `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N` |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |

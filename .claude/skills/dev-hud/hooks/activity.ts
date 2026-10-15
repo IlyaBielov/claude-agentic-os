@@ -17,7 +17,7 @@ export type RunSpec = Pick<Run, 'kind' | 'key' | 'label' | 'sig' | 'steps' | 'lo
 
 export type Paths = { root: string; xdg: string }
 
-const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test'])
+const CHECK_STEPS = new Set(['tsc', 'lint', 'fix', 'test', 'suite', 'warm', 'cold', 'ac'])
 
 // `L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/X"` then `"$L/ship-suite.log"`: the shell's own
 // expansion, for the plain assignments and the one env var the runbooks use.
@@ -84,11 +84,14 @@ export const runsOfCommand = (raw: string, paths: Paths): RunSpec[] => {
     if (steps.length === 0) steps = ['tsc', 'lint', 'test']
     if (specs.length > 0 && !steps.includes('test')) steps = [...steps, 'test']
     const isTestOnly = steps.length === 1 && steps[0] === 'test'
+    // `ac <n>` — one criterion's unit specs: the number rides the label, the step stays `ac` (its log is ac.log)
+    const acN = steps.includes('ac') ? (args[args.indexOf('ac') + 1] ?? '') : ''
+    const shown = steps.map(s => (s === 'ac' && acN !== '' ? `ac ${acN}` : s))
     out.push({
       kind: 'check',
       key,
-      label: isTestOnly ? `unit · ${specs.length > 0 ? uk(specs.length, 'спек', 'спеки', 'спеків') : 'зачеплені спеки'}` : `fe-check · ${steps.join(' ')}`,
-      sig: `check:${steps.join('+')}`,
+      label: isTestOnly ? `unit · ${specs.length > 0 ? uk(specs.length, 'спек', 'спеки', 'спеків') : 'зачеплені спеки'}` : `fe-check · ${shown.join(' ')}`,
+      sig: `check:${shown.join('+')}`,
       steps,
       log: `${paths.xdg}/istl-check/${key}`,
       suffix: '',

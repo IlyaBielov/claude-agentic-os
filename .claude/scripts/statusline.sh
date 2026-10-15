@@ -417,6 +417,9 @@ _r_probe() { local tmp="$PROBECACHE.tmp.$BASHPID" bs ms bb=0 mb=0 k
       if port_listening "${PORT_OF[$k]}"; then echo "SV $k 🟢"
       elif serve_pid_alive "$k" >/dev/null; then echo "SV $k 🟠"
       else echo "SV $k 🟤"; fi
+      # the warm unit-test runner (fe-check.sh warm). An `if`, not `&&`: as the block's last command a
+      # false `&&` made the whole group fail, so `&& mv` never ran and the probe cache froze.
+      if serve_pid_alive "$k" warm >/dev/null; then echo "WR $k 1"; fi
     done
   } > "$tmp" && mv "$tmp" "$PROBECACHE"
   rm -f "$tmp"; }
@@ -429,10 +432,10 @@ if [[ -n "$WS" && -d "$WS/.claude/work" ]] && (( BE_ROW || ${#PORT_OF[@]} > 0 ))
   if [[ ! -f "$PROBECACHE" ]]; then : > "$PROBECACHE.stamp" 2>/dev/null; _r_probe 2>/dev/null   # first render: fill it now
   elif _due "$PROBECACHE" "$PROBE_TTL"; then _bg "$PROBECACHE" _r_probe; fi
 fi
-_bs="" _ms="" _bd="" _md="" _rd="" _mph="-" _sw=""; declare -A SVC_OF=()
+_bs="" _ms="" _bd="" _md="" _rd="" _mph="-" _sw=""; declare -A SVC_OF=() WARM_OF=()
 if [[ -f "$PROBECACHE" ]]; then
   while read -r _t _a _b _c; do
-    case "$_t" in BE) _bs=$_a _bd=$_b;; MO) _ms=$_a _md=$_b _mph=${_c:--};; RB) _rd=$_a;; SW) _sw=$_a;; SV) SVC_OF[$_a]=$_b;; esac
+    case "$_t" in BE) _bs=$_a _bd=$_b;; MO) _ms=$_a _md=$_b _mph=${_c:--};; RB) _rd=$_a;; SW) _sw=$_a;; SV) SVC_OF[$_a]=$_b;; WR) WARM_OF[$_a]=$_b;; esac
   done < "$PROBECACHE"
 fi
 
@@ -910,7 +913,9 @@ for ROW in "${ROWS[@]}"; do
       if [[ "$SVC" == "🟢" ]]; then _sl="${_lb}${UL}${C_LIVE}${_ptxt}${RESET}"
       else                          _sl="${_lb}${DIM}${UL}${GREY}${_ptxt}${RESET}"
       fi
-      hlink "http://localhost:${PORT}" "$_sl"; LINE="${LINE} ${DIM}·${RESET} ${REPLY}"
+      # the separator turns into a wave while the ticket's warm unit-test runner (~5 GB) is alive — 1 cell, columns stay aligned
+      _sep="${DIM}·${RESET}"; [[ -n "${WARM_OF[$K]:-}" ]] && _sep="${C_LIVE}∿${RESET}"
+      hlink "http://localhost:${PORT}" "$_sl"; LINE="${LINE} ${_sep} ${REPLY}"
     else
       printf -v SVPAD "%-$(( PORT_SHORT ? 5 : 14 ))s" '-'; LINE="${LINE} ${DIM}·${RESET} ${DIM}${SVPAD}${RESET}"
     fi

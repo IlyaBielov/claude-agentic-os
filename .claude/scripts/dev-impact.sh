@@ -10,6 +10,14 @@
 # and drops the fresh render at work/<KEY>/.fe-impact.fresh.md so the deterministic facts (commit,
 # PR, files, diffstat) can be updated IN the edited doc. --force overwrites, saving the old doc as
 # work/<KEY>/.fe-impact.prev.md first so its prose can be carried over.
+#
+# Two more deterministic facts (2026-10-15 — every /dev-impact run used to collect them by hand):
+#   - `## Entry points` in the doc: each changed non-spec .ts under src/ as `path:line` of its main
+#     exported symbol, a component's selector and the routes that show it (project.db: the component's own
+#     route, else the nearest routed ancestor via template edges; a component the index does not know yet
+#     → the worktree route file that names it). Code facts only — Jira-bound, so no tooling words.
+#   - one `PR #<n>: <state> · mergeable … · checks …` line on STDOUT (never in the doc: it goes stale within
+#     the hour) for the gate's question and the `Далі` CI call. gh missing / offline → a line saying so.
 set -euo pipefail
 
 FORCE="${2:-}"
@@ -65,18 +73,106 @@ elif [[ -n "$PRN" ]]; then PR_MD="#$PRN"; else PR_MD="—"; fi
 AHEAD="$(g rev-list --count origin/main..HEAD || echo 0)"
 if [[ "${AHEAD:-0}" != "0" ]]; then
   CHANGES="$(g diff --name-status origin/main...HEAD)"
+  NUMSTAT="$(g diff --numstat origin/main...HEAD)"
   DIFFSTAT="$(g diff --stat origin/main...HEAD | tail -40)"
 else
   CHANGES="$(g status --porcelain)"
+  NUMSTAT="$(g diff --numstat)"
   DIFFSTAT="$(g diff --stat | tail -40)"
 fi
 
 RENDER="$(mktemp "$WORK/.fe-impact.render.XXXXXX")"
 trap 'rm -f "$RENDER"' EXIT
-export KEY SUMMARY DATE BRANCH COMMIT PR_MD DIFFSTAT CHANGES TPL RENDER
+PDB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
+export KEY SUMMARY DATE BRANCH COMMIT PR_MD DIFFSTAT CHANGES NUMSTAT TPL RENDER WT PDB
 python3 - <<'PY'
-import os, collections
+import os, re, collections, sqlite3, glob
 tpl = open(os.environ["TPL"], encoding="utf-8").read()
+WT, PDB = os.environ["WT"], os.environ["PDB"]
+
+# ── entry points: changed non-spec .ts under src/ → `path:line` · main export · selector · routes ──
+DECL = re.compile(r"^export\s+(?:default\s+)?(?:abstract\s+)?(class|function|const|enum|interface|type)\s+([A-Za-z_$][\w$]*)")
+SEL = re.compile(r"""selector:\s*['"]([^'"]+)['"]""")
+db = None
+try:
+    if os.path.isfile(PDB):
+        db = sqlite3.connect(f"file:{PDB}?mode=ro", uri=True)
+except Exception:
+    db = None
+
+def routes_for(name):
+    if db is None:
+        return []
+    try:
+        rows = db.execute(
+            "WITH RECURSIVE up(name,d) AS (SELECT ?,0 UNION SELECT e.src,up.d+1 FROM edges e JOIN up ON e.dst=up.name "
+            "WHERE e.rel='template' AND e.src_kind='component' AND up.d<5) "
+            "SELECT r.full_path, MIN(up.d) FROM up JOIN routes r ON r.component=up.name "
+            "GROUP BY r.full_path ORDER BY MIN(up.d), r.full_path LIMIT 4", (name,)).fetchall()
+        return [r[0] for r in rows if r[0]]
+    except Exception:
+        return []
+
+route_files = None
+def routed_in(name):
+    """a symbol project.db does not know (new in this ticket) → the worktree route file:line that names it"""
+    global route_files
+    if route_files is None:
+        route_files = sorted(set(glob.glob(f"{WT}/src/**/*.routes.ts", recursive=True)
+                                 + glob.glob(f"{WT}/src/**/*routing*.ts", recursive=True)))
+    pat = re.compile(r"\b%s\b" % re.escape(name))
+    for f in route_files:
+        try:
+            for i, ln in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
+                if pat.search(ln) and not ln.lstrip().startswith(("import", "//")):
+                    return f"{os.path.relpath(f, WT)}:{i}"
+        except Exception:
+            pass
+    return None
+
+# lines changed per path: within a rank the most-changed file comes first (a 90-file sweep shows its core)
+churn = {}
+for ln in os.environ.get("NUMSTAT", "").splitlines():
+    p = ln.split("\t")
+    if len(p) == 3:
+        dst = re.sub(r"\{[^{}]* => ([^{}]*)\}", r"\1", p[2]).split(" => ")[-1].replace("//", "/")
+        churn[dst] = sum(int(x) for x in p[:2] if x.isdigit())
+eps = []
+for raw in os.environ["CHANGES"].splitlines():
+    parts = raw.split("\t") if "\t" in raw else [raw[:2].strip() or "?", raw[3:].strip()]
+    code, path = parts[0][:1], parts[-1]
+    if code == "D" or not path.startswith("src/") or not path.endswith(".ts") or path.endswith(".spec.ts"):
+        continue
+    try:
+        lines = open(os.path.join(WT, path), encoding="utf-8", errors="replace").read().splitlines()
+    except Exception:
+        continue
+    decls = [(i, m.group(1), m.group(2)) for i, ln in enumerate(lines, 1) for m in [DECL.match(ln)] if m]
+    if not decls:
+        continue
+    # the main symbol: the first class, else the first function/const, else whatever is exported first
+    main = next((d for d in decls if d[1] == "class"), None) or next((d for d in decls if d[1] in ("function", "const")), None) or decls[0]
+    line, kind, name = main
+    sel = next((m.group(1) for ln in lines for m in [SEL.search(ln)] if m), None) if path.endswith((".component.ts", ".directive.ts")) else None
+    rank = 0 if path.endswith(".component.ts") else 1 if re.search(r"\.(service|store|guard|resolver|interceptor)\.ts$", path) else 2
+    bits = [f"`{path}:{line}` — `{name}`"]
+    if sel:
+        bits[0] += f" (`{sel}`)"
+    if path.endswith(".component.ts"):
+        rs = routes_for(name)
+        if rs:
+            bits.append("shown on " + ", ".join(f"`{r}`" for r in rs))
+        else:
+            ri = routed_in(name)
+            if ri:
+                bits.append(f"routed in `{ri}`")
+    eps.append((rank, -churn.get(path, 0), path, " · ".join(bits)))
+eps.sort(key=lambda e: e[:3])
+CAP = 15
+ep_lines = [f"- {e[3]}" for e in eps[:CAP]]
+if len(eps) > CAP:
+    ep_lines.append(f"- _+{len(eps) - CAP} more changed source files — see Files changed_")
+entry_md = "\n".join(ep_lines) if ep_lines else "- _(no changed TypeScript source outside specs)_"
 
 # normalise change lines (name-status  OR  porcelain) → (status, path)
 groups = collections.OrderedDict([("Added", []), ("Modified", []), ("Renamed", []), ("Deleted", [])])
@@ -107,7 +203,7 @@ files_md = "\n".join(lines) if lines else "- _(no changes detected vs origin/mai
 repl = {
     "{{KEY}}": os.environ["KEY"], "{{SUMMARY}}": os.environ["SUMMARY"], "{{DATE}}": os.environ["DATE"],
     "{{BRANCH}}": os.environ["BRANCH"], "{{COMMIT}}": os.environ["COMMIT"], "{{PR_MD}}": os.environ["PR_MD"],
-    "{{DIFFSTAT}}": os.environ["DIFFSTAT"] or "(none)", "{{FILES}}": files_md,
+    "{{DIFFSTAT}}": os.environ["DIFFSTAT"] or "(none)", "{{FILES}}": files_md, "{{ENTRY_POINTS}}": entry_md,
 }
 for k, v in repl.items():
     tpl = tpl.replace(k, v)
@@ -117,6 +213,41 @@ PY
 # Decide: write, or keep an edited doc. "Untouched" = byte-identical to the scaffold copy last written
 # (no copy yet — a doc from before this rule — → only a doc identical to this render counts as untouched).
 [[ "$PR_MD" == \[* ]] && echo "PR: $GH_REPO/pull/$PRN"
+
+# pr_ci — one stdout line: the PR's state, mergeability and CI checks (the gate names it, the doc does not).
+# A PR GitHub sees as CONFLICTING has no pr-ci run at all — said so, so «0 checks» never reads as «green».
+pr_ci() {
+  [[ -n "$PRN" ]] || { echo "PR: none yet — no \`ship done … PR #<n>\` line in state.md"; return 0; }
+  command -v gh >/dev/null 2>&1 || { echo "PR #$PRN: CI unknown — gh is not installed"; return 0; }
+  local js err
+  err="$(mktemp)"
+  js="$(cd "$WT" && timeout 30 gh pr view "$PRN" --json state,mergeable,mergeStateStatus,statusCheckRollup 2>"$err")" \
+    || { echo "PR #$PRN: CI unknown — gh: $(head -1 "$err" | cut -c1-120)"; rm -f "$err"; return 0; }
+  rm -f "$err"
+  PRN="$PRN" python3 -c '
+import json, os, sys, collections
+d = json.loads(sys.stdin.read() or "{}")
+chk = d.get("statusCheckRollup") or []
+c = collections.Counter(); bad = []
+for x in chk:
+    v = (x.get("conclusion") or x.get("state") or x.get("status") or "").upper()
+    k = "ok" if v in ("SUCCESS", "NEUTRAL", "SKIPPED") else "fail" if v in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE") else "pending"
+    c[k] += 1
+    if k == "fail":
+        bad.append(x.get("name") or x.get("context") or "?")
+m = d.get("mergeable") or "?"
+s = "PR #%s: %s · mergeable %s" % (os.environ["PRN"], d.get("state") or "?", m)
+if d.get("mergeStateStatus"):
+    s += " (%s)" % d["mergeStateStatus"]
+if not chk:
+    s += " · no CI checks" + (" — GitHub sees a conflict with the base, so pr-ci was not dispatched" if m == "CONFLICTING" else " yet")
+else:
+    s += " · checks %d ok · %d failed · %d pending" % (c["ok"], c["fail"], c["pending"])
+    if bad:
+        s += " (failed: " + ", ".join(bad[:4]) + ")"
+print(s)' <<<"$js" || echo "PR #$PRN: CI unknown — unreadable gh output"
+}
+pr_ci
 if [[ -f "$OUT" && -z "$FORCE" ]] && ! cmp -s "$OUT" "$RENDER" \
    && ! { [[ -f "$SCAFF" ]] && cmp -s "$OUT" "$SCAFF"; }; then
   cp "$RENDER" "$FRESH"

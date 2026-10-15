@@ -41,23 +41,31 @@ Pass each spec-author (sonnet):
 it names instead of re-matching globs, and jump straight to the cited files. Read the
 `user-context` section of `work/<KEY>/research.md` if it has one (the user's standing decisions). Write failing specs for the **`unit`-routed** scenarios only; confirm each
 fails for the RIGHT reason (assertion / missing implementation, **not** a compile, import or setup
-error — a spec that errors on setup certifies nothing). Write no feature code. Run every spec / tsc
-check as ONE plain Bash call `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> tsc test <spec.ts>…` with
-`timeout: 600000` — never `run_in_background`, never a `until`/`sleep`/`pgrep` wait loop."
+error — a spec that errors on setup certifies nothing). Wrap each scenario's blocks in
+`describe('Scenario: <title verbatim>')` so `fe-check.sh ac <n>` can find them. Write no feature code. `run: yes` — when
+every file is written, ONE run, `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` with
+`timeout: 600000` (no `tsc`: the ng test build type-checks the specs itself), read its log, and re-run only
+a file that errored on setup after fixing it — never `run_in_background`, never a `until`/`sleep`/`pgrep` wait loop."
 
-A parallel author's prompt adds: "**Your slice:** `<spec file(s)>` ← scenarios `<names>`. Write and
-run ONLY these files — other authors own the rest. `fe-check.sh` takes the run lock `<lock>` itself." with
-`<lock>` = `${XDG_RUNTIME_DIR:-/tmp}/istl-locks/<KEY>-ng-test.lock` (`mkdir -p` its dir first). Writing
-runs in parallel; `ng test` runs are serialized on that lock, because concurrent unit-test builds in one
-worktree share its build output and cache.
+A parallel author's prompt replaces `run: yes` with: "**Your slice:** `<spec file(s)>` ← scenarios `<names>`.
+Write ONLY these files — other authors own the rest. **`run: no`** — do not run them: a NEW spec file
+makes the ticket's warm test runner restart (~50 s, the Angular builder fixes its entry points at start),
+so four authors each running their new files would pay four serialized restarts where one proves the same
+thing. I run ALL slices once when you have all returned and send you the log lines of your files; you
+re-run only a file of yours that errored on setup, as `fe-check.sh <KEY> test <that file>` — ~5 s once the
+runner knows the file." Writing runs in parallel; re-runs read the runner's merged state and need no lock.
 
-**Combined red run (≥2 authors).** After ALL authors return, the main loop runs ONE
-`fe-check.sh <KEY> test <spec.ts>…` with every new/changed spec file in the worktree — the authoritative red run (it also
-catches a spec that was red alone but collides with a sibling's). Save the authors' outputs, merged in
-spec-map order, plus that run's per-spec result as `specs.red.md`. A spec that errors on setup in the
-combined run goes back to ITS author (`SendMessage`), not to a new one.
+**Combined red run (≥2 authors) — their FIRST run, not a confirmation.** After ALL authors return, the
+main loop runs ONE `fe-check.sh <KEY> test <spec.ts>…` with every new/changed spec file in the worktree — the
+authoritative red run (it also catches a spec that was red alone but collides with a sibling's; the warm
+runner restarts once for the new files, ~50 s, and every re-run after it is ~5 s). Read
+its log per file: a spec red on an assertion / a missing symbol is done; a spec that errors on setup
+(provider, import, TestBed) goes back to ITS author (`SendMessage`, with its log lines), never to a new
+one — the author fixes and re-runs just that file, and the combined run repeats only when ≥2 files
+came back. Save the authors' outputs, merged in spec-map order, plus the final run's per-spec result as
+`specs.red.md`.
 
-Single author → save its output to `specs.red.md` as is. Then freeze the baseline itself, once, after
+Single author → its one run IS the red run; save its output to `specs.red.md` as is. Then freeze the baseline itself, once, after
 every author is done:
 `bash .claude/scripts/spec-tamper.sh <KEY> snapshot` copies every changed `*.spec.ts` to `work/<KEY>/specs.red/`
 (`SNAPSHOT: n spec files`). `specs.red.md` explains the red run; `specs.red/` is what step 5 and step 7

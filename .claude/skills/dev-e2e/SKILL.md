@@ -108,7 +108,7 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    noise (TBT/LCP ±10–15 %, network KB a few %) is «в межах шуму» — neither a win nor a regression.
    No `before` → `🟤 SKIPPED (no baseline)`, never a number invented from one side.
 3. **Criteria**, in priority order: `--criteria` arg → `work/<KEY>/scenarios.md` rows routed
-   `verify` (the approved contract; for a design ticket these are the ONLY certification per
+   `verify` or `check` (the approved contract; for a design ticket these are the ONLY certification per
    `rules/tdd-bdd.md`) → `work/<KEY>/ticket.md` acceptance criteria (+ the AC column of `scenarios.md`'s Spec map) → ask.
    A `verify·e2e` row whose test is green in the round's suite run (step 4) is `PASS (e2e: <test id>)` —
    never driven by hand again.
@@ -135,13 +135,21 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    then `affected`, in sequence inside the job (they share the serve's lock and would queue anyway):
    ```bash
    L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
-   { bash .claude/scripts/e2e.sh run own --key <KEY>; echo "own rc=$?"
-     bash .claude/scripts/e2e.sh run affected --key <KEY>; echo "affected rc=$?"; } >"$L/verify-e2e.log" 2>&1
+   K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
+   { bash .claude/scripts/e2e.sh run own --key <KEY> "${KR[@]}"; echo "own rc=$?"
+     bash .claude/scripts/e2e.sh run affected --key <KEY> "${KR[@]}"; echo "affected rc=$?"; } >"$L/verify-e2e.log" 2>&1
    grep -E '^(own|affected) rc=|^(PASS|FAIL|CACHED|WAITING)|passed|failed|flaky|no own tests|no affected|^  · |✘' "$L/verify-e2e.log" | tail -40
    ```
    A re-round after a fix (step 3b scoped it) drops `affected` from the job unless a file the fix
    changed is a reason `e2e.sh affected <KEY>` prints — `affected` runs once more at `/dev-push` anyway
    (user, ISTL-7707: «конкретно перевір тест який падає, не потрібно ганяти завжди всі тести»).
+   **Known reds are skipped, not re-run.** When `work/<KEY>/e2e-known-red.txt` exists, every `run` here
+   and at `/dev-push` takes `--known-red <abs path>`: the ids it lists (one per line, `<id> — <why>`) are
+   left out via `--grep-invert`, and the run says how many. The file is written by the main loop from the
+   previous round's `### e2e suite` `known-red:` lines (the agent's diagnosis: env, seed data, a stale
+   test awaiting heal — never a REGRESSION, never an own test), appended, never edited by an agent beyond
+   that; ISTL-7707 re-ran the same 8 reds in rounds 4, 6, 7 and 9 at ~10 min each. The verify gate names
+   the skipped ids in one `🔵` line every round, so the person can take one off the list (delete its line).
    (b) **Leg 1 of the `verify` agent** with: the URL, the ticket KEY (its `playwright-cli` session name),
    the absolute path of `work/<KEY>/verify.md`, the round step 3b opened (number + tree id) and its
    DRIVE list exactly as the ledger printed it — titles verbatim, never a handle (`A1`, `B gaps`, `R7`):
@@ -172,7 +180,9 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    agent itself), authors, runs the red-proof and closes the browser. The suite job's `rc=3` (environment) →
    say which run; the rows that waited on it are driven by hand in leg 2.
    Ask for authoring (`author: yes`) on EVERY round that has a `verify·e2e` row with no test yet (its
-   `plan.md` row names the target: an existing id it changes, or `new UI-<DOMAIN>-<GROUP>`); the agent
+   `plan.md` row names the target: an existing id it changes, or `new UI-<DOMAIN>-<GROUP>`) — except a
+   row marked `verify·e2e (test deferred — user, <gate>)`: the person put that test off, so it is driven by
+   hand and never authored until they lift it; the agent
    writes a test only for a row it proved PASS, and only when `doctor` showed env + hooks ✓. Authoring
    lives in leg 2 because its `e2e.sh run <spec>` needs the serve's lock the suite job held in leg 1.
    Pass `final-eligible: yes` when `fix-list.md` has no open round — a round that then ends all-PASS
@@ -191,25 +201,39 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    § Design / visual work); the agent turns every `verify·e2e` row it proves PASS by hand into a test in the ticket's
    e2e worktree in that same round — FAIL and PARTIAL rounds included, for the rows that did pass.
    The test then carries that row in every later round (step 3), and if a fix breaks it, the round's
-   suite run (step 4) says so before that row is driven by hand (`e2e-wait`). A ticket whose whole contract was `manual` adds no tests, and
+   suite run (step 4) says so before that row is driven by hand (`e2e-wait`).
+   **Per criterion, in the ledger's order** (`rules/tdd-bdd.md` § The criterion is the unit of work): in leg 2
+   the agent settles AC1's rows, authors AC1's `verify·e2e` test(s), runs each ONCE (`e2e.sh run <spec> --key
+   <KEY> --grep '<id>'`), then moves to AC2 — never «drive everything, then author everything». One run per
+   test is the norm; the 3-cycle budget below is the ceiling, not the plan. A ticket whose whole contract was `manual` adds no tests, and
    that is a legitimate outcome; say so rather than inventing one.
-   - **Break-it-confirm-RED runs once, on the final round, for at most 2 tests** — the round's
+   - **Break-it-confirm-RED runs once, on the final round, for ONE test** — the round's
      verdict is PASS with no FAILED and no ⏳ row, and `fix-list.md` has no open round. Earlier, the
-     proof would be spent on code the next round rewrites. The 2 are the tests of the ticket's core
-     behavior (the main-flow AC); one break that reddens both is one proof. Every proof costs a rebuild
-     of the serve plus a run, and ISTL-7691 spent ~10 of them in a single round. The agent records each
+     proof would be spent on code the next round rewrites. The one is the `★` test of the main-flow
+     criterion (AC1 unless the plan names another); a second proof needs the user's pick at the gate. Every
+     proof costs a rebuild of the serve plus a run, and ISTL-7691 spent ~10 of them in a single round. The agent records each
      proof in `verify.md` `### e2e suite` as `red-proof: <test id> ✓ (<what it broke>)`; the ticket's
      other tests carry none, and that is not a gate dispute.
    - **Authoring budget: 3 edit→run cycles per test.** A new test still red or flaky after 3
      rewrites against code the agent proved by hand stops there: the row stays `PASS (by hand)`, goes
-     `manual` with the reason, and is listed at the gate. Tests of animation timing, frame steps or
+     `manual` with the reason, and is listed at the gate — except a `★` row, which stays `verify·e2e`: the
+     gate asks whether to try again or the person puts it off (`test deferred — user, verify gate`). Tests of animation timing, frame steps or
      scroll physics are never authored; they stay `manual` (ISTL-7789: five verify runs tuning a glide test).
    - **After leg 2 returns**, in ONE parallel call: `bash .claude/scripts/e2e.sh lint <KEY>` (tsc +
      eslint + the id grammar — the same gate their CI and pre-commit run), `bash .claude/scripts/e2e.sh
      status <KEY>` and `bash .claude/scripts/ac-status.sh <KEY>` (next bullet).
      A lint FAIL goes back to the agent (SendMessage) before the gate — a test that does not compile is
      not authored. Every `verify·e2e` row still without a test on a final round is a § 4 dispute
-     (author it, or route it `manual` with the reason).
+     (author it, or route it `manual` with the reason — but a `★` row is never re-routed `manual`: its
+     options are author it, or the person puts it off → `★ verify·e2e (test deferred — user, verify gate)`) — a `test deferred — user` row is not: the person
+     already decided; the launch question names it in one line (`🔵 тест відкладено: <scenario>`).
+   - **An edited existing file re-runs its users.** When leg 2 changed a tracked file of the e2e repo
+     (`git -C e2e-tests/.worktrees/<KEY> diff --name-only origin/main -- pages utils` is non-empty — a Page
+     Object, a helper), run `bash .claude/scripts/e2e.sh run own --key <KEY> "${KR[@]}"` once more before the
+     gate: `own` now includes every spec importing the edited file (`e2e.sh affected <KEY>` says why). Its
+     reds are diagnosed in the leg-2 terms (REGRESSION · STALE · env) and asked at this gate; the launch
+     question names the edited files and their users' tally (`змінено leads-feed.page.ts — 9 тестів: 2
+     зелені, 7 env`), never «змінених тестів немає». Nothing edited → the run prints `CACHED`/nothing to run.
    - **`ac-status.sh`** — the criteria ticked by the same parser the
      `/dev-hud` pane uses. `FINDINGS` on the verify side (a row not named verbatim after its scenario, a
      merged `R1, R2 — carried` row, a runtime scenario with no row) go back to the agent in ONE
@@ -255,8 +279,17 @@ PASS `Доробити → /dev-implement` → `… line "note: verify gate: <op
 Every pick that launches `/dev-implement` first appends a round to `work/<KEY>/fix-list.md`
 (`## round N — from verify · <ISO>`, one `- ` item per FAILED row with observed vs expected, plus the
 `design-feedback.md` items and the user's notes) — the implementer's fix round reads exactly that.
+**Each item starts with its criterion** — `- AC<n> · <scenario title> — FAILED: …` (the row's AC cell in the
+spec map; a row under none: `- own · …`) — and the items stand in the ticket's order, AC1's first: the
+implementer closes a criterion's items with `fe-check.sh <KEY> ac <n>` and the next verify round re-drives
+them in the same order. A
+FAILED row's `repro:` + `expect:` lines (`agents/verify.md` § Output) go into its item VERBATIM, as
+indented sub-lines: the implementer runs that repro until it is clean over every route it names, which
+is what turns a one-page-per-round cascade (ISTL-7707 rounds 3–9) into one round. Also append the
+round's `known-red:` lines (ids + why) to `work/<KEY>/e2e-known-red.txt` (step 4a), one per line.
 The verify gate shows `n driven · m carried · k by e2e` (the ledger's counts) when step 3b scoped the round, the ticket's
-tests (`+n нових тестів у e2e-tests, k змінених`), and the affected run (`affected: m з n зелені`).
+tests (`+n нових тестів у e2e-tests, k змінених`), the affected run (`affected: m з n зелені`), and the
+known reds the run skipped (`🔵 відомі червоні e2e пропущено: n — <ids>`, from `e2e-known-red.txt`).
 
 ## Writing a test in the e2e repo — what the verify agent follows
 

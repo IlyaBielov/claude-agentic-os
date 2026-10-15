@@ -38,9 +38,13 @@ _**fill:** concrete steps on `dev` — the account/role to log in as, the data n
 for. Plus unit-suite status and any console/a11y check that matters._
 
 ## Context for whoever picks this up next
-_**fill:** the orientation another engineer (or another Claude) needs to work on this cold — entry
-points as `path/to/file.ts:line`, the invariants that must hold, and the traps that cost time here.
+_**fill:** the orientation another engineer (or another Claude) needs to work on this cold — the
+invariants that must hold and the traps that cost time here (the entry points are generated in
+`## Entry points` below — do not list them again).
 Describe the CODE and the DOMAIN, never the tooling or the process used to produce this document._
+
+## Entry points
+{{ENTRY_POINTS}}
 
 ## Files changed
 {{FILES}}

@@ -32,7 +32,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 ## Mode A — Sweep (no args)
 
 1. **Inventory.** For each `<KEY>` in `.claude/work/*/` and `.worktrees/*/`:
-   - sizes: `du -sh .claude/work/<KEY> .worktrees/<KEY>` (worktrees are the heavy part — node_modules ≈1GB each; work/ is light)
+   - sizes: `du -sh .claude/work/<KEY> .worktrees/<KEY>` (node_modules is a hardlink clone of the deps store, so `du` over-counts it; the teardown prunes store entries no tree links)
    - last activity: newest mtime in `work/<KEY>/` and last commit date in the worktree branch
    - PR state: `gh pr list -R "$GHR" --search "<KEY>" --state all --json number,state,mergedAt,headRefName --limit 5`,
      keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the

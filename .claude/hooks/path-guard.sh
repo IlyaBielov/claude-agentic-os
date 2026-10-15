@@ -31,7 +31,7 @@ set -uo pipefail
 
 INPUT=$(cat)
 # Cheap pre-filter: nothing guarded is named → not our business, no python fork.
-printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test' || exit 0
+printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test|spec[-_]sync\.(sh|py)' || exit 0
 if ! command -v python3 >/dev/null 2>&1; then
   printf 'path-guard: python3 is missing — refusing a call that names a guarded file (fail closed). Ask the user.\n' >&2
   exit 2
@@ -194,6 +194,26 @@ if tool == "Bash":
                 if gate == "consent" and consent_for(pat.search(seg).group(0)):
                     continue
                 block("a Bash write to %s (%s)" % (name, seg.strip()[:90]), why)
+    # `spec-sync.sh <KEY> apply` writes every planned spec.md itself, so the command never names one —
+    # the same rule by its verb: apply only while /dev-spec-sync runs (plan is a read, it passes). Any
+    # launcher (`sh`, `bash -x`, `timeout 60 …`, `python3 -I -u`), a real KEY or a `$VAR` for it — but not
+    # the `<KEY>` placeholder, so prose that documents the call (a skill edit) is not a run
+    # Judged on the command minus its text: a data heredoc body (`cat > f <<EOF … EOF`) and every quoted
+    # string that holds a space (a commit message) are dropped, so a note that names a real KEY is no run.
+    run_txt, skip = [], None
+    for ln in cmd.split("\n"):
+        if skip is not None:
+            if ln.strip() == skip:
+                skip = None
+            continue
+        hm = re.search(r"\b(cat|tee)\b[^\n]*<<-?\s*[\x27\x22]?([A-Za-z_]\w*)[\x27\x22]?", ln)
+        if hm:
+            skip = hm.group(2)
+        run_txt.append(ln)
+    run_txt = re.sub(r"\x22[^\x22]*\s[^\x22]*\x22|\x27[^\x27]*\s[^\x27]*\x27", " ", "\n".join(run_txt)).replace("\x22", "").replace("\x27", "")
+    for seg in re.split(r"[;&|]+|\n", run_txt):
+        if re.search(r"spec[-_]sync\.(sh|py)\s+(-\S+\s+)*([A-Z][A-Z0-9]+-\d+|\$\{?[A-Za-z_0-9][A-Za-z0-9_]*\}?)\s+apply\b", seg) and not spec_sync_running():
+            block("spec-sync apply outside /dev-spec-sync (%s)" % seg.strip()[:90], SPEC_WHY)
     # rm -r of a shipped ticket\x27s work dir before its round was archived
     for seg in re.split(r"[;&|]+|\n", deq):
         if not re.search(r"(^|\s)rm\s", seg) or not re.search(r"\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)", seg):

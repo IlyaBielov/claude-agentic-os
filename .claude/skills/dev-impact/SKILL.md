@@ -28,7 +28,12 @@ filled by a script; the judgment sections are completed from the ticket's cached
    (`.worktrees/<KEY>`); if not, tell the user to run `/dev-workspace <KEY>` first.
 2. **Scaffold.** `bash .claude/scripts/dev-impact.sh <KEY> [--force]` → writes
    `work/<KEY>/<KEY>-FE-IMPACT.md` with the deterministic fields (PR, branch, commit, changed-file
-   groups, diffstat) from the worktree + `state.md`. An untouched scaffold (byte-identical to the
+   groups, diffstat, and `## Entry points` — each changed source file as `path:line` of its main export,
+   a component's selector and the routes that show it) from the worktree + `state.md` + the project
+   index. On stdout it also prints ONE line for the gate: `PR #<n>: OPEN · mergeable … · checks <ok> ok ·
+   <n> failed · <n> pending` (or `no CI checks — GitHub sees a conflict with the base, so pr-ci was not
+   dispatched` · `CI unknown — gh: …`). That line is for the selector and the `Далі` CI call only — it
+   never goes into the doc (it is stale within the hour). No hand `gh pr checks` / `gh pr view`. An untouched scaffold (byte-identical to the
    `.fe-impact.scaffold.md` copy it last wrote) is regenerated in place; a doc anyone has edited —
    even one `_fill_` section — is kept: `SKIPPED (edited; --force to regenerate)`, with this run's
    render left at `work/<KEY>/.fe-impact.fresh.md`. That is the normal REFRESH path: copy the changed
@@ -45,9 +50,11 @@ filled by a script; the judgment sections are completed from the ticket's cached
      not be able to tell which tooling wrote it. Write about the TICKET and the CODE.
    - **`## Why it was built this way` is the point of the document.** Record each decision with the
      constraint that forced it and the alternative rejected — that is what stops the next person
-     reopening a settled debate. Same for `## Context for whoever picks this up next`: real
-     `path/file.ts:line` entry points, invariants, and the traps that cost time — enough for an
-     engineer (or another Claude) to work on this cold.
+     reopening a settled debate. Same for `## Context for whoever picks this up next`: invariants and
+     the traps that cost time — enough for an engineer (or another Claude) to work on this cold. The
+     `path/file.ts:line` entry points are already in `## Entry points` (generated): point at the ones that
+     matter and say why, never collect line numbers or routes by hand; on a refresh copy that block from
+     `.fe-impact.fresh.md` like the other deterministic fields.
    - **Name the real endpoint/service, not a guess.** Before writing a BE item, resolve it against the
      indexed backend repos: `mcp__webstorm__search_symbol` to find the service/handler,
      `mcp__webstorm__analyze_calls` (`INCOMING_CALLS`) to see who already calls it (often the ask is
@@ -62,7 +69,8 @@ filled by a script; the judgment sections are completed from the ticket's cached
 4. **🔒 GATE, then upload** (unless `--no-upload`): first write the close-out `done` line (§ Close-out) —
    the doc is finished, and `state-log.sh approve report-back` is REFUSED until a `done` exists. Then
    present the `report-back` selector (`AskUserQuestion`,
-   `rules/phase-report.md § The selector`; the doc path and the `## ⚠ Needs from Backend` items IN the question). Answer:
+   `rules/phase-report.md § The selector`; the doc path, the `## ⚠ Needs from Backend` items and the
+   script's `PR #<n>: …` line IN the question). Answer:
    `Завантажити в Jira` → `bash .claude/scripts/state-log.sh <KEY> approve report-back`, then
    `bash .claude/scripts/jira/jira-upload.sh <KEY> .claude/work/<KEY>/<KEY>-FE-IMPACT.md` ·
    `Відредагувати перед завантаженням` → `… line "note: report-back gate: Відредагувати — <what>"`, edit,
@@ -100,4 +108,4 @@ filled by a script; the judgment sections are completed from the ticket's cached
 the `## ⚠ Needs from Backend` block as soon as the PR exists, not after a merge that may wait a day
 on CI or a reviewer. Then fold in
 `bash .claude/scripts/phase-times.sh <KEY>` — the per-phase work-vs-gate-wait breakdown — so every
-ticket ends by saying where the wall-clock actually went. `▸ Next: /dev-merge <KEY>` (step 10) once CI is green — as the `Далі` selector (`rules/phase-report.md § The selector`); CI still red → `Поки що зупинитися` is the honest pick.
+ticket ends by saying where the wall-clock actually went. `▸ Next: /dev-merge <KEY>` (step 10) once CI is green — re-read it from `dev-impact.sh <KEY>`'s `PR #<n>:` line — as the `Далі` selector (`rules/phase-report.md § The selector`); CI still red → `Поки що зупинитися` is the honest pick.

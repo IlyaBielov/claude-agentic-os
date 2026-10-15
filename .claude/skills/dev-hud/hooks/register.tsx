@@ -7,7 +7,7 @@ import { stageWord, uk } from './words'
 import { bounce, checkStage, checkSummary, clock, doneBar, estimate, fractionBar, isAbandoned, isRealRun, NO_PROGRESS, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, spinner, taskOutputOf, toolName, toolTally, toolWhat, verdictOf, visibleRuns } from './activity'
 import type { BarCells } from './layout'
 import { baseName, firstChangedLine, fit, isLarge, LARGE, layoutFiles, ratioBar, ROOT, sizeBar, step } from './layout'
-import { acLint, criteria } from './criteria'
+import { acLint, criteria, signOf as markOf } from './criteria'
 import { historySummary, openReturns, parseHistory, returnDot, returnNote, roundLine, sourceWord } from './history'
 import type { NoteBody } from './notify'
 import { AGENT_SILENT_MS, channels, DOT, FEED_KEPT, gateNote, hungAgentNote, hungRunNote, IDLE_NOTE, MODE_WORD, parseMode, permissionNote, questionLine, REMIND_MS, REPEAT_MS, runNote, toastText, waitLine } from './notify'
@@ -403,7 +403,7 @@ const tellReturns = async ($: EngineInterface, ticket: TicketInfo | null) => {
 const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: string | null, branch: string, files: readonly DiffFile[]): Promise<TicketInfo> => {
   const work = `${root}/.claude/work/${key}`
   const cache = `${(await $.env.get('XDG_RUNTIME_DIR').catch(() => null)) || '/tmp'}/istl-cache`
-  const [ticketMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, ports, prCache, gh, jira, probes] = await Promise.all([
+  const [ticketMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, acRunsMd, ports, prCache, gh, jira, probes] = await Promise.all([
     readOr($, `${work}/ticket.md`),
     readOr($, `${work}/state.md`),
     readOr($, `${work}/plan.md`),
@@ -412,6 +412,7 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
     readOr($, `${work}/spec-tamper.md`),
     readOr($, `${work}/verify.md`),
     readOr($, `${work}/review.md`),
+    readOr($, `${work}/ac-runs.md`),
     readOr($, `${root}/.worktrees/.ports`),
     readOr($, `${cache}/pr-status`),
     readOr($, `${cache}/gh-repo`),
@@ -458,11 +459,36 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
       ])
       return { git: gs, conflicts, devFetchedAt }
     })()),
-    ...((docs => ({ ...(({ items, source, extras }) => ({ acs: items, acSource: source, acExtras: extras }))(criteria(docs)), acFindings: acLint(docs) }))(
-      { ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '', state: stateMd ?? '' },
+    // criteria() once per read: the lint reuses it
+    ...((docs => (computed => ({ acs: computed.items, acSource: computed.source, acExtras: computed.extras, acFindings: acLint(docs, computed) }))(criteria(docs)))(
+      { ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '', state: stateMd ?? '', acRuns: acRunsMd ?? '' },
     )),
     history: await historyOf($, root, key).catch(() => null),
+    e2eUi: await e2eUiOf($, root, key),
   }
+}
+
+// The ticket's Playwright UI mode: e2e.sh ui writes `<pid> <port>` to its run dir; a dead pid is a closed one.
+const e2eUiOf = async ($: EngineInterface, root: string, key: string): Promise<{ port: number } | null> => {
+  const m = /^(\d+) (\d+)/.exec((await readOr($, `${root}/.claude/e2e/.artifacts/runs/${key}/ui.pid`)) ?? '')
+  if (m === null) return null
+  const alive = await $.process.run(['kill', '-0', m[1]!], { timeoutMs: 5000 }).catch(() => null)
+  return alive?.exitCode === 0 ? { port: Number(m[2]) } : null
+}
+
+// `u`: e2e.sh ui opens the ticket's UI mode, or finds the open one, and the browser shows it.
+const openE2eUi = async ($: EngineInterface, key: string) => {
+  $.ui.toast(`dev-hud: відкриваю e2e UI для ${key}…`)
+  const out = await $.process.run(['bash', `${await wsRoot($)}/.claude/scripts/e2e.sh`, 'ui', '--key', key], { timeoutMs: 90_000 }).catch(() => null)
+  const url = /READY: (http:\/\/\S+)/.exec(out?.stdout ?? '')?.[1]
+  if (url === undefined) {
+    // e2e.sh says why on its last stderr line: the serve or the backend is down, the port is taken
+    const why = (out?.stderr ?? '').replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').pop() || 'e2e.sh ui не відповів'
+    $.ui.toast(`dev-hud: e2e UI не відкрився — ${why}`)
+    return
+  }
+  await $.process.run(['xdg-open', url], { timeoutMs: 10_000 }).catch(() => null)
+  await refresh($)
 }
 
 // One refresh at a time. A call while one runs asks for one more after it: two in flight
@@ -631,7 +657,7 @@ const refreshSoon = ($: EngineInterface) => {
 // another session on the same ticket, state-log.sh from a hook. Their mtimes are read every
 // WATCH_MS while the pane is open, so the criteria tick when the file does, not at the next call.
 const WATCH_MS = 2000
-const WATCHED = ['ticket.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md']
+const WATCHED = ['ticket.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md', 'ac-runs.md']
 let watcher: { cancel: () => void } | null = null
 let watchedSig = ''
 let watchedRoot = ''
@@ -1647,6 +1673,12 @@ export const register: Register = on => {
             )
           ) : null}
           {chip('jira', ticket.jira, <Text color="cyan">Jira</Text>)}
+          {/* The ticket's e2e tests in Playwright UI mode: open → the link, else `u` opens one. */}
+          {ticket.port !== null
+            ? (ticket.e2eUi ?? null) !== null
+              ? chip('e2e-ui', `http://127.0.0.1:${ticket.e2eUi?.port}`, <Text color="cyan">e2e UI</Text>, <Text color="green">● </Text>)
+              : action('e2e-ui', 'e2e UI', () => openE2eUi($, ticket.key), 'u')
+            : null}
         </Box>
       )
 
@@ -2004,33 +2036,37 @@ export const register: Register = on => {
         </Box>
       )
 
-    // ── Acceptance criteria: the ticket's goal as a checklist, apart from what we added ──
-    // From the ticket: the criteria this round proves, then the ones the plan leaves for later.
-    // Added by us (`own`) and decided by the person (`user`) stand in sections of their own,
-    // so a guard of ours can never tick a criterion of the ticket.
+    // ── Acceptance criteria: one list in the ticket's order, each criterion a small tree ──
+    // A criterion, its headline test (★, always in sight), and under it the sub-criteria: every other
+    // scenario that names it, ours (+) and the person's (◆) among them. Folded, the sub-criteria add up
+    // to one line and only a failing one shows. A criterion the plan leaves keeps its place, dim; ours
+    // and the person's rows that name no criterion stand apart at the end («Поза AC»), so a guard of
+    // ours can still never tick a criterion of the ticket.
     const acs = ticket?.acs ?? []
     const extras = ticket?.acExtras ?? []
-    const acFindings = ticket?.acFindings ?? []
+    // pending = a verify-side finding the next verify round owes (the contract moved past the last round)
+    const acFindings = (ticket?.acFindings ?? []).filter(f => !f.pending)
+    const acPending = (ticket?.acFindings ?? []).filter(f => f.pending)
+    // the scenarios the next verify round owes: their rows in the tree say so instead of looking unchecked
+    const pendingScen = new Set(acPending.flatMap(f => (f.kind === 'unjudged' && f.scenario !== undefined ? [f.scenario] : [])))
+    const pendingNew = acPending.filter(f => f.kind === 'unjudged')
+    const pendingOther = acPending.filter(f => f.kind !== 'unjudged')
     const AC_MARK = {
       pass: ['✓', 'green'], likely: ['≈', 'yellow'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined],
       open: [' ', undefined], uncovered: ['?', 'yellow'], deferred: ['»', undefined],
     } as const
     const SCEN_MARK = { pass: ['✓', 'green'], likely: ['≈', 'yellow'], fail: ['✗', 'red'], partial: ['~', 'yellow'], skipped: ['–', undefined], open: ['·', undefined] } as const
-    const ROUTE_WORD: Record<string, string> = { unit: 'unit', e2e: 'e2e', manual: 'вручну' }
     const inRound = acs.filter(a => a.state !== 'deferred')
     const deferred = acs.filter(a => a.state === 'deferred')
-    const own = extras.filter(x => x.origin === 'own')
-    const mine = extras.filter(x => x.origin === 'user')
     const acCount = { pass: 0, likely: 0, fail: 0, partial: 0, skipped: 0, open: 0, uncovered: 0, deferred: 0 }
     for (const a of inRound) acCount[a.state]++
-    const extraFails = extras.filter(x => x.state === 'fail').length
-    const extraPartials = extras.filter(x => x.state === 'partial').length
-    const extraLikely = extras.filter(x => x.state === 'likely').length
-    const hasGroups = extras.length > 0
-    // `[✓]  3 ` takes 8 cells; the text keeps its beginning, where a criterion says what it is about.
-    const acRoom = Math.max(12, width - 10 - 2 - (extras.length > 0 ? 2 : 0))
+    // `[✓]  ` takes 5 cells (no number: the order is the ticket's); the text keeps its beginning, where a
+    // criterion says what it is about.
+    const acRoom = Math.max(12, width - 7 - 2)
     const cutEnd = (text: string, room: number) => (text.length <= room ? text : `${text.slice(0, Math.max(1, room - 1)).trimEnd()}…`)
-    const toggleAc = (n: number) => update($, openAcsAtom, l => ((l ?? []).includes(n) ? (l ?? []).filter(x => x !== n) : [...(l ?? []), n]))
+    // One criterion open at a time: opening another closes the one before, so the list stays a list.
+    const openAc = openAcs.at(-1)
+    const toggleAc = (n: number) => update($, openAcsAtom, l => ((l ?? []).at(-1) === n ? [] : [n]))
     const toggleExtra = (name: string) => update($, openExtrasAtom, l => ((l ?? []).includes(name) ? (l ?? []).filter(x => x !== name) : [...(l ?? []), name]))
     const toggleGroup = (g: string) => update($, acGroupsFoldedAtom, l => ((l ?? []).includes(g) ? (l ?? []).filter(x => x !== g) : [...(l ?? []), g]))
     const fateLabel = (a: (typeof acs)[number]) =>
@@ -2047,77 +2083,221 @@ export const register: Register = on => {
       criterion: 'рядок verify лише за номером AC',
       specs: 'unit-спеки зелені',
     }
-    const scenarioLines = (key: string, list: readonly { name: string; route: string; state: keyof typeof SCEN_MARK; note: string; reading?: string | null; basis?: string }[]) =>
-      list.map((s, i) => {
-        const [g, c] = SCEN_MARK[s.state]
-        return (
-          <Box key={`${key}:${i}`} flexDirection="column">
-            <Text wrap="truncate-end">
-              <Text bold color={c}>{g} </Text>
-              <Text color={KW.run}>{(ROUTE_WORD[s.route] ?? s.route).padEnd(8)}</Text>
-              {s.reading !== null && s.reading !== undefined ? <Text color="magenta">✎ </Text> : null}
-              <Text dimColor={s.state === 'pass'}>{tr(s.name)}</Text>
-              {(s.state === 'pass' || s.state === 'likely') && BASIS_WORD[s.basis ?? ''] !== undefined ? <Text dimColor italic>{`  · ${BASIS_WORD[s.basis ?? '']}`}</Text> : null}
-            </Text>
-            {s.reading !== null && s.reading !== undefined && s.reading !== '' ? (
-              <Text wrap="wrap" color="magenta" dimColor>{`          наше: ${tr(s.reading)}`}</Text>
-            ) : null}
-            {s.note !== '' && s.state !== 'pass' ? (
-              <Text wrap="wrap" color={s.state === 'fail' ? 'red' : undefined} dimColor={s.state !== 'fail'}>{`          ${tr(s.note)}`}</Text>
-            ) : null}
-          </Box>
-        )
-      })
-    const acRow = (a: (typeof acs)[number]) => {
-      const [glyph, color] = AC_MARK[a.state]
-      const isOpen = openAcs.includes(a.n)
-      const isQuiet = a.state === 'open' || a.state === 'skipped' || a.state === 'deferred'
-      const isDone = a.state === 'pass' || a.state === 'skipped' || a.state === 'deferred'
-      const checked = a.scenarios.filter(s => s.state === 'pass').length
-      const fate = fateLabel(a)
-      const room = Math.max(8, acRoom - (fate === '' ? 0 : fate.length + 2))
-      const readings = a.scenarios.filter(s => s.reading !== null)
+    type Scen = (typeof acs)[number]['scenarios'][number]
+    const allOf = (a: (typeof acs)[number]): Scen[] => [...a.scenarios, ...(a.children ?? [])]
+    // What kind of proof it is, in words: the test's name stays technical, the kind does not.
+    const KIND_WORD: Record<string, string> = { unit: 'unit', e2e: 'e2e', check: 'команда', manual: 'вручну', verify: 'verify' }
+    // Each kind in a colour of its own, in a column before the words: which proof it is reads at a glance.
+    const KIND_COLOR: Record<string, string | undefined> = { unit: KW.run, e2e: KW.agent, check: KW.command, manual: undefined }
+    const kindTag = (route: string) => (
+      <Text color={KIND_COLOR[route]} dimColor={route === 'manual'} bold={route !== 'manual'}>{(KIND_WORD[route] ?? route).padEnd(9)}</Text>
+    )
+    // ★ the headline test · + ours · ◆ the person's · ✎ our reading of the criterion; the rest carry no mark
+    const SIGN_COLOR: Record<string, string | undefined> = { '★': 'yellow', '+': 'cyan', '◆': 'magenta', '✎': 'magenta' }
+    // the mark comes from criteria.ts, so the gate's ac-status marks a row exactly as the pane does
+    const signOf = (s: Scen): [string, string | undefined] => {
+      const mark = markOf(s)
+      return mark === '' ? ['', undefined] : [`${mark} `, SIGN_COLOR[mark]]
+    }
+    // One proof a line: the verdict, its kind (unit · e2e · команда · вручну) and what it checks, in words, on the
+    // left; the test itself (an e2e id, a spec, a command) dim on the right, where a reader's eye can skip it.
+    const testLine = (key: string, s: Scen, isOpen: boolean) => {
+      const isNextRound = s.state === 'open' && pendingScen.has(s.name)
+      const [g, c] = isNextRound ? (['◌', 'cyan'] as const) : SCEN_MARK[s.state]
+      const [sign, signColor] = signOf(s)
+      const target = shownTarget(s)
+      const why = s.origin === 'own' || s.origin === 'user' ? (s.why ?? '') : ''
+      // an e2e test the person put off says so where the test would be named
+      const how = s.isTestDeferred === true ? (target === '' ? 'тест відкладено' : `${cutEnd(target, 20)} · тест відкладено`) : target === '' ? '' : cutEnd(target, 30)
       return (
-        <Box key={`ac:${a.n}`} flexDirection="column">
-          <Box key={`acr:${a.n}`} flexDirection="row" hover={{ backgroundColor: HOVER_BG }}>
+        <Box key={key} flexDirection="column">
+          <Box flexDirection="row" justifyContent="space-between" columnGap={2}>
+            <Text wrap="truncate-end">
+              <Text bold color={c}>{g}</Text>
+              {'  '}
+              {kindTag(s.route)}
+              <Text color={signColor}>{sign}</Text>
+              <Text bold={s.headline === true} dimColor={s.headline !== true && s.state === 'pass'}>{plain(tr(s.name))}</Text>
+              {why !== '' ? <Text color={signColor} dimColor italic>{`  ${plain(tr(why))}`}</Text> : null}
+            </Text>
+            {/* one line always: a long path is cut, never wrapped under the row */}
+            {isNextRound ? (
+              <Text wrap="truncate-end">
+                {how === '' ? null : <Text dimColor>{`${cutEnd(how, 20)} · `}</Text>}
+                <Text color="cyan" dimColor>наступний раунд</Text>
+              </Text>
+            ) : how === '' ? null : <Text dimColor wrap="truncate-end">{how}</Text>}
+          </Box>
+          {/* how a tick was reached only when it is a guess (≈): a green spec needs no footnote */}
+          {isOpen && s.state === 'likely' && BASIS_WORD[s.basis ?? ''] !== undefined ? (
+            <Text wrap="wrap" dimColor italic>{`   ${BASIS_WORD[s.basis ?? '']}`}</Text>
+          ) : null}
+          {isOpen && s.reading !== null && s.reading !== undefined && s.reading !== '' && s.origin !== 'own' && s.origin !== 'user' ? (
+            <Text wrap="wrap" color="magenta" dimColor>{`   наше прочитання: ${plain(tr(s.reading))}`}</Text>
+          ) : null}
+          {s.note !== '' && s.state !== 'pass' ? (
+            <Text wrap={isOpen ? 'wrap' : 'truncate-end'} color={s.state === 'fail' ? 'red' : undefined} dimColor={s.state !== 'fail'}>{`   ${plain(tr(s.note))}`}</Text>
+          ) : null}
+        </Box>
+      )
+    }
+    // Markdown ticks and Jira braces read as noise to a person: the words alone.
+    const plain = (text: string) => text.replace(/`/g, '')
+    // The test as a reader would name it: a spec by its subject (`x.component.spec.ts` → `x`), a command
+    // or a path only when it says something (`du -sb …`, `perf/compare.md` — not a bare `file` or a route), an e2e id as it is.
+    const shownTarget = (s: Scen) => {
+      const t = s.target ?? ''
+      if (s.route === 'unit') return t.replace(/\.spec\.ts$/, '').replace(/\.(component|service|store|pipe|directive)$/, '')
+      if (s.route !== 'check') return t
+      // a bare route (`/leads`) says nothing; a command that starts with a path (`/usr/bin/du -sb …`) does
+      if (t.startsWith('/') && !/\s/.test(t)) return ''
+      // a bare path reads by its last two parts (`perf/compare.md`); a command as it is
+      if (!/\s/.test(t) && t.includes('/')) return t.split('/').slice(-2).join('/')
+      return /\s/.test(t) ? t : ''
+    }
+    // How a set of proofs stands after its label: « ✓» when all hold, else what passed, what is a guess, what waits.
+    const tallyOf = (l: readonly Scen[]) => {
+      const done = l.filter(s => s.state === 'pass' || s.state === 'skipped').length
+      const guess = l.filter(s => s.state === 'likely').length
+      const wait = l.length - done - guess
+      return done === l.length ? ' ✓' : `: ${[done > 0 ? `✓ ${done}` : '', guess > 0 ? `≈ ${guess}` : '', wait > 0 ? `${wait} чекають` : ''].filter(p => p !== '').join(' · ')}`
+    }
+    const checksWord = (n: number) => uk(n, 'перевірка', 'перевірки', 'перевірок')
+    // Folded: the rest under the criterion in one line — its own checks, the hand checks, the ones it shares.
+    const subsLine = (key: string, own: readonly Scen[], shared: readonly Scen[]) => {
+      const tests = own.filter(s => s.route !== 'manual')
+      const byHand = own.filter(s => s.route === 'manual')
+      // every kind present, the known ones first: a legacy bare `verify` row is counted and shown too
+      const order = ['unit', 'e2e', 'check']
+      const routes = [...order, ...[...new Set(tests.map(s => s.route))].filter(r => !order.includes(r))]
+      const kinds = routes.map(r => [r, tests.filter(s => s.route === r)] as const).filter(([, l]) => l.length > 0)
+      const tail = [
+        byHand.length > 0 ? `вручну ${byHand.length}${tallyOf(byHand)}` : '',
+        shared.length > 0 ? `${uk(shared.length, 'спільна', 'спільні', 'спільних')} з іншими критеріями` : '',
+      ].filter(p => p !== '')
+      if (kinds.length === 0 && tail.length === 0) return null
+      return (
+        <Text key={key} wrap="truncate-end">
+          <Text dimColor>{kinds.length > 0 ? `   ще ${checksWord(tests.length)} — ` : '   '}</Text>
+          {kinds.map(([r, l], i) => (
+            <Text key={`${key}:${r}`}>
+              {i > 0 ? <Text dimColor>{' · '}</Text> : null}
+              <Text color={KIND_COLOR[r]}>{`${KIND_WORD[r] ?? r} ${l.length}`}</Text>
+              <Text dimColor>{tallyOf(l)}</Text>
+            </Text>
+          ))}
+          {tail.length > 0 ? <Text dimColor>{`${kinds.length > 0 ? '   ·   ' : ''}${tail.join('   ·   ')}`}</Text> : null}
+        </Text>
+      )
+    }
+    // A proof that names several criteria stands in full under the first; under the others it is «shared».
+    // named by the criteria's titles, not their numbers: the list shows no numbers
+    const sharedFrom = (l: readonly Scen[]) =>
+      [...new Set(l.map(s => s.home ?? s.parents?.[0]).filter((n): n is number => n !== undefined))]
+        .map(n => acs.find(a => a.n === n))
+        .filter((a): a is (typeof acs)[number] => a !== undefined)
+        .map(a => `«${cutEnd(!isOriginal && (a.title ?? '') !== '' ? (a.title ?? '') : tr(a.text), 40)}»`)
+        .join(', ')
+    const isShared = (s: Scen, n: number) => (s.home ?? s.parents?.[0] ?? n) !== n
+    // A labelled paragraph of the opened criterion: the label in a column of its own, the text wrapping after it.
+    // The label sits in a fixed column that never wraps or shrinks; the text wraps in the rest.
+    const para = (key: string, label: string, text: string, opts: { isDim?: boolean; isSpaced?: boolean } = {}) => (
+      <Box key={key} flexDirection="row" marginTop={opts.isSpaced === true ? 1 : 0}>
+        <Box width={15} flexShrink={0}>
+          <Text color="cyan" bold>{label}</Text>
+        </Box>
+        <Box flexGrow={1} flexShrink={1}>
+          <Text wrap="wrap" dimColor={opts.isDim === true}>{text}</Text>
+        </Box>
+      </Box>
+    )
+    // The plan's line for the criterion, named by what it answers: what this round does, or why not now.
+    const FATE_LABEL: Record<string, string> = {
+      round: 'Ми робимо', later: 'Чому пізніше', 'post-release': 'Чому пізніше', 'not-fe': 'Хто робить', already: 'Чому вже так', every: 'Як тримаємо',
+    }
+    const groupTitle = (key: string, text: string) => <Text key={key} dimColor bold>{text}</Text>
+    // A blank line between criteria: each one — its headline test, its tally — reads as a block of its own.
+    const acRow = (a: (typeof acs)[number], i: number) => {
+      const [glyph, color] = AC_MARK[a.state]
+      const isOpen = openAc === a.n
+      const isLater = a.state === 'deferred'
+      const isQuiet = a.state === 'open' || a.state === 'skipped' || isLater
+      const fate = fateLabel(a)
+      // the criterion's own unit run (fe-check.sh ac <n>): `спеки ✓ 17:30` at the right, red when red
+      const unitRun = a.unitRun ?? null
+      const unitWord = unitRun === null ? '' : `спеки ${unitRun.state === 'fail' ? '✗' : unitRun.state === 'stale' ? '≈' : '✓'} ${unitRun.iso.slice(11, 16)}`
+      const room = Math.max(8, acRoom - (fate === '' ? 0 : fate.length + 2) - (unitWord === '' ? 0 : unitWord.length + 2))
+      // `e` (оригінал) shows the ticket's own words; otherwise the plan's short title when it has one
+      const title = !isOriginal && (a.title ?? '') !== '' ? (a.title ?? '') : tr(a.text)
+      // a deferred criterion keeps its ticket rows (ours under it stand in «Поза AC»): drawn when opened,
+      // a failed one even folded — its failure is never lost
+      const all = isLater ? a.scenarios : allOf(a)
+      const head = all.find(s => s.headline === true)
+      const shared = all.filter(s => s !== head && isShared(s, a.n))
+      const subs = all.filter(s => s !== head && !shared.includes(s))
+      const tests = subs.filter(s => s.route !== 'manual')
+      const byHand = subs.filter(s => s.route === 'manual')
+      const loud = [...subs, ...shared].filter(s => s.state === 'fail' || s.state === 'partial')
+      return (
+        <Box key={`ac:${a.n}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
+          <Box key={`acr:${a.n}`} flexDirection="row" hover={{ backgroundColor: HOVER_BG }} backgroundColor={isOpen ? HOVER_BG : undefined}>
             <Text>
               <Text dimColor={isQuiet}>[</Text>
-              <Text bold color={color} dimColor={a.state === 'skipped' || a.state === 'deferred'}>{glyph}</Text>
+              <Text bold color={color} dimColor={a.state === 'skipped' || isLater}>{glyph}</Text>
               <Text dimColor={isQuiet}>]</Text>
-              <Text dimColor>{` ${String(a.n).padStart(2)}  `}</Text>
+              <Text>{'  '}</Text>
             </Text>
-            <Button key={`acb:${a.n}`} plain dimColor={isDone} label={cutEnd(tr(a.text), room).padEnd(room)} hover={{ bold: true }} onPress={() => toggleAc(a.n)} />
+            <Button key={`acb:${a.n}`} plain dimColor={(isLater || a.state === 'skipped') && !isOpen} label={cutEnd(title, room).padEnd(room)} hover={{ bold: true }} onPress={() => toggleAc(a.n)} />
+            {unitWord === '' ? null : <Text color={unitRun?.state === 'fail' ? 'red' : unitRun?.state === 'stale' ? 'yellow' : 'green'} dimColor={unitRun?.state === 'pass'}>{`  ${unitWord}`}</Text>}
             {fate === '' ? null : <Text dimColor>{`  ${fate}`}</Text>}
           </Box>
-          {/* Our reading of the criterion, always in sight: it is a call the ticket did not make. */}
-          {!isOpen && readings.length > 0 ? (
-            <Text wrap="truncate-end" color="magenta" dimColor>
-              {`        ✎ наше: ${readings.slice(0, 2).map(s => tr(s.reading || s.name)).join(' · ')}${readings.length > 2 ? ` · +${readings.length - 2}` : ''}`}
-            </Text>
-          ) : null}
-          {/* Why it is not done, in a line: what failed, or how far verify got. */}
-          {!isOpen && (a.state === 'fail' || a.state === 'partial') && a.note !== '' ? (
-            <Text wrap="truncate-end" color={a.state === 'fail' ? 'red' : 'yellow'}>
-              {'        ↳ '}{tr(a.note)}
-            </Text>
-          ) : !isOpen && a.state === 'likely' ? (
-            <Text wrap="truncate-end" color="yellow" dimColor>
-              {`        ↳ ≈ verify не назвав ${uk(a.scenarios.filter(s => s.state === 'likely').length, 'сценарій', 'сценарії', 'сценаріїв')} дослівно — ✓ після перейменування рядка`}
-            </Text>
-          ) : !isOpen && a.state === 'open' && a.scenarios.length > 0 && checked > 0 ? (
-            <Text dimColor>{`        ↳ перевірено ${checked} з ${uk(a.scenarios.length, 'сценарію', 'сценаріїв', 'сценаріїв')}`}</Text>
-          ) : null}
           {isOpen ? (
-            <Box flexDirection="column" paddingLeft={8} marginBottom={1}>
-              <Text wrap="wrap" dimColor>{tr(a.text)}</Text>
-              {tr(a.text) !== a.text ? <Text wrap="wrap" dimColor italic>{`EN: ${a.text}`}</Text> : null}
-              {a.fate !== '' && a.fateNote !== '' ? <Text wrap="wrap" color="cyan" dimColor>{`план: ${tr(a.fateNote)}`}</Text> : null}
-              {a.scenarios.length === 0 && a.state !== 'deferred' ? (
-                <Text color="yellow">{a.state === 'uncovered' ? 'жоден сценарій у scenarios.md його не покриває' : 'сценаріїв ще нема'}</Text>
+            <Box flexDirection="column" paddingLeft={5} rowGap={0}>
+              {/* what Jira asks, at full strength; what we do with it, a line apart and dim */}
+              {para(`act:${a.n}`, 'Тікет просить', plain(tr(a.text)), { isSpaced: true })}
+              {a.fate !== '' && a.fateNote !== '' ? para(`acp:${a.n}`, FATE_LABEL[a.fate] ?? 'Ми робимо', plain(tr(a.fateNote)), { isDim: true, isSpaced: true }) : null}
+              {all.length === 0 && !isLater ? (
+                <Text color="yellow">{a.state === 'uncovered' ? 'Жоден сценарій його ще не перевіряє — питання до плану.' : 'Сценаріїв ще нема.'}</Text>
               ) : null}
-              {scenarioLines(`acs:${a.n}`, a.scenarios)}
+              {head !== undefined ? (
+                <Box flexDirection="column" marginTop={1}>
+                  {groupTitle(`acgh:${a.n}`, 'Головний тест')}
+                  {testLine(`ach:${a.n}`, head, true)}
+                </Box>
+              ) : null}
+              {tests.length > 0 ? (
+                <Box flexDirection="column" marginTop={1}>
+                  {groupTitle(`acgt:${a.n}`, `Ще ${checksWord(tests.length)}${tallyOf(tests)}`)}
+                  {tests.map((s, i) => testLine(`acs:${a.n}:${i}`, s, true))}
+                </Box>
+              ) : null}
+              {byHand.length > 0 ? (
+                <Box flexDirection="column" marginTop={1}>
+                  {groupTitle(`acgm:${a.n}`, `Вручну, на око verify${tallyOf(byHand)}`)}
+                  {byHand.map((s, i) => testLine(`acm:${a.n}:${i}`, s, true))}
+                </Box>
+              ) : null}
+              {shared.length > 0 ? (
+                <Box flexDirection="column" marginTop={1}>
+                  {groupTitle(`acgs:${a.n}`, `Спільні з ${sharedFrom(shared)}${tallyOf(shared)}`)}
+                  {shared.map((s, i) => testLine(`acx:${a.n}:${i}`, s, true))}
+                </Box>
+              ) : null}
             </Box>
-          ) : null}
+          ) : (
+            <Box flexDirection="column" paddingLeft={5}>
+              {/* The headline test is always in sight: it is what says the criterion holds. */}
+              {head !== undefined ? testLine(`ach:${a.n}`, head, false) : null}
+              {loud.map((s, i) => testLine(`acl:${a.n}:${i}`, s, false))}
+              {a.state === 'likely' ? (
+                <Text wrap="truncate-end" color="yellow" dimColor>
+                  {`   ≈ verify не назвав ${uk(all.filter(s => s.state === 'likely').length, 'сценарій', 'сценарії', 'сценаріїв')} дослівно — ✓ після перейменування рядка`}
+                </Text>
+              ) : null}
+              {/* a deferred criterion folds to its row: only a failure under it speaks */}
+              {isLater ? null : subsLine(`acq:${a.n}`, subs.filter(s => !loud.includes(s)), shared.filter(s => !loud.includes(s)))}
+            </Box>
+          )}
         </Box>
       )
     }
@@ -2144,32 +2324,33 @@ export const register: Register = on => {
           ) : null}
           {isOpen ? (
             <Box flexDirection="column" paddingLeft={8} marginBottom={1}>
-              <Text wrap="wrap" dimColor>{x.origin === 'own' ? 'Тікет цього не просить: додали самі.' : 'Твоє рішення, не текст тікета.'}</Text>
-              {tr(x.name) !== x.name ? <Text wrap="wrap" dimColor italic>{`EN: ${x.name}`}</Text> : null}
-              {x.why !== '' ? <Text wrap="wrap" color={x.origin === 'own' ? 'cyan' : 'magenta'} dimColor>{tr(x.why)}</Text> : null}
-              {scenarioLines(`axs:${x.name}`, [x])}
+              <Text wrap="wrap" dimColor>
+                {/* a list made of verify's rows has no criterion numbers to compare a row's AC with */}
+                {ticket?.acSource === 'verify' || (x.parents ?? []).length === 0
+                  ? x.origin === 'own' ? 'Тікет цього не просить і жодного критерію не називає: регресія чи наша самоперевірка.' : 'Твоє рішення, що не стоїть під жодним критерієм.'
+                  : (x.parents ?? []).some(n => !acs.some(a => a.n === n))
+                  ? 'Посилається на критерій, якого в тікеті нема — дивись розбіжності вище.'
+                  : 'Стоїть під критерієм, який план відклав: тут, щоб його вердикт було видно.'}
+              </Text>
+              {testLine(`axs:${x.name}`, { ...x, why: '' }, true)}
             </Box>
           ) : null}
         </Box>
       )
     }
-    // A section's head, one column for every section: its name, how many, a bar, the tally by state, what it is.
-    const GROUP_ABOUT: Record<string, string> = { ticket: 'критерії з тікета', own: 'тікет не просить, додали самі', user: 'твої рішення на гейтах' }
-    const GROUP_TITLE_W = 14
+    // The «Поза AC» section's head: its name, how many, a bar, the tally by state, what it is.
     const groupHead = (g: string, title: string, items: readonly { state: string }[], color?: string) => {
       const isFolded = acGroupsFolded.includes(g)
       const n = (st: string) => items.filter(i => i.state === st).length
-      const later = n('deferred')
-      const judged = items.length - later
-      const t = { pass: n('pass') + n('skipped'), fail: n('fail'), warn: n('partial') + n('uncovered'), likely: n('likely'), open: n('open') }
-      const cells = (k: number) => (judged === 0 ? 0 : Math.round((8 * k) / judged))
+      const t = { pass: n('pass') + n('skipped'), fail: n('fail'), warn: n('partial'), likely: n('likely'), open: n('open') }
+      const cells = (k: number) => (items.length === 0 ? 0 : Math.round((8 * k) / items.length))
       const bar = { pass: cells(t.pass), fail: cells(t.fail), warn: cells(t.warn + t.likely) }
       const rest = Math.max(0, 8 - bar.pass - bar.fail - bar.warn)
-      const isAll = judged > 0 && t.pass === judged
+      const isAll = items.length > 0 && t.pass === items.length
       return (
-        <Box key={`acg:${g}`} flexDirection="row" hover={{ backgroundColor: HOVER_BG }} marginTop={prevOpen(g) ? 1 : 0}>
+        <Box key={`acg:${g}`} flexDirection="row" hover={{ backgroundColor: HOVER_BG }} marginTop={1}>
           <Text color={color}>{isFolded ? '▸ ' : '▾ '}</Text>
-          <Button key={`acgb:${g}`} plain label={title.padEnd(GROUP_TITLE_W)} hover={{ bold: true }} onPress={() => toggleGroup(g)} />
+          <Button key={`acgb:${g}`} plain label={title.padEnd(10)} hover={{ bold: true }} onPress={() => toggleGroup(g)} />
           <Text wrap="truncate-end">
             <Text bold>{String(items.length).padStart(3)}</Text>
             {'  '}
@@ -2189,8 +2370,7 @@ export const register: Register = on => {
                 {t.open > 0 ? <Text dimColor>{`  · ${t.open} ще не перевірено`}</Text> : null}
               </Text>
             )}
-            {later > 0 ? <Text dimColor>{`  · ${later} відкладено`}</Text> : null}
-            <Text dimColor>{`   ${GROUP_ABOUT[g] ?? ''}`}</Text>
+            <Text dimColor>   не стоять під критерієм цього раунду: регресії, самоперевірки, рядки під відкладеними</Text>
           </Text>
         </Box>
       )
@@ -2201,26 +2381,31 @@ export const register: Register = on => {
     const acBar = { pass: acCells(acDone), fail: acCells(acCount.fail), warn: acCells(acCount.partial + acCount.uncovered + acCount.likely), rest: 0 }
     acBar.rest = Math.max(0, 12 - acBar.pass - acBar.fail - acBar.warn)
     const uncovered = inRound.filter(a => a.state === 'uncovered').map(a => a.n)
-    const fails = acCount.fail + extraFails
-    const partials = acCount.partial + extraPartials
-    const isTicketFolded = acGroupsFolded.includes('ticket')
-    // A blank line before a section only when the one above is open, so folded sections stand as a list.
-    const groupOrder = [acs.length > 0 ? 'ticket' : '', own.length > 0 ? 'own' : '', mine.length > 0 ? 'user' : ''].filter(g => g !== '')
-    const prevOpen = (g: string) => {
-      const prev = groupOrder[groupOrder.indexOf(g) - 1]
-      return prev !== undefined && !acGroupsFolded.includes(prev)
-    }
+    // a failure of ours under a criterion no ticket row covers is not the criterion's state: counted here
+    // ✗ ~ ≈ in the head count proofs, each once wherever it is drawn — under a gap, a deferred criterion, «Поза AC»
+    const everyProof = new Map<string, Scen>()
+    for (const s of [...acs.flatMap(a => (a.state === 'deferred' ? a.scenarios : allOf(a))), ...extras]) everyProof.set(`${s.route}:${s.key ?? s.name}`, s)
+    const proofsIn = (st: Scen['state']) => [...everyProof.values()].filter(s => s.state === st).length
+    const fails = proofsIn('fail')
+    const partials = proofsIn('partial')
+    const guesses = proofsIn('likely')
+    // The tests behind this round, each once (a scenario may stand under two criteria): passed of all, per kind.
+    const testsByKey = new Map<string, Scen>()
+    // a row is one proof wherever it is drawn; one scenario routed twice (unit and e2e) is two
+    for (const s of [...inRound.flatMap(allOf), ...extras]) testsByKey.set(`${s.route}:${s.key ?? s.name}`, s)
+    const proofs = [...testsByKey.values()]
+    const proofsPassed = proofs.filter(s => s.state === 'pass' || s.state === 'skipped').length
     const criteriaBlock =
       acs.length === 0 && extras.length === 0 ? null : (
         <Box flexDirection="column" paddingX={1} marginTop={1}>
-          <Box key="ac-head" flexDirection="row" hover={{ backgroundColor: HOVER_BG }} columnGap={1}>
+          <Box key="ac-head" flexDirection="row" justifyContent="space-between" hover={{ backgroundColor: HOVER_BG }} columnGap={2}>
+           <Box flexDirection="row" columnGap={1}>
             <Text color="cyan">{isAcFolded ? '▸' : '▾'}</Text>
             <Button key="ac-fold" plain hotkey="c" label="Критерії приймання" hover={{ bold: true }} onPress={() => update($, acFoldedAtom, v => !v)} />
-            <Text>
+            <Text wrap="truncate-end">
               {'  '}
-              {hasGroups ? <Text dimColor>тікет </Text> : null}
               <Text bold color={inRound.length > 0 && acDone === inRound.length ? 'green' : undefined}>{acDone}</Text>
-              <Text dimColor>{` з ${inRound.length}  `}</Text>
+              <Text dimColor>{` з ${inRound.length} виконано  `}</Text>
               <Text color="green">{'▰'.repeat(acBar.pass)}</Text>
               <Text color="red">{'▰'.repeat(acBar.fail)}</Text>
               <Text color="yellow">{'▰'.repeat(acBar.warn)}</Text>
@@ -2228,13 +2413,14 @@ export const register: Register = on => {
               {fails > 0 ? <Text color="red" bold>{`  ✗ ${fails}`}</Text> : null}
               {partials > 0 ? <Text color="yellow" bold>{`  ~ ${partials}`}</Text> : null}
               {acCount.uncovered > 0 ? <Text color="yellow">{`  ? ${acCount.uncovered}`}</Text> : null}
-              {acCount.likely + extraLikely > 0 ? <Text color="yellow">{`  ≈ ${acCount.likely + extraLikely}`}</Text> : null}
-              {deferred.length > 0 ? <Text dimColor>{`  · відкладено ${deferred.length}`}</Text> : null}
-              {own.length > 0 ? <Text color="cyan" dimColor>{`  · наші ${own.length}`}</Text> : null}
-              {mine.length > 0 ? <Text color="magenta" dimColor>{`  · твої ${mine.length}`}</Text> : null}
+              {guesses > 0 ? <Text color="yellow">{`  ≈ ${guesses}`}</Text> : null}
+              {proofs.length > 0 ? <Text dimColor>{`   ·   перевірок ${proofsPassed} з ${proofs.length}`}</Text> : null}
+              {deferred.length > 0 ? <Text dimColor>{`   ·   ${deferred.length} відкладено`}</Text> : null}
+              {extras.length > 0 ? <Text dimColor>{`   ·   ${extras.length} поза AC`}</Text> : null}
               {ticket?.acSource === 'plan' ? <Text dimColor>  · з plan.md</Text> : ticket?.acSource === 'verify' ? <Text dimColor>  · з verify.md</Text> : null}
               {isUkBusy && !isOriginal ? <Text dimColor>{`  ${spin} перекладаю`}</Text> : null}
             </Text>
+           </Box>
             <Button key="ac-lang" plain dimColor hotkey="e" label={isOriginal ? 'українською' : 'оригінал'} hover={{ bold: true }} onPress={() => update($, originalAtom, v => !v)} />
           </Box>
           {/* Where the files disagree: the ticks above are only as true as these are few. */}
@@ -2250,24 +2436,42 @@ export const register: Register = on => {
               {!isAcFolded && acFindings.length > 4 ? <Text dimColor>{`  · ще ${acFindings.length - 4}`}</Text> : null}
             </Box>
           ) : null}
+          {/* Owed by the next verify round, not a disagreement: one calm line with the scenarios by name — never a
+              warning, never the files' jargon. The rows themselves wear ◌ «наступний раунд» in the tree below. */}
+          {acPending.length > 0 ? (
+            <Box key="ac-pending" flexDirection="column" paddingLeft={2}>
+              <Text wrap="truncate-end" color="cyan" dimColor>
+                {pendingNew.length > 0
+                  ? `◌ ${uk(pendingNew.length, 'новий сценарій', 'нові сценарії', 'нових сценаріїв')} — перевірить наступний раунд`
+                  : `◌ чекає перевірки ${acPending.length}`}
+                <Text dimColor>{pendingOther.length > 0 && pendingNew.length > 0 ? `, ще ${pendingOther.length} рядк. до перейменування` : ''}</Text>
+                <Text dimColor>{' · не помилка'}</Text>
+              </Text>
+              {isAcFolded ? null : pendingNew.slice(0, 4).map((f, i) => (
+                <Text key={`acp:${i}`} wrap="truncate-end" dimColor>
+                  {'    '}
+                  {kindTag(f.route ?? '')}
+                  {plain(tr(f.scenario ?? f.text))}
+                </Text>
+              ))}
+              {isAcFolded ? null : pendingOther.slice(0, Math.max(0, 4 - pendingNew.length)).map((f, i) => (
+                <Text key={`aco:${i}`} wrap="truncate-end" color="cyan" dimColor>{`    · ${f.text}`}</Text>
+              ))}
+              {!isAcFolded && acPending.length > 4 ? <Text dimColor>{`    · ще ${acPending.length - 4}`}</Text> : null}
+            </Box>
+          ) : null}
           {isAcFolded ? null : (
             <Box key="ac-body" flexDirection="column" paddingLeft={2}>
-              {hasGroups && acs.length > 0 ? groupHead('ticket', 'З тікета', acs) : null}
-              {hasGroups && isTicketFolded ? null : (
-                <Box key="acg-ticket" flexDirection="column" paddingLeft={hasGroups ? 2 : 0}>
-                  {[...inRound, ...deferred].map(acRow)}
-                  {/* The criteria no scenario covers, named once instead of under each of them. */}
-                  {uncovered.length > 0 ? (
-                    <Text wrap="wrap" color="yellow" dimColor>
-                      {`  ? ${uncovered.join(', ')} — ${uncovered.length === 1 ? 'жоден сценарій його не покриває' : 'жоден сценарій їх не покриває'}, питання до плану`}
-                    </Text>
-                  ) : null}
-                </Box>
-              )}
-              {own.length > 0 ? groupHead('own', 'Додали самі', own, 'cyan') : null}
-              {own.length > 0 && !acGroupsFolded.includes('own') ? <Box key="acg-own" flexDirection="column" paddingLeft={2}>{own.map(extraRow)}</Box> : null}
-              {mine.length > 0 ? groupHead('user', 'Твої рішення', mine, 'magenta') : null}
-              {mine.length > 0 && !acGroupsFolded.includes('user') ? <Box key="acg-user" flexDirection="column" paddingLeft={2}>{mine.map(extraRow)}</Box> : null}
+              {/* The ticket's order, top to bottom: a criterion the plan leaves keeps its place. */}
+              {acs.map(acRow)}
+              {/* The criteria no scenario covers, named once instead of under each of them. */}
+              {uncovered.length > 0 ? (
+                <Text wrap="wrap" color="yellow" dimColor>
+                  {`  ? ${uk(uncovered.length, 'критерій', 'критерії', 'критеріїв')} без жодного сценарію — питання до плану`}
+                </Text>
+              ) : null}
+              {extras.length > 0 ? groupHead('extra', 'Поза AC', extras, 'cyan') : null}
+              {extras.length > 0 && !acGroupsFolded.includes('extra') ? <Box key="acg-extra" flexDirection="column" paddingLeft={2}>{extras.map(extraRow)}</Box> : null}
             </Box>
           )}
         </Box>

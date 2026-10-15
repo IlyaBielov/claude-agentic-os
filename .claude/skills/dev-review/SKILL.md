@@ -99,7 +99,10 @@ answers `SKIP` and the review proceeds.
    round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
    fix — the blocking ones, plus each non-blocking or 🟣 pre-existing one the user chose to fix in a
    dispute answer — with severity, `file:line`, the defect and the proposed fix, copied from
-   `review.md`. The implementer's fix round is scoped to exactly that list; a new session reads it there.
+   `review.md`. Each item starts with its criterion — `- AC<n> · <severity> <file:line> — …`, the AC of
+   the spec-map row whose `Files` cover the finding's file (several → the first in the ticket's order;
+   none → `- own ·`) — and the items stand in the ticket's order (`rules/tdd-bdd.md` § The criterion is
+   the unit of work). The implementer's fix round is scoped to exactly that list; a new session reads it there.
    At that escalation — round 2 still has a blocking finding on the SAME defect, and a spec
    reproduces it — the finding's dispute question offers `Порівняти 3 варіанти`
    (`/dev-best-of-n <KEY> fix`, conditions in that skill's § `fix`), instead of a third serial round.

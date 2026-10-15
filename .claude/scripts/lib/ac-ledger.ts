@@ -66,13 +66,25 @@ const last = rounds[rounds.length - 1]
 
 const git = (...args: string[]) => execFileSync('git', ['-C', wt, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
 const diffCache = new Map<string, string[] | null>()
+// a rebase moves origin/main under a judged round's tree: a file only main changed is not the ticket's
+// change and never re-drives a row — keep the files the ticket's own diff (merge-base → tree) touches
+let ownDiff: Set<string> | null | undefined
+const ownFiles = (): Set<string> | null => {
+  if (ownDiff === undefined) {
+    try { ownDiff = new Set(git('diff-tree', '-r', '--name-only', git('merge-base', 'origin/main', 'HEAD').trim(), tree).split('\n').filter(f => f !== '')) }
+    catch { ownDiff = null }
+  }
+  return ownDiff
+}
 // runtime files only: a spec or a note changes no behavior the browser sees
 const changedSince = (from: string): string[] | null => {
   if (from === '') return null
   if (!diffCache.has(from)) {
     try {
       git('cat-file', '-e', `${from}^{tree}`)
-      diffCache.set(from, git('diff-tree', '-r', '--name-only', from, tree).split('\n').filter(f => f !== '' && !/\.spec\.ts$|\.md$/.test(f)))
+      const mine = ownFiles()
+      diffCache.set(from, git('diff-tree', '-r', '--name-only', from, tree).split('\n')
+        .filter(f => f !== '' && !/\.spec\.ts$|\.md$/.test(f) && (mine === null || mine.has(f))))
     } catch { diffCache.set(from, null) }
   }
   return diffCache.get(from) ?? null
@@ -89,7 +101,11 @@ if (mode === 'unmapped') {
   // another ticket (ISTL-7707 took ISTL-7700 in) brings files no scenario of this one depends on
   let own = new Set<string>()
   try {
-    own = new Set(git('log', '--first-parent', '--no-merges', '--name-only', '--format=', `${base}..HEAD`).split('\n').filter(Boolean))
+    // a re-merged branch (fix round): commits already in origin/dev were mapped and verified by their own
+    // round — only what is not in dev yet must be in THIS spec map (ISTL-7793 r2: 10 round-1 files)
+    let range = `${base}..HEAD`
+    try { git('rev-parse', '-q', '--verify', 'origin/dev'); range = 'origin/dev..HEAD' } catch { /* no dev ref: whole branch */ }
+    own = new Set(git('log', '--first-parent', '--no-merges', '--name-only', '--format=', range).split('\n').filter(Boolean))
     for (const f of git('diff-tree', '-r', '--name-only', 'HEAD', tree).split('\n').filter(Boolean)) own.add(f)
   } catch { fail('cannot list the ticket\'s own changes') }
   const all = (changedSince(base) ?? []).filter(f => own.has(f))
@@ -161,9 +177,11 @@ for (const m of runtime) {
   }
   done()
 }
-// one smoke row on a scoped round: the main flow's first runtime scenario, when the round drives anything
+// one smoke row on a scoped round: the main flow — the first runtime scenario that drives the app (an e2e or a
+// hand check, never a command: the tree puts a criterion's `★ check` first), when the round drives anything
 if (full === '' && drive.length > 0) {
-  const first = carry.findIndex(c => c.name === runtime[0]?.name)
+  const flow = runtime.find(m => m.route === 'e2e') ?? runtime.find(m => m.route !== 'check') ?? runtime[0]
+  const first = carry.findIndex(c => c.name === flow?.name)
   if (first !== -1) drive.push({ name: carry.splice(first, 1)[0]?.name ?? '', why: 'smoke — the main flow, re-driven every scoped round' })
 }
 

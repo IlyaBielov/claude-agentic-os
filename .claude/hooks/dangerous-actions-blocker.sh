@@ -257,6 +257,57 @@ def main():
     if has(r"(curl|wget)\s[^;&|]*\|\s*(sudo\s+)?(bash|sh|zsh)(\s|$)", CMD, need=(("curl", "wget"), "|")):
         block("piping a downloaded script directly into a shell")
 
+    # PROSE = CMD as the shell will run it, minus what is only text: every quoted string that holds a space
+    # (a commit message, an echoed sentence) is dropped, a quoted single word is kept dequoted
+    # (`"/tmp/x"` is still the argument), and the body of `bash|sh|zsh -c '…'` is kept as its own command
+    # (it RUNS). A quote-aware scan, so an apostrophe inside "don't" does not pair with a later quote.
+    def prose(text, depth=0):
+        out, i, n = [], 0, len(text)
+        while i < n:
+            ch = text[i]
+            if ch in "\x22\x27":
+                j, buf = i + 1, []
+                while j < n and text[j] != ch:
+                    if ch == "\x22" and text[j] == "\\" and j + 1 < n:
+                        buf.append(text[j + 1]); j += 2; continue
+                    buf.append(text[j]); j += 1
+                body = "".join(buf)
+                if depth < 3 and re.search(r"\b(bash|sh|zsh)(\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*c\s*$", "".join(out)):
+                    out.append(" ; " + prose(body, depth + 1) + " ; ")
+                elif re.search(r"\s", body):
+                    out.append(" ")
+                else:
+                    out.append(body)
+                i = j + 1
+                continue
+            out.append(ch); i += 1
+        return "".join(out)
+    PROSE = prose(CMD) if ("/tmp/" in CMD or "pgrep" in CMD) else CMD
+
+    # a wait loop on `pgrep -f`: the pattern sits on the loop's OWN command line (`bash -c '… pgrep -f "ng
+    # test" …'`), so pgrep always finds the loop itself and it spins to the 10-min ceiling. Prose in
+    # implementer.md / spec-author.md did not stop it: 6 hung loops in main, verify and implementer
+    # (2026-09-17 … 2026-10-14). Judged on PROSE (a message that mentions such a loop is not one): an
+    # `until`/`while` at a command boundary whose condition or body — up to its `done` — runs pgrep with
+    # `-f` in any flag cluster or `--full`, other flags (`-u ilya`) before it allowed.
+    if has(r"(^|[;&|(]|\bdo|\bthen|\belse)\s*(until|while)\s(?:(?!\bdone\b).)*?\bpgrep\s+(?:[^;&|]*\s)?(-[a-zA-Z]*f[a-zA-Z]*|--full)\b", PROSE, need=("pgrep", ("until", "while"))):
+        block("a wait loop on `pgrep -f` matches its own command line and never ends — a background task notifies you when it exits (or use Monitor); never poll for a process")
+
+    # a fixed-name file straight under /tmp: every session and agent shares it (/tmp/x, /tmp/qa.js,
+    # /tmp/test_out.txt — 70+ writes by implementer / verify / spec-author / forks, 2026-09 … 10), so
+    # parallel work overwrites each other's files. The session scratchpad (/tmp/claude-<uid>/…) or a
+    # `mktemp` name is private. Reading from /tmp and `mktemp` itself stay allowed. Judged on PROSE.
+    # Writers: a redirection (incl. `>|`, `&>`), `of=`, an output option (`-o`, `--output=`) of the command
+    # at command position (not `ls -o`, a long listing), and at command position tee / mkdir / touch, or
+    # cp / mv / install / ln / rsync with a /tmp TARGET (last argument).
+    TMPX = r"/tmp/(?!claude-\d+/)[^\s;&|)]"
+    if has(r"(\d?>>?\|?|&>>?)\s*" + TMPX, PROSE, need=("/tmp/",)) \
+       or has(r"\bof=" + TMPX, PROSE, need=("/tmp/",)) \
+       or has(CB + WRAP + r"(?!ls\b)[\w./-]+(\s[^;&|]*)?\s(-o\s*|--output[= ]\s*)" + TMPX, PROSE, need=("/tmp/",)) \
+       or has(CB + WRAP + r"(tee(\s+-a)?|mkdir(\s+-p)?|touch)\s+([^;&|]*\s)?" + TMPX, PROSE, need=("/tmp/",)) \
+       or has(CB + WRAP + r"(cp|mv|install|ln|rsync)\s+[^;&|]*\s" + TMPX + r"[^\s;&|)]*\s*($|[;&|)])", PROSE, need=("/tmp/",)):
+        block("writing a fixed-name file under /tmp, shared with every parallel session — write into your session scratchpad (the /tmp/claude-<uid>/…/scratchpad path from your instructions) or a `mktemp` name")
+
     # world-writable perms on a root/home tree — any 777 / a+rwx form, flag-order agnostic
     if has(CB + WRAP + r"chmod\s+([^;&|]*\s)?(0?777|a=?\+?rwx|ugo\+rwx)(\s[^;&|]*)?\s(/|~|~/|\$HOME|\$\{HOME\})(\s|$)", DEQ, need=("chmod",)):
         block("chmod 777/a+rwx on a root/home path")

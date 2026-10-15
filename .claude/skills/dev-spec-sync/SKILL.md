@@ -11,8 +11,8 @@ format in `.claude/specs/README.md`). A ticket's `work/<KEY>/scenarios.md` is a 
 (`## ADDED` / `## MODIFIED` / `## REMOVED` Requirements) authored against a capability's living
 spec. Once the ticket **ships** (PR merged = deployed truth), this command folds that delta into
 `.claude/specs/<capability>/spec.md` so the living spec keeps reflecting what the FE actually does.
-Runs in MAIN context; the merge is gated on a human diff review. Deterministic where possible;
-judgment only for name-matching MODIFIED/REMOVED against existing requirements.
+Runs in MAIN context; the merge is gated on a human diff review. The text merge is a script
+(`spec-sync.sh`); the judgment left is the gate — the diff and the script's warnings.
 
 **The tests are linked in the same step.** The ticket's durable tests live on its branch in the company
 e2e repo (`rules/e2e-repo.md`): its review PR was opened at `/dev-merge` and QA merges it once the
@@ -60,24 +60,24 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    infer it from the changed feature-folder (kebab-case, `.claude/rules/naming-structure.md`) and
    confirm with the user. Spec path = `.claude/specs/<capability>/spec.md`.
 
-4. **Apply the delta** into `.claude/specs/<capability>/spec.md`:
-   - **File absent** (new capability / brownfield seed) → create it with the `README.md` header
-     skeleton; every delta section is treated as `ADDED`.
-   - **`## ADDED Requirements`** → append each `### Requirement:` block (with its `#### Scenario:`s)
-     to the `## Requirements` list.
-   - **`## MODIFIED Requirements`** → find the existing `### Requirement: <same name>` block and
-     **replace** it with the new version. If no requirement of that name exists → **STOP** and report
-     (a phantom MODIFIED; the delta is wrong — the reviewer should have caught it).
-   - **`## REMOVED Requirements`** → **delete** the named `### Requirement:` block. Missing name →
-     STOP and report (phantom REMOVED).
-   - **Provenance:** stamp/refresh each touched requirement's `_Provenance:_` line — ONE line per
-     requirement, one segment per distinct route, deduplicated (never one segment per scenario: that
-     is how 600-character blobs grew). Routes (see `.claude/specs/README.md`): `unit` →
-     `<KEY> · \`<bare spec filename>\` · unit`; `verify·e2e` → take the route from step 4b, never from a
-     guess: a test exists → `<KEY> · \`UI-<DOMAIN>-<GROUP>-<NN>\` · e2e` (the id, which survives renames
-     and moves in the e2e repo), `e2e-todo` → `<KEY> · e2e-todo · <route ref>` (routed to a test that does
-     not exist); `verify·manual` → `<KEY> · verify · <mockup/route ref>`. Bare filename / id / mockup ref
-     only; never an FE repo path.
+4. **Fold the delta — one script call, no hand merge:** `bash .claude/scripts/spec-sync.sh <KEY> plan`
+   (`--resync` under a `--force` re-sync). It reads every `**Capability:**` section of `scenarios.md` and its
+   Spec map and folds them into COPIES under `work/<KEY>/spec-sync/`: ADDED appended at the end of
+   `## Requirements` · MODIFIED replaced by name · REMOVED deleted by name · a missing file created from the
+   `README.md` skeleton. It stamps each touched requirement's ONE `_Provenance:_` line from the Spec map's
+   routes (`.claude/specs/README.md` grammar; a MODIFIED keeps the other tickets' segments of its old
+   line), bumps the registry rows in a copy of `specs/README.md` and writes `diff.md`. Untouched
+   requirements are copied byte for byte. Test ids come from the ticket's e2e branch (step 4b), or from
+   `verify.md`'s `authored:` / `changed:` lines once the e2e worktree is gone. Last line:
+   - `READY: <n> capabilities · +A ~M -R` → step 5 with `diff.md`.
+   - `NEEDS-DECISION (…)` → every 🟠 warning above it (a requirement with no Spec-map row, an id the e2e
+     branch could not confirm, a capability created without `_new_`, a delta with nothing to fold) is a
+     dispute in the step-5 call, never applied silently.
+   - `REFUSED:` (a phantom MODIFIED / REMOVED, an ADDED already in the spec — already synced?) → **STOP**
+     and report; the delta is wrong, never guess which requirement was meant.
+   - `SKIP:` (no `scenarios.md`) → "nothing to sync".
+   A ref that reads wrong in the diff is fixed in `scenarios.md`'s Spec map and planned again — never
+   hand-edited into `spec.md`.
 
 4b. **Read the e2e side** (writes nothing):
    - `bash .claude/scripts/e2e.sh status <KEY>` — the e2e branch, uncommitted files, pushed or not, the
@@ -91,21 +91,25 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      (dry run; its `PROVENANCE` lines give those scenarios' routes, `REFUSED` → STOP and fix the name first).
    - Nothing on either side → the line `e2e: нічого` in the gate, move on.
 
-5. **GATE — show the before/after diff and confirm.** Present the living spec's diff (old block →
+5. **GATE — show the before/after diff and confirm.** Present `work/<KEY>/spec-sync/diff.md` (old block →
    new block for each ADDED/MODIFIED/REMOVED) so the user can eyeball that the merge is faithful —
-   **this human diff review is the correctness backstop for the text merge.** Only write the file
-   after explicit confirmation — the `spec-sync — diff` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
+   **this human diff review is the correctness backstop for the text merge.** Only write the files
+   after explicit confirmation, with `bash .claude/scripts/spec-sync.sh <KEY> apply`: it writes exactly the
+   planned specs + registry, refuses (`REFUSED: … changed since the plan`) when `scenarios.md`, a `spec.md`
+   or `README.md` moved after the plan — plan again and re-show the diff — and `hooks/path-guard.sh`
+   refuses it outside this phase. The gate is the `spec-sync — diff` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
    the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in `preview` when it fits).
    The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
-   не відкрито`). On approval write `spec.md`; a legacy pending file → `bash .claude/scripts/e2e-legacy.sh
+   не відкрито`). On approval run `apply` (above); a legacy pending file → `bash .claude/scripts/e2e-legacy.sh
    promote <KEY> --apply` (ends with `lint ok`; a failed lint → STOP, never tear down over it).
    The gate's three options (`rules/phase-report.md`): `Застосувати diff у spec.md` → steps 6–8 in
    full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
    6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
    `/dev-spec-sync <KEY>` or `/dev-ticket-close <KEY>` finds the `spec-sync done` marker and only tears down).
 
-6. **Update the registry.** Bump the `<capability>` row in `.claude/specs/README.md`
-   (requirement count, last-synced ticket = `<KEY>`, date = today). Add the row if new.
+6. **The registry is already updated:** `apply` wrote the bumped `<capability>` rows of
+   `.claude/specs/README.md` (requirement count, last-synced ticket = `<KEY>`, today; a new capability's row
+   after the last one) together with the specs.
 
 7. **Record + report.** Append `spec-sync done: <ISO>` via
    `bash .claude/scripts/state-log.sh <KEY> line "spec-sync done: $(date -Iseconds)"` (records the sync
@@ -157,7 +161,9 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
   promote it by name any more.
 - Never sync a delta that isn't deployed truth unless `--force` (step 2).
 - A phantom `MODIFIED`/`REMOVED` (name not in the living spec) → STOP, never guess which requirement
-  was meant.
+  was meant (`spec-sync.sh plan` answers `REFUSED`).
+- Never hand-merge a delta into `spec.md` or hand-edit the script's output: a wrong line is fixed in
+  `scenarios.md` and planned again.
 - Re-sync of an already-synced ticket is a no-op unless `--force` — and after step 8 the `work/<KEY>/`
   dir + worktree are gone, so a plain re-run is a "nothing to sync" no-op.
 - Step 8 removes `work/<KEY>/` AND the `.worktrees/<KEY>/` checkout — never `.claude/specs/`, never

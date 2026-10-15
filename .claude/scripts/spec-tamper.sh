@@ -16,7 +16,10 @@
 #   spec-tamper.sh <KEY> snapshot          freeze every *.spec.ts the ticket changed (vs merge-base origin/main,
 #                                          untracked included) into work/<KEY>/specs.red/ — certify gate
 #   spec-tamper.sh <KEY> accept <path>…    re-freeze those files after the HUMAN accepted the change at a gate
-#   spec-tamper.sh <KEY> check             every changed spec vs its reference → work/<KEY>/spec-tamper.md
+#   spec-tamper.sh <KEY> check [--prove]   every changed spec vs its reference → work/<KEY>/spec-tamper.md;
+#                                          --prove then runs prove-new itself when it listed a NEW / CHANGED /
+#                                          TAMPERED? file (one call for the Implement gate, run in parallel
+#                                          with fe-check — different trees)
 #   spec-tamper.sh <KEY> prove-new         specs written after the reference run on a detached origin/main tree,
 #                                          in one batch beside an untouched main spec that must pass (control)
 # Last line: SNAPSHOT: · ACCEPTED: · CLEAN: · CHANGED: · TAMPERED: · PROVED: · PROVES-NOTHING: · ERROR:
@@ -148,6 +151,12 @@ check)
   if   (( tam )); then echo "TAMPERED: $tam spec file(s) need a human look · $sum_line — $REP"
   elif (( chg )); then echo "CHANGED: $sum_line — $REP"
   else echo "CLEAN: $sum_line — $REP"; fi
+  # --prove: one call for the Implement gate — when a spec was written or reshaped after the reference,
+  # go straight on to prove-new (its last line then ends this call); nothing to prove → say so and stop.
+  if [[ "${1:-}" == --prove ]]; then
+    if (( new + chg + tam )); then exec bash "$0" "$KEY" prove-new   # the scripts are not +x: always `bash <script>`
+    else echo "PROVED: nothing to prove — no spec written or reshaped after the reference"; fi
+  fi
   ;;
 
 prove-new)
@@ -168,12 +177,23 @@ prove-new)
   changed_specs_cache_has() { grep -Fx -- "$1" <<<"$CHANGED_ALL" >/dev/null; }
   # A frozen spec is the spec-author's — already proven red at certify; only its implementer edits count.
   (( ${#NEW[@]} )) || { echo "PROVED: no spec written or reshaped after the reference"; exit 0; }
+  # Cache (2026-10-15): the same candidate files on the same base give the same verdict, and a run costs a
+  # cold ng test on a fresh base tree (~100 s; 17 `check --prove` calls = 28 min across 10-06…10-15, most
+  # of them re-asking about specs nobody had touched since). Key = base sha + every candidate's content
+  # hash; only PROVED / PROVES-NOTHING are kept (an ERROR is re-run). SPEC_TAMPER_NO_CACHE=1 bypasses it.
+  CK=$( { echo "$MB"; for p in "${NEW[@]}"; do printf '%s %s\n' "$p" "$(sha256sum < "$WT/$p" | cut -d' ' -f1)"; done | sort; } | sha256sum | cut -c1-16)
+  CDIR="$WORK/prove-new.cache"; COUT="$CDIR/$CK.out"
+  if [[ -z "${SPEC_TAMPER_NO_CACHE:-}" && -s "$COUT" ]]; then
+    sed '$d' "$COUT"; echo "🔵 cached — the same ${#NEW[@]} spec file(s) on the same base were proven before (prove-new.cache/$CK)"; tail -n 1 "$COUT"; exit 0
+  fi
   [[ -d "$WT/node_modules" ]] || { echo "ERROR: $WT/node_modules missing — the base-tree run borrows it"; exit 1; }
   # Unique per run (parallel sessions share a KEY); a dot-dir the statusline and port registry never see.
   mkdir -p "$WS/.worktrees/.spec-proof"
   P=$(mktemp -d "$WS/.worktrees/.spec-proof/$KEY.XXXXXX"); rmdir "$P"
-  cleanup() { rm -f "$P/node_modules"; git -C "$WT" worktree remove --force "$P" >/dev/null 2>&1; git -C "$WT" worktree prune; rmdir "$WS/.worktrees/.spec-proof" 2>/dev/null; }
+  cleanup() { rm -f "${CTMP:-}" "$P/node_modules"; git -C "$WT" worktree remove --force "$P" >/dev/null 2>&1; git -C "$WT" worktree prune; rmdir "$WS/.worktrees/.spec-proof" 2>/dev/null; }
   trap cleanup EXIT
+  mkdir -p "$CDIR"; CTMP=$(mktemp "$CDIR/.run.XXXXXX")   # after the trap: every exit removes it
+  say() { printf '%s\n' "$*"; printf '%s\n' "$*" >> "$CTMP"; }
   git -C "$WT" worktree add --detach "$P" "$MB" >/dev/null 2>&1 || { echo "ERROR: worktree add at $MB failed"; exit 1; }
   ln -s "$WT/node_modules" "$P/node_modules"
   # The unit-test builder type-checks EVERY *.spec.ts in the tree, not just the --include'd ones: one
@@ -220,21 +240,21 @@ prove-new)
   bad=(); err=()
   for p in "${NEW[@]}"; do
     case "${ST[$p]}" in
-      pass)  echo "🟠 passes without the feature: $p"; bad+=("$p") ;;
-      fail)  echo "🟢 red on an assertion without the feature: $p" ;;
+      pass)  say "🟠 passes without the feature: $p"; bad+=("$p") ;;
+      fail)  say "🟢 red on an assertion without the feature: $p" ;;
       build) # TS2307 & co: it imports what only the ticket adds. Red, but it proves the dependency,
              # not which behavior the spec pins — the frozen RED run or the reviewer judges that.
-             echo "🟢 red — does not compile without the ticket's files: $p" ;;
-      *)     echo "🔴 no result for $p — the run produced no line for it"; err+=("$p") ;;
+             say "🟢 red — does not compile without the ticket's files: $p" ;;
+      *)     say "🔴 no result for $p — the run produced no line for it"; err+=("$p") ;;
     esac
   done
-  echo "🔵 control $CTRL passed in the same run"
+  say "🔵 control $CTRL passed in the same run"
   (( ${#bad[@]} + ${#err[@]} )) || rm -f "$BATCH"
-  if (( ${#err[@]} )); then echo "ERROR: ${#err[@]} spec(s) gave no result — ${err[*]} (log $BATCH)"
-  elif (( ${#bad[@]} )); then echo "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} pass on origin/main's tree — ${bad[*]}"
+  if (( ${#err[@]} )); then echo "ERROR: ${#err[@]} spec(s) gave no result — ${err[*]} (log $BATCH)"; rm -f "$CTMP"
+  elif (( ${#bad[@]} )); then say "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} pass on origin/main's tree — ${bad[*]}"; mv "$CTMP" "$COUT"
   else
     nb=0; for p in "${NEW[@]}"; do [[ "${ST[$p]}" == build ]] && nb=$((nb+1)); done
-    echo "PROVED: ${#NEW[@]} spec file(s) red without the feature — $(( ${#NEW[@]} - nb )) on an assertion, $nb only because they do not compile without the ticket's files"
+    say "PROVED: ${#NEW[@]} spec file(s) red without the feature — $(( ${#NEW[@]} - nb )) on an assertion, $nb only because they do not compile without the ticket's files"; mv "$CTMP" "$COUT"
   fi
   ;;
 

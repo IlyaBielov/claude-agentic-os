@@ -9,7 +9,8 @@
 # Costs 0 tokens.
 #
 # Usage: ac-status.sh <KEY | work dir> [--json]
-# Exit: 0 = CLEAN, 1 = FINDINGS=<n> (each one line, 🟠), 2 = REFUSED.
+# Exit: 0 = CLEAN, 1 = FINDINGS=<n> (each one line, 🟠), 2 = REFUSED. A verify-side finding while a plan or
+# implement round is newer than the last verify round is 🔵 «чекає перевірки»: listed, not counted.
 set -uo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

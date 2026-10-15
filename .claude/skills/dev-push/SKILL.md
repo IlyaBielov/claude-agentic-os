@@ -65,7 +65,8 @@ Ticket flow only.
      ```bash
      L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
      bash .claude/scripts/fe-check.sh <KEY> suite >"$L/ship-suite.log" 2>&1 & S=$!
-     bash .claude/scripts/e2e.sh run ticket --key <KEY> >"$L/ship-e2e.log" 2>&1 & E=$!
+     K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
+     bash .claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}" >"$L/ship-e2e.log" 2>&1 & E=$!
      wait $S; echo "suite rc=$?"; tail -3 "$L/ship-suite.log"; wait $E; echo "e2e rc=$?"; grep -E '^(PASS|FAIL)|passed|failed|no ticket tests|^  · ' "$L/ship-e2e.log" | tail -30
      ```
      - The **full** unit suite, **not** just the affected specs: the implementer only ran what it touched,
@@ -75,6 +76,8 @@ Ticket flow only.
        existing tests its FE diff can break, against the ticket's serve. Never the whole suite (user,
        2026-10-12): their CI runs that on stage.
        - `rc=0` → green; `no ticket tests` is green too when the plan had no `verify·e2e` row and nothing is affected.
+         The `known-red skipped (n)` line (ids the verify rounds diagnosed env / seed / stale, `skills/dev-e2e/SKILL.md`
+         step 4a) goes into the gate question as one `🔵` line — skipped is not green, and the person sees which.
        - `rc=1` → re-run the red spec ALONE once (`e2e.sh run <spec file> --key <KEY>` — the parallel unit
          suite loads the CPU; a timing flake must not read as a regression); still red → `/dev-e2e heal
          <KEY>` before shipping. A red own test is a FAILED verify row → back to `/dev-implement`.
@@ -88,13 +91,25 @@ Ticket flow only.
      Its `CHANGED_SINCE_REVIEW:` files become a § 4 dispute question at the step-4 gate, `header: "Рев'ю"`:
      `Комітити як є` · `Спершу рев'ю → stop, ▸ /dev-review <KEY>`; recommend the first only when the moved
      files are lint-parity / formatting output. No bundle (review skipped, standalone) → say so and move on.
-1. **Survey.** `git -C <worktree> status --porcelain` + `git -C <worktree> diff` (and `--staged`), and the
-   ticket's e2e worktree when it exists: `bash .claude/scripts/e2e.sh status <KEY>` + `git -C
-   <ws>/e2e-tests/.worktrees/<KEY> status --porcelain`. Both clean → report and stop.
+1. **Survey + scan — ONE call** (ticket flow), after step 0 so it sees lint-parity's fixes:
+   `bash .claude/scripts/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
+   origin/main, own commits already in origin/dev, foreign dev commits), `## tree` (staged / modified /
+   untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · key-comment ·
+   localhost), `## e2e` (the ticket's e2e worktree: changes, unpushed, its own focus / debug scan) and `## pr`
+   (the branch's PRs: state, base, assignee, CONFLICTING). Do not re-derive any of it with `git status` /
+   `git diff` / `gh pr list` — the step-3 grouping reads the diff of the files it lists, nothing more.
+   Last line: `READY: nothing to ship — …` (committed, pushed, PR open) → report and stop · `READY: committed
+   and pushed — only the PR is left …` → no commit to make: skip steps 3–6, go to step 7 · `READY: …` → step 3 ·
+   `NEEDS-DECISION (…)` →
+   each reason becomes a § 4 dispute at the step-4 gate (a `secret` hit → STOP, show the line, ask before
+   anything else; a `focus` / `debug` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended
+   line; foreign dev commits or a PR whose base is not dev → STOP and ask: git-flow rule 3) · `ERROR:` → stop
+   and report. Standalone (no KEY): `git -C <repo> status --porcelain` + `git -C <repo> diff` by hand.
    Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
    workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.
-2. **Secret scan (backstop).** Grep the diff for obvious creds (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
-3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, debug leftovers, `console.log`, commented-out code) → list it and ask whether to include.
+2. **Secret scan** — part of step 1 (`## scan` → `secret`). Standalone: grep the diff for obvious creds
+   (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
+3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, the scan's hits, commented-out code) → list it and ask whether to include.
    The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/e2e-repo.md`):
    `ISTL-NNNN: <imperative subject>`, English, no body unless it carries something, no AI trailer — e.g.
    `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
@@ -127,8 +142,10 @@ Ticket flow only.
    branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 
 7. **Open the PR (ticket flow, after a successful push).** First check for an existing one:
-   `gh pr list -R "$GHR" --head <branch> --state all`, with
-   `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
+   `bash .claude/scripts/ship-preflight.sh <KEY> --pr-only` (the `## pr` section alone; its last line reads
+   `READY: PR #<n> open → dev` · `READY: PR #<n> merged — a push needs a NEW follow-up PR` · `READY: no PR yet`
+   · `READY: PR unknown` when gh failed — then fall back to `gh pr list -R "$GHR" --head <branch> --state all`).
+   with `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
    root it would read the Agentic OS repo, so every `gh` here takes that `-R`. An **open** PR updates
    itself from the push — report that URL, do NOT open a second. Only a **merged/closed** PR (and no open one) → `gh pr create` a NEW PR
    from the same branch for the follow-up commits, titled so it reads as a follow-up. **Never create a

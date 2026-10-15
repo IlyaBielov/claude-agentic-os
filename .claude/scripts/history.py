@@ -470,12 +470,13 @@ def cmd_scan_jira(args):
     days = int(opt(args, "--days", "45"))
     only = opt(args, "--key")
     since_floor = datetime.now(timezone.utc) - timedelta(days=days)
-    keys = {}
+    keys, prs = {}, {}
     for key in shipped_work_keys():
         f = round_facts(WORK / key, key)
         st = read(WORK / key / "state.md")
         first_ship = next((m.group(0) for l in st.splitlines() if l.startswith("ship done:") for m in [ISO_RE.search(l)] if m), "")
         keys[key] = parse_iso(first_ship) or since_floor
+        prs[key] = f["pr"]
     if HIST.is_dir():
         for d in HIST.iterdir():
             rs = round_dirs(d.name) if KEY_RE.match(d.name) else []
@@ -484,6 +485,7 @@ def cmd_scan_jira(args):
                 t = parse_iso(h.get("merged") or "") or parse_iso(h.get("archived") or "")
                 if t and t.astimezone(timezone.utc) >= since_floor:
                     keys[d.name] = t
+                    prs[d.name] = str(h.get("pr") or "")
     if only:
         keys = {k: v for k, v in keys.items() if k == check_key(only)}
     if not keys:
@@ -530,7 +532,51 @@ def cmd_scan_jira(args):
         hits += 1
         print(f"🔴 {','.join(named)} · jira-bug {b.get('key')} · {(fl.get('created') or '')[:10]} · "
               f"{(fl.get('reporter') or {}).get('displayName', '?')} · {(fl.get('status') or {}).get('name', '?')} — {text[:200]}")
+    # A review / comment on OUR PR after the ship — QA often reports there first (ISTL-7787: a 🔴
+    # review 7 min after the merge; the research 15 min later said «повернень немає»).
+    hits += scan_pr_feedback(keys, prs)
     print(f"SCAN: {len(keys)} тікет(ів) перевірено, {hits} кандидат(ів)")
+
+
+def scan_pr_feedback(keys, prs):
+    """Human reviews, review comments and issue comments on each ticket's PR after its ship time."""
+    repo = re.sub(r"^https?://github\.com/|\.git$", "",
+                  read(Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "istl-cache" / "gh-repo").strip())
+    if not repo:
+        print("▲ PR reviews not checked — no gh-repo cache (istl-cache/gh-repo)")
+        return 0
+    try:
+        me_gh = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        me_gh = ""
+    hits = 0
+    for key, since in sorted(keys.items()):
+        pr = prs.get(key)
+        if not pr:
+            continue
+        for path, at in ((f"pulls/{pr}/reviews", "submitted_at"), (f"pulls/{pr}/comments", "created_at"),
+                         (f"issues/{pr}/comments", "created_at")):
+            try:
+                r = subprocess.run(["gh", "api", f"repos/{repo}/{path}?per_page=100"], capture_output=True, text=True, timeout=60)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"▲ {key} · PR #{pr} {path} не прочитано — {e}")
+                continue
+            if r.returncode != 0:
+                print(f"▲ {key} · PR #{pr} {path} не прочитано — {(r.stderr or '').strip()[:120]}")
+                continue
+            try:
+                items = json.loads(r.stdout or "[]")
+            except ValueError:
+                items = []
+            for c in items:
+                who, when = c.get("user") or {}, parse_iso(c.get(at) or "")
+                body = re.sub(r"\s+", " ", c.get("body") or "").strip()
+                if not body or not when or when < since or who.get("type") == "Bot" or who.get("login") == me_gh:
+                    continue
+                hits += 1
+                print(f"{'🔴' if SIGNALS.search(body) else '🟡'} {key} · pr-review #{pr} · {when.date()} · "
+                      f"{who.get('login', '?')} — {body[:200]}")
+    return hits
 
 
 # ── lessons.md ──────────────────────────────────────────────────────────────────────────────────────

@@ -13,10 +13,12 @@
 #      check ONLY (the user confirmed discarding), never the branch rule below.
 #   1. best-of-n.sh <KEY> clean          — leftover /dev-best-of-n candidate worktrees
 #   2. worktree-stop.sh <KEY>            — the serve AND its watcher (a watcher that survived a failed build
-#                                           holds no port, so a port kill alone misses it)
+#                                           holds no port, so a port kill alone misses it) AND the warm
+#                                           unit-test runner (fe-check.sh <KEY> warm)
 #   3. playwright-cli -s=<KEY> close     — the ticket's browser session, best effort
 #   4. git worktree remove --force       — --force is for untracked node_modules / build output only: step 0
-#                                           already proved the tracked tree is clean
+#                                           already proved the tracked tree is clean; then the deps store
+#                                           drops entries no tree links (lib/deps-store.sh deps_prune)
 #   5. .worktrees/.ports                 — the KEY's line removed under the same lock worktree-serve.sh takes
 #   6. .idea/vcs.xml                     — the KEY's <mapping/> line removed (IDE git widget)
 #   7. the local branch (unless --keep-branch): the KEY's branches under ANY prefix (key_branch_re —
@@ -81,6 +83,10 @@ if [ -d "$WT" ]; then
   fi
 fi
 git -C "$FE" worktree prune 2>/dev/null || true
+# its node_modules was a hardlink clone — a deps-store entry no tree links any more is dropped
+# (the 2 most recently used stay for the next worktree / merge)
+. "$HERE/lib/deps-store.sh"
+pruned="$(deps_prune 2>/dev/null | wc -l | tr -d ' ')"; [ "$pruned" = 0 ] || done_lines+=("deps store: $pruned unused entr(ies) pruned")
 
 # ── 5. the port, under the serve lock ─────────────────────────────────────────────────────────────
 PORTS="$ROOT/.worktrees/.ports"

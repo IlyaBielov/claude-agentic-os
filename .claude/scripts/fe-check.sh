@@ -9,47 +9,89 @@
 # whole process group — vitest workers included), inside one deadline below the tool's 600 s ceiling,
 # and the script prints a verdict instead of leaving something to poll.
 #
-# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [suite]   (no step = tsc lint test)
+# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [warm] [cold]   (no step = tsc lint test)
 #   tsc         tsc --noEmit on tsconfig.app.json and tsconfig.spec.json (whichever exist)
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
 #               vs origin/dev when that ref exists — CI lints the PR against dev; working tree and untracked
 #               included) — never on an empty list (that sweeps the repo)
 #   fix         eslint --fix + prettier --write on the same list, then lint
-#   test        ng test --no-watch on the given specs; none given = the affected specs (changed spec
-#               files + the sibling spec of each changed .ts / .html file). Serialized on the ticket's
-#               <KEY>-ng-test lock, the same one parallel spec-authors use.
-#   suite       the FULL unit suite (ng test --no-watch, ~1–2 min) — what CI runs. A spec far from the
-#               diff can go red (ISTL-7787: found only at /dev-push, one more fix round), so /dev-implement
-#               runs it once per round and /dev-push reads the cached result.
+#   test        ng test --no-watch. Given spec files → exactly those (`--include`, the spec-author's slice).
+#               None given → the FULL suite, with the affected specs (changed spec files + the sibling spec
+#               of each changed .ts / .html file) reported first, and nothing at all when no .ts/.html
+#               changed. Measured 2026-10-12: the ~42 s bundle build is the cost of every ng test call and
+#               the --include filter saves ~4 s of it (affected 12 s vs suite 16 s), so an affected-only
+#               run bought nothing but a blind spot (ISTL-7787: a far spec red, found only at /dev-push).
+#               Serialized on the ticket's <KEY>-ng-test lock, the same one parallel spec-authors use.
+#   ac <n>      ONE acceptance criterion's unit specs — the implementer's loop unit (the criterion is the unit of
+#               work, `rules/tdd-bdd.md` § The criterion is the unit): lib/ac-specs.ts resolves the spec files of
+#               every unit row under AC<n> in work/<KEY>/scenarios.md (the map's Target cell, loosely named,
+#               onto the worktree), judges them on the warm runner (~5 s; cold: `--include` of exactly them),
+#               and records the verdict in work/<KEY>/ac-runs.md — `AC<n> unit: PASS|FAIL <ISO> · tree <sha> ·
+#               <k> spec file(s) · <files>[ · <note>]`, append-only, the last line per criterion wins; the HUD
+#               and ac-status.sh tick the criterion's unit rows from it. The warm reader judges the merged
+#               state, so the same call also sees a spec of an already-green criterion go red: that criterion
+#               gets a FAIL line too (`regressed after AC<n>`) and the call fails. A unit row whose spec is not
+#               written yet is a FAIL (`spec missing`), never skipped. Only fe-check writes ac-runs.md.
+#   suite       the FULL unit suite explicitly (~1 min) — what CI runs; a PASS stamps every criterion in
+#               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-implement runs it once per
+#               round and /dev-push reads the cached result; a `test` run on the same tree already answers it.
+#               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
+#   warm        start the ticket's WARM runner: ONE detached `ng test --watch` per worktree (lib/fe-warm.sh,
+#               reader lib/fe-warm.py) that rebuilds in 2–3 s and reruns only the specs an edit reaches.
+#               Idempotent, returns at once; the first results land ~50 s later and a self-priming touch
+#               pays the ~35 s FULL first rebuild right away (every first rebuild after a start is full),
+#               so the first real edit already gets the 3 s path. Measured 2026-10-13 (1 156 tests): ~5 s
+#               from edit to verdict vs ~55 s per cold `ng test`. ~5 GB RSS per worktree.
+#   cold        stop the warm runner and forget its state.
+#   While a warm runner is alive (or FE_CHECK_COLD != 1 and `test` can start one — the first call then
+#   costs what a cold run costs and every later call ~5 s), `test` is answered from it: the reader waits
+#   until the watcher's last cycle began AFTER the newest edit under src/ and is quiet, then judges the
+#   merged state — the requested files (`--only`), or every spec the watcher knows with the affected
+#   ones required (`--expect`). A spec file created after the start is unknown to the watcher (the
+#   Angular builder fixes its entry points at start): `test` restarts it then and waits for the full run.
+#   A rebuild that fails is `🔴 test — build failed` with the ✘ [ERROR] lines, same as cold. Stopped by
+#   `cold`, worktree-stop.sh (so `/dev-serve --restart` and `/dev-exit`'s stop) and the teardown.
 #
 # Result cache: a step that PASSED on the same code is not run again. The key is the worktree's tree id
-# (lib/ws.sh tree_id: tracked edits + untracked files) + origin/main + origin/dev + the step (+ its spec
-# list), so any edit, a moved base, or other specs miss it. A passing `suite` also answers `test` on that
-# tree; `fix` and `lint` answer each other. Only PASS is cached; FE_CHECK_NO_CACHE=1 bypasses it.
+# (lib/ws.sh tree_id: tracked edits + untracked files) + the step (+ its explicit spec list); `lint` and
+# `fix` also key on origin/main + origin/dev because their file list comes from those refs — tsc and the
+# specs read only the tree, so a `git fetch` that moves origin/dev (the /dev-push pre-flight does) no
+# longer re-runs the suite (2026-10-12: every push paid the suite again for that). A passing `suite` (or a
+# `test` that ran as the suite) also answers `test` on that tree; `fix` and `lint` answer each other. Only
+# PASS is cached; FE_CHECK_NO_CACHE=1 bypasses it.
 # Env: FE_CHECK_BUDGET (default 540 s) — the whole call's deadline; each step gets what is left.
-# Logs: ${XDG_RUNTIME_DIR:-/tmp}/istl-check/<KEY>/<step>.log (full output; the report shows the tail).
+#      FE_CHECK_COLD=1 — `test` ignores the warm runner and never starts one (a plain `ng test --no-watch`).
+# Logs: ${XDG_RUNTIME_DIR:-/tmp}/istl-check/<KEY>/<step>.log (full output; the report shows the tail);
+#       the warm runner's: warm.log (ms-stamped watcher output), warm-state.json (merged results),
+#       its pid in .worktrees/.serves/<KEY>.warm.pid (session leader, cwd = the worktree).
 # Last line: RESULT: PASS · RESULT: FAIL (<steps>) · RESULT: TIMEOUT (<step>) · ERROR: <why>
 # Exit: 0 pass · 1 fail · 124 timeout · 2 usage / no worktree.
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+. "$HERE/lib/ws.sh"
 
 KEY=${1:-}
-[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [suite]"; exit 2; }
+[[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [suite] [warm] [cold]"; exit 2; }
 shift
 WT="$(ws_root)/.worktrees/$KEY"
 [ -f "$WT/angular.json" ] || { echo "ERROR: no worktree with angular.json at $WT"; exit 2; }
 
-STEPS=() SPECS=()
+STEPS=() SPECS=() s="" AC_N=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    tsc|lint|fix|test|suite) STEPS+=("$1") ;;
-    *.spec.ts) SPECS+=("${1#"$WT"/}") ;;
+    tsc|lint|fix|test|suite|warm|cold) STEPS+=("$1") ;;
+    ac) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ac needs a criterion number: fe-check.sh <KEY> ac <n>"; exit 2; }
+        [ -z "$AC_N" ] || { echo "ERROR: one ac <n> per call"; exit 2; }
+        STEPS+=(ac); AC_N=$2; shift ;;
+    *.spec.ts) s="${1#"$WT"/}"; SPECS+=("${s#./}") ;;
     *) echo "ERROR: unknown argument: $1"; exit 2 ;;
   esac
   shift
 done
 [ ${#STEPS[@]} -gt 0 ] || STEPS=(tsc lint test)
 [ ${#SPECS[@]} -eq 0 ] || [[ " ${STEPS[*]} " == *" test "* ]] || STEPS+=(test)
+[ ${#SPECS[@]} -eq 0 ] || [ -z "$AC_N" ] || { echo "ERROR: ac <n> picks its own spec files — no file list with it"; exit 2; }
+WORK="$(ws_root)/.claude/work/$KEY"
 
 LOGS="${XDG_RUNTIME_DIR:-/tmp}/istl-check/$KEY"; mkdir -p "$LOGS"
 DEADLINE=$(( SECONDS + ${FE_CHECK_BUDGET:-540} ))
@@ -144,7 +186,9 @@ ng_test() {
   : >"$LOGS/$step.log"
   # flock -w keeps the wait for a parallel run inside the same deadline
   # a lock-wait timeout is silent exit 1 by default — -E 75 makes it distinguishable from a red run
+  warm_pause
   run "$step" flock -w "$t" -E 75 "$lock" "$BIN/ng" test --no-watch "$@"; rc=$?
+  warm_resume
   if [ $rc -eq 75 ]; then rc=124; TIMED_OUT=$step; echo "flock: no lock within ${t}s ($lock)" >>"$LOGS/$step.log"; fi
   summary="$(grep -E '^\s*(Test Files|Tests)\s' "$LOGS/$step.log" | sed -E 's/\s+/ /g; s/^ //' | sed ':a;N;$!ba;s/\n/ · /g')"
   case $rc in
@@ -157,25 +201,257 @@ ng_test() {
   return $rc
 }
 
+# ── warm runner (see the header) ───────────────────────────────────────────
+WARM_PIDF="$(ws_root)/.worktrees/.serves/$KEY.warm.pid"
+WARM_LOCK="$(lock_path "warm-$KEY")"   # one runner per worktree: parallel spec-authors must not race two starts
+warm_alive() { serve_pid_alive "$KEY" warm; }
+warm_start() { # [--prime] → 0 alive · 1 did not start
+  local i
+  ( exec 9>"$WARM_LOCK"; flock -w 30 9 || exit 1
+    warm_alive >/dev/null && exit 0
+    rm -f "$WARM_PIDF"; mkdir -p "$(dirname "$WARM_PIDF")" "$LOGS"
+    [ ! -f "$LOGS/warm.log" ] || mv -f "$LOGS/warm.log" "$LOGS/warm.prev.log"
+    rm -f "$LOGS/warm-state.json"
+    # setsid: its own session, so no Bash task owns it and `kill -- -<pid>` takes the whole group;
+    # fd 9 closed in the child — an inherited lock fd would hold the lock for the runner's lifetime
+    setsid bash "$HERE/lib/fe-warm.sh" "$WT" "$LOGS" "$WARM_PIDF" "$@" </dev/null >/dev/null 2>&1 9>&- &
+    for i in 1 2 3 4 5 6; do sleep 0.5; warm_alive >/dev/null && exit 0; done
+    exit 1 )
+}
+warm_restart() { # <pid seen before> — stop + start under the lock; skip the stop when another caller already replaced that runner
+  ( exec 9>"$WARM_LOCK"; flock -w 30 9 || exit 1
+    [ "$(warm_alive 2>/dev/null || echo none)" != "$1" ] || warm_stop
+    exit 0 ) && warm_start
+}
+warm_stop() {
+  local pid i
+  pid="$(warm_alive)" || { rm -f "$WARM_PIDF"; return 0; }
+  kill -- "-$pid" 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$pid" 2>/dev/null && kill -9 -- "-$pid" 2>/dev/null
+  rm -f "$WARM_PIDF" "$LOGS/warm-state.json"
+  [ ! -f "$LOGS/warm.log" ] || mv -f "$LOGS/warm.log" "$LOGS/warm.prev.log"   # a dead runner's cycles must not answer anyone
+}
+# A cold ng test next to a live warm runner starves both (seen 2026-10-13: a cold suite beside two runners
+# turned a typing spec red on a 49 s timeout, load 9+ on 16 cores). So every cold ng test here freezes
+# THIS ticket's runner (SIGSTOP on its group: inotify queues the edits, it catches up on SIGCONT) and
+# resumes it after; the runner also runs under nice 10 (lib/fe-warm.sh). Idempotent, and resume is also
+# the first thing a warm `test` does — a runner left frozen by a killed fe-check never blocks a reader.
+# Every ticket's runner is frozen, not only this one's: the CPU is shared. Another session's reader
+# resumes its own runner the moment it needs it (warm_test starts with warm_resume), so the freeze
+# costs it at most that call's CPU share, never a wrong verdict. Only the runners frozen here are resumed.
+PAUSED=()
+warm_pause() {
+  local f k p
+  for f in "$(ws_root)"/.worktrees/.serves/*.warm.pid; do
+    [ -f "$f" ] || continue
+    k="${f##*/}"; k="${k%.warm.pid}"
+    p="$(serve_pid_alive "$k" warm)" || continue
+    [ "$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)" != T ] || continue   # frozen by someone else: theirs to resume
+    kill -STOP -- "-$p" 2>/dev/null && PAUSED+=("$p")
+  done
+  return 0
+}
+warm_resume() {
+  local p mine="$(warm_alive 2>/dev/null)"
+  [ -z "$mine" ] || kill -CONT -- "-$mine" 2>/dev/null   # this ticket's runner, whoever froze it
+  for p in ${PAUSED[@]+"${PAUSED[@]}"}; do kill -CONT -- "-$p" 2>/dev/null; done
+  PAUSED=()
+  return 0
+}
+trap warm_resume EXIT
+warm_status() { python3 -I "$HERE/lib/fe-warm.py" status "$LOGS" 2>/dev/null; }
+step_warm() {
+  local pid
+  if pid="$(warm_alive)"; then echo "🟢 warm — runner alive (pid $pid) · $(warm_status)"; return 0; fi
+  if warm_start --prime; then
+    echo "🔵 warm — runner started (pid $(warm_alive)); first results in ~50 s, then a ~35 s priming rebuild · log $LOGS/warm.log"; return 0
+  fi
+  echo "🔴 warm — runner did not start (log $LOGS/warm.log)"; tail_log warm 8 2>/dev/null; return 1
+}
+step_cold() {
+  if warm_alive >/dev/null; then warm_stop; echo "🟢 cold — warm runner stopped"; else echo "🟤 cold — no warm runner"; fi
+  return 0
+}
+
+# warm_test — `test` answered by the warm runner: wait for it to catch up with the tree, judge its state
+warm_test() {
+  local rc t args=() summary pid_seen
+  : >"$LOGS/test.log"
+  if [ ${#SPECS[@]} -gt 0 ]; then args=(--only "${TEST_SPECS[@]}")
+  else
+    [ ${#TEST_SPECS[@]} -gt 0 ] || { echo "🟤 test — no changed .ts/.html, nothing a spec can see"; return 0; }
+    args=(--expect "${TEST_SPECS[@]}")
+  fi
+  t=$(left); [ "$t" -gt 5 ] || { TIMED_OUT=test; echo "🔴 test — no time left in the ${FE_CHECK_BUDGET:-540}s budget"; return 124; }
+  warm_resume
+  pid_seen="$(warm_alive 2>/dev/null || echo none)"
+  # the reader bounds itself by $t; timeout is the belt for a reader that cannot (its exit 124 is a timeout either way)
+  timeout -k 5 $((t + 15)) python3 -I "$HERE/lib/fe-warm.py" test "$LOGS" "$WT" "$t" --pidfile "$WARM_PIDF" "${args[@]}" >>"$LOGS/test.log" 2>&1; rc=$?
+  if [ $rc -eq 5 ] || [ $rc -eq 6 ]; then   # a spec file the watcher never saw, or one it bundles that is gone → restart, wait for the full run (~50 s)
+    echo "    $(grep -m1 -E 'does not know|is stale' "$LOGS/test.log" | sed 's/^🟠 //') — restarting the warm runner"
+    if warm_restart "$pid_seen"; then
+      t=$(left)
+      timeout -k 5 $((t + 15)) python3 -I "$HERE/lib/fe-warm.py" test "$LOGS" "$WT" "$t" --pidfile "$WARM_PIDF" "${args[@]}" >>"$LOGS/test.log" 2>&1; rc=$?
+    else rc=7; echo "🔴 warm runner did not restart (log $LOGS/warm.log)" >>"$LOGS/test.log"; fi
+  fi
+  summary="$(grep -E '^\s*(Test Files|Tests)\s' "$LOGS/test.log" | sed -E 's/\s+/ /g; s/^ //' | sed ':a;N;$!ba;s/\n/ · /g')"
+  case $rc in
+    0)   echo "🟢 test — ${summary:-passed} · warm runner"
+         [ ${#SPECS[@]} -eq 0 ] || grep '^ PASS' "$LOGS/test.log" | sed 's/^/   /';;
+    124) TIMED_OUT=test; echo "🔴 test — TIMEOUT waiting for the warm runner"; tail_log test 6;;
+    3)   echo "🔴 test — the warm runner could not build the tree, or is gone; no spec ran"; tail_log test 20;;
+    5|6) echo "🔴 test — spec file(s) unknown to the warm runner even after a restart (outside its include globs?)"; tail_log test 6;;
+    7)   echo "🔴 test — the warm runner did not restart"; tail_log test 6;;
+    *)   echo "🔴 test — ${summary:-failed} · warm runner"
+         grep -E '^ FAIL|^   ×|^       ' "$LOGS/test.log" | head -24 | sed 's/^/   /';;
+  esac
+  return $rc
+}
+
 step_test() {
-  local s inc=()
-  [ ${#TEST_SPECS[@]} -gt 0 ] || { echo "🟤 test — no affected specs"; return 0; }
-  for s in "${TEST_SPECS[@]}"; do inc+=("--include=$s"); done
-  ng_test test "${#TEST_SPECS[@]} spec file(s)" "${inc[@]}"
+  local s inc=() rc
+  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || warm_start; }; then warm_test; return $?; fi
+  if [ ${#SPECS[@]} -gt 0 ]; then   # explicit files: the caller's slice, exactly those
+    for s in "${TEST_SPECS[@]}"; do inc+=("--include=$s"); done
+    ng_test test "${#TEST_SPECS[@]} spec file(s)" "${inc[@]}"; return $?
+  fi
+  [ ${#TEST_SPECS[@]} -gt 0 ] || { echo "🟤 test — no changed .ts/.html, nothing a spec can see"; return 0; }
+  # no explicit list → the full suite (see the header): same build, every spec, the affected ones first
+  ng_test suite "full suite · affected: ${#TEST_SPECS[@]} spec file(s)"; rc=$?
+  if [ $rc -ne 0 ] && [ $rc -ne 124 ]; then
+    local hit=()
+    if grep -q 'bundle generation failed' "$LOGS/suite.log" 2>/dev/null; then
+      echo "    build failed — the [ERROR] lines above name the file; no spec ran"
+    else
+      for s in "${TEST_SPECS[@]}"; do grep -qE "^\s*(FAIL|×).* $s" "$LOGS/suite.log" 2>/dev/null && hit+=("$s"); done
+      [ ${#hit[@]} -eq 0 ] && echo "    (none of the affected specs is red — the failure is elsewhere in the suite)" \
+        || printf '    affected and red: %s\n' "${hit[@]}"
+    fi
+  fi
+  TEST_RAN_AS_SUITE=1
+  return $rc
 }
 
 step_suite() { ng_test suite "full suite"; }
+TEST_RAN_AS_SUITE=0
+
+# ── ac <n>: one criterion's unit specs, recorded in work/<KEY>/ac-runs.md (see the header) ─────────
+AC_LINES=()   # lib/ac-specs.ts output: `AC<n>\t<path>` · `AC<n>\t!<name>\t<why>` · `own\t<path>`
+ac_resolve() { # → 0 with AC_LINES filled; 1 (REFUSED/ERROR printed) when the ticket has no spec map or node is missing
+  [ -f "$WORK/scenarios.md" ] || { echo "🔴 ac — no $WORK/scenarios.md (the spec map names the criterion's specs)"; return 1; }
+  command -v node >/dev/null || { echo "🔴 ac — node not on PATH"; return 1; }
+  mapfile -t AC_LINES < <(NODE_NO_WARNINGS=1 node "$HERE/lib/ac-specs.ts" "$WORK" "$WT" 2>>"$LOGS/ac.log")
+  [ ${#AC_LINES[@]} -gt 0 ] && [[ "${AC_LINES[0]}" != REFUSED:* ]] || { echo "🔴 ac — ${AC_LINES[0]:-lib/ac-specs.ts printed nothing (log $LOGS/ac.log)}"; return 1; }
+  return 0
+}
+ac_last() { grep "^$1 unit: " "$WORK/ac-runs.md" 2>/dev/null | tail -1 | awk '{print $3, $7}'; }   # → `PASS <tree>` of the key's last line
+ac_record() { # <key> <PASS|FAIL> <note> <file>… — append one line; a repeat of the last line (same verdict, same tree) is not written
+  local key=$1 verdict=$2 note=$3; shift 3
+  local files; files="$(IFS=,; echo "$*" | sed 's/,/, /g')"
+  [ "$(ac_last "$key")" != "$verdict $TREE" ] || return 0
+  [ -f "$WORK/ac-runs.md" ] || printf '%s\n' "# ac-runs — written by fe-check.sh ac <n> / suite, never by hand (the last line per criterion wins)" >"$WORK/ac-runs.md"
+  printf '%s unit: %s %s · tree %s · %d spec file(s) · %s%s\n' "$key" "$verdict" "$(date -Iseconds)" "${TREE:--}" "$#" "$files" "${note:+ · $note}" >>"$WORK/ac-runs.md"
+}
+# ac_stamp_all <PASS> <note> — a green full suite proves every criterion's resolved specs at once
+ac_stamp_all() {
+  local line key p keys=() k files
+  [ -f "$WORK/scenarios.md" ] || return 0
+  ac_resolve >/dev/null 2>&1 || return 0
+  for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [[ "$p" == !* ]] || { [[ " ${keys[*]} " == *" $key "* ]] || keys+=("$key"); }; done
+  local held=0 gap
+  for k in "${keys[@]}"; do
+    files=(); gap=""
+    for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p why <<<"$line"; [ "$key" = "$k" ] || continue; case "$p" in !*) ;; \?*) files+=("${p#?}"); gap="${gap:-$why}" ;; *) files+=("$p") ;; esac; done
+    # a green suite proves the files, not a scenario no test names: that criterion is recorded as not green
+    if [ -n "$gap" ]; then ac_record "$k" FAIL "scenario without a test: $gap" "${files[@]}"; held=$((held + 1)); else ac_record "$k" "$1" "$2" "${files[@]}"; fi
+  done
+  echo "    ac-runs.md — $(( ${#keys[@]} - held )) criterion/criteria stamped $1 by the suite$([ "$held" -eq 0 ] || echo "; $held held back: a scenario without a test")"
+}
+step_ac() { # [cached] — cached: a green suite / ac on this tree already answered it; record, run nothing
+  local line key p why mine=() missing=() unspecced=() others=() other_keys=() rc=0 red=() k kfiles kred out
+  ac_resolve || return 1
+  for line in "${AC_LINES[@]}"; do
+    IFS=$'\t' read -r key p why <<<"$line"
+    if [ "$key" = "AC$AC_N" ]; then
+      case "$p" in
+        !*) missing+=("${p#!} — $why") ;;
+        \?*) unspecced+=("$why — ${p#?}"); [[ " ${mine[*]} " == *" ${p#?} "* ]] || mine+=("${p#?}") ;;
+        *)  [[ " ${mine[*]} " == *" $p "* ]] || mine+=("$p") ;;
+      esac
+    elif [[ "$p" != !* ]]; then p="${p#?}"; others+=("$p"); [[ " ${other_keys[*]} " == *" $key "* ]] || other_keys+=("$key")
+    fi
+  done
+  if [ ${#mine[@]} -eq 0 ] && [ ${#missing[@]} -eq 0 ]; then echo "🟤 ac $AC_N — no unit scenario under AC$AC_N in the spec map (verify proves it)"; return 0; fi
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "🔴 ac $AC_N — spec missing: a unit row under AC$AC_N has no spec file in the worktree"
+    printf '    %s\n' "${missing[@]}"
+    ac_record "AC$AC_N" FAIL "spec missing: ${missing[0]%% — *}" "${mine[@]}"
+    return 1
+  fi
+  if [ ${#unspecced[@]} -gt 0 ]; then
+    echo "🔴 ac $AC_N — scenario without a test: ${#unspecced[@]} unit row(s) under AC$AC_N are not in specs.red.md and no describe/it names them"
+    printf '    %s\n' "${unspecced[@]}"
+    echo "    a scenario added after the Specs step needs its RED spec first — describe('Scenario: <title>') makes it findable"
+    ac_record "AC$AC_N" FAIL "scenario without a test: ${unspecced[0]%% — *}" "${mine[@]}"
+    return 1
+  fi
+  if [ "${1:-}" = cached ]; then
+    ac_record "AC$AC_N" PASS "cached: green on this tree" "${mine[@]}"
+    echo "🟢 ac $AC_N — cached: ${#mine[@]} spec file(s) passed on this tree (${TREE:0:9}) · AC$AC_N ✓ recorded in ac-runs.md"
+    return 0
+  fi
+  # one judgement over this criterion's files AND every other criterion's existing ones: the warm reader only
+  # reads the merged state, so a regression elsewhere costs nothing extra (cold: this criterion's files alone)
+  : >"$LOGS/ac.log"
+  if [ "${FE_CHECK_COLD:-0}" != 1 ] && { warm_alive >/dev/null || warm_start; }; then
+    SPECS=("${mine[@]}" "${others[@]}"); TEST_SPECS=("${SPECS[@]}")
+    out="$(warm_test)"; rc=$?
+    cp -f "$LOGS/test.log" "$LOGS/ac.log" 2>/dev/null
+    case $rc in 0|1) rc=0 ;; *) echo "$out" | sed "s/^\(.\) test —/\1 ac $AC_N —/"; return $rc ;; esac   # the runner itself failed: no verdict, nothing recorded
+    for p in "${mine[@]}"; do grep -q "^ FAIL  $p" "$LOGS/ac.log" && red+=("$p"); done
+    # a red spec of a criterion never ticked yet (or under none) is not this call's verdict: named, not counted
+    local elsewhere=(); mapfile -t elsewhere < <(grep '^ FAIL  ' "$LOGS/ac.log" | awk '{print $2}' | grep -vxF -f <(printf '%s\n' "${mine[@]}") || true)
+    for k in "${other_keys[@]}"; do
+      [[ "$(ac_last "$k")" == PASS* ]] || continue   # only a criterion already green can regress
+      kfiles=(); kred=()
+      for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [ "$key" = "$k" ] && [[ "$p" != !* ]] && kfiles+=("$p"); done
+      for p in "${kfiles[@]}"; do grep -q "^ FAIL  $p" "$LOGS/ac.log" && kred+=("$p"); done
+      [ ${#kred[@]} -eq 0 ] || { ac_record "$k" FAIL "regressed after AC$AC_N: ${kred[*]}" "${kfiles[@]}"; echo "🔴 $k regressed — ${kred[*]}"; rc=1
+        mapfile -t elsewhere < <(printf '%s\n' "${elsewhere[@]}" | grep -vxF -f <(printf '%s\n' "${kred[@]}") || true); }
+    done
+    [ ${#elsewhere[@]} -eq 0 ] || [ -z "${elsewhere[0]}" ] || echo "🔵 red elsewhere, not this criterion's and not a regression: ${elsewhere[*]}"
+  else
+    local inc=(); for p in "${mine[@]}"; do inc+=("--include=$p"); done
+    ng_test ac "AC$AC_N: ${#mine[@]} spec file(s)" "${inc[@]}" >/dev/null; rc=$?
+    [ $rc -ne 124 ] || { echo "🔴 ac $AC_N — TIMEOUT"; tail_log ac 8; return 124; }
+    cp -f "$LOGS/ac.log" "$LOGS/ac.log" 2>/dev/null
+    [ $rc -eq 0 ] || red=("${mine[@]}")
+  fi
+  if [ ${#red[@]} -gt 0 ]; then
+    echo "🔴 ac $AC_N — ${#red[@]}/${#mine[@]} spec file(s) red: ${red[*]}"
+    # this criterion's failures only: the block of each red file, up to the next file's block
+    for p in "${red[@]}"; do awk -v f=" FAIL  $p" 'index($0,f)==1{on=1; print; next} /^ (FAIL|PASS)  /{on=0} on' "$LOGS/ac.log" | head -16 | sed 's/^/   /'; done
+    ac_record "AC$AC_N" FAIL "${#red[@]} red: ${red[*]}" "${mine[@]}"
+    return 1
+  fi
+  ac_record "AC$AC_N" PASS "" "${mine[@]}"
+  echo "🟢 ac $AC_N — ${#mine[@]}/${#mine[@]} spec file(s) green · AC$AC_N ✓ recorded in ac-runs.md"
+  printf '    %s\n' "${mine[@]}"
+  return $rc   # 0, or 1 when a green criterion regressed
+}
 
 # ── result cache (see the header) ──────────────────────────────────────────
 CACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/fe-check/$KEY"
 TREE=""
-cache_key() { # <step> → the key of that step on the current tree
-  local extra=""
+cache_key() { # <step> → the key of that step on the current tree (lint/fix: + the base refs their file list comes from)
+  local extra="" bases=""
   [ "$1" = test ] && extra="${TEST_SPECS[*]}"
-  printf '%s\n' "$TREE" "$BASES" "$1" "$extra" | sha1sum | cut -c1-40
+  case "$1" in lint|fix) bases="$BASES" ;; esac
+  printf '%s\n' "$TREE" "$bases" "$1" "$extra" | sha1sum | cut -c1-40
 }
-cache_hit() { # <step> → 0 when that step (or one that implies it) passed on this tree
-  [ "${FE_CHECK_NO_CACHE:-0}" != 1 ] && [ -n "$TREE" ] || return 1
+cache_hit() { # <step> → 0 when that step (or one that implies it) passed on this tree; no step → never
+  [ $# -gt 0 ] && [ "${FE_CHECK_NO_CACHE:-0}" != 1 ] && [ -n "$TREE" ] || return 1
   local s
   for s in "$@"; do [ -f "$CACHE/$(cache_key "$s")" ] && return 0; done
   return 1
@@ -196,20 +472,36 @@ for step in "${STEPS[@]}"; do
     lint|fix) implied=(lint fix) ;;
     test)  implied=(test suite) ;;
     suite) implied=(suite) ;;
+    ac)    implied=("ac$AC_N" suite) ;;
+    warm|cold) implied=() ;;
   esac
-  if cache_hit "${implied[@]}"; then echo "🟢 $step — cached: passed on this tree (${TREE:0:9})"; continue; fi
+  if cache_hit "${implied[@]}"; then
+    if [ "$step" = ac ]; then step_ac cached || FAILED+=(ac); else echo "🟢 $step — cached: passed on this tree (${TREE:0:9})"; fi   # the verdict is known; the ledger must still say so
+    if [ "$step" = suite ] || { [ "$step" = test ] && cache_hit suite; }; then ac_stamp_all PASS "cached: full suite green on this tree"; fi
+    continue
+  fi
   case "$step" in
     tsc)   step_tsc ;;
     lint)  step_lint check ;;
     fix)   step_lint fix ;;
     test)  step_test ;;
     suite) step_suite ;;
+    ac)    step_ac ;;
+    warm)  step_warm ;;
+    cold)  step_cold ;;
   esac
   rc=$?
   # --fix may have rewritten files: what follows runs on (and is cached under) the new tree
   [ "$step" != fix ] || TREE="$(tree_id "$WT" 2>/dev/null)" || TREE=""
   if [ $rc -eq 0 ]; then
-    case "$step" in lint|fix) cache_put lint fix ;; *) cache_put "$step" ;; esac
+    case "$step" in
+      lint|fix) cache_put lint fix ;;
+      test) if [ "$TEST_RAN_AS_SUITE" = 1 ]; then cache_put suite; ac_stamp_all PASS "full suite green"; else cache_put test; fi ;;   # a suite answers every later `test`
+      suite) cache_put suite; ac_stamp_all PASS "full suite green" ;;
+      ac)    cache_put "ac$AC_N" ;;
+      warm|cold) ;;
+      *) cache_put "$step" ;;
+    esac
   elif [ $rc -ne 124 ]; then FAILED+=("$step"); fi
 done
 

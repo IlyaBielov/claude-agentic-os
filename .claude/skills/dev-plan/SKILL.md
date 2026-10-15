@@ -48,7 +48,13 @@ round and its newest `retro-<n>.md` path goes to the planner too. `state.md` ←
 
 ## 2 — Planner
 
-Spawn `planner` (fable, read-only). Pass it:
+Spawn `planner` (fable, read-only). **Small-ticket lane:** when the step-1 map names ≤ 3 FE files, the
+ticket has ≤ 2 acceptance criteria, no Figma link and no measurement trigger (`rules/measurement.md`),
+spawn it with `model: "sonnet"`, `effort: "medium"` instead — a one-file fix does not need the strongest
+model reading the whole neighbourhood (measured: Plan took 6–24 min on every ticket regardless of size),
+and the Plan gate still judges the same plan + scenarios. Say `🔵 малий тікет — планувальник sonnet` in
+the launch question; a plan that comes back with > 3 files or an open architectural question is re-run on
+fable before the gate (one re-spawn, never two). Pass it:
 
 "Read `work/<KEY>/research.md` FIRST — ONE file, in order: `digest` (the ticket's oriented summary — що
 просять · PR-и · рішення · передісторія, the orientation the human approved) · `user-context` (the
@@ -76,7 +82,9 @@ living-spec block shape + the Spec map — the contract step 4 certifies AND the
 merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE line,
 `Сценарії і spec map → work/<KEY>/scenarios.md` — the contract lives in one place, so a gate edit can
 never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`, and
-a scenario the answer adds or rewrites gets `user — plan gate: <the pick>` in its spec-map AC cell.
+a scenario the answer adds or rewrites gets its criterion in the AC cell: `AC<n> — plan gate: <the pick>`
+when it proves the ticket's criterion (it may be the `★`), `AC<n> · user — plan gate: <the pick>` when it
+exists only because of the decision (`rules/tdd-bdd.md` § The loop).
 Pass the user's answers to a re-plan as such, so the planner tags what they decided `user`.
 
 ## 3 — Append `## Brief` to plan.md (in the SAME turn as presenting the gate)
@@ -121,8 +129,14 @@ approval, so `/dev-implement` can take `before` without re-reading the plan.
 Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` and
 `bash .claude/scripts/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
 `ac-status.sh` checks the criteria side: a ticket AC with no `- AC<n> → <fate>` line, a spec-map row
-citing an AC the ticket lacks, an AC this round owes with no scenario — the `/dev-hud` pane shows the
-same findings. It makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
+citing an AC the ticket lacks, an AC this round owes with no scenario, and the tree (`rules/verify-design.md`
+§ One headline test per criterion): a criterion of the round without a `★` (`no-headline`) or with two, a `★`
+that does not count (`bad-headline` — ours, a hand check, under a criterion this round does not prove), a
+deferral in the wrong form (`bad-deferral`), a decision of the person's under no criterion (`no-ac`), a
+sub-criterion of ours that is no test (`no-test`) — the `/dev-hud` pane shows the same findings. A finding the
+planner can fix goes back to it; one only the person can settle — no browser can reach the criterion
+(`★ unit (no e2e: …)`), the person put e2e off, a criterion left without a `★` — is a § 4 dispute at this
+gate, never a re-plan loop. `scenarios-lint.sh` makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
 a phantom MODIFIED/REMOVED (names a requirement the living spec does not have — spec-sync STOPs), and a
 scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
 `scenarios.md` before the gate, not after it.

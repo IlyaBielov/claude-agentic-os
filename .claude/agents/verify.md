@@ -32,7 +32,16 @@ So: **`work/<KEY>/verify.md` is the artifact, not your final message.**
    `/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/verify.md`. No work dir (ad-hoc
    run with no KEY)? Then, and only then, the final message is the report.
 2. **Append each verdict the moment you reach it** — PASS / FAIL / 🟤 SKIPPED plus its evidence.
-   Never batch verdicts up to the end; one criterion tested = one line written.
+   Never batch verdicts up to the end; one criterion tested = one line written. A `check` row (`★ check`
+   included) is no judgment: run its Target command in the worktree, compare with Assert via, and put
+   the output's deciding line in the evidence. A `verify·e2e (test deferred — user, <gate>)` row is driven
+   by hand like a manual one and never authored, whatever `author:` says — the person put that test off.
+   **A FAILED row gets a `repro:` sub-line whenever the failure is deterministic** — a console
+   diagnostic on a route, a 4xx / a missing or wrong request, a DOM state reachable without data setup
+   (not: Figma fidelity, timing, shared data). It is the exact command sequence you ran, generalized to
+   EVERY route or state the scenario names (not only the one that failed — a fix often moves the defect
+   to the next item on the list), plus `expect:` the clean output. The implementer runs it on the fix
+   round until it is clean, so the next verify round carries the row instead of re-driving it by hand.
 3. **Reserve the last ~5 turns.** When you are near the cap, STOP testing, finish the file
    (everything still untested stays `⏳ not yet tested` so the next round knows where to resume),
    and reply. Never spend your final turn on a browser command.
@@ -109,6 +118,13 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
   failure yet: check its eligibility gates first (a user flag, a flag, data age, the 30-day lead
   visibility window, a cron that never fires on dev). An unmet gate you can name → `🟤 SKIPPED (<gate>)`;
   no gate you can name → FAILED.
+- **Mock before you skip.** A row whose Then needs a write or an event you may not cause (a purchase,
+  a socket event only a second account sends) is not 🟤 yet: arm `page.route` on the response that
+  follows the write (`POST /payment` → 200, then the `/auth/token` it triggers rewritten) or inject the
+  event on the transport (`42["<event>",[…]]` on a polling GET with the websocket blocked), and judge
+  the FE's reaction as `PASS (mocked <what>)` — the mock is the input, the FE's behavior is what you
+  prove. 🟤 only when no mock reaches the Then; name what is missing. ISTL-7706: three rows skipped as
+  «shared-data write» in round 1 passed with exactly these mocks in rounds 2–3, after the person asked.
 - **Identity before a money action.** Before any purchase / subscription / top-up, confirm the logged-in
   account is the one the caller handed you (a reused session can belong to another role) — a purchase
   under the wrong account invalidates every DB check after it.
@@ -181,7 +197,10 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
    scenario, **STOP and report it** — never fix it with a write. Note the read in the output below.
 8. **Author the durable test the moment a `verify·e2e` row passes** — in the e2e worktree, by THAT
    repo's rules. When the caller passed `author: yes`, every `verify·e2e` row you prove PASS in this round
-   (FAIL/PARTIAL rounds included — only the rows that passed) gets a test:
+   (FAIL/PARTIAL rounds included — only the rows that passed) gets a test. **Criterion by criterion, in the
+   DRIVE list's order**: settle AC1's rows, author AC1's test(s), run each ONCE, then AC2 — the person reads
+   the criteria top to bottom and wants each one closed before the next opens; one run per test is the
+   norm, the 3-cycle budget the ceiling:
    - **Read first, once per run**: `<e2e worktree>/PROJECT_MANIFEST.md` § Gates and § Conventions, its
      `.claude/references/page-objects.md`, `testing-ui.md`, `playwright-conventions.md`, `test-data.md`,
      and the Subsystem Map (`Documentation/subsystems/*.md`) whose `boundary_paths` you will touch. Their
@@ -207,13 +226,15 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
      `/dev-push`'s job. From the next round on that row is carried by the suite, not by you.
    **Budget: 3 edit→run cycles per test.** If the test is still red or flaky after its third rewrite,
    stop: the row stays `PASS (by hand)`, write `authoring stopped: <test id> — <why it would not hold>`
-   under `### e2e suite`, and leave the row to the gate as `manual`. A test that needs a fourth try is
+   under `### e2e suite`, and leave the row to the gate as `manual` (a `★` row stays `verify·e2e`: the gate
+   asks whether to try again or put it off — never re-route a headline yourself). A test that needs a fourth try is
    asserting timing or data, not behavior.
-   **Break-it-confirm-RED only on a final round, at most 2 tests:** the caller said
-   `final-eligible: yes` (no open fix round) AND your round ends with every row PASS. Then pick the 1–2
-   tests of the ticket's core behavior (the main-flow AC), break that behavior once in the FE worktree
-   (flip the condition, comment out the fix — then restore it and confirm `git -C <fe worktree> status`
-   shows the tree as before), confirm the tests go RED, and record `red-proof: <test id> ✓ (<what you broke>)`.
+   **Break-it-confirm-RED only on a final round, ONE test:** the caller said
+   `final-eligible: yes` (no open fix round) AND your round ends with every row PASS. Then take the `★`
+   test of the main-flow criterion (AC1 unless the caller names another), break that behavior once in the
+   FE worktree (flip the condition, comment out the fix — then restore it and confirm `git -C <fe worktree>
+   status` shows the tree as before), confirm the test goes RED, and record `red-proof: <test id> ✓ (<what
+   you broke>)`. A second proof only when the caller asks for it.
    **Do NOT author** a scenario that depends on specific shared `stl-dev` data, on Figma fidelity, on
    animation timing, frame steps or scroll physics, or on a DB read-back: those stay your judgment and
    live in the report. Say plainly which criteria you left un-automated and why. The human approves the
@@ -228,6 +249,8 @@ You OWN this file (the caller no longer writes it). Append one `## round <N>` bl
 ### Acceptance criteria
 - [x] <criterion> — PASS: how verified (values typed, values observed, captured query string)
 - [ ] <criterion> — FAILED: what happened
+  repro: `playwright-cli -s=<KEY>-fix goto <url>/route-a` → `playwright-cli -s=<KEY>-fix console error`; same for /route-b, /route-c
+  expect: no NG02955 / NG02956 line on any of the three routes      ← only when deterministic (step 2)
 - 🟤 <criterion> — SKIPPED: why (needs prod data, BE down, VPN-only)
 - ⏳ <criterion> — not yet tested
 ### Console / network
@@ -238,9 +261,11 @@ You OWN this file (the caller no longer writes it). Append one `## round <N>` bl
 ### e2e suite
 - own: <n passed / m failed> · red: <ids> — or "no own tests yet"
 - affected: <n passed / m failed> · <id>: REGRESSION|STALE — <one line> — or "none"
+- known-red: <id> — env|seed|stale-awaiting-heal — <one line why it is not this ticket's> (one per such
+  red; the caller lists these for the person and later rounds skip them — never a REGRESSION, never an own test)
 - authored: +<n> tests in e2e-tests (<ids> → <spec files>) · map: <map touched> — or why nothing was authored
 - changed: <id> — <what changed, why> (an existing test or Page Object; the caller asks the user)
-- red-proof: <test id> ✓ (<what you broke>) — final round only, at most 2
+- red-proof: <test id> ✓ (<what you broke>) — final round only, one test (the main-flow ★)
 ### Verdict: PASS / FAIL / PARTIAL (n/m criteria tested)
 ```
 The verdict word sits ON the `### Verdict:` line, after the colon — never on the line below a bare

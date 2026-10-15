@@ -8,7 +8,10 @@
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
-#   e2e.sh run <own|affected|ticket|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache]
+#   e2e.sh run <own|affected|ticket|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache] [--known-red FILE]
+#                                                       # --known-red: ids (first token per line, `# ` comments) the
+#                                                       #   verify agent diagnosed env / seed / stale-awaiting-heal —
+#                                                       #   left out via --grep-invert instead of re-run every round
 #                                                       # own:      specs the ticket's e2e branch adds/changes +
 #                                                       #           specs using a Page Object it changed
 #                                                       # affected: specs the FE diff can break (e2e-affected.py)
@@ -21,6 +24,10 @@
 #                                                       #   branch is merged into origin/dev (user, 2026-10-12)
 #   e2e.sh teardown <KEY> [--force]                     # remove the e2e worktree (refuses unpushed work)
 #   e2e.sh report --key KEY [--port N]                  # that ticket's last HTML report (detached)
+#   e2e.sh ui --key KEY [<spec>…] [--port N]            # Playwright UI mode in the browser (detached, :94xx):
+#                                                       #   the UI specs against KEY's serve, run by hand, step
+#                                                       #   by step with DOM / network / console — a person's view,
+#                                                       #   never a phase's run (no cache, no lock, no run.log)
 #   e2e.sh doctor [--key KEY]                           # repo · deps · browser · env file · hooks · gateway · BE · serve
 #   e2e.sh install                                      # npm ci + chromium in the e2e repo
 #   e2e.sh prune [--days N]                             # drop run artifacts older than N days (14)
@@ -59,6 +66,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 . "$ROOT/.claude/scripts/lib/ws.sh"
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 E2E_REMOTE_SLUG="iSpeedToLead/e2e-tests"
+E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/e2e-repo.md § Merge into main)
 ART_ROOT="$ROOT/.claude/e2e/.artifacts"
 AFFECTED="$ROOT/.claude/scripts/e2e-affected.py"
 GW_PORT="${E2E_GATEWAY_PORT:-3005}"
@@ -113,11 +121,36 @@ refresh_main() {        # fast-forward the main checkout (the planner and lane-l
     || warn "▲ package-lock.json changed upstream — bash .claude/scripts/e2e.sh install (no run may be active)"
 }
 
+# WebStorm's Commit panel lists only the git roots in .idea/vcs.xml: without a mapping the ticket's e2e
+# changes never show there next to its FE ones (2026-10-13). Same mapping worktree-setup.sh writes for the
+# FE worktree; worktree-teardown.sh's `/.worktrees/<KEY>` line removal drops both. Advisory, idempotent.
+ide_register() {        # $1.. = paths relative to the workspace root
+  local vcs="$ROOT/.idea/vcs.xml"
+  [[ -f "$vcs" ]] || return 0
+  python3 -I - "$vcs" "$@" <<'PY' || warn "▲ could not register $* in .idea/vcs.xml — the IDE Commit panel will not show it"
+import sys, xml.etree.ElementTree as ET
+path, rels = sys.argv[1], sys.argv[2:]
+tree = ET.parse(path)
+comp = tree.getroot().find(".//component[@name='VcsDirectoryMappings']")
+if comp is None:
+    comp = ET.SubElement(tree.getroot(), 'component', {'name': 'VcsDirectoryMappings'})
+have = {m.get('directory') for m in comp.findall('mapping')}
+new = [r for r in rels if '$PROJECT_DIR$/' + r not in have]
+for r in new:
+    ET.SubElement(comp, 'mapping', {'directory': '$PROJECT_DIR$/' + r, 'vcs': 'Git'})
+if new:
+    ET.indent(tree.getroot(), space='  ')
+    tree.write(path, encoding='UTF-8', xml_declaration=True)
+    print('→ registered ' + ', '.join(new) + ' in .idea/vcs.xml (WebStorm Commit panel)')
+PY
+}
+
 cmd_setup() {           # $1 = KEY → READY: <path> · branch <b>
   local key="$1" wt br common
   need_repo
   wt="$(e2e_tree "$key")"; br="$(branch_for "$key")"
   if [[ -d "$wt" ]]; then
+    ide_register "${E2E_REPO#"$ROOT"/}" "${wt#"$ROOT"/}"
     say "READY: $wt · branch $(git -C "$wt" branch --show-current) · reused"; return 0
   fi
   fetch_origin || die "ERROR: git fetch failed in $E2E_REPO" 3
@@ -141,6 +174,7 @@ cmd_setup() {           # $1 = KEY → READY: <path> · branch <b>
   common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)"
   mkdir -p "$common/info"
   grep -qxF '/node_modules' "$common/info/exclude" 2>/dev/null || printf '/node_modules\n' >>"$common/info/exclude"
+  ide_register "${E2E_REPO#"$ROOT"/}" "${wt#"$ROOT"/}"
   say "READY: $wt · branch $br"
 }
 
@@ -232,6 +266,14 @@ serve_url() {           # $1 = KEY → http://localhost:<port>, or die
 
 hooks_on() { [[ "$(git -C "$E2E_REPO" config --get core.hooksPath 2>/dev/null || true)" == ".githooks" ]]; }
 
+known_red_ids() {       # $1 = file → the first token of every non-empty, non-comment line (the test id)
+  awk 'NF && $1 !~ /^#/ { print $1 }' "$1" | sort -u
+}
+known_red_regex() {     # $1 = file → one --grep-invert regex over the ids (titles start with the id), metachars escaped
+  # escape every non-word char (a `[.` inside a bracket expression opens a POSIX collating symbol — hence not a char list)
+  known_red_ids "$1" | sed -E 's/[^A-Za-z0-9_-]/\\&/g' | paste -sd'|' -
+}
+
 # ---------------------------------------------------------------- run
 
 tree_id() {             # $1 = worktree → a tree sha of its current files, untracked included (nothing is committed before step 8)
@@ -265,6 +307,35 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
     fi
     files=("${ui[@]}")
   fi
+  # Publish-window gate (BE ISTL-7658, controllers/leads.js:4330): an admin carrying `lead_hub_manager` —
+  # the suite's seeding admin on stl-dev — cannot verify a lead outside 07–19 in the lead's state
+  # (`lead_publish_start_hour` / `_end_hour` defaults, utils/stateTimeUtils.js:57-71). When no continental
+  # state is open, every spec that seeds a published lead fails its setup with 400 «Publish window is closed
+  # in the lead state» (ISTL-7684: 7 checkout tests × ~57 s at /dev-push, the cause rediscovered at verify).
+  # Computed scopes skip those files by name; an explicit file run only warns. E2E_IGNORE_PUBLISH_WINDOW=1 runs them.
+  if [[ ${#files[@]} -gt 0 && "${E2E_IGNORE_PUBLISH_WINDOW:-0}" != "1" ]]; then
+    local open=0 z h
+    for z in America/New_York America/Chicago America/Denver America/Los_Angeles; do
+      h=$((10#$(TZ=$z date +%H))); (( h >= 7 && h < 19 )) && open=1
+    done
+    if (( open == 0 )); then
+      local keep=() closed=() f
+      for f in "${files[@]}"; do
+        if grep -q 'seedPublishedLead' "$wt/$f" 2>/dev/null; then closed+=("$f"); else keep+=("$f"); fi
+      done
+      if [[ ${#closed[@]} -gt 0 ]]; then
+        local opens; opens="$(TZ=Europe/Kyiv date -d "$(TZ=America/New_York date -d 'today 07:00' -Iseconds)" +%H:%M)"
+        if [[ "$scope" == "files" ]]; then
+          warn "▲ no US state's publish window is open (opens 07:00 New York = $opens Kyiv) — these seed a published lead and will fail setup:"
+          printf '  · %s\n' "${closed[@]}" >&2
+        else
+          warn "▲ ENV-SKIP — no US state's publish window is open (opens 07:00 New York = $opens Kyiv); these seed a published lead:"
+          printf '  · %s\n' "${closed[@]}" >&2
+          files=("${keep[@]}")
+        fi
+      fi
+    fi
+  fi
   if [[ ${#files[@]} -eq 0 ]]; then
     say "${c_dim}no $scope tests for $key — nothing to run${c_rst}"; say "PASS  $scope (no ticket tests)"; return 0
   fi
@@ -273,11 +344,22 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   art="$ART_ROOT/runs/$key"; mkdir -p "$art"
   run_log="$art/run.log"
 
+  # known reds (rules/e2e-repo.md § Which tests run): diagnosed once, skipped until the person removes the line
+  local known=() kre=""
+  if [[ -n "${KNOWN_RED:-}" ]]; then
+    [[ -f "$KNOWN_RED" ]] || die "--known-red: no such file $KNOWN_RED" 2
+    kre="$(known_red_regex "$KNOWN_RED")"
+    [[ -z "$kre" ]] || mapfile -t known < <(known_red_ids "$KNOWN_RED")
+    [[ ${#known[@]} -eq 0 ]] || say "  ${c_yel}known-red skipped (${#known[@]}):${c_rst} ${known[*]}  ${c_dim}($KNOWN_RED — delete a line to run it again)${c_rst}"
+  fi
+
   # the run cache: the same FE code, e2e code, specs and arguments as this slot's last finished run →
-  # its saved result, no browser (2026-10-09: ~12 runs per ticket where one per round was meant)
+  # its saved result, no browser (2026-10-09: ~12 runs per ticket where one per round was meant).
+  # The FE tree id alone identifies the served build: the serve log's mtime used to be part of the key,
+  # but vite appends every browser console line to it, so one hand-driven verify pass invalidated the
+  # cache and /dev-push paid the 10-min `ticket` run again on identical code (2026-10-12).
   if [[ "${NO_CACHE:-0}" != "1" && "$headed" != "1" ]]; then
-    fp="$( { tree_id "$(fe_tree "$key")"; tree_id "$wt"; printf '%s\n' "$scope|$grep_re|$base" "${files[@]}"
-             stat -c %Y "$ROOT/.worktrees/.serves/$key.log" 2>/dev/null || true; } | sha1sum | cut -d' ' -f1)"
+    fp="$( { tree_id "$(fe_tree "$key")"; tree_id "$wt"; printf '%s\n' "$scope|$grep_re|$base" "known:$kre" "${files[@]}"; } | sha1sum | cut -d' ' -f1)"
     local cfp ccode cat
     if [[ -f "$art/cache" && -f "$art/cache.log" ]] && read -r cfp ccode cat <"$art/cache" && [[ "$cfp" == "$fp" ]]; then
       say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base  ${c_yel}CACHED${c_rst} — same code, tests and arguments as the run $(( ($(date +%s) - cat) / 60 )) min ago (--no-cache forces it)"
@@ -303,12 +385,15 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   fi
   printf '%s %s · pid %s · since %s\n' "$key" "$scope" "$$" "$(date +%H:%M:%S)" >"$lock.holder"
 
-  local args=(test --reporter=list,html --output "$art/results")
+  # a trace for every red: their config records one only on a retry and runs none, so a local failure
+  # had a screenshot and nothing to replay (2026-10-13) — the HTML report opens it in the trace viewer
+  local args=(test --reporter=list,html --output "$art/results" --trace retain-on-failure)
   # explicit files decide their own project (an API spec runs in API, a UI spec in Desktop Chrome);
   # a computed scope is UI work, so it runs in the one desktop project their UI suite targets
   [[ "$scope" != "files" ]] && args+=("--project=$UI_PROJECT")   # = form: --project is variadic and would swallow the spec files
   [[ "$headed" == "1" ]] && args+=(--headed)
   [[ -n "$grep_re" ]] && args+=(--grep "$grep_re")
+  [[ -n "$kre" ]] && args+=(--grep-invert "$kre")
   args+=("${files[@]}")
 
   say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} http://127.0.0.1:$GW_PORT ${c_dim}· ${#files[@]} file(s) in $wt${c_rst}"
@@ -410,7 +495,7 @@ cmd_pr() {              # $1 = KEY, $2 = title, $3 = body file
      || [[ "$(git -C "$wt" rev-list --count "origin/$br..HEAD")" != "0" ]]; then
     git -C "$wt" push --quiet -u origin "$br" || { say "ERROR: push of $br failed"; return 3; }
   fi
-  local args=(pr create -R "$E2E_REMOTE_SLUG" --base main --head "$br" --title "$title")
+  local args=(pr create -R "$E2E_REMOTE_SLUG" --base main --head "$br" --title "$title" --reviewer "$E2E_REVIEWER")
   if [[ -n "$body" ]]; then args+=(--body-file "$body"); else args+=(--body ""); fi
   url="$(gh "${args[@]}")" || { say "ERROR: gh pr create failed"; return 3; }
   [[ "$(git -C "$wt" rev-list --count HEAD..origin/main)" != "0" ]] \
@@ -483,6 +568,43 @@ cmd_report() {          # $1 = KEY, $2 = port
   say "READY: http://127.0.0.1:$2  ${c_dim}($1's last run; stop: fuser -k $2/tcp)${c_rst}"
 }
 
+cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filter)
+  # Playwright UI mode: the test tree, run by click, each step replayed with DOM / network / console.
+  # For a person watching, not for the flow: no run cache, no run.log, and no run lock — it stays open
+  # for hours, and holding the lock would stall the ticket's own runs. The Desktop Chrome project only:
+  # their API specs write stl-dev state every developer shares (rules/e2e-repo.md § Which tests run).
+  # One per ticket, on 9400 + the serve's offset (:4202 → :9402), so tickets never take each other's.
+  # `ui.pid` (`<pid> <port>`) is how dev-hud tells an open one: its `e2e UI` link, else the `u` key that runs this.
+  local key="$1" port="$2"; shift 2
+  local wt base art log pid
+  need_key "$key"; need_repo; need_deps
+  wt="$(run_tree files "$key")"; base="$(serve_url "$key")"
+  [[ -n "$port" ]] || port=$(( 9400 + ${base##*:} - 4200 ))
+  art="$ART_ROOT/runs/$key"; mkdir -p "$art"; log="$art/ui.log"
+  if read -r pid _ <"$art/ui.pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null && port_listening "$port"; then
+    say "READY: http://127.0.0.1:$port  ${c_dim}(already open · stop: kill $pid)${c_rst}"; return 0
+  fi
+  check_backend || die "refusing to open UI mode against a down/degraded local backend — /dev-be-serve first (E2E_IGNORE_BE=1 overrides)" 3
+  [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
+  [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
+  port_listening "$port" && die "port $port is taken — an open UI mode? stop it: fuser -k $port/tcp, or --port N" 3
+  ensure_gateway
+  rm -f "$art/ui.pid"
+  # CF_ACCESS_* blanked and the Slack webhook pinned dead, exactly as in cmd_run
+  ( cd "$wt" && exec env -u CI BASE_URL="$base" API_URL="http://127.0.0.1:$GW_PORT" ENV_NAME=local \
+      CF_ACCESS_CLIENT_ID= CF_ACCESS_CLIENT_SECRET= \
+      SLACK_WEBHOOK_URL="http://127.0.0.1:9/local-run-never-posts" \
+      PLAYWRIGHT_HTML_OUTPUT_DIR="$art/ui-html" PLAYWRIGHT_HTML_OPEN=never \
+      setsid nohup "$E2E_REPO/node_modules/.bin/playwright" test --ui --ui-host 127.0.0.1 --ui-port "$port" \
+        --project="$UI_PROJECT" --output "$art/ui-results" "$@" ) >"$log" 2>&1 &
+  pid=$!   # no job control here: the subshell is no group leader, so setsid and nohup exec in place — $! is playwright
+  local i; for i in $(seq 1 60); do port_listening "$port" && break; sleep 0.5; done
+  port_listening "$port" || die "UI mode did not start (log: $log)" 3
+  printf '%s %s\n' "$pid" "$port" >"$art/ui.pid"
+  say "${c_bld}e2e ui${c_rst} $key ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} http://127.0.0.1:$GW_PORT ${c_dim}· $wt${c_rst}"
+  say "READY: http://127.0.0.1:$port  ${c_dim}(stop: kill $pid)${c_rst}"
+}
+
 cmd_prune() {           # $1 = days
   [[ "$1" =~ ^[0-9]+$ ]] || die "--days wants a whole number" 2
   local dir
@@ -500,11 +622,12 @@ usage() { awk 'NR==1{next} !/^#/{exit} {sub(/^# ?/,""); print}' "${BASH_SOURCE[0
 
 [[ $# -gt 0 ]] || { usage; exit 2; }
 CMD="$1"; shift
-KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=()
+KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=(); KNOWN_RED=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key)       KEY="$2"; shift 2 ;;
     --grep)      GREP="$2"; shift 2 ;;
+    --known-red) KNOWN_RED="$2"; shift 2 ;;
     --title)     TITLE="$2"; shift 2 ;;
     --body-file) BODY="$2"; shift 2 ;;
     --port)      PORT="$2"; shift 2 ;;
@@ -535,9 +658,11 @@ case "$CMD" in
   pr)       need_key "$KEY"; [[ -n "$TITLE" ]] || die "pr needs --title '<KEY>: <subject>'" 2; cmd_pr "$KEY" "$TITLE" "$BODY" ;;
   teardown) need_key "$KEY"; cmd_teardown "$KEY" "$FORCE" ;;
   report)   need_key "$KEY"; cmd_report "$KEY" "${PORT:-9331}" ;;
+  ui)       [[ -z "$KEY" && "$first" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && POS=("${POS[@]:1}")
+            cmd_ui "$KEY" "$PORT" "${POS[@]}" ;;
   doctor)   cmd_doctor "$KEY" ;;
   install)  cmd_install ;;
   prune)    cmd_prune "$DAYS" ;;
   help)     usage ;;
-  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · doctor · install · prune)" 2 ;;
+  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · ui · doctor · install · prune)" 2 ;;
 esac
