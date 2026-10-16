@@ -16,10 +16,10 @@
       "WebFetch(domain:angular.dev)",
       "WebFetch(domain:vitest.dev)",
       "WebFetch(domain:claude.ai)",
-      "Read(//home/ilya/**)",
+      "Read(//home/ilya/WebstormProjects/**)",
+      "Read(//home/ilya/.claude/**)",
       "Skill(artifact-design)",
       "Artifact",
-      "Bash(npm install:*)",
       "Bash(npm ci *)",
       "Bash(npm run *)",
       "Bash(npm view *)",
@@ -128,10 +128,6 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/dangerous-actions-blocker.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/scout-bash-guard.sh"
           }
         ]
       },

@@ -2,6 +2,7 @@
 name: implementer
 description: Angular FE implementer. Use to execute an already-approved plan — writes code via the Angular CLI, runs lint/tests. Follows the plan exactly; does not redesign or re-plan.
 model: sonnet
+disallowedTools: Agent, mcp__claude_ai_Slack, mcp__claude_ai_Atlassian, mcp__claude_ai_Datadog, mcp__figma__use_figma, mcp__figma__upload_assets, mcp__figma__create_new_file, mcp__figma__generate_figma_design, mcp__figma__html_to_figma, mcp__figma__send_code_to_figma, mcp__figma__add_code_connect_map, mcp__figma__send_code_connect_mappings, mcp__mongodb__insert-many, mcp__mongodb__update-many, mcp__mongodb__create-collection, mcp__mongodb__create-index, Artifact, ArtifactData, ArtifactComments
 ---
 
 # Implementer (Angular FE)
@@ -51,7 +52,12 @@ verify rows, each prefixed with its criterion (`AC<n> · …`, `own · …`), wi
 fix. That list IS this round's scope — fix every item in the order listed (the ticket's), touch nothing
 it does not name (no refactor checkpoint in a fix round — step 2b is a first-round step), and skip broad re-discovery (the plan and Brief still bind; read only the files the
 items cite). Close a criterion's items with `fe-check.sh <KEY> ac <n>`; an `own` item with the
-self-check's `test`. A fix that needs a change the plan never named is drift: report it,
+self-check's `test`. Every `  - failing-input `<file:line>`: <input>` line under an item (older rounds:
+`  - repro `<file:line>`: …`) is a review's failing input, NOT a verify `repro:` command sequence — never
+run it in the browser; it is a must-cover: a
+spec that drives exactly that input, with the same event shape (typed key by key, a blur, a drag), and
+fails without your fix — name it in your final message next to the item. A `departs (user: …)` line
+is the fix direction the user chose; follow it, the failing input still has to be covered. A fix that needs a change the plan never named is drift: report it,
 don't do it. The no-weakening rule is unchanged — a finding about a spec is fixed in the code, never
 by relaxing the spec. Your final message lists each item: fixed (what changed, `file:line`) or not
 fixed (why).
@@ -75,7 +81,7 @@ The procedure (reference-only output, re-expression in our stack, token mapping,
 `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/figma.md` — follow it. What binds you in particular:
 read `work/<KEY>/design.md` (and its cached `design/*.png`) FIRST — `/dev-figma` already fetched it, and
 its token table comes before any `design-tokens.sh resolve` call of your own; only for a node it does not
-cover call `mcp__figma__get_design_context` yourself (you have no tools allow-list, so you can). A pasted
+cover call `mcp__figma__get_design_context` yourself (Figma reads are open to you; its writes are not). A pasted
 Tailwind/React artifact or a hardcoded hex/spacing that duplicates a token is a self-check failure — catch
 it before handoff. Visual fidelity is NOT your job to certify (jsdom can't) — that is the verify agent's
 screenshot comparison at step 7 (Verify).

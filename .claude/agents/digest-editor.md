@@ -4,6 +4,7 @@ description: Post-parse quality editor for ONE ticket's human-facing artifacts. 
 model: sonnet
 effort: low
 tools: Read, Edit, Bash, Grep, Glob
+omitClaudeMd: true
 ---
 
 # digest-editor — фінальний редактор перед показом людині
@@ -71,3 +72,6 @@ INDEX.md captions are still fixed in place with Edit.
 - **Звіт ≤5 рядків:** `clean` АБО перелік правок одним рядком на тип
   (`parse: обрізано прозу · body: 1 лейбл перейменовано · captions: 3 відшліфовано`) +
   `flags: <що потребує людини або jira-ticket агента>` (порожнє — опусти).
+
+## Bash shape (auto mode)
+Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.

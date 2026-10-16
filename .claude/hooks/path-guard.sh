@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# path-guard.sh — PreToolUse(Write|Edit|MultiEdit|NotebookEdit|Bash): the files only one writer may touch.
+# path-guard.sh — PreToolUse(Write|Edit|NotebookEdit|Bash): the files only one writer may touch.
 #
 #   work/<KEY>/state.md   — written ONLY by scripts/state-log.sh. A direct append (`echo … >>`, an
 #                           Edit, `python3 -c "open(…,'a')"`) is how an agent approves its own gate,
@@ -13,10 +13,15 @@
 #                           the `ship done:` count in state.md. A ticket that never shipped is free.
 #   the enforcement layer — .claude/hooks/*, .claude/settings.local.json, scripts/hooks-contract-test.sh
 #                           change only when a TYPED prompt of this session asks for it (names the file,
-#                           says hook / хук / settings / налаштув / permission / дозвол / doctor, or ran
+#                           says hook / хук / settings.local / permission / дозвол / doctor, or ran
 #                           /doctor or /dev-retro). The OS is developed through Claude, so this is a
-#                           consent check for the session, not a lock.
+#                           consent check for the session, not a lock. A bare «settings» / «налаштування»
+#                           no longer counts (2026-10-16): a ticket about a settings page unlocked the hooks.
 #
+# A path is judged as the filesystem will resolve it (2026-10-16 audit): a Write/Edit path is normalised
+# (`…/K/./state.md`, `…/x/../state.md`, a symlink); in a Bash call `NAME=value` assignments the same
+# command makes are substituted (`F=…/state.md; echo x >> $F`) and a relative word is resolved against
+# the directory the segment runs in (`cd …/work/K && echo x >> state.md`).
 # A Bash call is judged per command segment (split on ; & | and newlines): the segment must NAME the
 # guarded file AND carry a write (a redirection, tee, sed -i, cp/mv/ln, rm, truncate, an interpreter,
 # git checkout/restore). Reads (`cat`, `grep`, `sed -n`, `diff`, a `state-log.sh … line "…"` whose
@@ -51,6 +56,7 @@ if not isinstance(ti, dict):
     sys.exit(0)
 ROOT = os.environ.get("PG_ROOT") or ""
 tp = str(d.get("transcript_path") or "")
+CWD = str(d.get("cwd") or ROOT or os.getcwd())
 
 PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-e2e",
           "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync","dev-retro"}
@@ -59,10 +65,31 @@ STATE = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/state\.md
 SPEC  = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?specs/[A-Za-z0-9_.-]+/spec\.md(\b|$)")
 OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/hooks-contract-test\.sh)(\b|$)")
 WORKDIR = re.compile(r"(^|[\s\"\x27=])(?:[^\s\"\x27]*/)?\.claude/work/([A-Z][A-Z0-9]+-\d+)/?(?=[\s\"\x27;&|)]|$)")
-WRITE = re.compile(r"(>{1,2}|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|\bcp\b|\bmv\b|\bln\b|\binstall\b"
-                   r"|\btruncate\b|\brm\b|\bdd\b|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b|\bsponge\b"
+WRITE = re.compile(r"(\bsed\s+(-[a-zA-Z]*i|--in-place)|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b"
                    r"|\bgit\b[^\n]*\b(checkout|restore)\b)")
-CONSENT = re.compile(r"(hook|хук|settings|налаштув|permission|дозвол|doctor|path-guard|contract|<command-name>/(doctor|dev-retro)</command-name>)", re.I)
+# a redirection counts only OUTSIDE quotes: `awk "(getline l < F)>0" <test>` reads the test
+REDIR = re.compile(r">{1,2}")
+QUOTED = re.compile(r"\x22(?:[^\x22\\]|\\.)*\x22|\x27[^\x27]*\x27")
+# a writing VERB counts only at command position in its segment (after VAR=, sudo, env, timeout N):
+# `grep -n "^rm -rf" <hook>` names rm inside a pattern and writes nothing. A copy writes only its TARGET —
+# the last argument — so `cp <hook> <scratch>` is a read of the hook (2026-10-16 replay: 4 false blocks).
+VERB = re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+|(?:sudo|env|nice|nohup|command|exec)\s+|timeout\s+\S+\s+)*"
+                  r"(tee|cp|mv|ln|install|rsync|truncate|rm|dd|sponge)\b")
+COPY = {"cp", "ln", "install", "rsync"}
+
+def writes(seg, res, pat, nq):
+    """Does this segment write the file `pat` names? seg = dequoted text, res = with paths resolved,
+    nq = the segment with its quoted spans blanked."""
+    if WRITE.search(seg) or REDIR.search(nq):
+        return True
+    m = VERB.match(res)
+    if not m:
+        return False
+    if m.group(1) in COPY:
+        args = [w for w in res.split()[1:] if not w.startswith("-")]
+        return bool(args) and bool(pat.search(" " + args[-1]))
+    return True
+CONSENT = re.compile(r"(hook|хук|settings\.local|settings\.json|permission|дозвол|doctor|path-guard|contract|<command-name>/(doctor|dev-retro)</command-name>)", re.I)
 
 STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/state-log.sh <KEY> start | begin <token> | "
              "line \"<text>\" | approve <token>`. A direct write is a self-approved gate. Use the script; if it refuses "
@@ -74,7 +101,7 @@ RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude
              "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "
              "then delete — or STOP and ask the user.")
 OS_WHY    = ("the hooks, settings.local.json and hooks-contract-test.sh are the enforcement layer: they change only when "
-             "the user asked for it in their last message (name the file, or say hook / settings / doctor). "
+             "a message the user typed in this session asks for it (name the file, or say hook / settings.local / permission / doctor). "
              "STOP and ask the user; never rewrite a guard to get past it.")
 
 def block(what, why):
@@ -84,7 +111,7 @@ def block(what, why):
 def scan_transcript(tp):
     """(last phase launch, consent text) for this session; (None, "") without a transcript.
     Consent text = every TYPED prompt of the session joined (a /doctor or /dev-retro run, or a message
-    naming hooks/settings, grants it for the whole session — the work spans many turns)."""
+    naming hooks/settings.local, grants it for the whole session — the work spans many turns)."""
     last, prompt = None, ""
     try:
         with open(tp, encoding="utf-8", errors="replace") as f:
@@ -137,7 +164,7 @@ def spec_sync_running():
     return scanned()[0] == "dev-spec-sync"
 
 def consent_for(path_text):
-    """The user\x27s last typed prompt names the file or the subject."""
+    """A prompt the user typed in this session names the file or the subject."""
     prompt = scanned()[1]
     if not prompt:
         return False
@@ -171,27 +198,70 @@ def archived(key):
             return True
     return False
 
+def substitute(text):
+    """`NAME=value` assignments the command makes, substituted where `$NAME` / `${NAME}` is used."""
+    vals = {}
+    for m in re.finditer(r"(^|[;&|(\s])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(\x22[^\x22]*\x22|\x27[^\x27]*\x27|[^\s;&|]*)", text):
+        v = m.group(3)
+        if v[:1] in "\x22\x27":
+            v = v[1:-1]
+        if "$(" not in v and "`" not in v:
+            vals[m.group(2)] = v
+    for k in sorted(vals, key=len, reverse=True):
+        text = re.sub(r"\$\{" + k + r"\}|\$" + k + r"(?![A-Za-z0-9_])", lambda _m, v=vals[k]: v, text)
+    return text
+
+def resolved(seg, cwd):
+    """The segment with every relative word that has a slash-free or dotted path shape resolved against
+    the directory it runs in, so `state.md` after `cd …/work/K` reads as …/work/K/state.md."""
+    out = []
+    for w in seg.split():
+        if w.startswith(("/", "-", "$", "~")) or "=" in w or not re.search(r"\.(md|sh|json)$|^\.\.?(/|$)", w):
+            out.append(w)
+        else:
+            out.append(os.path.normpath(os.path.join(cwd, w)))
+    return " ".join(out)
+
 if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-    fp = str(ti.get("file_path") or ti.get("notebook_path") or "").replace("\\", "/")
-    if STATE.search(fp):
-        block("%s on %s" % (tool, fp), STATE_WHY)
-    if SPEC.search(fp) and not spec_sync_running():
-        block("%s on %s outside /dev-spec-sync" % (tool, fp), SPEC_WHY)
-    if OSF.search(fp) and not consent_for(fp):
-        block("%s on %s without the user asking for it" % (tool, fp), OS_WHY)
+    raw = str(ti.get("file_path") or ti.get("notebook_path") or "").replace("\\", "/")
+    cands = [raw]
+    if raw:
+        full = raw if os.path.isabs(raw) else os.path.join(CWD, raw)
+        cands += [os.path.normpath(full), os.path.realpath(full)]
+    for fp in cands:
+        if STATE.search(fp):
+            block("%s on %s" % (tool, raw), STATE_WHY)
+        if SPEC.search(fp) and not spec_sync_running():
+            block("%s on %s outside /dev-spec-sync" % (tool, raw), SPEC_WHY)
+        if OSF.search(fp) and not consent_for(fp):
+            block("%s on %s without the user asking for it" % (tool, raw), OS_WHY)
     sys.exit(0)
 
 if tool == "Bash":
     cmd = str(ti.get("command") or "").replace("\\\n", " ")
-    deq = cmd.replace("\"", "").replace("\x27", "")
+    # redirections that write nothing (`2>&1`, `>/dev/null`) go BEFORE the split, or `2>&1` splits into a
+    # `2>` that reads as a write
+    base = re.sub(r"[0-9]?>{1,2}\s*/dev/null|&>\s*/dev/null|[0-9]?>&[0-9-]", " ", substitute(cmd))
+    deq = base.replace("\"", "").replace("\x27", "")
+    # each segment paired with the directory it runs in: a `cd <dir>` moves it for the segments after it
+    segs, cwd = [], CWD
+    for qseg in re.split(r"[;&|]+|\n", base):
+        seg = qseg.replace("\"", "").replace("\x27", "")
+        nq = QUOTED.sub(" ", qseg)
+        m = re.match(r"\s*cd\s+(\S+)\s*$", seg)
+        if m:
+            t = m.group(1)
+            cwd = os.path.normpath(t if os.path.isabs(t) else os.path.join(cwd, os.path.expanduser(t)))
+        segs.append((seg, resolved(seg, cwd), nq))
+    whole = " ".join(r for _, r, _ in segs)
     for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "consent")):
-        if not pat.search(deq):
+        if not pat.search(whole):
             continue
-        for seg in re.split(r"[;&|]+|\n", deq):
-            if pat.search(seg) and WRITE.search(re.sub(r"[0-9]?>{1,2}\s*/dev/null|[0-9]?>&[0-9-]", " ", seg)):
+        for seg, res, nq in segs:
+            if pat.search(res) and writes(seg, res, pat, nq):
                 if gate == "sync" and spec_sync_running():
                     continue
-                if gate == "consent" and consent_for(pat.search(seg).group(0)):
+                if gate == "consent" and consent_for(pat.search(res).group(0)):
                     continue
                 block("a Bash write to %s (%s)" % (name, seg.strip()[:90]), why)
     # `spec-sync.sh <KEY> apply` writes every planned spec.md itself, so the command never names one —
@@ -215,10 +285,10 @@ if tool == "Bash":
         if re.search(r"spec[-_]sync\.(sh|py)\s+(-\S+\s+)*([A-Z][A-Z0-9]+-\d+|\$\{?[A-Za-z_0-9][A-Za-z0-9_]*\}?)\s+apply\b", seg) and not spec_sync_running():
             block("spec-sync apply outside /dev-spec-sync (%s)" % seg.strip()[:90], SPEC_WHY)
     # rm -r of a shipped ticket\x27s work dir before its round was archived
-    for seg in re.split(r"[;&|]+|\n", deq):
+    for seg, res, _ in segs:
         if not re.search(r"(^|\s)rm\s", seg) or not re.search(r"\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)", seg):
             continue
-        for m in WORKDIR.finditer(seg):
+        for m in WORKDIR.finditer(seg + " " + res):
             key = m.group(2)
             if not archived(key):
                 block("rm -r of .claude/work/%s before `history.sh archive %s`" % (key, key), RM_WHY)

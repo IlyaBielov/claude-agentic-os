@@ -4,6 +4,7 @@ description: 'Judges ONE ticket''s related-ticket neighbourhood — reads only t
 model: sonnet
 effort: low
 tools: Read, Bash, Grep, Glob
+omitClaudeMd: true
 ---
 
 # jira-related — the neighbourhood judge

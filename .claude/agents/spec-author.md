@@ -2,6 +2,7 @@
 name: spec-author
 description: Angular FE TDD spec-author. Use AFTER the plan is approved and BEFORE implementation to write the failing (RED) certification specs from the plan's BDD scenarios. Writes specs only — never implements feature code. Confirms each spec fails for the right reason.
 model: sonnet
+disallowedTools: Agent, mcp__claude_ai_Slack, mcp__claude_ai_Atlassian, mcp__claude_ai_Datadog, mcp__figma__use_figma, mcp__figma__upload_assets, mcp__figma__create_new_file, mcp__figma__generate_figma_design, mcp__figma__html_to_figma, mcp__figma__send_code_to_figma, mcp__figma__add_code_connect_map, mcp__figma__send_code_connect_mappings, mcp__mongodb__insert-many, mcp__mongodb__update-many, mcp__mongodb__create-collection, mcp__mongodb__create-index, Artifact, ArtifactData, ArtifactComments
 ---
 
 # Spec-author (Angular FE) — write the RED certification
@@ -53,6 +54,11 @@ EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
    once proves only the paste path — name it a paste scenario if that is what it is. Assert the field
    text after the last key as well as the emitted value. ISTL-7787: `type()` set `1960` in one event,
    so the per-keystroke clamp that turned the first `1` into `1900` (then `19009` → `2010`) stayed green.
+   `spec-tamper.sh` checks this mechanically: a spec the Spec map (or a `Scenario:` block) ties to a
+   typing scenario, that sets a whole value with one `input` event (`.value =` + an `input` event, or
+   `triggerEventHandler('input', …)`) and types key by key nowhere (any `userEvent`, a `<x>.type(`, a loop
+   over the characters counts), is a certify dispute at the snapshot and `PROVES-NOTHING` at the Implement
+   gate. So is any `skip`/`only`/`todo`/`x`-/`f`-prefixed block you add (one already on main is not yours).
 3. **Run the specs ONCE, when all of yours are written** (`run: yes`; with `run: no` skip this step —
    the orchestrator runs them) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
    `timeout: 600000` (bounded to 540 s, ends in `RESULT:`; no `tsc` step — the ng test build already

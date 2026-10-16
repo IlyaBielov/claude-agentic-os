@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # phase-launch-guard.sh — PreToolUse(Skill): a phase command may be launched by the model ONLY from
-# the user's answer in the ▸ Next selector (exit 2 otherwise → Claude self-corrects).
+# the user's answer in the phase's closing selector (exit 2 otherwise → Claude self-corrects).
 #
-# WHY. Until 2026-09-08 the 10 phase commands (+ /dev-spec-sync) carried `disable-model-invocation`,
+# WHY. Until 2026-09-08 the phase commands (+ /dev-spec-sync) carried `disable-model-invocation`,
 # so "a command is a PERMISSION" was enforced by the harness: only a typed `/dev-…` could start a
-# phase. The flag also made the ▸ Next selector a dead end — a skill the model cannot invoke cannot be
+# phase. The flag also made the closing selector a dead end — a skill the model cannot invoke cannot be
 # picked from a menu. The flag is gone and THIS hook is the permission now: `Skill(dev-<phase>)` is
 # allowed iff, in the CURRENT turn (after the user's last typed prompt), the most recent
 # AskUserQuestion answer is a label naming `/dev-<phase> <KEY>` — a launch option such as
@@ -18,7 +18,8 @@
 # session); fail-CLOSED once it IS a phase Skill and the answer cannot be proven (no transcript,
 # unknown transcript shape, stale answer from an earlier turn). A wrong block costs one typed command;
 # a wrong pass costs the whole flow's permission model. Only the answer LABELS count — the question
-# text carries the board, whose `▸ Next` line names the very command the user may have declined.
+# text carries the phase report, which may name the very command the user declines. An unanswered last
+# question is the stop option, even when an earlier dispute in the same call was answered.
 # ONE chain (2026-10-15, user): `/dev-specs` → `/dev-implement` from the same pick when the specs came
 # out clean — the Specs gate has nothing to judge then. Allowed iff the pick (or the typed command) was
 # /dev-specs, /dev-specs is the only phase launched since, and the KEY's state.md shows its LAST phase
@@ -48,7 +49,7 @@ KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 def block(reason, skill, args):
     sys.stderr.write(
         "phase-launch-guard: refused to launch /%s %s.\nReason: %s\n"
-        "Phase commands are launched by the human only: present the ▸ Next selector "
+        "Phase commands are launched by the human only: present the phase selector "
         "(AskUserQuestion whose last question offers a «… → /%s <KEY>» option) and launch from that answer, or let the "
         "user type the command. Never retry this call as-is.\n" % (skill, args, reason, skill))
     sys.exit(2)
@@ -90,7 +91,7 @@ cur_id = d.get("tool_use_id")
 
 tp = d.get("transcript_path") or ""
 if not tp or not os.path.isfile(tp):
-    block("no transcript to prove a ▸ Next answer (transcript_path missing)", skill, args)
+    block("no transcript to prove a selector answer (transcript_path missing)", skill, args)
 
 def text_of(content):
     if isinstance(content, str):
@@ -152,21 +153,30 @@ try:
                 for b in results:
                     if b.get("tool_use_id") in asked:
                         qs = asked[b.get("tool_use_id")]
+                tur = e.get("toolUseResult")
+                if not qs and isinstance(tur, dict) and isinstance(tur.get("questions"), list) and tur["questions"]:
+                    qs = tur["questions"]         # the call is not in the transcript: the result echoes it
                 lastq = qs[-1] if qs else None
                 offered = None
                 if isinstance(lastq, dict) and isinstance(lastq.get("options"), list):
                     offered = [str(o.get("label") or "") for o in lastq["options"] if isinstance(o, dict)]
-                tur = e.get("toolUseResult")
                 if isinstance(tur, dict) and isinstance(tur.get("answers"), dict) and tur["answers"]:
-                    a = tur["answers"].get(str(lastq.get("question"))) if isinstance(lastq, dict) else None
-                    if a is None:
+                    # The last question known and unanswered = the stop option: never fall back to an
+                    # earlier answer (a dispute label may name a phase command too). Only when the call itself
+                    # is not in the transcript is the last answer the best guess.
+                    if isinstance(lastq, dict):
+                        a = tur["answers"].get(str(lastq.get("question")))
+                    else:
                         a = list(tur["answers"].values())[-1]
-                    answers.append((idx, str(a), offered))
+                    answers.append((idx, "" if a is None else str(a), offered))
                     continue
                 for b in results:
                     t = text_of(b.get("content"))
                     if t.startswith("Your questions have been answered"):
                         # fallback when the structured result is absent: labels follow every "=" pair
+                        if isinstance(lastq, dict) and ("\"%s\"=\"" % str(lastq.get("question"))) not in t:
+                            answers.append((idx, "", offered))   # last question unanswered
+                            continue
                         labels = re.findall(r"\"=\"(.*?)\"(?:\.|,|$)", t)
                         answers.append((idx, labels[-1] if labels else "", offered))
             elif typ == "assistant" and isinstance(content, list):
@@ -202,7 +212,7 @@ if skill == "dev-implement" and clean_certify(args):
         sys.exit(0)
 
 if not turn_answers:
-    block("no AskUserQuestion answer in this turn — the user has not picked a ▸ Next option", skill, args)
+    block("no AskUserQuestion answer in this turn — the user has not picked a launch option", skill, args)
 a_idx, labels, offered = turn_answers[-1]
 
 # Free text is an instruction, not a pick (rules/phase-report.md § Other): it may launch only when it is

@@ -22,6 +22,15 @@ tools.
   configured in `~/.claude.json` (user or this project's local scope) and not in its
   `disabledMcpServers`. Severity by REACH: 🔴 emitted at runtime · 🟠 doc ·
   🟤 housekeeping. Run after any rename or removal.
+- **system-doctor § 10** checks that a fact restated in prose agrees with its owner: the token list →
+  `state-log.sh` `TOKENS=`, the phase-command set → `phase-launch-guard.sh` `PHASES`, step numbers and
+  step names → `CLAUDE.md` § The ticket flow (every `Step k of N` in a SKILL.md, the gate table in
+  `phase-report.md`). Change the owner first, then its copies; a copy that disagrees is 🔴. A clean run is
+  `findings: 0`, so any finding is real — `history/` (archived rounds) and test fixtures are not scanned.
+- **os-precommit** (`.git/hooks/pre-commit` is a one-line shim to `scripts/os-precommit.sh`): a commit
+  that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local state — a
+  toggled MCP server, the auto-memory — and budgets are 🟤), plus hooks-contract-test
+  when hooks, `settings.local.json` or the test itself are staged. A fresh clone re-creates the shim by hand.
 - **system-doctor** also budgets the auto-memory (index ≤ 8 KB, line ≤ 200 chars, file ≤ 6 KB, every file indexed,
   no dangling `[[links]]`). A new lesson goes INTO the matching topic file (`reference_*_traps.md`,
   `project_open_issues.md`, …) before it earns a file of its own; a memory the repo now records is deleted.
@@ -39,6 +48,17 @@ tools.
   `ac_path` (the `src/…` → `rc/…` bug), the heavy lock (serial · nested · wait 75 · timeout 124 · the fd never
   inherited), `res_check` caps, `e2e-affected.py planned`. Run it after touching
   `lib/heavy.sh`, `res-guard.sh`, fe-check's `ac` parsing or the `planned` mode.
+- **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`, `lib/plan_backtest.py`): a
+  plan lesson counts only when the panel, run BLIND on the archived round, now writes what the escape
+  needed. `prepare` builds the blind input — ticket.md, attachments, research.md minus user-context stamped
+  at/after `plan started:`, a detached FE worktree at the first parent of the round's earliest KEY commit,
+  the living specs from before the plan — and the `plan-panel.js` args. `grade` matches the round's anchors
+  (`history/<KEY>/r<N>/backtest.md`, case-insensitive per line) → `BACKTEST c/t`. Anchors must MISS the
+  archived plan that shipped the bug and CATCH the retro's fix (7787 r1, 7691 r1/r2: 0/t vs t/t). Never
+  runs the panel itself — a run costs a full panel (~7 agents, ~26 min).
+- **system-doctor § 11** budgets every instruction file (agents 23 000 B · SKILL.md 25 000 · rules
+  20 000 · CLAUDE.md 24 000; `BUDGET_FILE` overrides): over budget is 🟤 — never blocks a commit — and the
+  retro's cue for a `consolidate` lesson. `.claude/rationale/` (lesson stories) is not scanned.
 - **spec-sync-selftest** (`python3 -I .claude/scripts/lib/spec-sync-selftest.py`, ~2 s, temp dirs only)
   drives `spec-sync.sh` through synthetic deltas: ADDED placement before a later `## ` section, layout,
   provenance per route (unit · e2e · e2e-todo · check, `|` inside backticks), MODIFIED keeping other
@@ -49,7 +69,15 @@ tools.
 - **ac-status** ticks the acceptance criteria with the `/dev-hud` pane's own parser
   (`skills/dev-hud/hooks/criteria.ts`) and names every disagreement between plan.md fates, the spec map
   and verify.md row names — the pane shows the same findings live (its watcher re-reads `work/<KEY>/`
-  every 2 s), so a gate's per-AC table and the pane cannot drift.
+  every 2 s), so a gate's per-AC table and the pane cannot drift. `ac-status.sh <KEY> --ship`
+  (ship-preflight's `## ac`) ties each criterion's ★ to the tree being shipped: a unit ★ by its ac-runs.md
+  PASS with no ticket file changed since it ran, an e2e / check ★ by a verify row naming it verbatim, its drift
+  counted like ac-ledger (the row's Files-cell runtime files the ticket touches; a file origin/main also
+  changed under a later rebase is flagged «shared with a rebase», still a gap); a carried row is judged by
+  the row it was carried from, a forced `--carry` (`— by the caller`) never counts; not «by hand» unless the
+  person deferred the test; not in e2e-known-red.txt, matched on every id the row names, by prefix (a family
+  id). e2e.sh's run cache stores no test ids, so a fresh `e2e.sh run` does not count — a verify row does. Last line `SHIP-READY` · `UNPROVEN=<n>` (exit 1) · `SKIP:`.
+  A gap → `NEEDS-DECISION (ac: n headline(s) unproven…)` → one `Докази` dispute at the ship gate.
 
 ## Hooks (`.claude/hooks/`, wired in `settings.local.json`)
 
@@ -67,8 +95,14 @@ tools.
 | `session-handoff-end.sh` / `session-resume-start.sh` | write and inject the resume handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason. A row carries `e2e-tests N uncommitted · M unpushed` for the ticket's e2e worktree; an e2e worktree without an FE one gets its own row |
 
 - **secrets-read-blocker** covers `.env` / `.env.*` (except `.example`), `.jira-creds`,
-  `.istl-creds`, `*.pem`, `id_rsa`, `id_ed25519`. Text-judged, fail-open, fixtures in
-  `hooks-contract-test.sh`. Prose is not a read: a data heredoc body (`cat > f <<EOF`) and a
+  `.istl-creds`, `*.pem`, `id_rsa`, `id_ed25519`, `.credentials.json`, `.git-credentials`, `.netrc`,
+  `.pgpass`, and the home credential files (`~/.aws/credentials`, `~/.config/gh/hosts.yml`,
+  `~/.docker/config.json`, `~/.claude/.credentials.json`, `~/.npmrc`, `~/.kube/config`, `~/.gnupg/`,
+  `~/.config/github-copilot/`, `~/.ssh/` but `.pub` / `known_hosts` / `config`). A Bash command is judged
+  after its own `NAME=value` assignments are substituted, with `<` `>` as word delimiters, a glob as a read
+  of every protected name it can match unless it also matches an ordinary file (`.[e]nv` yes, `.*` no), and
+  `grep -r` into a tree holding a `.env` (3 levels, after any `cd`) as a read of it unless `--exclude=.env*`.
+  Text-judged, fail-open, fixtures in `hooks-contract-test.sh`. Prose is not a read: a data heredoc body (`cat > f <<EOF`) and a
   `state-log.sh … line "…"` note are skipped. A jq path like `.env` still trips it; rephrase.
   Keep `permissions` free of `Read(**/…)` deny rules: under auto mode they force a prompt on every
   read the permission layer cannot resolve statically.
@@ -81,7 +115,13 @@ tools.
   allowed), a branch cut from any integration branch or the `WORKTREE_BASE_BRANCH` override,
   `merge` / `rebase` / `pull` / `reset` onto an integration ref (dev never flows into a feature),
   `--no-verify` / `commit -n` / a redirected `core.hooksPath` (a hook rejection means STOP),
-  `curl | sh`, dropDatabase. Additionally: `--remote-dev` on `worktree-serve.sh` unless the user's
+  `curl | sh`, dropDatabase, a bare `env` / `printenv` or printing a credential variable, `chmod 777` on
+  root or `$HOME`; a push that deletes a shared branch (`--delete dev`, `-d main`, `:dev`) or rewrites the
+  remote (`--mirror`, `--prune`); `git checkout <path>` without `--` (`.`, a glob, `<tree-ish> <path>`, an
+  existing path that is no ref); `HUSKY=0`; `rm -r` of `.` / `..` / `*` as a whole. Every rule runs twice:
+  on the command as written and on what the shell will run — `bash|sh|zsh -c` and `eval` bodies unpacked,
+  quoted prose dropped, the command's own `NAME=value` assignments substituted (`X=--force; git push $X`).
+  Additionally: `--remote-dev` on `worktree-serve.sh` unless the user's
   last typed prompt asks for it; running an UNTRACKED script under `.claude/scripts/` (a freshly
   written script must be `git add`ed first — staged counts); the discard forms `git checkout -- .` /
   `checkout -f` / `restore --worktree` / `stash drop|clear` / `reset --keep`; `push +ref` and `-uf`;
@@ -99,10 +139,15 @@ tools.
   and python3 is missing or the judge crashes. Additionally refuses: `rm -rf .claude/work/<KEY>` of a
   shipped ticket with no newer round in `.claude/history/<KEY>/` (archive first — `history.sh archive`),
   and Write/Edit/Bash writes to `.claude/hooks/*`, `.claude/settings.local.json` and
-  `hooks-contract-test.sh` unless the user's last typed prompt names hooks / settings / doctor or the
-  file itself — the OS is developed through Claude, so the user's own words are the key.
-- **scout-bash-guard** (`Bash`, only when the caller is the `scout` agent — `agent_type`, else
-  `agent_id` → the subagent's `meta.json`): one command, `bash …/claude-db.sh …`,
+  `hooks-contract-test.sh` unless a prompt the user typed in this session names hooks / settings.local /
+  permission / doctor or the file itself — the OS is developed through Claude, so the user's own words are
+  the key (a bare «settings» no longer counts: a ticket about a settings page unlocked it). Paths are judged
+  as resolved: a Write/Edit path normalised (`./`, `..`, symlinks), a Bash word after the command's own
+  assignments and relative to its last `cd`; a copy writes only its last argument, a verb (`rm`, `cp`, `tee`…)
+  only at command position, a redirection only outside quotes.
+- **scout-bash-guard** (`Bash`, wired in `agents/scout.md` frontmatter `hooks:` since 2026-10-16 — it
+  runs only while a scout runs, not in `settings.local.json`; the caller check stays as a second fence —
+  `agent_type`, else `agent_id` → the subagent's `meta.json`): one command, `bash …/claude-db.sh …`,
   `bash …/claude-reseed.sh --repo …` or `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`,
   optionally piped into `head|tail|grep|wc|sort|uniq|cut` reading stdin only. Refused: `cd`, `;` / `&&`
   outside quotes, redirection, heredoc, `$(…)`, raw grep / find / sed / cat, any env prefix but
@@ -150,11 +195,13 @@ leaking; the `.istl-deps` marker is a shared inode, its link count = trees using
 teardown run it) · `adopt <dir>` (a current tree joins the store without a reinstall). A clone skips
 `prepare`, so `worktree-setup.sh` generates husky's per-tree `.husky/_` (untracked; without it git runs no hooks).
 
-**`worktree-serve.sh <KEY> [--remote-dev]`** / **`worktree-stop.sh <KEY>`**
+**`worktree-serve.sh <KEY> [--remote-dev]`** / **`worktree-stop.sh <KEY> [--keep-warm]`**
 
 - Port comes from `.worktrees/.ports` under `flock`. `.ports` is script-owned.
-- Serve detaches itself (setsid, log `.worktrees/.serves/<KEY>.log`) and returns `READY:` /
-  `STARTING:` / `FAILED:`. Call it plainly, never `run_in_background`: a task-owned serve hangs the
+- Serve detaches itself (setsid, log `.worktrees/.serves/<KEY>.log`). Last line: `READY:` / `STARTING:` /
+  `FAILED:` · `NEEDS-DECISION (res-cap): …` — over the serve cap, **exit 0**, so read the line, not the exit
+  code · `ERROR:` (no worktree, `node_modules` missing; exit 1). `worktree-stop.sh … --keep-warm` stops the
+  serve but keeps the warm test runner (`/dev-serve --restart`). Call it plainly, never `run_in_background`: a task-owned serve hangs the
   agent that launched it and dies at the background time limit.
 
 **`be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`**
@@ -173,7 +220,8 @@ teardown run it) · `adopt <dir>` (a current tree joins the store without a rein
 - The only WRITE is `jira-upload.sh`. A rare comment or transition goes through the Atlassian MCP
   under a human gate, never unattended.
 
-**`state-log.sh <KEY> approve <token> [--at <ISO> | --if-pending | --next-round] | start | begin <token> | line "<text>" | status [token]`**
+**`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | begin <token> | line "<text>" | status [token] | show [n]`**
+(the approve flags combine; `show [n]` = the last n lines, default 5)
 
 - The ONLY writer of `work/<KEY>/state.md`. Allow-listed, token-validated, idempotent.
 - Record approvals through this script; every other write to `state.md` (a raw `echo … >>`, an Edit,
@@ -210,8 +258,9 @@ matches its own loop and hangs the phase). A PASS is cached per step under the w
 (`lib/ws.sh tree_id`); only `lint` / `fix` add `origin/main` + `origin/dev` (their file list comes from
 those refs), so a fetch that moves dev does not re-run tsc or the suite. `test` with no file list IS the
 full suite (the ~42 s build is the cost of any COLD ng test call, the affected filter saved ~4 s; its build
-type-checks what the specs import), so the implementer iterates with `test` alone, Implement's
-`fix gate` is then a cache hit, and `/dev-push` gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+type-checks what the specs import). A COLD `test` with no file list caches `suite` too; a WARM `test`
+caches only `test`, so while a warm runner is alive Implement's `fix gate` runs the suite cold once
+(~60 s, the CI-equivalent proof), and `/dev-push` then gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
 **Warm runner** (`warm` / `cold`, `lib/fe-warm.sh` + `lib/fe-warm.py`): one detached `ng test --watch`
 per worktree, pid in `.worktrees/.serves/<KEY>.warm.pid`, log + merged state under `istl-check/<KEY>/`.
 While it is alive, `test` waits until the watcher's last cycle began after the newest edit under `src/`
@@ -222,16 +271,23 @@ when none is alive. A spec file created, deleted or renamed after the start make
 (the Angular builder fixes its entry points at start; ~50 s once). `suite` never uses it — the CI-equivalent
 proof stays a cold run, and every cold `ng test` freezes every live runner (SIGSTOP/SIGCONT; a runner
 runs under nice 10; a reader resumes its own runner first) so they never starve each other. The status
-line shows a live runner as a `∿` separator before the ticket's serve link. ~5 GB RSS; `worktree-stop.sh` (so `/dev-serve --restart`,
-`/dev-exit`'s stop, the teardown) and a deps reinstall in `worktree-setup.sh` kill it; `FE_CHECK_COLD=1`
+line shows a live runner as a `∿` separator before the ticket's serve link. ~5 GB RSS; `worktree-stop.sh` (so `/dev-exit`'s stop and
+the teardown — `/dev-serve --restart` passes `--keep-warm` and keeps it) and a deps reinstall in `worktree-setup.sh` kill it; `FE_CHECK_COLD=1`
 forces the cold path. One runner per worktree is enforced by a lock: parallel spec-authors share it.
 
-**`fix-scope.sh <KEY> [--from <tree>] [--to <tree>]`** — the implement gate's scope answer on a FIX round,
+**`fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]`** — the implement gate's scope answer on a FIX round,
 from files: the files that moved since the tree the round's source judged (`from review` → review.md's
 last `tree`, `from verify` → verify.md's) vs the paths and file names
 the open `fix-list.md` round cites (a cited component covers its own `.ts/.html/.scss/.spec.ts`). `READY:` →
 no scope dispute, the gate is the launch question alone; `NEEDS-DECISION (n file(s) outside the fix list)` →
 one dispute per file; `SKIP:` → no mechanical answer (no fix list, no tree id), the gate judges by hand.
+On a round `from review` it also checks FAILING INPUTS against review.md's last round: a 🔴 missing from
+the open round (`DROPPED`, also a `still failing` re-check with no Blocking twin), an anchorless Blocking
+bullet (`UNPARSED`), a `**failing input:**` of any item the round fixes not carried verbatim as
+`  - failing-input `<file:line>`: <input>` (the older `repro` form is read too; `REPRO-DROPPED`), a `departs`
+without `(user:` (`DEPARTS-UNASKED`) — any turns READY / SKIP into `NEEDS-DECISION`, one dispute each.
+`resolved at gate (user: …)` and `failing-input-waived … (user: …)` lines settle one. `--emit-repros` prints
+the lines /dev-review pastes; `--work <dir>` replays an archived round (scope compared only with `--to`).
 
 **`spec-sync.sh <KEY> plan|apply`** (+ `spec_sync.py`) — `/dev-spec-sync`'s text merge, measured at ~36
 hand commands and ~20k output tokens per run before it existed. `plan` folds every `**Capability:**` section
@@ -244,7 +300,8 @@ a MODIFIED keeps other tickets' segments), bumps the registry copy (extra column
 section never goes with a REMOVED. Test ids: the e2e branch diff, else `verify.md`'s `authored:` /
 `changed:` lines; the two disagreeing (or a failed git) is a warning, never a silent guess. Last line
 `READY` · `NEEDS-DECISION` (warnings = gate disputes) · `REFUSED` (phantom MODIFIED / REMOVED, the same name
-MODIFIED and REMOVED, an empty MODIFIED, ADDED already present) · `SKIP` · `ERROR` (a crash). `apply` writes
+MODIFIED and REMOVED, an empty MODIFIED, ADDED already present) · `SKIP` · `ERROR` (a crash); `apply`'s
+success is `APPLIED: <n> file(s) …`. `apply` writes
 exactly the plan: it refuses when an input (`scenarios.md`, a `spec.md`, `README.md`, `verify.md`, the e2e
 branch HEAD) or a candidate moved since, and swaps all files in or none (a failure restores them);
 `--resync` treats an already-applied REMOVED as done. `path-guard.sh` refuses `apply` outside
@@ -254,23 +311,36 @@ branch HEAD) or a candidate moved since, and swaps all files in or none (a failu
 **`ship-preflight.sh <KEY> [--pr-only] [--no-gh]`** — `/dev-push`'s survey in one read-only call (no fetch;
 the age of the last fetch is printed): branch vs origin/main and origin/dev (own commits already in dev,
 foreign dev commits), the tree by area, a scan of ADDED lines only (secret · debug under src/tests/pages ·
-focus in specs · ticket-key comment · localhost outside environments/), the e2e worktree, and the branch's
+focus in specs · ticket-key comment · localhost outside environments/), the e2e worktree, `## ac` (`ac-status.sh --ship`; skipped when nothing is uncommitted or unpushed; its LAST line is the
+verdict — anything but `UNPROVEN=n` · `SHIP-READY` · `SKIP:` adds «ac-status --ship gave no verdict»), and the branch's
 PRs (gh failures degrade to one line). Last line `READY: …` · `READY: nothing to ship` ·
-`NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate · `ERROR:`. `--pr-only` is step 7's PR re-check.
+`NEEDS-DECISION (<reasons>`, an unproven ★ among them`)` → one dispute each at the ship gate · `ERROR:`. `--pr-only` is step 7's PR re-check.
 
-**`spec-tamper.sh … prove-new` cache** — the verdict of a base-tree run is kept in
-`work/<KEY>/prove-new.cache/<key>.out`, key = base sha + every candidate's content hash; only `PROVED` /
-`PROVES-NOTHING` are cached. A repeat on unchanged specs answers in 0 s instead of ~60–100 s
+**`spec-tamper.sh … prove-new`** — verdicts `PROVED` · `PROVES-DEPENDENCY` (red only because it does not
+compile without the ticket's files: the behavior is unproven, a dispute) · `PROVES-NOTHING` (passes on
+origin/main, or the static lint: a skip/only/todo/x-/f-prefixed block added vs the merge base, or a typing scenario driven by ONE
+input event — `.value =` + an input event or `triggerEventHandler('input')`, no per-key typing anywhere — no
+run needed) · `ERROR`. `snapshot` lints the frozen set (`· lint: n`, a certify dispute
+each); `check` marks a NEW file with a skip/only block `TAMPERED?`. The verdict of a base-tree run is kept in
+`work/<KEY>/prove-new.cache/<key>.out`, key = format version + base sha + scenarios.md + every candidate's
+content hash; `PROVED` / `PROVES-DEPENDENCY` / `PROVES-NOTHING` are cached. A repeat on unchanged specs answers in 0 s instead of ~60–100 s
 (`SPEC_TAMPER_NO_CACHE=1` bypasses it).
 
-**`ac-ledger.sh <KEY> [plan|open]`** — the verify round's checklist from files: a runtime scenario is
+**`ac-ledger.sh <KEY> [plan|open|unmapped] [--drive <file>] [--carry <file>]`** — the verify round's checklist from files: a runtime scenario is
 re-driven only when it has no row, was not PASS / 🟤, or a file in its spec-map `Files` cell changed since
 the round that judged it (its `tree <sha>`); an unmapped changed file → full round. `open` writes the
-round header + carried rows into `verify.md`, so carried rows keep their scenario's exact name.
+round header + carried rows into `verify.md`, so carried rows keep their scenario's exact name. A `--carry` row is written
+`PASS (carried from round k — by the caller)`; `ac-status --ship` never counts it as proof.
+`unmapped` lists the ticket's changed files that are in NO scenario's `Files` (`/dev-implement` runs it after
+the gate). `--drive` / `--carry <file>` take titles, one per line: drive a row anyway (a 🟤 the user wants
+re-tried) / carry a PASS or 🟤 row that would re-open — the caller's call.
 
 **`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the
 `retro` agent writes its own `retro-<n>.md`, a return's or a session's — `kind: session`). `stats` adds
-the session retros' `## Тертя` up by class and, for `system`, by the Agentic OS file they name.
+the session retros' `## Тертя` up by class and, for `system`, by the Agentic OS file they name, plus the
+cause mix of system frictions + escapes (`gap · adherence · bug`) and the applied lessons by kind
+(`consolidate`: bytes removed). `lessons add … [--cause gap|adherence|bug]`; `--change` must start with a
+kind: script hook e2e skill agent rule brief consolidate.
 `archive <KEY>` runs before every `rm -rf work/<KEY>/` (spec-sync, ticket-close) and must answer
 `ARCHIVED` / `SKIP`; anything else stops the teardown.
 `scan-jira` reads through `jira/jira-get.sh`; Slack is searched by the main loop (`/dev-retro`).
@@ -317,16 +387,21 @@ Models are set in each agent's frontmatter and in `~/.claude/settings.json`; rea
   mode `questions`) ∥ a BE-contract scout on `origin/dev` ∥ the code-map scout (skipped when `/dev-plan`
   passes `map`) → a living-spec scout ∥ a unit-test scout ∥ an e2e-test scout over that map, each saying how the feature
   works today (inside the questions' ~3 min) → ONE `planner` → Critique: ≤ 3 checkers answer the questions against the plan ∥ a premise
-  prover (`file:line` for every claim a Decision / Open question / Risk rests on) → one Revise pass over the
-  planner-owned blocking gaps.
+  prover (`file:line` for every claim a Decision / Open question / Risk rests on) ∥ a lessons checker → one
+  Revise pass over the planner-owned blocking gaps.
 - In JS, never the critic's call: a refuted premise is a gap; `hidden-decision` / `contradicts-ticket` /
   `false-premise` are blocking; a sonnet merger groups duplicates from 2 blocking gaps (never drops one);
   a dead checker or an unanswered question is a coverage gap, not clean; the gate asks ≤ 3 disputes.
+- The critic's mode `lessons` (its own Critique slot, own schema ≤ 12 gaps, so an overflow never costs the
+  premise proofs) runs § Lesson checks (`agents/plan-critic.md`): one independent question per plan-level
+  lesson (L-004…L-024, L-010/L-011), answered against the plan and the code. The planner carries each
+  lesson as one imperative line without its L-id; the incident behind it lives in
+  `.claude/rationale/planner.md` (not loaded).
 - The critic is inline in `plan-panel.js`, not a nested `workflow()` (that renders as separate groups);
-  the standalone `plan-critic.js` was removed 2026-10-15 — a backtest passes `history/<KEY>/r<N>/` as `work`.
+  the standalone `plan-critic.js` was removed 2026-10-15 — a backtest runs on the blind scratch input `history.sh backtest prepare` builds.
 - Backtest 2026-10-15 (`history/ISTL-7793/r2`, `ISTL-7689/r1`, blind, detached worktrees at the round
-  base): 2 of 3 plan escapes caught; the author-label rule of 7689 was read as admin-only (L-023 in
-  `planner.md` covers it).
+  base): 2 of 3 plan escapes caught; the author-label rule of 7689 was read as admin-only (L-023 —
+  planner Hard rule 4 and the critic's § Lesson checks — covers it).
 
 **Invariants**
 

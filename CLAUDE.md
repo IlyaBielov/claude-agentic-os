@@ -38,12 +38,16 @@ fits the existing codebase instead of a generic default.
 **Who sees what**
 
 - Main session: `rules/phase-report.md` (no frontmatter) is always resident; `rules/dev-db.md` loads
-  on `.claude/work/**` / `e2e/**` / `specs/**` (the planner and verify agent read it themselves);
-  `rules/tdd-bdd.md` loads on scenarios / plans / specs / the e2e suite / the rounds files; the rest
-  load by `paths:`.
-- Subagents inherit neither this file nor the rules; they read the rule files themselves. The
-  planner reads its always-set plus the binding-rule list `/dev-plan` matches from the index map
-  (`agents/planner.md`); spec-author / implementer / reviewer read `tdd-bdd.md` plus the ones matching
+  on `work/*/verify.md` — step 7's main loop (the planner and verify agent read it themselves);
+  `rules/tdd-bdd.md` loads on scenarios / plans / `*.spec.ts` / living specs / the rounds files; the rest
+  load by `paths:` — each rule's frontmatter is the source of truth.
+- Subagents DO load this file, the global one, `phase-report.md` and the memory index (~44 KB) —
+  unless their frontmatter sets `omitClaudeMd: true` (the read-only ones do: scout, jira-*, digest-editor,
+  plan-critic, reviewer — that drops the memory index too, so each carries its own Bash shape and
+  language line). The rules they need they read
+  themselves; main-loop instructions (selectors, gates) do not bind them. The
+  planner reads its always-set plus every rule whose `paths:` match a file the code map names — it
+  matches them itself (`agents/planner.md`, `workflows/plan-panel.js`); spec-author / implementer / reviewer read `tdd-bdd.md` plus the ones matching
   their `paths:`.
 
 ## How the Agentic OS works
@@ -72,7 +76,7 @@ Eleven phase commands, one per board step:
 
 **How a phase ends · Gates** → `rules/phase-report.md` (resident): one selector call per phase end
 (report + disputes + a launch question whose approve option also launches), `phase-launch-guard.sh`,
-each gate's option set, the frozen `state.md` tokens.
+the frozen `state.md` tokens. Each gate's option set and its Спірне sources live in its `SKILL.md`.
 
 **Ordering**
 
@@ -144,7 +148,7 @@ The full rules — released detection, resurrection, `WORKTREE_BRANCH`, fix-only
 
 ### 4. BDD → TDD → capability-spec loop
 
-Owner: `rules/tdd-bdd.md`. An all-`unit` ticket may skip runtime verify for cause
+Owner: `rules/tdd-bdd.md`. An all-`unit` ticket with no `check` row may skip runtime verify for cause
 (`🟠` + reason).
 
 ## Entry points
@@ -255,8 +259,8 @@ What binds on every call:
   [<spec>…]] [suite] [build] [gate] [warm] [cold]` is the ONLY way agents run tsc / lint / unit
   specs / the build, cached per tree: `ac <n>` = one criterion on the warm runner (~5 s) · `gate` = tsc →
   lint → cold suite → `ng build`, once per Implement round and cached at `/dev-push`. Heavy jobs
-  share one machine-wide lock; over the warm / serve caps → `NEEDS-DECISION (res-cap)`, the person picks
-  what to stop. Contracts: `rules/os-internals.md`.
+  share one machine-wide lock; over the serve cap `worktree-serve.sh` ends in `NEEDS-DECISION (res-cap)`
+  (exit 0 — read the line) and the person picks what to stop; over the warm cap fe-check runs cold with a 🟠 line. Contracts: `rules/os-internals.md`.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every
   other write to it (a raw `echo … >>`, an Edit, a `python3 -c` append) as self-approval; once the user
   has answered a gate, recording it through the script is the agent's work.

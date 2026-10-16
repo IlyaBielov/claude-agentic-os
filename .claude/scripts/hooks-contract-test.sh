@@ -19,8 +19,12 @@
 #   hooks-contract-test.sh            # all
 #   hooks-contract-test.sh --quiet    # failures only
 set -uo pipefail
-WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# HC_WS / HC_AGENTS_DIR / HC_SETTINGS point a STAGED copy of this test at the live hooks and at staged
+# agent / settings files before an install (the person installs enforcement changes, not Claude)
+WS="${HC_WS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 H="$WS/.claude/hooks"
+AGENTS_DIR="${HC_AGENTS_DIR:-$WS/.claude/agents}"
+SETTINGS="${HC_SETTINGS:-$WS/.claude/settings.local.json}"
 QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
 PASS=0; FAIL=0
 say(){ [ "$QUIET" = 1 ] || echo "$1"; }
@@ -412,10 +416,48 @@ printf '{"agentType":"scout"}' > "$_FX/sess1/subagents/agent-a1.meta.json"
 printf '{"agentType":"planner"}' > "$_FX/sess1/subagents/agent-a2.meta.json"
 scout_case 2 "scout found via agent_id → meta.json" "\"session_id\":\"sess1\",\"transcript_path\":\"$_FX/sess1.jsonl\",\"agent_id\":\"a1\"" 'cd /ws; grep -rn x src'
 scout_case 0 "non-scout via agent_id → meta.json"   "\"session_id\":\"sess1\",\"transcript_path\":\"$_FX/sess1.jsonl\",\"agent_id\":\"a2\"" 'cd /ws; grep -rn x src'
+scout_case 0 "agent_id with no meta.json (unknown caller)" "\"session_id\":\"sess1\",\"transcript_path\":\"$_FX/sess1.jsonl\",\"agent_id\":\"zz\"" 'cd /ws; grep -rn x src'
 rm -rf "$_FX"
 if printf '{"tool_name":"Bash","agent_type":"scout","tool_input":{"command":' | bash "$H/scout-bash-guard.sh" >/dev/null 2>&1; then
   PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open"
 else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard blocked on malformed JSON — it must fail open"; fi
+# 2026-10-16: registered in agents/scout.md frontmatter `hooks:`, so it runs only while a scout runs; the
+# agent_type check stays as the second fence. The read-only agents that dropped CLAUDE.md
+# (omitClaudeMd) keep their own Bash: the guard must never reach them.
+scout_case 2 "ls of the workspace (refused in the 2026-10-16 smoke run)" "$S" 'ls -d /ws/*/'
+for _a in reviewer plan-critic jira-ticket jira-related digest-editor; do
+  scout_case 0 "$_a untouched (cd + raw grep)" "\"agent_type\":\"$_a\"" 'cd /ws; grep -rn x src | head'
+done
+if _w=$(python3 -I - "$AGENTS_DIR" "$H" "$SETTINGS" <<'PY'
+import sys, os, json, glob, yaml
+agents, hooks, settings = sys.argv[1:4]
+def fm(p):
+    t = open(p).read()
+    if not t.startswith("---\n"):
+        return {}
+    return yaml.safe_load(t[4:].split("\n---\n", 1)[0]) or {}
+def wires(hk):
+    return [h.get("command", "") for e in (hk or {}).get("PreToolUse", []) if "Bash" in str(e.get("matcher", "")).split("|")
+            for h in e.get("hooks", []) if h.get("type") == "command" and "scout-bash-guard" in h.get("command", "")]
+bad = []
+s = fm(os.path.join(agents, "scout.md"))
+cmds = wires(s.get("hooks"))
+if len(cmds) != 1 or cmds[0] != "$CLAUDE_PROJECT_DIR/.claude/hooks/scout-bash-guard.sh":
+    bad.append("scout.md frontmatter does not wire PreToolUse(Bash) → $CLAUDE_PROJECT_DIR/.claude/hooks/scout-bash-guard.sh exactly once (%r)" % cmds)
+if not os.access(os.path.join(hooks, "scout-bash-guard.sh"), os.X_OK):
+    bad.append("hooks/scout-bash-guard.sh is missing or not executable")
+if s.get("tools") != "Read, Bash" or s.get("omitClaudeMd") is not True:
+    bad.append("scout.md lost `tools: Read, Bash` / `omitClaudeMd: true`")
+for p in sorted(glob.glob(os.path.join(agents, "*.md"))):
+    if os.path.basename(p) != "scout.md" and "scout-bash-guard" in json.dumps(fm(p).get("hooks") or {}):
+        bad.append("%s wires scout-bash-guard — it belongs to the scout alone" % os.path.basename(p))
+if "scout-bash-guard" in json.dumps(json.load(open(settings)).get("hooks") or {}):
+    bad.append("settings.local.json still wires scout-bash-guard — it would fire on every Bash call of every session")
+print("; ".join(bad))
+sys.exit(1 if bad else 0)
+PY
+); then PASS=$((PASS+1)); say "  ok   (0) wired in scout.md frontmatter only (not settings.local.json, no other agent)"
+else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard wiring: ${_w:-python/yaml failed}"; fi
 
 say ""
 say "spec-nudge — advisory only, MUST NEVER block (always exit 0)"
@@ -425,7 +467,7 @@ file_case 0 "a non-ts file"                    "$WS/.claude/README.md"
 file_case 0 "empty file_path"                  ""
 
 say ""
-say "phase-launch-guard — a phase Skill launches ONLY from the user's ▸ Next pick in THIS turn"
+say "phase-launch-guard — a phase Skill launches ONLY from the user's launch pick in THIS turn"
 # Transcript fixtures are synthesized JSONL in a temp dir (the shape observed in a real transcript on
 # 2026-09-08: a typed prompt is a `user` entry without tool_result blocks; an AskUserQuestion answer is
 # a `user` tool_result carrying `toolUseResult.answers`; a launch is an `assistant` Skill tool_use).
@@ -475,6 +517,18 @@ UNI="Scope збігається → /dev-e2e ISTL-7398"
 { t_prompt "x"; t_ask "Усе за планом → /dev-e2e" "Поки що зупинитися"; t_answer "Усе за планом → /dev-e2e"; } > "$_GT/label-no-key"
 { t_prompt "x"; t_ask "Усе за планом → /dev-e2e" "Поки що зупинитися"; t_answer "Поки що зупинитися"; } > "$_GT/label-no-key-stop"
 { t_prompt "x"; t_answer2 "Прийняти findings як resolved" "Далі → /dev-push ISTL-7398 --push"; } > "$_GT/push-flag"
+# the call itself with TWO questions (dispute Q1 naming a command, launch Q2); only Q1 answered = stop
+t_ask2(){ printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tq","name":"AskUserQuestion","input":{"questions":[{"question":"Q1","header":"Finding","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Лишити","description":"d"}]},{"question":"Q2","header":"Рев'"'"'ю","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Поки що зупинитися","description":"d"}]}]}}]}}\n' "$1" "$2"; }
+t_answerQ1(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[],"answers":{"Q1":"%s"},"annotations":{}}}\n' "$1" "$1"; }
+t_textQ1(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]}}\n' "$1"; }
+FIXQ="Виправити → /dev-implement ISTL-7398"
+{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-e2e ISTL-7398"; t_answerQ1 "$FIXQ"; } > "$_GT/last-unanswered"
+{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-e2e ISTL-7398"; t_textQ1 "$FIXQ"; } > "$_GT/last-unanswered-text"
+{ t_prompt "x"; t_ask2 "Лишити" "Прийняти → /dev-e2e ISTL-7398"; t_answer2 "Лишити" "Прийняти → /dev-e2e ISTL-7398"; } > "$_GT/ask2-both"
+# the call NOT in the transcript, only its result (toolUseResult.questions echoes Q1 + Q2): before
+# 2026-10-16 the guard fell back to the last ANSWER — Q1's dispute label — and launched /dev-implement
+t_answerQ1echo(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[{"question":"Q1","options":[{"label":"%s"},{"label":"Лишити"}]},{"question":"Q2","options":[{"label":"Прийняти → /dev-e2e ISTL-7398"},{"label":"Поки що зупинитися"}]}],"answers":{"Q1":"%s"},"annotations":{}}}\n' "$1" "$1" "$1"; }
+{ t_prompt "x"; t_answerQ1echo "$FIXQ"; } > "$_GT/last-unanswered-echo"
 guard_case 2 "no selector answer in the turn"                      no-answer   "$E2E"
 guard_case 2 "user picked «Зупинитись тут»"                        declined    "$E2E"
 guard_case 2 "answer names /dev-review, call is dev-e2e"           other-cmd   "$E2E"
@@ -492,6 +546,9 @@ guard_case 2 "free text naming the command («Не запускай /dev-e2e …
 guard_case 2 "free text shaped like a label but not offered"       freetext-arrow "$E2E"
 guard_case 2 "free text naming the command, options unknown"       freetext-unknown "$E2E"
 guard_case 2 "KEY-less labels: user picked «Поки що зупинитися»"   label-no-key-stop "$E2E"
+guard_case 2 "only dispute Q1 answered (names /dev-implement), launch Q2 unanswered" last-unanswered '{"skill":"dev-implement","args":"ISTL-7398"}'
+guard_case 2 "same, text-only result (no toolUseResult)"           last-unanswered-text '{"skill":"dev-implement","args":"ISTL-7398"}'
+guard_case 2 "same, call absent — result echoes the questions"     last-unanswered-echo '{"skill":"dev-implement","args":"ISTL-7398"}'
 say "phase-launch-guard — MUST NOT BLOCK (exit 0)"
 guard_case 0 "picked «Далі → /dev-push ISTL-7398 --push», call carries --push" push-flag '{"skill":"dev-push","args":"ISTL-7398 --push"}'
 guard_case 0 "picked label with --push, call passes fewer flags"   push-flag   '{"skill":"dev-push","args":"ISTL-7398"}'
@@ -504,6 +561,7 @@ guard_case 0 "free-text Other answer naming the command"           picked-other-
 guard_case 0 "harness already wrote THIS call (tool_use_id match)" picked-self-written "$E2E" tCUR
 guard_case 0 "harness already wrote THIS call (no id, last entry)" picked-self-written "$E2E"
 guard_case 0 "gate + Далі answered in one call (two questions)"    two-questions "$E2E"
+guard_case 0 "two-question call in the transcript, both answered"  ask2-both   "$E2E"
 guard_case 0 "gate label names /dev-implement, Далі names /dev-review → review allowed" q1-implement-q2-review '{"skill":"dev-review","args":"ISTL-7398"}'
 guard_case 0 "environment skill is not guarded"                    no-answer   '{"skill":"dev-serve","args":"ISTL-7398"}'
 out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
@@ -654,6 +712,104 @@ out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash .claude/scripts/
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) --remote-dev when the user asked for it"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: --remote-dev with consent"; echo "       ${out:0:120}"; fi
 out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"/x/.claude/work/ISTL-1/state.md"' | bash "$H/path-guard.sh" 2>/dev/null); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell what it is)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: path-guard malformed JSON fails open"; fi
+
+say ""
+say "2026-10-16 audit — shapes that passed with rc 0 before (claude-code-ultimate-guide review)"
+say "dangerous-actions-blocker — MUST BLOCK (exit 2)"
+bash_case 2 "push --delete dev"                            'git push origin --delete dev'
+bash_case 2 "push :dev refspec (delete)"                   'git push origin :dev'
+bash_case 2 "push -d main"                                 'git push -d origin main'
+bash_case 2 "git -C push --delete release_5.2"             'git -C /x/fe push origin --delete release_5.2'
+bash_case 2 "push :refs/heads/main"                        'git push origin :refs/heads/main'
+bash_case 2 "push --mirror"                                'git push --mirror origin'
+bash_case 2 "push --prune"                                 'git push --prune origin refs/heads/*:refs/heads/*'
+bash_case 2 "force push inside bash -c"                    'bash -c "git push --force origin x"'
+bash_case 2 "rm -rf ~ inside sh -c"                        "sh -c 'rm -rf ~'"
+bash_case 2 "reset --hard inside zsh -lc"                  'zsh -lc "git reset --hard HEAD"'
+bash_case 2 "eval force push"                              'eval git push --force origin x'
+bash_case 2 "eval of a quoted reset --hard"                'eval "git reset --hard HEAD"'
+bash_case 2 "force flag in a variable"                     'X=--force; git push $X origin x'
+bash_case 2 "home in a variable, rm -rf"                   'D=$HOME; rm -rf $D'
+bash_case 2 "\${VAR} spelling of the flag"                 'F="-f"; git push ${F} origin x'
+bash_case 2 "checkout . (discard all)"                     'git checkout .'
+bash_case 2 "checkout ./src"                               'git checkout ./src'
+bash_case 2 "checkout a glob"                              'git checkout "*.ts"'
+bash_case 2 "checkout <tree-ish> <path>"                   'git checkout HEAD src/app/a.ts'
+bash_case 2 "checkout an existing path (no --)"            'git checkout CLAUDE.md'
+bash_case 2 "HUSKY=0 commit"                               'HUSKY=0 git commit -m x'
+bash_case 2 "export HUSKY=0 then commit"                   'export HUSKY=0; git commit -m x'
+bash_case 2 "HUSKY_SKIP_HOOKS commit"                      'HUSKY_SKIP_HOOKS=1 git -C /x/fe commit -m x'
+bash_case 2 "rm -rf . (the whole worktree)"                'rm -rf .'
+bash_case 2 "rm -rf *"                                     'rm -rf *'
+bash_case 2 "rm -r ./*"                                    'rm -r ./*'
+bash_case 2 "cd then rm -rf .."                            'cd /x/.worktrees/ISTL-1/src && rm -rf ..'
+say "dangerous-actions-blocker — MUST NOT BLOCK (exit 0)"
+bash_case 0 "push --delete of a feature branch"            'git push origin --delete feature/ISTL-1-x'
+bash_case 0 "plain push of a feature branch"               'git -C /x/fe push -u origin feature/ISTL-1-x'
+bash_case 0 "push HEAD:dev (merge-to-dev)"                 'git push origin HEAD:dev'
+bash_case 0 "checkout a branch"                            'git checkout feature/ISTL-1-x'
+bash_case 0 "checkout the previous branch"                 'git checkout -'
+bash_case 0 "checkout -b from origin/main"                 'git checkout -b feature/X origin/main'
+bash_case 0 "checkout --track a remote feature"            'git -C /x/fe checkout --track origin/feature/x'
+bash_case 0 "commit message naming eval + force"           'git commit -m "never eval git push --force"'
+bash_case 0 "echo naming bash -c + force"                  'echo "bash -c git push --force is refused"'
+bash_case 0 "a loop variable"                              'for f in a b; do echo $f; done'
+bash_case 0 "VAR for a KEY, tracked script"                'K=ISTL-1; bash .claude/scripts/state-log.sh $K show'
+bash_case 0 "bash -c with a harmless body"                 'bash -c "ls -la && pwd"'
+bash_case 0 "eval of ssh-agent"                            'eval "$(ssh-agent -s)"'
+bash_case 0 "rm -rf ./build"                               'rm -rf ./build'
+bash_case 0 "rm -rf dist/*"                                'rm -rf dist/*'
+bash_case 0 "rm -f ./x.log (not recursive)"                'rm -f ./x.log'
+bash_case 0 "grep for HUSKY=0 in a file"                   'grep -n HUSKY=0 .husky/pre-commit'
+bash_case 0 "HUSKY=1 is not a bypass"                      'HUSKY=1 git commit -m x'
+
+say "secrets-read-blocker — MUST BLOCK (exit 2)"
+secret_case 2 "Read ~/.aws/credentials"          Read "{\"file_path\":\"$HOME/.aws/credentials\"}"
+secret_case 2 "Read ~/.config/gh/hosts.yml"      Read "{\"file_path\":\"$HOME/.config/gh/hosts.yml\"}"
+secret_case 2 "Read ~/.docker/config.json"       Read "{\"file_path\":\"$HOME/.docker/config.json\"}"
+secret_case 2 "Read ~/.claude/.credentials.json" Read "{\"file_path\":\"$HOME/.claude/.credentials.json\"}"
+secret_case 2 "Read a gnupg private key"         Read "{\"file_path\":\"$HOME/.gnupg/private-keys-v1.d/x.key\"}"
+secret_case 2 "Read ~/.ssh/some_key"             Read "{\"file_path\":\"$HOME/.ssh/deploy_key\"}"
+secret_case 2 "Bash cat ~/.aws/credentials"      Bash '{"command":"cat ~/.aws/credentials"}'
+secret_case 2 "Bash \$HOME/.docker/config.json"  Bash '{"command":"jq .auths $HOME/.docker/config.json"}'
+secret_case 2 "Bash cd ~/.aws then credentials"  Bash '{"command":"cd ~/.aws && cat credentials"}'
+secret_case 2 "Bash cat ~/.git-credentials"      Bash '{"command":"cat ~/.git-credentials"}'
+secret_case 2 "Bash base64 <.env"                Bash '{"command":"base64 <.env"}'
+secret_case 2 "Bash cat .[e]nv"                  Bash '{"command":"cat .[e]nv"}'
+secret_case 2 "Bash cat .e?v"                    Bash '{"command":"cat .e?v"}'
+secret_case 2 "Bash name built from a variable"  Bash '{"command":"F=.en; cat ${F}v"}'
+_SD=$(mktemp -d); mkdir -p "$_SD/apps/lead"; : > "$_SD/apps/lead/.env"; : > "$_SD/apps/lead/main.ts"
+secret_case 2 "Bash grep -r into a tree with a .env" Bash "{\"command\":\"grep -rn KEY $_SD/apps\"}"
+say "secrets-read-blocker — MUST NOT BLOCK (exit 0)"
+secret_case 0 "Bash grep -r --exclude=.env*"     Bash "{\"command\":\"grep -rn KEY $_SD/apps --exclude=.env*\"}"
+secret_case 0 "Bash grep -r --include=*.ts"      Bash "{\"command\":\"grep -rn KEY $_SD/apps --include=*.ts\"}"
+rm -f "$_SD/apps/lead/.env"
+secret_case 0 "Bash grep -r into a tree without one" Bash "{\"command\":\"grep -rn KEY $_SD/apps\"}"
+rm -rf "$_SD"
+secret_case 0 "Read ~/.ssh/known_hosts"          Read "{\"file_path\":\"$HOME/.ssh/known_hosts\"}"
+secret_case 0 "Read ~/.aws/config"               Read "{\"file_path\":\"$HOME/.aws/config\"}"
+secret_case 0 "Read ~/.claude/settings.json"     Read "{\"file_path\":\"$HOME/.claude/settings.json\"}"
+secret_case 0 "Bash ls ~/.ssh"                   Bash '{"command":"ls -la ~/.ssh"}'
+secret_case 0 "Bash cat a .pub under ~/.ssh"     Bash '{"command":"cat ~/.ssh/id_ed25519.pub"}'
+secret_case 0 "Bash ls *"                        Bash '{"command":"ls *"}'
+secret_case 0 "Bash grep -n x *.ts"              Bash '{"command":"grep -n x *.ts"}'
+secret_case 0 "Bash grep a character class"      Bash '{"command":"grep -E \"[a-z]+\" src/a.ts"}'
+secret_case 0 "Bash echo \$HOME"                 Bash '{"command":"echo $HOME"}'
+secret_case 0 "Bash credentials word, no .aws"   Bash '{"command":"grep -rn credentials src/app"}'
+
+say "path-guard — MUST BLOCK (exit 2)"
+{ t_prompt "the settings page is broken, fix it"; t_bash; }                                   > "$_GT/pg-settings-page"
+{ t_prompt "please fix settings.local.json"; t_bash; }                                        > "$_GT/pg-settings-local"
+pg_case 2 "Edit …/K/./state.md"                     Edit  '{"file_path":"/x/.claude/work/ISTL-1/./state.md","old_string":"a","new_string":"b"}'
+pg_case 2 "Edit …/K/sub/../state.md"                Edit  '{"file_path":"/x/.claude/work/ISTL-1/sub/../state.md","old_string":"a","new_string":"b"}'
+pg_case 2 "Bash cd into work/K, then >> state.md"   Bash  '{"command":"cd /x/.claude/work/ISTL-1 && echo x >> state.md"}'
+pg_case 2 "Bash state.md through a variable"        Bash  '{"command":"F=/x/.claude/work/ISTL-1/state.md; echo x >> $F"}'
+pg_case 2 "Edit a hook: a ticket about a settings page" Edit '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-settings-page
+say "path-guard — MUST NOT BLOCK (exit 0)"
+pg_case 0 "Bash cd into work/K, then cat state.md"  Bash  '{"command":"cd /x/.claude/work/ISTL-1 && cat state.md"}'
+pg_case 0 "Bash cd into work/K, then >> notes.md"   Bash  '{"command":"cd /x/.claude/work/ISTL-1 && echo x >> notes.md"}'
+pg_case 0 "Edit a hook: the prompt names settings.local.json" Edit '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-settings-local
+
 rm -rf "$_GT"
 
 say ""

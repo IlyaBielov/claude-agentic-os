@@ -4,6 +4,7 @@ description: 'Captions ONE ticket''s downloaded attachments — reads every scre
 model: sonnet
 effort: low
 tools: Read, Edit, Bash, Grep, Glob
+omitClaudeMd: true
 ---
 
 # jira-captions — the eyes of the Jira layer

@@ -84,14 +84,34 @@ A return with no archived round (shipped before the ledger existed) → work fro
    `script` (a check in `scenarios-lint.sh` / `spec-tamper.sh` / a hook — deterministic, costs nothing per
    ticket) › `e2e` (a test in the company e2e repo — `rules/e2e-repo.md`) › `agent` (one checklist line in `agents/<name>.md`) › `rule` (a line
    in `rules/<file>.md`) › `brief` (a capability trap the planner sees for tickets in that scope only).
-   Before proposing: read `lessons.md` — an existing lesson that covers it and is dated BEFORE the round's
+   A prose lesson whose scope is a capability or glob (not `*`) is a `brief` by default — it reaches the
+   planner only for tickets in that scope and adds no bytes to every run; `agent` / `rule` edits are for `*`.
+   § Lesson hygiene binds every form. Before proposing: read `lessons.md` — an existing lesson that covers it and is dated BEFORE the round's
    `archived:` means the lesson FAILED; say why and propose a fix to it instead of a duplicate. A lesson
    dated after the round could not have fired — say so, it is not a failure. A `rejected` lesson is not
    proposed again unless this return is new evidence against the rejection. Read the target file — the line may already be there.
    **Counterfactual, honestly:** would this exact change have caught THIS return? If not, do not propose it.
    No lesson is a valid outcome.
+   **Cause type** (`- тип:`): `gap` — no rule or check covered it · `adherence` — one existed and did not
+   fire (quote it, `file:line`) · `bug` — a script or hook did the wrong thing. An `adherence` escape never
+   gets another paragraph (§ Lesson hygiene).
 6. **Regression proof for the fix round.** Name the scenario the fix must add (Given/When/Then, one
    line each) and whether it is `unit` or `verify·e2e`. The planner of the fix round reads this.
+
+## Lesson hygiene — every lesson, both modes
+Text that grows on every retro buries the rules that bind. So:
+- **The text a lesson writes into a system file is the rule only** — an imperative, ≤ 2 lines, no ticket
+  key, no date, no story. The story (what happened, the KEY, why) goes to `.claude/rationale/<basename of
+  the target>.md` under `## L-<nnn>`; the rule line may end with `(L-<nnn>)`.
+- **`adherence` → salience, never another paragraph.** The rule existed and did not fire: move it to where
+  it is read at the moment it matters (a numbered checklist line, the file's Hard rules block, the gate's
+  dispute list), turn it into a mechanical check (`script` / `hook`), or make it a question the independent
+  critic must answer (`agents/plan-critic.md`) — and `consolidate` the text that buried it.
+- **`consolidate`** is a lesson type of its own: merge duplicates, cut stories and stale clauses, delete a
+  rule a script now enforces. Its preview is the deletion `diff` and the bytes it removes (`−<n> B`). A
+  retro that finds its target file over budget (`system-doctor.sh` 🟤 `over budget`) proposes one.
+- **A prose lesson says why it is not a script** (`- чому не скрипт:`). «Nobody wrote one yet» is not a
+  reason — then the lesson IS the script.
 
 ## Output — write the retro file, exactly this shape (Ukrainian prose; ids, paths, code in English)
 ```markdown
@@ -115,12 +135,14 @@ verdict: ours | not-ours | mixed
 - де мали зловити: <step> — <what check, on what information>
 - доказ: `r1/<file>` — «<quote>»[ · `r1/<file>` — «<quote>»]
 - чому пропустили: <the mechanism, not the person>
+- тип: gap | adherence — `<file:line of the rule that did not fire>` | bug
 - урок: <one line, class-level>
 - scope: <capability | glob like automatch-* | *>
-- зміна: <script | e2e | agent | rule | brief> · `<target file>` § <section> — <what changes>
+- зміна: <script | e2e | agent | rule | brief | consolidate> · `<target file>` § <section> — <what changes>[ · −<n> B]
   ```
-  <the exact text to add or change — ready to paste; omit the block for `brief`>
+  <the exact text to add or change — ready to paste; a `diff` with the deletions for `consolidate`; omit for `brief`>
   ```
+- чому не скрипт: <why no mechanical check can catch it — only for agent | rule | skill | brief>
 - спрацювало б: так — <why it catches R<n>> | ні → урок не пропоную
 - існуючий урок: <L-nnn — why it did not fire> | немає
 
@@ -187,6 +209,8 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
    the consequence, the friction is `system` (the gate), not `decision`. A `tech` or `business` friction
    the OS could cheaply have detected or prevented (be-status before verify, a research check for a
    missing design) still names that OS file as its area — the class stays the root cause.
+   **Cause type** of a `system` friction (`- тип:`): `gap` — no rule or check covered it · `adherence` —
+   one existed and was not applied (quote it, `file:line`) · `bug` — a script or hook did the wrong thing.
 4. **Cost.** Minutes lost, from the timestamps (a loop-back round = its phases' active time; a slow call
    = its duration; a selector the user had to decode = its wait beyond ~1 min), and accuracy cost (a
    weak spec, a verdict on indirect evidence, a requirement lost). An estimate with its basis — never a
@@ -198,10 +222,12 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
 6. **Lesson — one per friction, class-level, cheapest form that would have saved THIS cost.** The ladder
    of § Method 5 plus two forms session frictions need: `skill` (a step in `skills/dev-*/SKILL.md`) and
    `hook` (a hook's rule — the main loop cannot write hooks without the user's own words, so say so).
-   Order: `script` › `hook` › `skill` › `agent` › `rule` › `brief`. Read `lessons.md` first (a lesson that
+   Order: `script` › `hook` › `skill` › `agent` › `rule` › `brief` (a capability-scoped prose lesson is a
+   `brief` by default, as in § Method 5), and `consolidate` for any `adherence` cause. Read `lessons.md` first (a lesson that
    should have fired and did not → fix it, not a duplicate; a `rejected` one → only with new evidence).
    Honest counterfactual: would the change have saved the cost you named? If not — no lesson. A friction
    with no OS fix (a BE outage, a PM who answered late) gets no lesson; say what it cost and move on.
+   § Lesson hygiene binds every form.
 7. **What worked.** 1–3 things the system did that saved time or caught a mistake — named so a later
    lesson does not remove them. Evidence, not praise.
 
@@ -231,11 +257,13 @@ lost: <total minutes lost, a number>
 - доказ: `session-trace.md` E5 — «<quote>»[ · `state.md` — «<quote>»]
 - ціна: ~<n> хв · <rounds / accuracy — the basis of the number>
 - причина: <the mechanism, not the person>
+- тип: gap | adherence — `<file:line of the rule that was not applied>` | bug   (system only)
 - урок: <one line, class-level> | немає — <why>
-- зміна: <script | hook | skill | agent | rule | brief> · `<target file>` § <section> — <what changes>
+- зміна: <script | hook | skill | agent | rule | brief | consolidate> · `<target file>` § <section> — <what changes>[ · −<n> B]
   ```
-  <the exact text to add or change — ready to paste; omit the block for `brief`>
+  <the exact text to add or change — ready to paste; a `diff` with the deletions for `consolidate`; omit for `brief`>
   ```
+- чому не скрипт: <why no mechanical check can catch it — only for agent | rule | skill | brief>
 - спрацювало б: так — <why it saves this cost> | ні → урок не пропоную
 - повторюється: <earlier KEYs from stats with the same area> | вперше
 - існуючий урок: <L-nnn — why it did not fire> | немає
