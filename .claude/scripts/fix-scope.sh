@@ -27,6 +27,9 @@
 #          of `### Repro re-check` with no Blocking twin is DROPPED. A fix direction other than the reviewer's is
 #          `  - departs (user: <gate answer>): <how>`; a `departs` without `(user:` was never asked. ISTL-7787 shipped
 #          a bug review r1 had named («type 1920»): the fix-list narrowed the fix and dropped that input.
+#          Nits only (a round `from review` only, 2026-10-16 user — ISTL-7707 rounds 15–17 were three rounds of 🟡 in
+#          one script): when no top-level item is blocking (🔴, or the word «blocking») and none carries the user's
+#          pick (`(user:` · `user pick`), the round opened a fix cycle nobody asked for — NITS-ONLY.
 #          --emit-repros prints the exact `failing-input` lines of review.md's last round, for /dev-review to paste
 #          (never retype). --work <dir> reads fix-list.md / review.md from <dir> (an archived round): without --to
 #          the scope is not compared.
@@ -144,21 +147,29 @@ REPRO_PROBLEMS=(); REPRO_LINES=()
 if grep -q 'from review' <<<"$HEADER" && [ -f "$WORK/review.md" ]; then
   mapfile -t REPRO_LINES < <(review_py check)
   for r in "${REPRO_LINES[@]}"; do case "$r" in OK*) ;; *) REPRO_PROBLEMS+=("$r") ;; esac; done
+  # a round of non-blocking items only, none of them picked by the user
+  _items=$(grep -E '^- ' <<<"$RAW" || true)
+  if [ -n "$_items" ] && ! grep -qiE '🔴|blocking|\(user:|user pick' <<<"$_items"; then
+    _n=$(grep -c '' <<<"$_items")
+    REPRO_LINES+=("NITS-ONLY"$'\t'"round"$'\t'"$_n non-blocking item(s), none blocking and none marked (user: …)")
+    REPRO_PROBLEMS+=("NITS-ONLY")
+  fi
 fi
 # every exit after this point goes through finish: a repro problem outranks READY / SKIP
 finish() {   # <scope verdict line>
-  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 r why=""
+  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 n_nit=0 r why=""
   if [ ${#REPRO_LINES[@]} -gt 0 ]; then
     echo "FAILING INPUTS — review.md's last round vs the open fix-list round · ${#REPRO_PROBLEMS[@]} problem(s)"
     for r in "${REPRO_LINES[@]}"; do IFS=$'\t' read -r k a d <<<"$r"; echo "- $k $a — $d"; done
   fi
   for r in "${REPRO_PROBLEMS[@]}"; do
-    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; esac
+    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; NITS-ONLY*) n_nit=1 ;; esac
   done
   [ $n_drop -gt 0 ] && why+=" · $n_drop confirmed finding(s) dropped"
   [ $n_rep -gt 0 ] && why+=" · $n_rep failing input(s) dropped"
   [ $n_dep -gt 0 ] && why+=" · $n_dep departure(s) never asked"
   [ $n_unp -gt 0 ] && why+=" · $n_unp blocking bullet(s) with no file anchor"
+  [ $n_nit -gt 0 ] && why+=" · a round of non-blocking items nobody picked"
   why=${why# · }
   if [ -z "$why" ] || [[ "$v" == ERROR:* ]]; then echo "$v"
   elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the implement gate)} · $why — each is a dispute at the implement gate)"

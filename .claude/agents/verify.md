@@ -169,8 +169,8 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
 8. **Author the durable test the moment a `verify·e2e` row passes** — in the e2e worktree, by THAT
    repo's rules. When the caller passed `author: yes`, every `verify·e2e` row you prove PASS in this round
    (FAIL/PARTIAL rounds included — only the rows that passed) gets a test. **Criterion by criterion, in the
-   DRIVE list's order**: settle AC1's rows, author AC1's test(s), run each ONCE, then AC2; the 3-cycle
-   budget is the ceiling, not the plan:
+   DRIVE list's order**: settle AC1's rows and author AC1's test(s), then AC2 …; the 3-cycle budget is
+   the ceiling, not the plan:
    - **Read first, once per run**: `<e2e worktree>/PROJECT_MANIFEST.md` § Gates and § Conventions, its
      `.claude/references/page-objects.md`, `testing-ui.md`, `playwright-conventions.md`, `test-data.md`,
      and the Subsystem Map (`Documentation/subsystems/*.md`) whose `boundary_paths` you will touch. Their
@@ -190,8 +190,11 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
      yours stays read-only (step 7).
    - **Map**: reconcile the touched Subsystem Map (what the test relies on, a new Gotcha), `last_touched`
      = `date +%F`; their pre-commit hook refuses the commit otherwise.
-   - **Then run just it** (ticket flow: in leg 2 only — the suite job holds the lock in leg 1):
-     `bash .claude/scripts/e2e.sh run <spec file> --key <KEY> --grep '<test id>'`,
+   - **Then run them together** (ticket flow: in leg 2 only — the suite job holds the lock in leg 1): every
+     test of this round in ONE call — `bash .claude/scripts/e2e.sh run <spec files> --key <KEY> --grep
+     '<id1>|<id2>|…'` — and after an edit re-run only the red ids. A run costs ~45 s before its first test
+     (measured 2026-10-16: 283 verify runs, 74–99 s each, most of one test), so one per test is the waste;
+     near the turn cap, run what is authored rather than author more,
      (`e2e.sh lint` is the caller's, after you return; ad hoc, run it once at the end). Never `git add` / commit — that is
      `/dev-push`'s job. From the next round on that row is carried by the suite, not by you.
    **Budget: 3 edit→run cycles per test.** If the test is still red or flaky after its third rewrite,

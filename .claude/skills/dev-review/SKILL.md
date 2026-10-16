@@ -108,11 +108,15 @@ Ticket flow only.
    "With the specific findings" means ON DISK: every pick that launches `/dev-implement` first appends a
    round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
    fix — the blocking ones, plus each non-blocking or 🟣 pre-existing one the user chose to fix in a
-   dispute answer — with severity, `file:line`, the defect and the proposed fix, copied from
+   dispute answer, that item ending in `(user: <the picked label>)` (`fix-scope.sh` asks again for a round
+   of non-blocking items with no such mark — NITS-ONLY) — with severity, `file:line`, the defect and the proposed fix, copied from
    `review.md`. Each item starts with its criterion — `- AC<n> · <severity> <file:line> — …`, the AC of
    the spec-map row whose `Files` cover the finding's file (several → the first in the ticket's order;
    none → `- own ·`) — and the items stand in the ticket's order (`rules/tdd-bdd.md` § The criterion is
    the unit of work). The implementer's fix round is scoped to exactly that list; a new session reads it there.
+   **Check the round before anything launches** (0 tokens): `bash .claude/scripts/fix-scope.sh <KEY> --work
+   <ws>/.claude/work/<KEY>` — a `NEEDS-DECISION` (a confirmed 🔴 or a failing input dropped, a departure never
+   asked, NITS-ONLY) is fixed in the round or asked as a dispute NOW, not after the implementer has run.
    **Failing-input lines — the one fixed form, owned here.** Under each item (🔴 or a non-blocking one the
    user chose to fix) whose `review.md` bullet names a `**failing input:**`, one sub-line, pasted — never
    retyped — from `bash .claude/scripts/fix-scope.sh <KEY> --emit-repros`, which prints exactly
