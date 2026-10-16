@@ -18,7 +18,7 @@ not the whole pass (step 3b: `ac-ledger.sh`).
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
 3. `bash .claude/scripts/state-log.sh <KEY> begin verify`.
 
 Ticket flow (Mode 1) only. Exception to step 2: a `pending` review round whose `review.md` round still
@@ -264,6 +264,12 @@ them — and `playwright-cli -s=<KEY> close` when done. Where to run the CLI and
 second header and never overwrite an earlier round: the loop's history is the evidence trail. For a design/visual ticket, offer the interactive pass at the gate:
 `/dev-e2e <KEY> --annotate` (the user marks up the live page; findings land in `design-feedback.md`
 and feed the next implement round).
+
+**Clean PASS → no gate** (2026-10-16, user — `rules/phase-report.md § Clean chain`): verdict PASS and
+zero Спірне below → `verify done (PASS, n/m runtime, clean): <ISO> · agents:<n>` and
+`note: verify clean — <n/m PASS, the e2e suite line, perf headline if any>`, then
+`Skill(dev-push, "<KEY> --push")` in the same turn, no selector — `/dev-push`'s own push question stays
+the human confirmation. A FAIL is never clean.
 
 🔒 **GATE:** the `verify` selector (`AskUserQuestion`, shape per `rules/phase-report.md § The selector`):
 the per-AC PASS/FAIL table in the question, plus `perf/compare.md`'s 3–5 headline deltas when one ran. BEFORE

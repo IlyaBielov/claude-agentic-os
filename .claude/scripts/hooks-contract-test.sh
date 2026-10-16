@@ -19,12 +19,13 @@
 #   hooks-contract-test.sh            # all
 #   hooks-contract-test.sh --quiet    # failures only
 set -uo pipefail
-# HC_WS / HC_AGENTS_DIR / HC_SETTINGS point a STAGED copy of this test at the live hooks and at staged
+# HC_WS / HC_AGENTS_DIR / HC_SETTINGS / HC_PLG point a STAGED copy of this test at the live hooks and at staged
 # agent / settings files before an install (the person installs enforcement changes, not Claude)
 WS="${HC_WS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 H="$WS/.claude/hooks"
 AGENTS_DIR="${HC_AGENTS_DIR:-$WS/.claude/agents}"
 SETTINGS="${HC_SETTINGS:-$WS/.claude/settings.local.json}"
+PLG="${HC_PLG:-$H/phase-launch-guard.sh}"          # a staged phase-launch-guard
 QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
 PASS=0; FAIL=0
 say(){ [ "$QUIET" = 1 ] || echo "$1"; }
@@ -489,7 +490,7 @@ guard_case(){
   local exp=$1 desc=$2 tf=$3 ti=$4 id=${5:-} tp out rc
   [ "$tf" = "-" ] && tp='' || tp="$_GT/$tf"
   out=$(printf '{"tool_name":"Skill","tool_input":%s,"transcript_path":"%s"%s}' "$ti" "$tp" "${id:+,\"tool_use_id\":\"$id\"}" \
-        | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
+        | bash "$PLG" 2>&1); rc=$?
   if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
   else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT $exp :: $desc"; echo "       ${out:0:120}"; fi
 }
@@ -564,9 +565,9 @@ guard_case 0 "gate + Далі answered in one call (two questions)"    two-quest
 guard_case 0 "two-question call in the transcript, both answered"  ask2-both   "$E2E"
 guard_case 0 "gate label names /dev-implement, Далі names /dev-review → review allowed" q1-implement-q2-review '{"skill":"dev-review","args":"ISTL-7398"}'
 guard_case 0 "environment skill is not guarded"                    no-answer   '{"skill":"dev-serve","args":"ISTL-7398"}'
-out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
+out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$PLG" 2>&1); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) non-Skill tool passes through"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: non-Skill tool passes through"; fi
-out=$(printf '{"tool_name":"Skill","tool_input":' | bash "$H/phase-launch-guard.sh" 2>&1); rc=$?
+out=$(printf '{"tool_name":"Skill","tool_input":' | bash "$PLG" 2>&1); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell it is a phase)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: malformed JSON fails open"; fi
 say "phase-launch-guard — the one chain: /dev-specs → /dev-implement on a clean certify"
 mkdir -p "$_GT/work/ISTL-7398" "$_GT/work/ISTL-7399" "$_GT/work/ISTL-7397"
@@ -596,7 +597,42 @@ guard_case 2 "the pick was the stop option"                                     
 guard_case 2 "typed /dev-plan is no /dev-specs pick"                               chain-typed-plan "$IMPL"
 guard_case 2 "typed /dev-specs, then a free-text prompt — the chain is spent"         chain-typed-then-free "$IMPL"
 guard_case 2 "the chain names another KEY"                                         chain       '{"skill":"dev-implement","args":"ISTL-7399"}'
-guard_case 2 "only /dev-implement chains — /dev-e2e after specs is refused"        chain       '{"skill":"dev-e2e","args":"ISTL-7398"}'
+guard_case 2 "a clean certify licenses only /dev-implement — /dev-e2e is refused"  chain       '{"skill":"dev-e2e","args":"ISTL-7398"}'
+say "phase-launch-guard — the clean chain on to push (2026-10-16): implement → review → verify → push"
+mkdir -p "$_GT/work/ISTL-7401" "$_GT/work/ISTL-7402" "$_GT/work/ISTL-7403" "$_GT/work/ISTL-7404" "$_GT/work/ISTL-7405" "$_GT/work/ISTL-7406"
+printf 'certify done (clean): 2026-10-16T10:09:00+03:00 · agents:1\ncertify gate: approved 2026-10-16T10:10:00+03:00 · clean-chain\nimplement started: 2026-10-16T10:10:00+03:00\nimplement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7401/$_SF"
+printf 'implement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\nreview done (clean): 2026-10-16T10:50:00+03:00 · agents:6\n' > "$_GT/work/ISTL-7402/$_SF"
+printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (PASS, 4/4 runtime, clean): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7403/$_SF"
+printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (PASS, 4/4 runtime): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7404/$_SF"
+printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (FAIL, 3/4 runtime, clean): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7405/$_SF"
+printf 'implement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\nreview done: 2026-10-16T10:50:00+03:00 · agents:6\n' > "$_GT/work/ISTL-7406/$_SF"
+SI="Затвердити → /dev-implement"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7401; t_bash; t_launch tI dev-implement ISTL-7401; t_bash; } > "$_GT/c-review"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_bash; } > "$_GT/c-review-from-impl"
+{ t_prompt "<command-name>/dev-implement</command-name> ISTL-7401"; t_meta "skill body"; t_bash; } > "$_GT/c-review-typed"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7401; t_bash; } > "$_GT/c-review-skip"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_bash; t_launch tR dev-review ISTL-7402; t_bash; } > "$_GT/c-e2e"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_bash; t_ask "Зупинити :4202" "Поки що зупинитися"; t_answer "Зупинити :4202"; t_launch tR dev-review ISTL-7402; t_bash; } > "$_GT/c-e2e-midq"
+for _k in 7403 7404 7405; do
+  { t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-$_k; t_bash; t_launch tR dev-review ISTL-$_k; t_bash; t_launch tE dev-e2e ISTL-$_k; t_bash; } > "$_GT/c-push-$_k"
+done
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7406; t_bash; t_launch tR dev-review ISTL-7406; t_bash; } > "$_GT/c-e2e-dirty"
+export PLG_WORK_DIR="$_GT/work"
+guard_case 0 "picked /dev-specs, specs + implement clean → /dev-review chains"     c-review           '{"skill":"dev-review","args":"ISTL-7401"}'
+guard_case 0 "picked /dev-implement, implement clean → /dev-review chains"         c-review-from-impl '{"skill":"dev-review","args":"ISTL-7401"}'
+guard_case 0 "typed /dev-implement, implement clean → /dev-review chains"          c-review-typed     '{"skill":"dev-review","args":"ISTL-7401"}'
+guard_case 2 "implement clean but it never launched from this pick (a skipped link)" c-review-skip    '{"skill":"dev-review","args":"ISTL-7401"}'
+guard_case 0 "review clean → /dev-e2e chains"                                      c-e2e              '{"skill":"dev-e2e","args":"ISTL-7402"}'
+guard_case 2 "a question answered mid-chain spends the chain"                      c-e2e-midq         '{"skill":"dev-e2e","args":"ISTL-7402"}'
+guard_case 2 "review NOT clean → the review selector"                              c-e2e-dirty        '{"skill":"dev-e2e","args":"ISTL-7406"}'
+guard_case 0 "verify PASS clean → /dev-push --push chains (its push question stays)" c-push-7403      '{"skill":"dev-push","args":"ISTL-7403 --push"}'
+guard_case 0 "verify PASS clean → bare /dev-push chains"                           c-push-7403        '{"skill":"dev-push","args":"ISTL-7403"}'
+guard_case 2 "the chain carries no other flag into /dev-push"                      c-push-7403        '{"skill":"dev-push","args":"ISTL-7403 --push --force"}'
+guard_case 2 "verify PASS but NOT clean → the verify selector"                     c-push-7404        '{"skill":"dev-push","args":"ISTL-7404 --push"}'
+guard_case 2 "a FAIL is never clean, whatever the line says"                       c-push-7405        '{"skill":"dev-push","args":"ISTL-7405 --push"}'
+guard_case 2 "/dev-impact is outside the chain"                                    c-push-7403        '{"skill":"dev-impact","args":"ISTL-7403"}'
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7403; t_bash; t_launch tR dev-review ISTL-7403; t_bash; t_launch tE dev-e2e ISTL-7403; t_bash; t_launch tP dev-push ISTL-7403; t_bash; } > "$_GT/c-push-twice"
+guard_case 2 "the chain is spent once /dev-push launched"                          c-push-twice       '{"skill":"dev-push","args":"ISTL-7403"}' tP2
 unset PLG_WORK_DIR
 
 say ""

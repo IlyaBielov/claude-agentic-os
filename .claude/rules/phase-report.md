@@ -78,8 +78,18 @@ re-presents the gate.
 The next phase starts only from a HUMAN pick (a launch option `… → /dev-<next> <KEY>`) or a typed
 command. `hooks/phase-launch-guard.sh` refuses a `Skill` call of any phase command it names (`dev-research ·
 workspace · plan · specs · implement · e2e · review · push · impact · merge · spec-sync · retro`)
-without that pick in the current turn; other skills pass. ONE chain: `/dev-specs` → `/dev-implement`
-from the same pick when `state.md` ends in `certify done (clean)`.
+without that pick in the current turn; other skills pass — except the clean chain below.
+
+### Clean chain (2026-10-16, user's standing permission)
+`/dev-specs` → `/dev-implement` → `/dev-review` → `/dev-e2e` → `/dev-push` run on from ONE human pick while
+each phase finds nothing to judge: zero § 4 disputes and the phase's own clean test (its SKILL, at the
+gate step). Such a phase writes `<token> done (clean): …` (verify: `verify done (PASS, n/m runtime, clean)`)
+plus `note: <token> clean — <the facts its gate would show>`, presents NO selector and calls the next
+phase's `Skill` itself; that phase's first action is `approve <prev> --clean-chain`. `phase-launch-guard.sh`
+lets a link through only when the KEY's last phase line is the previous phase's clean done and every
+launch since the pick is the chain so far; any dispute, finding, FAIL or question stops the chain at that
+phase's normal selector. The push gate is never skipped: it lists the chained phases as `Пройшли самі`.
+
 A **🔒 gate** is narrower: the phase produced something the human must *judge*, and the judgement is
 recorded as `<token> gate: approved <ISO>`. An ungated step has nothing to judge (its scripts stop on
 `NEEDS-DECISION` / `REFUSED`); a resume trusts its artifact alone.
@@ -89,8 +99,10 @@ merge: `rules/state-machine.md`); the approval lands in one of two ways:
 1. the user answers the selector (same turn) or a later message → that turn runs
    `state-log.sh <KEY> approve <token>`, and starts the next phase only on a launch-option pick;
 2. the user runs the next step's command (typed, or from a later `Далі`) → **running it IS the
-   approval**: its first action is `state-log.sh <KEY> approve <prev-token> --if-pending`.
-⛔ An agent NEVER writes `gate: approved` on its own initiative; a gate whose marker is missing is
+   approval**: its first action is `state-log.sh <KEY> approve <prev-token> --if-pending`;
+3. the clean chain (above) → the chained phase's `approve <prev-token> --clean-chain`, which refuses a
+   round that did not report clean — the user's standing permission, never the agent's initiative.
+⛔ Outside those three, an agent NEVER writes `gate: approved`; a gate whose marker is missing is
 re-presented. Recording the user's answer is the agent's work (`--at <ISO>` when it came earlier),
 never handed back to the user.
 
@@ -100,9 +112,9 @@ never handed back to the user.
 | 2 | Workspace | — (`NEEDS-DECISION` / `REFUSED` from `worktree-setup.sh` is still STOP-and-ask) |
 | 3 | Plan | 🔒 the plan **and** the BDD scenarios-as-contract |
 | 4 | Specs | 🔒 red for the right reason — only on a dispute; a clean red run chains into Implement |
-| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan? Code quality is step 6's, behavior step 7's |
-| 6 | Review | 🔒 proceed with the findings as resolved |
-| 7 | Verify | 🔒 the PASS/FAIL verdict — the last check before the push gate |
+| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan? Code quality is step 6's, behavior step 7's · clean → chains |
+| 6 | Review | 🔒 proceed with the findings as resolved · clean → chains |
+| 7 | Verify | 🔒 the PASS/FAIL verdict — the last check before the push gate · clean PASS → chains |
 | 8 | Commit & PR | 🔒 before push — outward-facing |
 | 9 | FE-Impact | 🔒 before the Jira upload — outward-facing; runs BEFORE the merge |
 | 10 | Merge | 🔒 PR → dev |

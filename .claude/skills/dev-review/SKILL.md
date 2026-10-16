@@ -23,7 +23,7 @@ still goes to the SEPARATE reviewer invocation, never self-reviewed inline.
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve implement --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
 3. `bash .claude/scripts/state-log.sh <KEY> begin review`.
 
 Ticket flow only.
@@ -126,6 +126,11 @@ Ticket flow only.
    missing from the round, a failing input not carried verbatim, a `still failing` re-check line with no
    Blocking twin, a Blocking bullet with no `file:line` anchor, a `departs` line without `(user:` →
    `NEEDS-DECISION`.
+   **Clean → no gate** (2026-10-16, user — `rules/phase-report.md § Clean chain`): 0 confirmed blocking
+   findings and zero § 4 disputes (none of the dispute sources below: no disputed blocker, no non-blocking
+   correctness finding with a failing input, no dead finder, no 🟣 pre-existing finding) → write
+   `review done (clean): <ISO> · agents:<n>` and `note: review clean — <n> non-blocking recorded in
+   review.md`, then `Skill(dev-e2e, <KEY>)` in the same turn, no selector. Otherwise:
    🔒 **GATE:** show the round's findings and let the user decide to proceed — the `review` selector
    (`AskUserQuestion`, `rules/phase-report.md § The selector`; blocking/non-blocking counts and the top
    findings one line each IN the question, `review.md` by path). BEFORE that

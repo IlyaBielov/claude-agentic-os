@@ -108,9 +108,11 @@ tools.
   read the permission layer cannot resolve statically.
 - **phase-launch-guard** accepts only the user's pick of an offered label naming `/dev-<phase> <KEY>`
   (last question, this turn). Free text launches only when it is a bare command. Fail-closed, one
-  pick one launch — with ONE chain: `/dev-implement` after `/dev-specs` from the same pick (or typed
-  `/dev-specs`) when the KEY's last phase line is `certify done (clean)` (`PLG_WORK_DIR` points the
-  fixtures at a temp work dir).
+  pick one launch — except the clean chain specs → implement → review → e2e → push: each link only when
+  the KEY's last phase line is the previous phase's clean done (`certify|implement|review done (clean)`,
+  `verify done (PASS, …, clean)`) and the launches since the pick (or typed command) are the chain so far;
+  only `--push` rides into /dev-push (`PLG_WORK_DIR` points the fixtures at a temp work dir, `HC_PLG` at a
+  staged guard).
 - **dangerous-actions-blocker** refuses: recursive / force rm of root or `$HOME`, force-push (lease
   allowed), a branch cut from any integration branch or the `WORKTREE_BASE_BRANCH` override,
   `merge` / `rebase` / `pull` / `reset` onto an integration ref (dev never flows into a feature),

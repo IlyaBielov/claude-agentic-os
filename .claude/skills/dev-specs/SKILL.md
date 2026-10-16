@@ -97,9 +97,10 @@ red spec fails on its assertion (none borderline — failing near setup, an impo
 snapshot printed no `lint:` and no
 scenario was re-routed or left without a spec — i.e. zero § 4 disputes (Спірне = a borderline red reason · a re-routed or unspecced scenario). Then write `certify done (clean): <ISO> · agents:<n>` and call `Skill(dev-implement, <KEY>)`
 in the same turn, no selector: the plan-gate pick that launched this phase authorized the run through to
-code, and `phase-launch-guard.sh` lets exactly this one chain through (it reads that `(clean)` line).
-`/dev-implement`'s first action writes `certify gate: approved` (`--if-pending`). The red/green count
-travels in the implement gate's question instead (`🟢 specs.red.md — r red / g green`).
+code, and `phase-launch-guard.sh` lets the chain through (it reads that `(clean)` line —
+`rules/phase-report.md § Clean chain`). `/dev-implement`'s first action writes `certify gate: approved
+… · clean-chain` (`--clean-chain`). The red/green count travels in the implement gate's question, or in
+its `note: implement clean` line when implement chains on too (`🟢 specs.red.md — r red / g green`).
 Any dispute → the gate below, unchanged.
 
 **Recording.** After the

@@ -20,11 +20,14 @@
 # a wrong pass costs the whole flow's permission model. Only the answer LABELS count — the question
 # text carries the phase report, which may name the very command the user declines. An unanswered last
 # question is the stop option, even when an earlier dispute in the same call was answered.
-# ONE chain (2026-10-15, user): `/dev-specs` → `/dev-implement` from the same pick when the specs came
-# out clean — the Specs gate has nothing to judge then. Allowed iff the pick (or the typed command) was
-# /dev-specs, /dev-specs is the only phase launched since, and the KEY's state.md shows its LAST phase
-# line as `certify done (clean): …` (dev-specs writes that only with zero § 4 disputes). Anything else
-# → the certify selector, as before.
+# THE clean chain (2026-10-15 specs → implement; 2026-10-16 user: on to push): `/dev-specs` →
+# `/dev-implement` → `/dev-review` → `/dev-e2e` → `/dev-push` from ONE human pick, each link only while
+# the phase before it found nothing to judge. Allowed iff the pick (or the typed command) named a chain
+# phase P0, the phase launches since are exactly the chain from P0 up to the phase before this call,
+# and the KEY's state.md shows its LAST phase line as that phase's clean done — `certify done (clean)`,
+# `implement done (clean)`, `review done (clean)`, `verify done (PASS, n/m runtime, clean)` (each phase
+# writes it only with zero § 4 disputes). The chain carries no flag but `--push` into /dev-push, whose
+# own push question stays the human confirmation. Anything else → that phase's selector, as before.
 # Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
@@ -59,12 +62,16 @@ TOKENS = {"research","analyze","workspace","plan","certify","implement","review"
 WORK = os.environ.get("PLG_WORK_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(os.environ.get("PLG_SELF", ".")))), "work")
 
-def clean_certify(args):
-    # the last phase line of the KEY (any token line: started, done, gate) is
-    # `certify done (clean)` — a started / done / gate line of any later phase ends the chain
+CHAIN = ["dev-specs", "dev-implement", "dev-review", "dev-e2e", "dev-push"]
+CHAIN_TOK = {"dev-specs": "certify", "dev-implement": "implement", "dev-review": "review", "dev-e2e": "verify"}
+
+def clean_before(skill, args):
+    # the last phase line of the KEY (any token line: started, done, gate) is the clean done of the chain
+    # phase before `skill` — a started / done / gate line of any later phase ends the chain
     keys = KEY_RE.findall(args)
-    if not keys:
+    if not keys or skill not in CHAIN[1:]:
         return False
+    tok = CHAIN_TOK[CHAIN[CHAIN.index(skill) - 1]]
     last = ""
     try:
         with open(os.path.join(WORK, keys[0], "state.md"), encoding="utf-8") as fh:
@@ -74,7 +81,9 @@ def clean_certify(args):
                     last = l
     except Exception:
         return False
-    return last.startswith("certify done (clean):")
+    if tok == "verify":
+        return re.match(r"^verify done \(pass, [^)]*, clean\):", last) is not None
+    return last.startswith(tok + " done (clean):")
 
 try:
     d = json.load(sys.stdin)
@@ -194,21 +203,29 @@ except Exception as ex:
 
 turn_answers = [a for a in answers if a[0] > boundary]
 
-# The specs → implement chain (header): one launch of /dev-specs from this pick, then this call.
-if skill == "dev-implement" and clean_certify(args):
+# The clean chain (header): the pick named P0, the launches since are the chain P0 … the phase before
+# this call (a picked P0 was launched by the model; a typed one by the harness, so it is not in `launches`).
+if clean_before(skill, args):
     if turn_answers:
         c_idx, c_lab, c_off = turn_answers[-1]
-        c_ok = ((c_lab in c_off) if c_off is not None else ("→" in c_lab)) and "/dev-specs" in c_lab
+        c_ok = (c_lab in c_off) if c_off is not None else ("→" in c_lab)
+        c_names = [n for n in re.findall(r"/(dev-[a-z0-9-]+)", c_lab) if n in CHAIN]
     else:
-        c_idx, c_txt = typed
-        c_ok = c_idx >= 0 and c_idx == human and re.search(r"(^|<command-name>)\s*/dev-specs\b", c_txt.strip()) is not None \
-            and not [a for a in answers if a[0] > c_idx]
+        c_idx, c_lab = typed
+        c_ok = c_idx >= 0 and c_idx == human and not [a for a in answers if a[0] > c_idx]
+        m = re.search(r"(?:^|<command-name>)\s*/(dev-[a-z0-9-]+)", c_lab.strip())
+        c_names = [m.group(1)] if m and m.group(1) in CHAIN else []
+    i1 = CHAIN.index(skill)
+    i0 = CHAIN.index(c_names[0]) if c_names else i1
+    want_seq = CHAIN[i0:i1] if turn_answers else CHAIN[i0 + 1:i1]
     prior = [l[2] for l in launches if l[0] > c_idx and l[1] != cur_id]
-    if prior and prior[-1] == "dev-implement" and not cur_id and len(prior) >= 1 and launches[-1][0] == idx:
+    if prior and prior[-1] == skill and not cur_id and launches[-1][0] == idx:
         prior = prior[:-1]                        # the harness already wrote THIS call as the last entry
     want_c = KEY_RE.findall(args)
-    have_c = KEY_RE.findall(c_lab) if turn_answers else KEY_RE.findall(typed[1])
-    if c_ok and prior == (["dev-specs"] if turn_answers else []) and not (want_c and have_c and want_c[0] not in have_c):
+    have_c = KEY_RE.findall(c_lab)
+    c_flags = set(re.findall(r"(?<!\S)--[A-Za-z][\w-]*", args))
+    flags_ok = not c_flags or (skill == "dev-push" and c_flags == {"--push"})
+    if c_ok and i0 < i1 and prior == want_seq and flags_ok and not (want_c and have_c and want_c[0] not in have_c):
         sys.exit(0)
 
 if not turn_answers:

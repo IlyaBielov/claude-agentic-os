@@ -60,6 +60,10 @@ research done: <ISO> · agents:<n>[ · captions:<n>]        # captions:<n> only 
 research done (no gate): <ISO> · agents:<n>[ · captions:<n>]   # no signal → no gate shown; the round is `ungated`, nothing waits
 certify skipped (<reason>): <ISO>                          # zero unit-routed scenarios — e.g. (0 unit scenarios)
 certify done (clean): <ISO> · agents:<n>                   # zero disputes: /dev-specs chains into /dev-implement (phase-launch-guard reads it)
+implement done (clean): <ISO> · agents:<n>                 # the clean chain (phase-report.md § Clean chain) → /dev-review
+review done (clean): <ISO> · agents:<n>                    # → /dev-e2e
+verify done (PASS, n/m runtime, clean): <ISO> · agents:<n> # → /dev-push --push; a FAIL is never clean
+<token> gate: approved <ISO> · clean-chain                 # approve <token> --clean-chain, the chained phase's first action
 verify done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>   # written BEFORE the selector, PASS and FAIL alike
 verify skipped (<reason>): <ISO>                           # all-unit ticket skipping runtime verify for cause (🟠)
 ship done: <ISO> · agents:<n> · PR #<n>                    # PR number REQUIRED — the status line reads it here
@@ -111,10 +115,10 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 | 2 | `workspace` | after `READY:` | never (ungated) |
 | – | `analyze` | after `/dev-plan`'s scout pre-pass | never (ungated) |
 | 3 | `plan` | before the selector | on the answer · else `--if-pending` by `/dev-specs`, or by `/dev-implement` on a 0-unit plan |
-| 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval · zero disputes → `certify done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-implement` (the clean chain always) |
-| 5 | `implement` | before the selector | on the answer · else `--if-pending` by `/dev-review` |
-| 6 | `review` | before the selector | on the answer · else `--if-pending` by `/dev-e2e` (not while a confirmed blocking finding is open) |
-| 7 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only |
+| 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval · zero disputes → `certify done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-implement` · the clean chain: `--clean-chain` |
+| 5 | `implement` | before the selector · zero disputes → `implement done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-review` · the clean chain: `--clean-chain` |
+| 6 | `review` | before the selector · 0 blocking, zero disputes → `review done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-e2e` (not while a confirmed blocking finding is open) · the clean chain: `--clean-chain` |
+| 7 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only · a clean PASS (`… runtime, clean)`, no selector): `--clean-chain` by `/dev-push` |
 | 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither · the `Докази` loop-back (an unproven ★, `ship-preflight.sh` `## ac`): the dispute answer → `note: ship gate: Докази — <answer>`, then a separate `Докази` launch call `Довести → /dev-e2e` (`→ /dev-implement` for a red / absent unit run) — it approves nothing, ship stays 🔒, and the re-driven verify round's `done` closes the ship round |
 | 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
 | 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |

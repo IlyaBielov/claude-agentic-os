@@ -10,7 +10,7 @@ Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — repo
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
 3. `bash .claude/scripts/state-log.sh <KEY> begin implement`.
 
 The previous gate is `certify` — or `plan` when certify was skipped: the 0-unit route comes here straight
@@ -250,6 +250,13 @@ that goes to the human): the gate leads with a `Варіанти` question — w
 reproduces it — offering `Звичайний фікс` (one fresh `implementer` spawned with `model: "fable"`, given the
 failing spec(s) and a one-paragraph account of the failed attempt) · `Обговорити`. Then this gate again on
 the resulting diff.
+
+**Clean → no gate** (2026-10-16, user — `rules/phase-report.md § Clean chain`). Nothing to judge when the
+implementer finished every criterion (no STOP), `fe-check.sh gate` is green, and there is zero § 4 dispute:
+no out-of-plan item on a first round, `fix-scope.sh` `READY:` with every fix-list item fixed on a fix round.
+Then write `implement done (clean): <ISO> · agents:<n>` and call `Skill(dev-review, <KEY>)` in the same
+turn, no selector; the gate's facts (diffstat, tests, red/green, warmup) go into
+`note: implement clean — <facts>`. Anything to judge → the selector below.
 
 `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "implement done: <ISO> · agents:1"` BEFORE the selector, then present the `implement` selector (`AskUserQuestion`,
 `rules/phase-report.md § The selector`; the changed-file list, diffstat and every out-of-plan item go IN the question),

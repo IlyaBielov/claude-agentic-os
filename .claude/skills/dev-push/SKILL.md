@@ -31,7 +31,7 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
 3. `bash .claude/scripts/state-log.sh <KEY> begin ship`.
 
 Ticket flow only. Exception to step 2: a `pending` round whose last `verify done` is `FAIL` is never
@@ -145,7 +145,10 @@ answers `SKIP` and the push proceeds.
    Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview`
    (the e2e repo's `ISTL-NNNN: …` commit as its own block); Q2 `Push і PR`, only when `--push` was given —
    `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6).
-   Pre-flight facts go in the question.
+   Pre-flight facts go in the question. When gates of this round cleared by the clean chain (`state.md`
+   `… gate: approved … · clean-chain` lines since the last `ship` line), the push question carries a
+   `Пройшли самі` block — one `🔵` line per phase from its `note: <phase> clean — …` line — because this is
+   the first gate the human sees since the pick that started the chain.
    **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
    `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare

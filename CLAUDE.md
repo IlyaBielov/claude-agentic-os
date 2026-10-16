@@ -108,7 +108,9 @@ Phase commands run in the MAIN loop (not a fork) so they can spawn agents and ho
 
 ### 1. Gates belong to the user
 
-Only the user clears a gate.
+Only the user clears a gate. One standing exception, granted by the user 2026-10-16: the **clean chain**
+— Specs → Implement → Review → Verify run on from one pick while each finds nothing to judge, and stop at
+the push gate, which lists them (`rules/phase-report.md § Clean chain`, enforced by `phase-launch-guard.sh`).
 
 On resume, cached work is trusted only when BOTH markers are in `work/<KEY>/state.md`:
 
