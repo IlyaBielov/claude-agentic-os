@@ -633,6 +633,22 @@ guard_case 2 "a FAIL is never clean, whatever the line says"                    
 guard_case 2 "/dev-impact is outside the chain"                                    c-push-7403        '{"skill":"dev-impact","args":"ISTL-7403"}'
 { t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7403; t_bash; t_launch tR dev-review ISTL-7403; t_bash; t_launch tE dev-e2e ISTL-7403; t_bash; t_launch tP dev-push ISTL-7403; t_bash; } > "$_GT/c-push-twice"
 guard_case 2 "the chain is spent once /dev-push launched"                          c-push-twice       '{"skill":"dev-push","args":"ISTL-7403"}' tP2
+say "phase-launch-guard — hard stop after fix round 5 (2026-10-16)"
+mkdir -p "$_GT/work/ISTL-7410" "$_GT/work/ISTL-7411"
+for _r in 1 2 3 4 5 6; do printf '## round %s — from review · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done > "$_GT/work/ISTL-7410/fix-list.md"
+for _r in 1 2 3 4 5; do printf '## round %s — from verify · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done > "$_GT/work/ISTL-7411/fix-list.md"
+SF="Виправити → /dev-implement"
+{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_bash; } > "$_GT/cap-label"
+{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "/dev-implement ISTL-7410"; t_bash; } > "$_GT/cap-bare"
+guard_case 2 "6th fix round picked from a label → refused"                         cap-label '{"skill":"dev-implement","args":"ISTL-7410"}'
+guard_case 0 "6th fix round from the user's bare command → allowed"                cap-bare  '{"skill":"dev-implement","args":"ISTL-7410"}'
+guard_case 0 "5th fix round picked from a label → allowed"                          cap-label '{"skill":"dev-implement","args":"ISTL-7411"}'
+{ t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Усе за планом → /dev-review"; t_bash; } > "$_GT/cap-review"
+guard_case 0 "the cap touches only /dev-implement"                                  cap-review '{"skill":"dev-review","args":"ISTL-7410"}' 
+mkdir -p "$_GT/work/ISTL-7412"
+{ for _r in 1 2 3 4 5; do printf '## round %s — from verify · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done
+  printf '## round 6 — amendment from ship (user: «convert all») · 2026-10-16T11:00:00+03:00\n- y\n'; } > "$_GT/work/ISTL-7412/fix-list.md"
+guard_case 0 "an amendment round does not count toward the cap"                     cap-label '{"skill":"dev-implement","args":"ISTL-7412"}' 
 unset PLG_WORK_DIR
 
 say ""

@@ -28,6 +28,8 @@
 # `implement done (clean)`, `review done (clean)`, `verify done (PASS, n/m runtime, clean)` (each phase
 # writes it only with zero § 4 disputes). The chain carries no flag but `--push` into /dev-push, whose
 # own push question stays the human confirmation. Anything else → that phase's selector, as before.
+# Hard stop after fix round 5: a label-picked /dev-implement is refused once fix-list.md holds 6 rounds
+# (amendment rounds — new work the user added at a gate — do not count).
 # Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
@@ -242,6 +244,21 @@ if not is_label and not BARE_RE.match(labels.strip()):
 
 if ("/" + skill) not in labels:
     block("the last label of the latest selector answer (%r) does not name /%s" % (labels[:120], skill), skill, args)
+
+# Hard stop after fix round 5 (rules/phase-report.md § Loop budget, 2026-10-16 user): once fix-list.md holds
+# 6 rounds, /dev-implement launches only from a command the user typed (or that bare command as free
+# text), never from a label a gate offered.
+if skill == "dev-implement" and is_label:
+    ks = KEY_RE.findall(args) or KEY_RE.findall(labels)
+    n = 0
+    try:
+        with open(os.path.join(WORK, ks[0], "fix-list.md"), encoding="utf-8") as fh:
+            n = sum(1 for l in fh if l.startswith("## round") and " — amendment " not in l)
+    except Exception:
+        pass
+    if n >= 6:
+        block("fix round %d — after round 5 no gate may offer a loop-back; only a typed "
+              "`/dev-implement %s` starts another round" % (n, ks[0] if ks else "<KEY>"), skill, args)
 
 want = KEY_RE.findall(args)
 have = KEY_RE.findall(labels)

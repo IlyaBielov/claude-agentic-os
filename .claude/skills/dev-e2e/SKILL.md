@@ -298,7 +298,7 @@ spec map; a row under none: `- own · …`) — and the items stand in the ticke
 implementer closes a criterion's items with `fe-check.sh <KEY> ac <n>` and the next verify round re-drives
 them in the same order. A
 FAILED row's `repro:` + `expect:` lines (`agents/verify.md` § Output) go into its item VERBATIM, as
-indented sub-lines: the implementer runs that repro until it is clean over every route it names, which
+indented sub-lines (with the row's `swept:` line): the implementer runs that repro until it is clean over every route it names, which
 is what turns a one-page-per-round cascade (ISTL-7707 rounds 3–9) into one round. Also append the
 round's `known-red:` lines (ids + why) to `work/<KEY>/e2e-known-red.txt` (step 4a), one per line.
 The verify gate shows `n driven · m carried · k by e2e` (the ledger's counts) when step 3b scoped the round, the ticket's

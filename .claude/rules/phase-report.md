@@ -60,9 +60,19 @@ scope + review + verify and seeds new findings. So:
 - a loop-back is the recommended (first) option only for a 🔴 blocking finding, a FAILED verify row, or
   a correctness defect with a user-reachable failing input; everything else is recommended `Лишити` and
   recorded;
-- **Fix rounds** (every loop-back): `n = grep -c '^## round' work/<KEY>/fix-list.md`; each gate that can
+- **Fix rounds** (every loop-back): `n = grep '^## round' work/<KEY>/fix-list.md | grep -vc ' — amendment '`; each gate that can
   loop back says `Раунд виправлень: n`, and from n ≥ 3 the recommended option moves forward
   (`Прийняти …`) — a further round needs a blocking finding or the user's explicit pick.
+  **Hard stop after round 5** (2026-10-16, user — ISTL-7707 ran 18 rounds, 27% of all measured work):
+  at n ≥ 5 no gate offers a loop-back; its options are `Прийняти …` and the stop, the open findings
+  named in the question. A 6th round only from the user's own typed `/dev-implement <KEY>` (or that bare
+  command as free text) — `phase-launch-guard.sh` refuses a `/dev-implement` picked from a label once
+  `fix-list.md` holds 6 rounds.
+  **New work is an amendment, not a fix** (ISTL-7707 round 14 «давай все переведемо»): a gate answer that
+  adds behavior the approved plan never had — not a defect of its own scenarios — appends one line under
+  plan.md `### Amendments` and its scenarios to `scenarios.md` (`AC<n> · user — <gate>: <pick>`), then
+  writes `## round N — amendment from <phase> (user: «…») · <ISO>`: implement, review and verify run it
+  as any round, but it never counts toward n.
   **Review rounds**: at most 2 opened by review's own blocking findings (`## round N` in `review.md`; the
   one-reviewer delta review after a verify FAIL does not count); a blocker still open after round 2 is
   escalated to the user, never looped again.

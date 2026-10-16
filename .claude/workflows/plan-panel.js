@@ -20,7 +20,9 @@ export const meta = {
 //        research.md's analysis rows); without it the scout runs in Facts, in parallel with the readers,
 //   specs: optional — the living-spec dir (default <ws>/.claude/specs; a backtest passes a snapshot),
 //   hot: optional — `freshness.sh <KEY> hot` output (files dev changed that main lacks),
-//   plannerModel / plannerEffort: optional — the small-ticket lane (/dev-plan step 2: 'sonnet' / 'medium'),
+//   plannerModel / plannerEffort: optional — a planner model / effort override,
+//   lane: optional — 'S' (/dev-plan step 2's S-lane, 2026-10-16 user): Facts + ONE planner, no blind
+//        questions, no Critique, no Revise — the plan returns with empty disputes and markdown saying so,
 //   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt }
 //
 // WHY. Retros 2026-10: of the escapes traced to a step, most were born at Plan — a scenario nobody
@@ -43,6 +45,7 @@ const TREE = A.worktree
 const CRITIC = A.criticType || 'plan-critic'
 const BRIEF = A.criticBrief ? `\n\n${A.criticBrief}\n` : ''
 const SPECS = A.specs || `${WS}/.claude/specs`
+const S_LANE = A.lane === 'S'
 const PLANNER_OPTS = { ...(A.plannerModel ? { model: A.plannerModel } : {}), ...(A.plannerEffort ? { effort: A.plannerEffort } : {}) }
 
 // ── the critic core ─────────────────────────────────────────────────────────
@@ -417,7 +420,7 @@ const mapAndTests = async () => {
 // backtest they were the Facts long pole (3.5 min against ~1.9 for map → specs/tests). The planner only
 // needs the вимоги з тікета, which one sonnet reader extracts in about a minute; the questions keep
 // running beside the planner and are awaited only before the Critique.
-const questionsP = askQuestions()
+const questionsP = S_LANE ? null : askQuestions()
 const [requirements, beContract, found] = await Promise.all([
   agent(
     `${WHERE}\n\nList the вимоги з тікета: every concrete rule someone on the ticket wrote about what a user ` +
@@ -464,13 +467,28 @@ const planText = await agent(
   `arrange data) — your verify·e2e Targets and ### e2e to check start here:\n${e2eMap || '(not mapped — read e2e-tests yourself)'}\n` +
   (A.hot ? `\nFiles origin/dev changed that main lacks (freshness.sh hot) — intersect with your file list, ` +
     `each hit goes into ### Risks with the dev-side change named:\n${A.hot}\n` : '') +
-  `\nA Chain-of-Verification critic will check your plan against the ticket after you — every criterion's ` +
-  `rules, boundaries, viewers and BE premises. Write the scenario titles in Ukrainian ` +
+  (S_LANE
+    ? `\nS-lane: NO critic checks this plan after you — check every criterion's rules, boundaries, viewers ` +
+      `and BE premises yourself before you return it. Write the scenario titles in Ukrainian `
+    : `\nA Chain-of-Verification critic will check your plan against the ticket after you — every criterion's ` +
+      `rules, boundaries, viewers and BE premises. Write the scenario titles in Ukrainian `) +
   `(no « — » inside a title). Return the WHOLE plan as markdown.`,
   { label: 'plan:planner', phase: 'Plan', agentType: 'planner', ...PLANNER_OPTS },
 )
 if (!planText) throw new Error('plan-panel: the planner returned nothing')
 const plan1 = planText.includes('## Plan:') ? planText.slice(planText.indexOf('## Plan:')) : planText
+
+// ── S-lane: the plan goes to the gate unchecked, and says so ──────────────────
+if (S_LANE) {
+  log('S-lane: no Critique, no Revise — the plan goes to the gate as the planner wrote it.')
+  return {
+    plan: plan1, revised: false, lane: 'S', disputes: [], disputesNamed: [], fixedByRevise: [],
+    advisory: [], premises: [], coverageGaps: [], unanswered: [],
+    map: map || null, unitMap: unitMap || null, e2eMap: e2eMap || null, specMap: specMap || null,
+    markdown: `## Plan critic — not run (S-lane)\n\nThe ticket met /dev-plan's S-lane bar, so the plan went to ` +
+      `the gate without the Chain-of-Verification critic.\n`,
+  }
+}
 
 // ── Critique ────────────────────────────────────────────────────────────────
 // The critics get the same facts the planner had, so the premise prover starts from the BE contract and the

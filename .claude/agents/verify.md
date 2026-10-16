@@ -37,6 +37,11 @@ So: **`work/<KEY>/verify.md` is the artifact, not your final message.**
    diagnostic on a route, a 4xx / missing / wrong request, a DOM state reachable without data setup — not
    Figma fidelity, timing, shared data): the exact commands you ran, generalized to EVERY route or state
    the scenario names, plus `expect:` the clean output. The implementer runs it until clean.
+   **Sweep before you write it** (ISTL-7707 lost rounds 3–9 to one page per round): find the component
+   or pattern behind the failure, list every route that renders it (`bash
+   /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/claude-db.sh uses <Component>` · `route`),
+   run the same check on each in THIS round, and put every failing site in the one `repro:`, with a
+   `swept: <n routes, m failing>` sub-line beside it.
 3. **Reserve the last ~5 turns.** When you are near the cap, STOP testing, finish the file
    (everything still untested stays `⏳ not yet tested` so the next round knows where to resume),
    and reply. Never spend your final turn on a browser command.

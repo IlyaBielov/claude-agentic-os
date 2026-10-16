@@ -76,11 +76,14 @@ lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its
 your delta.> Produce a file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta
 against the living capability spec) + spec map** (per `rules/tdd-bdd.md`)."
 
-**Small-ticket lane:** ≤ 3 FE files in the reused map (or in research's rows), ≤ 2 acceptance criteria,
-no Figma link, no measurement trigger (`rules/measurement.md`) → add `plannerModel: "sonnet"`,
-`plannerEffort: "medium"`; say `🔵 малий тікет — планувальник sonnet` in the launch question. A plan
-that comes back with > 3 files or an open architectural question → run the panel once more without the
-lane before the gate (once, never twice).
+**S-lane** (2026-10-16, user): ≤ 3 FE files in the reused map (or research's rows), ≤ 2 acceptance criteria,
+no Figma link, no measurement trigger (`rules/measurement.md`), no BE change the ticket waits on, not a
+returned ticket's fix round → pass `lane: "S"`: the panel runs its Facts and ONE planner (its usual
+model — no critic checks it, so no downgrade) and skips the blind questions, the Critique and the Revise.
+Record `note: lane S — <n> files · <m> AC` in `state.md` (`/dev-review` reads it) and say
+`🔵 S-lane — план без критика` in the launch question. A plan that comes back with > 3 files or an open
+architectural question → run the full panel once before the gate (once, never twice) and record
+`note: lane S dropped — <why>`.
 
 **The panel's result** (`plan` · `disputes` ≤ 3 · `disputesNamed` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
 `markdown` · `coverageGaps` · `unanswered`):

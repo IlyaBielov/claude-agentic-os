@@ -57,7 +57,10 @@ Ticket flow only.
    `TREE=` (the reviewed code's tree id — it goes into the round header, step 3).
    `SKIPPED=` counts machine-written files (lockfiles, minified, sourcemaps) left out of `diff.patch`;
    `MANIFEST.md` names them and the freshness stamp still covers them.
-2. Pick the engine by diff size:
+2. Pick the engine by diff size. **S-lane** (`state.md` has `note: lane S` and no later `lane S dropped`,
+   2026-10-16 user): `FILES ≤ 4` and `LINES ≤ 200` on the bundle line → the single `reviewer` below, no
+   panel; over either → the panel, and `🔵 S-lane переросла поріг — панель` in the launch question.
+   Otherwise:
    - **Non-trivial diff (multiple files / real logic) → the review PANEL** (default). Call it by
      script path — `Workflow({ scriptPath: '.claude/workflows/review-panel.js', args: { bundle: '<the BUNDLE= line from step 1b>', worktree: '<abs repo path>', base: '<base ref>', extensions: '<the EXTS= line>', hasSpecsRed: <true iff it listed specsRed>, hasSpecTamper: <true iff it listed specTamper>, hasScenarios: <true iff it listed scenarios>, capabilitySpec: '<ABS .claude/specs/<capability>/spec.md from the scenarios.md Capability line — pass even if the file does not exist yet>', scope: '<one-line what-changed>' } })`.
      `bundle` is REQUIRED and the workflow throws without it — that is deliberate: the pre-compute is
