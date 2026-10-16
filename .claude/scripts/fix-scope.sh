@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# fix-scope.sh <KEY> [--from <tree-sha>] [--to <tree-sha>] — did a fix round stay inside its fix list? Decided from files.
+# fix-scope.sh <KEY> [--from <tree-sha>] [--to <tree-sha>] [--work <dir>] — did a fix round stay inside its fix list,
+# and does it still carry every confirmed failing input? Decided from files.
 #
 # WHY: the implement gate asks one thing — scope. On a fix round the scope is the open round of
 # work/<KEY>/fix-list.md, so the question has a mechanical answer: which files moved since the round
@@ -15,24 +16,120 @@
 #          --from / --to override the two trees (a replay of an archived round, a test).
 # In scope: a cited file, anything under a cited directory, the sibling spec of a cited file (`x.ts` → `x.spec.ts`)
 #          and the source of a cited spec, and work-dir / .md files (never runtime).
-# Output:  IN-SCOPE / DRIFT lists, then the verdict line:
-#          READY: no drift · NEEDS-DECISION (<n> file(s) outside the fix list) · SKIP: <why no verdict> · ERROR: <why>
+# Failing inputs (a round `from review` only): review.md's last `## round` is compared with the open fix-list round.
+#          A finding bullet is anchored by its first `file:line` (`- 🔴 `x.ts:5``, `- **`x.ts`**`, a bare path); a
+#          Blocking bullet with no anchor is UNPARSED (a dispute, never silently dropped). Every 🔴 must be in the round
+#          by its anchor (DROPPED), unless the bullet says RESOLVED or the round has `  - resolved at gate (user: <answer>)
+#          `<file:line>``. Every finding the round fixes that names a `**failing input:**` (any case, colon in or out of
+#          the bold; 🔴 or not) must be carried VERBATIM as `  - failing-input `<file:line>`: <input>` (the older
+#          `  - repro `…`: …` is still read; whitespace, backticks, `*`, quotes ignored) — REPRO-DROPPED — unless the
+#          implement gate waived it: `  - failing-input-waived `<file:line>` (user: <answer>)`. A `still failing` line
+#          of `### Repro re-check` with no Blocking twin is DROPPED. A fix direction other than the reviewer's is
+#          `  - departs (user: <gate answer>): <how>`; a `departs` without `(user:` was never asked. ISTL-7787 shipped
+#          a bug review r1 had named («type 1920»): the fix-list narrowed the fix and dropped that input.
+#          --emit-repros prints the exact `failing-input` lines of review.md's last round, for /dev-review to paste
+#          (never retype). --work <dir> reads fix-list.md / review.md from <dir> (an archived round): without --to
+#          the scope is not compared.
+# Output:  IN-SCOPE / DRIFT lists, REPROS lines, then the verdict line:
+#          READY: no drift · NEEDS-DECISION (<n> file(s) outside the fix list · <n> repro(s) dropped · …) ·
+#          SKIP: <why no verdict> · ERROR: <why>. A repro problem turns a READY / SKIP into NEEDS-DECISION.
 # Exit: 0 (any verdict) · 2 usage.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
 
 KEY=${1:-}; shift || true
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: fix-scope.sh <KEY> [--from <tree>] [--to <tree>]"; exit 2; }
-FROM=""; TO=""
+[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]"; exit 2; }
+FROM=""; TO=""; WORKARG=""; EMIT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) FROM=${2:-}; shift 2 ;;
     --to)   TO=${2:-}; shift 2 ;;
+    --work) WORKARG=${2:-}; shift 2 ;;
+    --emit-repros|--emit-failing-inputs) EMIT=1; shift ;;
     *) echo "ERROR: unknown argument: $1"; exit 2 ;;
   esac
 done
-WS=$(ws_root); WT="$WS/.worktrees/$KEY"; WORK="$WS/.claude/work/$KEY"
-[ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 2; }
+WS=$(ws_root); WT="$WS/.worktrees/$KEY"; WORK=${WORKARG:-"$WS/.claude/work/$KEY"}
+[ -e "$WT/.git" ] || [ -n "$WORKARG" ] || [ "$EMIT" = 1 ] || { echo "ERROR: no ticket worktree $WT"; exit 2; }
+review_py() {   # check | emit — review.md's last round vs the open fix-list round (FIXLIST_ROUND)
+  FIXLIST_ROUND="${RAW:-}" python3 -I - "$WORK/review.md" "$1" <<'PY'
+import os,re,sys
+rv=open(sys.argv[1],encoding='utf-8',errors='replace').read().replace('\r','').splitlines()
+mode=sys.argv[2] if len(sys.argv)>2 else 'check'
+fl=os.environ.get('FIXLIST_ROUND','').replace('\r','')
+starts=[i for i,l in enumerate(rv) if l.startswith('## round ')]
+sec=rv[starts[-1]:] if starts else rv
+EXT=r'(?:spec\.ts|ts|html|scss|json|svg|mjs|js|md)'
+# a finding bullet's anchor: `- [🔴 ]`file:line``, `- **`file`**`, or a bare path / file name
+ANCH=re.compile(r'^-\s*(?:\[[ x]\]\s*)?(?:[🔴🟠🟡🟣🟢🔵]\s*)?(?:AC\d+\s*·\s*)?(?:\*\*)?(?:`([^`]+)`|((?:src|\.claude|tests?)/[^\s`*—]+|[\w.-]+\.'+EXT+r'(?::[\d-]+)?))')
+FI=re.compile(r'\*\*\s*failing[ -]input\s*:?\s*\*\*\s*:?\s*(.*?)(?:\s*→\s*\*\*\s*fix\s*:?\s*\*\*|\s+_\[|$)',re.I)
+items=[]; recheck=[]; unparsed=[]
+kind=None
+for l in sec:
+    if l.startswith('### '):
+        h=l.lower()
+        if 'repro re-check' in h or 'failing-input re-check' in h: kind='recheck'
+        elif 'blocking' in h and 'non-blocking' not in h and 'non blocking' not in h: kind='block'
+        else: kind='other'
+        continue
+    if l.startswith('## ') and not l.startswith('## round'): kind=None; continue
+    if not l.startswith('- ') or kind is None: continue
+    m=ANCH.match(l); a=(m.group(1) or m.group(2)).strip() if m else None
+    if kind=='recheck':
+        if a and re.search(r'still\s+failing',l,re.I): recheck.append(a)
+        continue
+    if a is None:
+        if kind=='block' and not re.match(r'-\s*(?:none|немає|нема|no blocking|—|-|n/a)\b',l.strip(),re.I) and not re.match(r'-\s*(?:none|немає|нема)',l.strip(),re.I): unparsed.append(l)
+        continue
+    fm=FI.search(l)
+    items.append(dict(anchor=a,block=kind=='block',inp=fm.group(1).strip() if fm and fm.group(1).strip() else None,
+                      resolved=bool(re.search(r'\bRESOLVED\b',l))))
+if mode=='emit':
+    # the exact lines /dev-review pastes under each fix-list item (never retyped)
+    bl=[i for i in items if i['inp'] and i['block']]; nb=[i for i in items if i['inp'] and not i['block']]
+    for i in bl: print(f"  - failing-input `{i['anchor']}`: {i['inp']}")
+    if nb:
+        print('# non-blocking — paste only under the items this round fixes')
+        for i in nb: print(f"  - failing-input `{i['anchor']}`: {i['inp']}")
+    if not bl and not nb: print('# no finding in the last review round names a failing input')
+    sys.exit(0)
+norm=lambda s: re.sub(r'\s+',' ',re.sub(r'[`*«»"\']','',s)).strip().lower()
+reps={}; waived=set(); resolved=set()
+for l in fl.splitlines():
+    m=re.match(r'\s*-\s*(?:failing-input|repro)\s+`([^`]+)`\s*:\s*(.*)$',l)
+    if m: reps.setdefault(m.group(1).strip(),[]).append(norm(m.group(2))); continue
+    a=re.search(r'`([^`]+)`',l)
+    if re.match(r'\s*-\s*(?:failing-input|repro)-waived\b',l) and '(user:' in l and a: waived.add(a.group(1).strip())
+    if re.match(r'\s*-\s*resolved at gate\b',l) and '(user:' in l and a: resolved.add(a.group(1).strip())
+nfl=norm(fl)
+# an anchor is present only as a whole token: `x.ts:12` must not match inside `x.ts:120`
+has=lambda a: re.search(r'(?<![\w./-])'+re.escape(norm(a))+r'(?![\w-])',nfl) is not None
+blockers={i['anchor'] for i in items if i['block']}
+for l in unparsed: print(f'UNPARSED\t-\t{l.strip()[:140]}')
+for i in items:
+    a=i['anchor']
+    if i['block'] and (i['resolved'] or a in resolved): print(f'OK\t{a}\tresolved at the review gate'); continue
+    present=has(a)
+    if i['block'] and not present: print(f'DROPPED\t{a}\tthe 🔴 finding is not in the open fix-list round'); continue
+    if not present: continue                       # a non-blocking finding this round does not fix
+    if not i['inp']:
+        if i['block']: print(f'OK\t{a}\tno failing input named')
+        continue
+    if a in waived: print(f'OK\t{a}\tfailing input waived at the implement gate'); continue
+    want=norm(i['inp'])
+    if any(want in r for r in reps.get(a,[])): print(f'OK\t{a}\tfailing input carried')
+    else: print(f'REPRO-DROPPED\t{a}\t{i["inp"][:140]}')
+for a in recheck:
+    if a not in blockers: print(f'DROPPED\t{a}\tstill failing in Repro re-check, but not a Blocking finding of the round')
+for l in fl.splitlines():
+    if re.match(r'\s*-\s*departs\b',l) and '(user:' not in l:
+        print(f'DEPARTS-UNASKED\t-\t{l.strip()[:140]}')
+PY
+}
+if [ "$EMIT" = 1 ]; then
+  [ -f "$WORK/review.md" ] || { echo "ERROR: no $WORK/review.md"; exit 2; }
+  review_py emit; exit 0
+fi
 [ -f "$WORK/fix-list.md" ] || { echo "SKIP: no fix-list.md — not a fix round, the plan is the scope"; exit 0; }
 
 # ── the open (last) fix-list round and the paths its items cite ────────────────────────────────────
@@ -40,13 +137,42 @@ ROUND=$(awk '/^## round /{n=NR} END{print n+0}' "$WORK/fix-list.md")
 [ "$ROUND" -gt 0 ] || { echo "SKIP: fix-list.md has no '## round' header"; exit 0; }
 HEADER=$(sed -n "${ROUND}p" "$WORK/fix-list.md")
 RAW=$(tail -n +"$ROUND" "$WORK/fix-list.md")
+# ── repros: the confirmed 🔴 findings of review.md's last round vs the open round (a round from review) ──
+REPRO_PROBLEMS=(); REPRO_LINES=()
+# The review-side failing input is written `  - failing-input `<file:line>`: <input>` (the older form
+# `  - repro `…`: …` is still read — verify's playwright `repro:` lines are a different thing and never match).
+if grep -q 'from review' <<<"$HEADER" && [ -f "$WORK/review.md" ]; then
+  mapfile -t REPRO_LINES < <(review_py check)
+  for r in "${REPRO_LINES[@]}"; do case "$r" in OK*) ;; *) REPRO_PROBLEMS+=("$r") ;; esac; done
+fi
+# every exit after this point goes through finish: a repro problem outranks READY / SKIP
+finish() {   # <scope verdict line>
+  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 r why=""
+  if [ ${#REPRO_LINES[@]} -gt 0 ]; then
+    echo "FAILING INPUTS — review.md's last round vs the open fix-list round · ${#REPRO_PROBLEMS[@]} problem(s)"
+    for r in "${REPRO_LINES[@]}"; do IFS=$'\t' read -r k a d <<<"$r"; echo "- $k $a — $d"; done
+  fi
+  for r in "${REPRO_PROBLEMS[@]}"; do
+    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; esac
+  done
+  [ $n_drop -gt 0 ] && why+=" · $n_drop confirmed finding(s) dropped"
+  [ $n_rep -gt 0 ] && why+=" · $n_rep failing input(s) dropped"
+  [ $n_dep -gt 0 ] && why+=" · $n_dep departure(s) never asked"
+  [ $n_unp -gt 0 ] && why+=" · $n_unp blocking bullet(s) with no file anchor"
+  why=${why# · }
+  if [ -z "$why" ] || [[ "$v" == ERROR:* ]]; then echo "$v"
+  elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the implement gate)} · $why — each is a dispute at the implement gate)"
+  else echo "NEEDS-DECISION ($why — each is a dispute at the implement gate; scope: ${v})"; fi
+  exit 0
+}
+
 EXT='(spec\.ts|ts|html|scss|json|svg|png|webp|jpg|jpeg|mjs|js)'
 # full paths (`src/app/x/y.component.ts:12`, `src/assets/img/**`) and bare file names (`y.component.scss:86-95`) —
 # review findings and verify rows cite both forms
 mapfile -t CITED < <({ grep -oE "src/[A-Za-z0-9_./@+-]+\.$EXT" <<<"$RAW"
                        grep -oE 'src/[A-Za-z0-9_./@+-]+/\*{1,2}' <<<"$RAW" | sed -E 's#/\*{1,2}$##'; } | sort -u)
 mapfile -t NAMES < <(grep -oE "[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.$EXT" <<<"$RAW" | sed -E 's#^.*/##' | sort -u)
-[ ${#CITED[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || { echo "SKIP: the open round cites no file — nothing mechanical to compare ($HEADER)"; exit 0; }
+[ ${#CITED[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || finish "SKIP: the open round cites no file — nothing mechanical to compare ($HEADER)"
 stem() { local n=${1##*/}; n=${n%.spec.ts}; n=${n%.ts}; n=${n%.html}; n=${n%.scss}; printf '%s' "$n"; }   # x.component.scss → x.component
 
 # ── the two trees ──────────────────────────────────────────────────────────────────────────────────
@@ -67,10 +193,12 @@ if [ -z "$FROM" ]; then
   # a header written before the tree id was recorded there (an older review.md) → the other file's tree
   if [ -z "$FROM" ] && [ "${SRCF:-}" = review.md ]; then FROM=$(last_tree "$WORK/verify.md"); [ -n "$FROM" ] && SRCF=verify.md; fi
 fi
-[ -n "$FROM" ] || { echo "SKIP: no ${SRCF:-review/verify} round with a tree id to compare against — the gate judges by hand"; exit 0; }
+[ -n "$WORKARG" ] && [ -z "$TO" ] && finish "SKIP: --work replay — scope not compared (pass --to <tree> to compare)"
+[ -n "$FROM" ] || finish "SKIP: no ${SRCF:-review/verify} round with a tree id to compare against — the gate judges by hand"
+[ -e "$WT/.git" ] || finish "SKIP: no ticket worktree $WT — scope not compared (--work replay)"
 [ -n "$TO" ] || TO=$(tree_id "$WT" 2>/dev/null) || TO=""
 [ -n "$TO" ] || { echo "ERROR: cannot compute the worktree's tree id"; exit 2; }
-git -C "$WT" cat-file -e "$FROM^{tree}" 2>/dev/null || { echo "SKIP: tree $FROM is not in this repo (an older round, a rebuilt worktree)"; exit 0; }
+git -C "$WT" cat-file -e "$FROM^{tree}" 2>/dev/null || finish "SKIP: tree $FROM is not in this repo (an older round, a rebuilt worktree)"
 mapfile -t CHANGED < <(git -C "$WT" diff-tree -r --name-only "$FROM" "$TO" 2>/dev/null | sort -u)
 
 # ── classify ───────────────────────────────────────────────────────────────────────────────────────
@@ -94,6 +222,6 @@ echo "cited: ${#CITED[@]} path(s) ${CITED[*]} · ${#NAMES[@]} name(s) ${NAMES[*]
 echo "trees: ${FROM:0:9} (last ${SRCF:-given} round) → ${TO:0:9} (now) · ${#CHANGED[@]} file(s) changed"
 echo "IN-SCOPE ${#IN[@]}"; for f in "${IN[@]}"; do echo "- $f"; done
 echo "DRIFT ${#DRIFT[@]}"; for f in "${DRIFT[@]}"; do echo "- $f"; done
-if [ ${#CHANGED[@]} -eq 0 ]; then echo "READY: no file changed since the last ${SRCF:-given} round (${FROM:0:9})"
-elif [ ${#DRIFT[@]} -eq 0 ]; then echo "READY: no drift — every changed file is cited by the open fix-list round"
-else echo "NEEDS-DECISION (${#DRIFT[@]} file(s) outside the fix list — each is a dispute at the implement gate)"; fi
+if [ ${#CHANGED[@]} -eq 0 ]; then finish "READY: no file changed since the last ${SRCF:-given} round (${FROM:0:9})"
+elif [ ${#DRIFT[@]} -eq 0 ]; then finish "READY: no drift — every changed file is cited by the open fix-list round"
+else finish "NEEDS-DECISION (${#DRIFT[@]} file(s) outside the fix list — each is a dispute at the implement gate)"; fi

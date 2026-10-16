@@ -142,7 +142,16 @@ done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/' "$F" | grep 
 REQ=$(grep -c "^### Requirement: " "$F" || true)
 SCN=$(grep -c "^#### Scenario: " "$F" || true)
 echo "---"
-echo "capability=${CAP:-<none>} spec=${SPEC:-<none>}$([ -n "$SPEC" ] && [ ! -f "$SPEC" ] && echo ' (absent — fresh seed)')"
+# one line per capability: SPEC is re-pointed per block above, so a single `capability= spec=` line paired
+# the first capability with the LAST block's spec (ISTL-7711: dependency-hygiene → coupon-club-landing)
+if [ -n "$SPEC_OVERRIDE" ] || [ "${#CAPS[@]}" -le 1 ]; then
+  echo "capability=${CAP:-<none>} spec=${SPEC:-<none>}$([ -n "$SPEC" ] && [ ! -f "$SPEC" ] && echo ' (absent — fresh seed)')"
+else
+  for c in "${CAPS[@]}"; do
+    s="$WS/.claude/specs/$c/spec.md"
+    echo "capability=$c spec=$s$([ ! -f "$s" ] && echo ' (absent — fresh seed)')"
+  done
+fi
 echo "requirements=$REQ scenarios=$SCN findings=$N"
 [ "$N" -eq 0 ] && { echo "CLEAN"; exit 0; }
 echo "FINDINGS=$N — fix these at the Plan gate; every one of them is either dropped silently at"

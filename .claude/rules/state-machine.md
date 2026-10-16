@@ -57,6 +57,7 @@ Tokens are FROZEN and machine-read — display labels moved, tokens did not:
 Variants:
 ```
 research done: <ISO> · agents:<n>[ · captions:<n>]        # captions:<n> only when jira-captions ran (its report's count)
+research done (no gate): <ISO> · agents:<n>[ · captions:<n>]   # no signal → no gate shown; the round is `ungated`, nothing waits
 certify skipped (<reason>): <ISO>                          # zero unit-routed scenarios — e.g. (0 unit scenarios)
 certify done (clean): <ISO> · agents:<n>                   # zero disputes: /dev-specs chains into /dev-implement (phase-launch-guard reads it)
 verify done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>   # written BEFORE the selector, PASS and FAIL alike
@@ -94,17 +95,19 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 (`approve` / `status`) and `statusline.sh` (the 🔒), so the status line and a resume cannot disagree:
 - `<t> done…` opens a round of `t`; `<t> gate: approved` pairs with the open, unpaired round;
   `<t> skipped (…)` ends the round with no gate.
+- `research done (no gate)` opens a research round with nothing to approve (status `ungated`): no 🔒,
+  and `/dev-workspace`'s `approve research --if-pending` SKIPs — a gate nobody saw is never recorded.
 - **ship / merge only:** the human approves BEFORE the outward action, so their gate line normally
   PRECEDES the round's `done`; such a gate is *held* and pairs with the next `done`. Any other token's
   gate with no open round is stray (`approve` refuses it).
 - A `done` / `skipped` of a board phase (plan … retro) closes every LATER token's round (a loop-back
   voids what came after it); research / analyze / workspace re-runs are refreshes and close nothing.
-- `state-log.sh <KEY> status` → per token `none · pending · approved · held · skipped · closed`;
+- `state-log.sh <KEY> status` → per token `none · pending · approved · held · skipped · ungated · closed`;
   🔒 on the status line = the last token line is a `done` whose round is `pending`.
 
 | # | Token | `done` (or `skipped`) is written | `approve` is written |
 |---|---|---|---|
-| 1 | `research` | end of the run, before the (conditional) selector | on the answer, only when a gate was presented |
+| 1 | `research` | end of the run, before the (conditional) selector · no signal → `research done (no gate)`, no gate | on the answer, only when a gate was presented · a no-gate round is never approved (`--if-pending` → SKIP) |
 | 2 | `workspace` | after `READY:` | never (ungated) |
 | – | `analyze` | after `/dev-plan`'s scout pre-pass | never (ungated) |
 | 3 | `plan` | before the selector | on the answer · else `--if-pending` by `/dev-specs`, or by `/dev-implement` on a 0-unit plan |
@@ -112,7 +115,7 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 | 5 | `implement` | before the selector | on the answer · else `--if-pending` by `/dev-review` |
 | 6 | `review` | before the selector | on the answer · else `--if-pending` by `/dev-e2e` (not while a confirmed blocking finding is open) |
 | 7 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only |
-| 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither |
+| 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither · the `Докази` loop-back (an unproven ★, `ship-preflight.sh` `## ac`): the dispute answer → `note: ship gate: Докази — <answer>`, then a separate `Докази` launch call `Довести → /dev-e2e` (`→ /dev-implement` for a red / absent unit run) — it approves nothing, ship stays 🔒, and the re-driven verify round's `done` closes the ship round |
 | 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
 | 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
 | 11 | `retro` | after the `retro` agent, before the selector · or `retro skipped (declined)` by `/dev-merge`'s `Без ретро → /dev-spec-sync` | on `Записати …` · else `--if-pending` by `/dev-spec-sync` |

@@ -15,7 +15,7 @@ KEY = `$0`, or parse `[A-Z]+-[0-9]+` from the current branch. Requires `work/<KE
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve research --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
+2. `bash .claude/scripts/state-log.sh <KEY> approve research --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise — and nothing for a `research done (no gate)` round: `SKIP: research ungated`, no gate was shown);
 3. `bash .claude/scripts/state-log.sh <KEY> begin workspace`.
 
 Research's gate is conditional: when none was presented, step 2 finds no `pending` round and appends nothing.
@@ -120,5 +120,5 @@ bring it up with `/dev-be-serve` if it is down. Degraded (VPN, DNS) → surface 
 
 `state.md` ← `workspace done: <ISO> · agents:0`. No gate here, but if `worktree-setup.sh` printed
 `NEEDS-DECISION` the step is `🟠` and the launch question states the choice the user must make.
-Otherwise `Далі → /dev-plan <KEY>` is the launch option of the `Далі` selector (`rules/phase-report.md § The selector`): launch on the pick, else STOP. `READY:` already includes the install; mention it in **Зроблено**
+Otherwise the `Далі` selector (`rules/phase-report.md § The selector`) offers `Далі → /dev-plan` · `Поки що зупинитися`: launch on the pick, else STOP. `READY:` already includes the install; mention it in **Зроблено**
 (`npm ci --force` ran or was skipped as current).

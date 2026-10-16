@@ -4,7 +4,7 @@
 # port AND the `ng serve` / start-local-dev watcher for that worktree — the watcher survives a
 # failed build in watch mode WITHOUT binding the port, so `fuser -k <port>/tcp` alone misses it.
 # Also stops the ticket's warm unit-test runner (`fe-check.sh <KEY> warm`, ~5 GB): this script is the
-# "free the ticket's RAM" action (/dev-exit, /dev-serve --restart, the teardown).
+# "free the ticket's RAM" action (/dev-exit, the teardown) — unless --keep-warm (/dev-serve --restart).
 # Always exits 0 (a "nothing to stop" is success, not a failure).
 set -uo pipefail
 

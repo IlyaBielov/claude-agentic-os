@@ -98,7 +98,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in `preview` when it fits).
    The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
    не відкрито`). On approval run `apply` (above).
-   The gate's three options (`rules/phase-report.md`): `Застосувати diff у spec.md` → steps 6–8 in
+   The gate's three options, in this order: `Застосувати diff у spec.md` → steps 6–8 in
    full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
    6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
    `/dev-spec-sync <KEY>` or `/dev-ticket-close <KEY>` finds the `spec-sync done` marker and only tears down).

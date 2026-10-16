@@ -345,8 +345,11 @@ else
   fi
 fi
 deps_prune >/dev/null 2>&1 || true
-if [ -d "$WT/.husky" ] && [ ! -x "$WT/.husky/_/h" ]; then
-  if (cd "$WT" && npm run prepare --if-present) >/dev/null 2>&1 && [ -x "$WT/.husky/_/h" ]; then
+# husky v9 writes `_/h` read-only (0444) and SOURCES it from executable per-hook stubs — so "generated"
+# = `h` exists and the `pre-commit` stub git runs is executable; `-x h` reported a healthy tree as missing
+husky_ok() { [ -f "$WT/.husky/_/h" ] && [ -x "$WT/.husky/_/pre-commit" ]; }
+if [ -d "$WT/.husky" ] && ! husky_ok; then
+  if (cd "$WT" && npm run prepare --if-present) >/dev/null 2>&1 && husky_ok; then
     echo "✓ git hooks generated (.husky/_ — a clone does not run prepare)"
   else
     echo "▲ .husky/_ missing and \`npm run prepare\` did not create it — commits here would skip the pre-commit hook"

@@ -8,13 +8,22 @@
 # as gaps. Run it at the Plan gate (fates, map ↔ ticket) and after every verify round (row names).
 # Costs 0 tokens.
 #
-# Usage: ac-status.sh <KEY | work dir> [--json]
+# Usage: ac-status.sh <KEY | work dir> [--json | --ship]
+# --ship (ship-preflight.sh): every criterion this round proves has a ★ that ran and passed on the code being
+#   shipped — a unit ★ by its ac-runs.md PASS, an e2e / check ★ by a verify row naming it verbatim in a round
+#   whose tree differs from the worktree in none of the row's Files-cell runtime files that the ticket
+#   touches (specs, notes and origin/main's files moved by a rebase do not count — ac-ledger's rule), not
+#   «by hand» unless the person deferred its test — a carried row judged by the row it was carried from,
+#   a `--carry` forced one never counts — and no id it names (prefix: a family id) in e2e-known-red.txt.
+#   e2e.sh's own run cache records no tree or test ids, so a fresh `e2e.sh run` is not read here.
+#   Prints only the gaps (`🔴 unproven-headline: …`), last line SHIP-READY (exit 0) · UNPROVEN=<n> (exit 1) ·
+#   SKIP: (no ★ in the map, exit 0).
 # Exit: 0 = CLEAN, 1 = FINDINGS=<n> (each one line, 🟠), 2 = REFUSED. A verify-side finding while a plan or
 # implement round is newer than the last verify round is 🔵 «чекає перевірки»: listed, not counted.
 set -uo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ARG=${1:?usage: ac-status.sh <KEY|work dir> [--json]}
+ARG=${1:?usage: ac-status.sh <KEY|work dir> [--json|--ship]}
 if [ -d "$ARG" ]; then D="$ARG"; else D="$WS/.claude/work/$ARG"; fi
 [ -d "$D" ] || { echo "REFUSED: no work dir at $D"; exit 2; }
 command -v node >/dev/null || { echo "REFUSED: node not on PATH"; exit 2; }

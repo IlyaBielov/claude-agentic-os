@@ -105,7 +105,8 @@ answers `SKIP` and the push proceeds.
    `bash .claude/scripts/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
    origin/main, own commits already in origin/dev, foreign dev commits), `## tree` (staged / modified /
    untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · key-comment ·
-   localhost), `## e2e` (the ticket's e2e worktree: changes, unpushed, its own focus / debug scan) and `## pr`
+   localhost), `## e2e` (the ticket's e2e worktree: changes, unpushed, its own focus / debug scan), `## ac`
+   (`ac-status.sh --ship`: every criterion's ★ ran and passed on the tree being shipped) and `## pr`
    (the branch's PRs: state, base, assignee, CONFLICTING). Do not re-derive any of it with `git status` /
    `git diff` / `gh pr list` — the step-3 grouping reads the diff of the files it lists, nothing more.
    Last line: `READY: nothing to ship — …` (committed, pushed, PR open) → report and stop · `READY: committed
@@ -113,7 +114,20 @@ answers `SKIP` and the push proceeds.
    `NEEDS-DECISION (…)` →
    each reason becomes a § 4 dispute at the step-4 gate (a `secret` hit → STOP, show the line, ask before
    anything else; a `focus` / `debug` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended
-   line; foreign dev commits or a PR whose base is not dev → STOP and ask: git-flow rule 3) · `ERROR:` → stop
+   line; foreign dev commits or a PR whose base is not dev → STOP and ask: git-flow rule 3; `ac: n
+   headline(s) unproven` → ONE dispute, `header: "Докази"`, the `🔴 unproven-headline` lines in `preview`:
+   `Довести` (re-drive those rows on this tree — a loop-back under the § Loop budget, round count in the
+   question) · `Комітити з причиною` (the reason recorded as `note: ship gate: Докази — <why>`) ·
+   `Поки що зупинитися`; first option per the loop budget: a ★ whose ticket files changed since it ran →
+   `Довести` first. A dispute label names no command (the guard reads only the LAST question), so
+   `Довести` → record `note: ship gate: Докази — Довести`, commit nothing, and present a separate call
+   whose last question is the launch: `header: "Докази"`, `Довести → /dev-e2e` (`→ /dev-implement` when a
+   unit ★'s run is red or absent) · `Поки що зупинитися` — it approves nothing, ship stays 🔒
+   (`rules/state-machine.md` row 8). `verify <closed|none> — no approved verify round` (a later phase
+   re-ran after verify, e.g. a review) is the same `Докази` dispute and the same separate launch call,
+   `Довести → /dev-e2e` first — ac-ledger carries every row whose files did not move, so it is cheap.
+   A `pending` verify is approved by step 2 above (the person ran this command). A `verdict` line with `gave no verdict` is the same dispute, the
+   `## ac` lines in the preview) · `ERROR:` → stop
    and report. Standalone (no KEY): `git -C <repo> status --porcelain` + `git -C <repo> diff` by hand.
    Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
    workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.
@@ -125,9 +139,13 @@ answers `SKIP` and the push proceeds.
    `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
    the reconciled Subsystem Map); never `node_modules` or `env/`. It goes in the same `preview` as the FE
    commit(s), as a second fenced block headed `e2e-tests`.
-4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call with the `ship`
-   option set (`rules/phase-report.md § The selector`): Q1 Commit with the message(s) in `preview`, plus Q2 Push + PR only when `--push`
-   was given (that second answer IS the second confirmation of step 6). Pre-flight facts go in the question.
+4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call, the `ship`
+   selector (shape per `rules/phase-report.md § The selector`), disputes first — what is left out of the
+   commit · the grouping when > 1 commit · the step-0 (d) `Рев'ю` and step-1 `Докази` disputes:
+   Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview`
+   (the e2e repo's `ISTL-NNNN: …` commit as its own block); Q2 `Push і PR`, only when `--push` was given —
+   `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6).
+   Pre-flight facts go in the question.
    **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
    `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
@@ -181,7 +199,7 @@ answers `SKIP` and the push proceeds.
    day. Its result is one line in the closing `Далі` question: `🟢 мерж у dev чистий` ·
    `🟢 конфлікт лише в package-lock.json, перегенерується` · `🟠 конфлікт з dev: <files>` (exit 3 — resolving
    still happens at `/dev-merge`, never here) · `🔵 <the script's stop line>` for anything else.
-   `▸ Next: /dev-impact <KEY>` — as the `Далі` selector (`rules/phase-report.md § The selector`), in the ticket flow only.
+   The closing `Далі` selector: `Далі → /dev-impact` · `Поки що зупинитися`, in the ticket flow only.
 
 ## Reliability rules
 - Never commit without the gate; never push without `--push` + confirmation.

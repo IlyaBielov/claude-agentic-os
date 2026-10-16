@@ -13,6 +13,8 @@
 #                      held     ship/merge only: a gate recorded BEFORE its round's done (the human OK'd
 #                               the push/merge; the outward action has not reported yet)
 #                      skipped  the round was recorded as `<t> skipped (<reason>): <ISO>`
+#                      ungated  research only: the round reported `research done (no gate): …` — no
+#                               signal, no gate shown, so nothing waits on the human and nothing is approved
 #                      closed   an earlier board phase reported again (loop-back): t's round is void
 #   SM_GL[k,t]       → counter of the gate line standing for t (paired or held), else 0
 #   SM_N[k]          → lines fed so far for k (= the file's line number when every line is fed)
@@ -22,6 +24,7 @@
 #   - `<t> gate: approved` pairs with the open, unpaired round. Otherwise: ship/merge → held for the
 #     next done (unless one is already held); any other token → stray, ignored (state-log.sh refuses it).
 #   - `<t> skipped (…)` ends t's round with no gate.
+#   - `research done (no gate): …` opens a research round that has no gate to wait for (status ungated).
 #   - A done/skip of a BOARD phase (plan … retro) closes every LATER gated token's round and drops its
 #     held gate: a loop-back invalidates what came after it. research / analyze / workspace re-runs
 #     are refreshes, not loop-backs — they close nothing.
@@ -41,7 +44,7 @@ function sm_init(   n, i, o) {
 function _sm_close(k, t,   u) {
   for (u in SM_GATED)
     if (SM_RANK[u] > SM_RANK[t]) {
-      SM_OPEN[k, u] = 0; SM_GL[k, u] = 0; SM_HELD[k, u] = 0; SM_SKIP[k, u] = 0
+      SM_OPEN[k, u] = 0; SM_GL[k, u] = 0; SM_HELD[k, u] = 0; SM_SKIP[k, u] = 0; SM_NOGATE[k, u] = 0
     }
 }
 
@@ -61,10 +64,11 @@ function sm_feed(k, line,   f, nf, t, kd) {
     if (t in SM_BOARD) _sm_close(k, t)
     SM_SEEN[k, t] = 1; SM_OPEN[k, t] = 1; SM_SKIP[k, t] = 0
     SM_GL[k, t] = SM_HELD[k, t]; SM_HELD[k, t] = 0
+    SM_NOGATE[k, t] = (t == "research" && index(line, "(no gate)")) ? 1 : 0
   } else if (kd == "skipped") {
     if (t in SM_BOARD) _sm_close(k, t)
-    SM_SEEN[k, t] = 1; SM_OPEN[k, t] = 0; SM_GL[k, t] = 0; SM_HELD[k, t] = 0; SM_SKIP[k, t] = SM_N[k]
-  } else if (SM_OPEN[k, t] && !SM_GL[k, t]) {
+    SM_SEEN[k, t] = 1; SM_OPEN[k, t] = 0; SM_GL[k, t] = 0; SM_HELD[k, t] = 0; SM_SKIP[k, t] = SM_N[k]; SM_NOGATE[k, t] = 0
+  } else if (SM_OPEN[k, t] && !SM_GL[k, t] && !SM_NOGATE[k, t]) {
     SM_GL[k, t] = SM_N[k]
   } else if ((t in SM_PRE) && !SM_HELD[k, t]) {
     SM_HELD[k, t] = SM_N[k]
@@ -75,7 +79,7 @@ function sm_feed(k, line,   f, nf, t, kd) {
 function sm_status(k, t) {
   if (SM_HELD[k, t]) return "held"
   if (SM_SKIP[k, t]) return "skipped"
-  if (SM_OPEN[k, t]) return SM_GL[k, t] ? "approved" : "pending"
+  if (SM_OPEN[k, t]) return SM_GL[k, t] ? "approved" : (SM_NOGATE[k, t] ? "ungated" : "pending")
   return SM_SEEN[k, t] ? "closed" : "none"
 }
 

@@ -162,15 +162,16 @@ a phantom MODIFIED/REMOVED (names a requirement the living spec does not have �
 scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
 `scenarios.md` before the gate, not after it.
 
-Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, option set
-and answer handling per `rules/phase-report.md § The selector`; the question itself carries the Already true / ADDS /
+Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, shape
+and answer handling per `rules/phase-report.md § The selector`; options, recommended first: `Затвердити → /dev-specs`
+(0 unit scenarios: `→ /dev-implement`) · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
 MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item, every
-`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question (≤ 3 in all, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question) (`rules/phase-report.md` § 4 Спірне). The launch option
+`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question; so is a MODIFIED/REMOVED of existing living-spec behavior, a scenario routed `verify` that could be `unit`, `measure:`, and a criterion left without a `★`, a `★ check` chosen over e2e or a `★ unit (no e2e: …)`. Every Open question is asked, never only named (they block implementation); the other disputes are ≤ 3, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question. More than 4 questions in all → split the gate: a questions-only call first, then the gate call (`rules/phase-report.md` § 4 Спірне). The launch option
 `Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) records the approval and launches in one pick; its description says that a clean red run goes on into Implement without a stop (`skills/dev-specs/SKILL.md` § 2). The `plan gate: approved <ISO>`
 line is appended when the answer arrives (`bash .claude/scripts/state-log.sh <KEY> approve plan`) — or,
 if the user just runs the next command, by its first action (`approve plan --if-pending`); never a raw
 echo (`rules/phase-report.md`, "Who writes `gate: approved`").
-`▸ Next: /dev-specs <KEY>` — or `/dev-implement <KEY>` if the spec map has ZERO `unit` scenarios: the
+The launch option names `/dev-specs` — or `/dev-implement` if the spec map has ZERO `unit` scenarios: the
 Specs step is then skipped and `/dev-implement`'s first action records it
 (`certify skipped (0 unit scenarios): <ISO>`, right after the plan approval) — this command writes no
 `certify` line itself, so a plan the user rejects never leaves a phantom skip behind.

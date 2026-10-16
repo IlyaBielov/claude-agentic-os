@@ -103,7 +103,7 @@ Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the
   e2e branch, shown at the verify gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
 - **A test arranges its own data.** Through the local backend the suite writes to `stl-dev`; a test writes
   only records it created and cleans them up, and never asserts or mutates shared data
-  (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual`.
+  (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual` (`rules/verify-design.md` § Shared dev data).
 - **The ticket's tests run next to the hand-driven pass** at step 7 (`/dev-e2e` step 4) — a row that has a
   test waits for its result (`e2e-wait`) instead of being driven; a `verify·e2e` row is authored on its
   first PASS and from then on carried by its test, not re-driven. An unchanged tree is not run twice
@@ -163,7 +163,7 @@ So each scenario is routed independently (the planner's spec map does this):
   This IS the certification for visual work — just not a unit one. Each `verify` row is further marked
   **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
-  dev data). See "Durable e2e tests" above.
+  dev data — `rules/verify-design.md` § Shared dev data). See "Durable e2e tests" above.
 - **`check` → a deterministic command at step 7.** What no browser can observe — a build, the dist, a
   file size, a grep: the Target names the command, Assert via the expected output; the verify agent runs
   it and records the output as the evidence. No judgment, so it is a test, unlike `manual`.

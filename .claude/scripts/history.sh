@@ -26,17 +26,22 @@
 #                                         + human reviews / comments on our PR after the ship (gh api)
 #                                         (reads through jira/jira-get.sh; 🔴 = a bug word, 🟡 = any other comment)
 #   history.sh lessons add --class <c> --scope <cap|glob|*> --from "<KEY> retro-<n>" --lesson "<one line>"
-#                          --change "<brief | `<file>` — what changed>" [--status proposed|applied]
+#                          --change "<kind> · `<file>` — what changed" [--status proposed|applied] [--cause gap|adherence|bug]
+#                          <kind> = script|hook|e2e|skill|agent|rule|brief|consolidate (consolidate: add « · −<n> B»)
 #                          <c> = an escape step (research … env) or a session friction (system|tech|business|decision)
-#   history.sh lessons set <L-nnn> <proposed|applied|rejected|retired>
+#   history.sh lessons set <L-nnn> <proposed|applied|rejected|retired> [--change "<kind> · `<file>` — what"]
 #   history.sh lessons list [--status s] [--cap c]…   ·   history.sh lessons brief [--cap c]…
 #   history.sh stats                      return rate · escapes by step · session-retro frictions by class and
 #                                         the Agentic OS files they point at (system class, costliest first) ·
 #                                         lessons and how often each fired
+#   history.sh backtest anchor|prepare|grade|clean <KEY> r<N> …   does the plan panel, run BLIND on an
+#                                         archived round, now catch the escape? (lib/plan_backtest.py; last
+#                                         line ADDED · ALREADY · READY: · BACKTEST <c>/<t> · CLEANED · SKIP:)
 #
 # Last line is the verdict: ARCHIVED · SKIP · RECORDED · ALREADY · MARKED · ADDED · SET · SCAN · REFUSED · ERROR.
 # Exit: 0 ok · 1 usage / failed read · 2 REFUSED. Every write runs under a flock (istl-locks/history-<KEY>,
 # istl-locks/lessons). ISTL_HISTORY_DIR overrides the store (tests).
 set -uo pipefail
 _here=${BASH_SOURCE[0]%/*}; [[ "$_here" == "${BASH_SOURCE[0]}" ]] && _here=.
+if [[ "${1:-}" == backtest ]]; then shift; exec python3 -I "$_here/lib/plan_backtest.py" "$@"; fi
 exec python3 -I "$_here/history.py" "$@"

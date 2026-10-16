@@ -24,8 +24,9 @@ scenarios (visual/design/responsive/a11y) are NOT unit-specced — they prove ou
 **Skip condition.** ZERO `unit` scenarios in the spec map (pure SCSS/copy/config) → after the first
 action (the plan approval), mark the step `🟤 skipped` with the reason, write
 `bash .claude/scripts/state-log.sh <KEY> line "certify skipped (0 unit scenarios): <ISO>"` (the `: <ISO>`
-is mandatory — `line` refuses it without), and point `▸ Next: /dev-implement <KEY>` (its first action
-then finds `certify` already `skipped` and writes nothing). Verify then IS the certification. Never fake a red spec to fill the step.
+is mandatory — `line` refuses it without), and end with the ungated `Далі` selector
+(`rules/phase-report.md § The selector`): `Далі → /dev-implement` · `Поки що зупинитися`, the skip reason
+in the question (`/dev-implement`'s first action then finds `certify` already `skipped` and writes nothing). Verify then IS the certification. Never fake a red spec to fill the step.
 
 ## 1 — Spec-author(s)
 
@@ -68,7 +69,12 @@ came back. Save the authors' outputs, merged in spec-map order, plus the final r
 Single author → its one run IS the red run; save its output to `specs.red.md` as is. Then freeze the baseline itself, once, after
 every author is done:
 `bash .claude/scripts/spec-tamper.sh <KEY> snapshot` copies every changed `*.spec.ts` to `work/<KEY>/specs.red/`
-(`SNAPSHOT: n spec files`). `specs.red.md` explains the red run; `specs.red/` is what step 5 and step 6
+(`SNAPSHOT: n spec files`). It also lints the frozen set: a `🔴 … : <path>` line before
+`SNAPSHOT: … · lint: n` is a skip/only/todo/x-/f-prefixed block, or a typing scenario driven by ONE
+`input` event instead of key by key (ISTL-7787) — each one is a § 4 dispute (`Переписати специ` first),
+so a lint hit means the red is not clean. A red that is only «does not compile without the ticket's files»
+for a spec of a NEW component / method is expected: when it is a dispute, `Лишити — компіляції достатньо`
+comes first; `Переписати специ` only when its assertions could pass with an empty implementation. `specs.red.md` explains the red run; `specs.red/` is what step 5 and step 6
 diff against. After `Переписати специ` only the authors whose files change run again; the combined run
 and the snapshot always run again.
 
@@ -87,9 +93,9 @@ This baseline is what the reviewer diffs against for **spec-tampering** at step 
 recorded before any feature code exists.
 
 **Clean red → no gate** (2026-10-15, user). Nothing to judge when EVERY unit scenario has a spec, every
-red spec fails on its assertion (none borderline — failing near setup, an import, a missing provider) and no
-scenario was re-routed or left without a spec — i.e. zero § 4 disputes (`rules/phase-report.md` § 4,
-certify row). Then write `certify done (clean): <ISO> · agents:<n>` and call `Skill(dev-implement, <KEY>)`
+red spec fails on its assertion (none borderline — failing near setup, an import, a missing provider), the
+snapshot printed no `lint:` and no
+scenario was re-routed or left without a spec — i.e. zero § 4 disputes (Спірне = a borderline red reason · a re-routed or unspecced scenario). Then write `certify done (clean): <ISO> · agents:<n>` and call `Skill(dev-implement, <KEY>)`
 in the same turn, no selector: the plan-gate pick that launched this phase authorized the run through to
 code, and `phase-launch-guard.sh` lets exactly this one chain through (it reads that `(clean)` line).
 `/dev-implement`'s first action writes `certify gate: approved` (`--if-pending`). The red/green count
@@ -98,6 +104,5 @@ Any dispute → the gate below, unchanged.
 
 **Recording.** After the
 last spec-author returns (and the combined run, ≥2 authors), with a dispute, write `certify done: <ISO> · agents:<n>` (`state-log.sh <KEY> line "…"`) BEFORE the selector, present this gate as the `certify` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
-the red/green count and `specs.red.md` path in the question, failing reasons summarized; a borderline red reason or an unspecced scenario is a § 4 dispute), record the answer — `Затвердити → /dev-implement` approves and launches in one pick; `certify gate: approved` lands the
+the red/green count and `specs.red.md` path in the question, failing reasons summarized; a borderline red reason or an unspecced scenario is a § 4 dispute), options `Затвердити → /dev-implement` · `Переписати специ` · `Перенести сценарій у verify` · `Поки що зупинитися`; record the answer — `Затвердити → /dev-implement` approves and launches in one pick; `certify gate: approved` lands the
 same way (token stays `certify` — `statusline.sh` and `phase-times.sh` grep it).
-`▸ Next: /dev-implement <KEY>`

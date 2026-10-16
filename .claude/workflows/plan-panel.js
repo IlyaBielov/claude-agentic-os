@@ -141,6 +141,22 @@ const PREMISES_SCHEMA = {
   },
   required: ['premises', 'gaps'],
 }
+// § Lesson checks run in their own slot: an overflow there must not kill the premise proofs.
+const LESSONS_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        properties: { id: { type: 'string' }, status: { type: 'string', enum: ['pass', 'gap', 'n/a'] }, evidence: { type: 'string' } },
+        required: ['id', 'status', 'evidence'],
+      },
+    },
+    gaps: { type: 'array', maxItems: 12, items: GAP },
+  },
+  required: ['checks', 'gaps'],
+}
 
 const MERGE_SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -200,15 +216,24 @@ async function critique(questions, planRef) {
       `Mode: check.${BRIEF}\n${WHERE}\n\n${planRef}\n\nPeople's rules found on the ticket:\n${rulesBlock}\n\n` +
       `Answer EVERY question below against the plan (id → answered | gap | contradicts, with where), then ` +
       `return the gaps — ONLY for the criteria below (other checkers own the rest), and a gap's \`ac\` is ` +
-      `one of their ids verbatim (${cs.map(c => c.ac).join(', ')}).\n\n${renderQs(cs)}`,
+      `one of their ids verbatim (${cs.map(c => c.ac).join(', ')}). At most 10 gaps, blocking first.\n\n${renderQs(cs)}`,
       { label: `check:${cs.map(c => c.ac).join(',')}#${i + 1}`, phase: 'Critique', agentType: CRITIC, schema: CHECK_SCHEMA },
     ).then(r => ({ kind: 'check', i, r }))),
     () => agent(
       `Mode: premises.${BRIEF}\n${WHERE}\n\n${planRef}\n\nProve or refute every premise the plan's Decisions, ` +
-      `Open questions, Risks, scope cuts and «as today» Thens rest on. A gap's \`ac\` is one of ` +
-      `${questions.criteria.map(c => c.ac).join(', ')} verbatim, or \`plan\` when it belongs to none.`,
+      `Open questions, Risks, scope cuts and «as today» Thens rest on (§ Lesson checks run in another slot — ` +
+      `skip them). A gap's \`ac\` is one of ` +
+      `${questions.criteria.map(c => c.ac).join(', ')} verbatim, or \`plan\` when it belongs to none. At most ` +
+      `10 gaps, blocking first.`,
       { label: 'check:premises', phase: 'Critique', agentType: CRITIC, schema: PREMISES_SCHEMA },
     ).then(r => ({ kind: 'premises', r })),
+    () => agent(
+      `Mode: lessons.${BRIEF}\n${WHERE}\n\n${planRef}\n\nRun every item of § Lesson checks against the plan and ` +
+      `the code (id → pass | gap | n/a, with evidence). A gap's \`ac\` is one of ` +
+      `${questions.criteria.map(c => c.ac).join(', ')} verbatim, or \`plan\` when it belongs to none. At most ` +
+      `12 gaps, blocking first.`,
+      { label: 'check:lessons', phase: 'Critique', agentType: CRITIC, schema: LESSONS_SCHEMA },
+    ).then(r => ({ kind: 'lessons', r })),
   ])
 
   const coverageGaps = []
@@ -216,10 +241,11 @@ async function critique(questions, planRef) {
   const answers = []
   let premises = []
   critique.forEach((slot, i) => {
-    const label = i < chunks.length ? `check:${chunks[i].map(c => c.ac).join(',')}#${i + 1}` : 'check:premises'
+    const label = i < chunks.length ? `check:${chunks[i].map(c => c.ac).join(',')}#${i + 1}`
+      : i === chunks.length ? 'check:premises' : 'check:lessons'
     if (!slot || !slot.r) { coverageGaps.push(label); return }
     if (slot.kind === 'check') answers.push(...(slot.r.answers || []))
-    else premises = slot.r.premises || []
+    else if (slot.kind === 'premises') premises = slot.r.premises || []
     for (const g of (slot.r.gaps || [])) gaps.push({ ...g, by: label })
   })
   // An unanswered question is a coverage gap of the checker, never «answered».
@@ -425,7 +451,7 @@ const planText = await agent(
   `${A.plannerPrompt}\n\n` +
   `--- Facts gathered before you (independent readers; cite them, do not re-derive) ---\n` +
   `Вимоги з тікета (who wrote what a user sees — a plan that departs from one is an ` +
-  `Open question to the ticket's reporter, never a Decision; planner.md § Decisions):\n${rules}\n\n` +
+  `Open question to the ticket's reporter, never a Decision; planner.md Hard rule 4):\n${rules}\n\n` +
   `BE contract on origin/dev:\n${beContract || '(the reader died — check the BE yourself)'}\n\n` +
   `Code map — START here, open the cited files directly; search only for what it does not cover, and ` +
   `match each file against the rules' \`paths:\` frontmatter for the binding-rule list:\n` +

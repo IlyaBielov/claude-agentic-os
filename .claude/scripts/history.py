@@ -30,6 +30,11 @@ CLASSES = ["research", "plan", "specs", "implement", "review", "verify", "merge"
 # A session retro (step 11) classifies FRICTION — what cost time or accuracy while we worked — not escapes.
 FRICTION = ["system", "tech", "business", "decision"]
 LESSON_STATUS = ["proposed", "applied", "rejected", "retired"]
+# why a system friction / an escape happened (agents/retro.md § Cause type): no rule · a rule that did not
+# fire · a script or hook bug. `adherence` lessons raise salience or consolidate — never add a paragraph.
+CAUSES = ["gap", "adherence", "bug"]
+# the lesson kinds a `--change "<kind> · <file> — <what>"` starts with; `consolidate` removes text (`−<n> B`)
+KINDS = ["script", "hook", "e2e", "skill", "agent", "rule", "brief", "consolidate"]
 SIGNALS = re.compile(r"\b(bug|bugs|broken|regression|reopen\w*|fail\w*|doesn'?t work|not work\w*|wrong|error)\b"
                      r"|баг|не працю|не работа|помилк|ошибк|зламал|сломал|не так|не відобража|не показу|повернул|верну",
                      re.I)
@@ -299,7 +304,19 @@ def frictions_of(text):
         m = FRIC_HDR.match(part)
         if m:
             cost = re.search(r"^- ціна: ~?(\d+)\s*хв", part, re.M)
-            out.append({"cls": m[1], "area": m[2].strip("`"), "text": m[3], "min": int(cost[1]) if cost else 0})
+            cause = re.search(r"^- тип: ([a-z]+)", part, re.M)
+            out.append({"cls": m[1], "area": m[2].strip("`"), "text": m[3], "min": int(cost[1]) if cost else 0,
+                        "cause": cause[1] if cause and cause[1] in CAUSES else ""})
+    return out
+
+
+def escape_causes(text):
+    """the `- тип:` of every `## Втеча` section (older retros have none → '')."""
+    out = []
+    for part in re.split(r"(?m)^(?=## )", text):
+        if ESC_HDR.match(part):
+            c = re.search(r"^- тип: ([a-z]+)", part, re.M)
+            out.append(c[1] if c and c[1] in CAUSES else "")
     return out
 
 
@@ -310,7 +327,8 @@ def retros_of(key):
     out = []
     for p in sorted(d.glob("retro-*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0)):
         t = read(p)
-        out.append({"name": p.stem, "fm": fm(t), "escapes": ESC_HDR.findall(t), "frictions": frictions_of(t)})
+        out.append({"name": p.stem, "fm": fm(t), "escapes": ESC_HDR.findall(t), "escape_causes": escape_causes(t),
+                    "frictions": frictions_of(t)})
     return out
 
 
@@ -586,6 +604,7 @@ LESSONS_HEAD = """# Уроки Agentic OS
 Кожен урок — висновок ретро (`/dev-retro`) з повернутого тікета, затверджений на гейті. Пише лише
 `history.sh lessons add|set`. Заголовок: `## L-<nnn> · <клас> · <scope: capability | glob | *> · <статус>`.
 Статуси: proposed (запропоновано) · applied (діє) · rejected (відхилено) · retired (прибрано).
+`- причина:` gap | adherence | bug (необов'язково). Вид зміни — перше слово `- зміна:`; `consolidate` прибирає текст.
 `brief`-уроки читає planner через `plan.md § Brief`; урок, що правив файл системи, живе в тому файлі.
 """
 
@@ -606,6 +625,8 @@ def lessons():
         x["lesson"] = (re.search(r"^- урок: (.+)$", b, re.M) or [None, ""])[1]
         x["change"] = (re.search(r"^- зміна: (.+)$", b, re.M) or [None, ""])[1]
         x["src"] = (re.search(r"^- з: (.+)$", b, re.M) or [None, ""])[1]
+        x["cause"] = (re.search(r"^- причина: ([a-z]+)", b, re.M) or [None, ""])[1]
+        x["kind"] = (re.match(r"[a-z]+", x["change"]) or [""])[0]
     return out
 
 
@@ -637,6 +658,12 @@ def cmd_lessons(args):
         cls, scope = opt(args, "--class"), opt(args, "--scope", "*")
         src, text, change = opt(args, "--from"), opt(args, "--lesson"), opt(args, "--change", "brief")
         status = opt(args, "--status", "proposed")
+        cause = opt(args, "--cause")
+        if cause is not None and cause not in CAUSES:
+            die(f"REFUSED: --cause must be one of {' | '.join(CAUSES)}")
+        kind = (re.match(r"[a-z0-9]+", change or "") or [""])[0]
+        if change and kind not in KINDS:
+            die(f"REFUSED: --change must start with one of {' | '.join(KINDS)} (got «{kind}»)")
         allowed = [c for c in CLASSES if c != "not-ours"] + FRICTION
         if cls not in allowed:
             die(f"REFUSED: --class must be one of {' | '.join(allowed)}")
@@ -658,19 +685,36 @@ def cmd_lessons(args):
             head = "" if LESSONS.exists() else LESSONS_HEAD
             with open(LESSONS, "a", encoding="utf-8") as fh:
                 fh.write(head + f"\n## {lid} · {cls} · {scope} · {status}\n- з: {src} · {now_iso()[:10]}\n"
-                                f"- урок: {text}\n- зміна: {change}\n")
+                                f"- урок: {text}\n- зміна: {change}\n" + (f"- причина: {cause}\n" if cause else ""))
         print(f"ADDED: {lid} · {cls} · {scope} · {status}")
     elif sub == "set":
-        if len(args) != 2 or args[1] not in LESSON_STATUS:
-            die(f"usage: history.sh lessons set <L-nnn> <{'|'.join(LESSON_STATUS)}>", 1)
-        lid, status = args
+        # `--change` re-points a lesson whose target section moved (a consolidation); status is optional then
+        change = opt(args, "--change")
+        if change is not None:
+            kind = (re.match(r"[a-z0-9]+", change) or [""])[0]
+            if kind not in KINDS or "\n" in change:
+                die(f"REFUSED: --change must be ONE line starting with one of {' | '.join(KINDS)} (got «{kind}»)")
+        if not (len(args) == 2 and args[1] in LESSON_STATUS) and not (len(args) == 1 and change is not None):
+            die(f"usage: history.sh lessons set <L-nnn> [<{'|'.join(LESSON_STATUS)}>] [--change \"<kind> · <file> — what\"]", 1)
+        lid = args[0]
+        status = args[1] if len(args) == 2 else None
         with lock("lessons"):
             txt = read(LESSONS)
-            new, n = re.subn(rf"^(## {re.escape(lid)} · \S+ · \S+ · )[a-z]+\s*$", rf"\g<1>{status}", txt, flags=re.M)
-            if not n:
+            if not re.search(rf"^## {re.escape(lid)} · ", txt, re.M):
                 die(f"REFUSED: no {lid} in lessons.md")
-            LESSONS.write_text(new, encoding="utf-8")
-        print(f"SET: {lid} → {status}")
+            if status:
+                txt = re.sub(rf"^(## {re.escape(lid)} · \S+ · \S+ · )[a-z]+\s*$", rf"\g<1>{status}", txt, flags=re.M)
+            if change is not None:
+                lines, inside = txt.split("\n"), False
+                for i, l in enumerate(lines):
+                    if l.startswith("## "):
+                        inside = l.startswith(f"## {lid} · ")
+                    elif inside and l.startswith("- зміна: "):
+                        lines[i] = f"- зміна: {change}"
+                        inside = False
+                txt = "\n".join(lines)
+            LESSONS.write_text(txt, encoding="utf-8")
+        print(f"SET: {lid}" + (f" → {status}" if status else "") + (f" · зміна: {change}" if change is not None else ""))
     elif sub in ("list", "brief"):
         caps = []
         while "--cap" in args:
@@ -709,15 +753,18 @@ def cmd_stats(args):
             st = "retro" if r["status"].startswith("retro-") else r["status"]
             by_status[st] = by_status.get(st, 0) + 1
             by_source[r["source"]] = by_source.get(r["source"], 0) + 1
-    by_fric, by_area, sessions = {}, {}, 0
+    by_fric, by_area, sessions, by_cause = {}, {}, 0, {}
     for k in keys:
         for t in retros_of(k):
             for c, _ in t["escapes"]:
                 by_class[c] = by_class.get(c, 0) + 1
+            for c in t["escape_causes"]:
+                by_cause[c or "?"] = by_cause.get(c or "?", 0) + 1
             sessions += t["fm"].get("kind") == "session"
             for f in t["frictions"]:
                 by_fric[f["cls"]] = by_fric.get(f["cls"], 0) + 1
                 if f["cls"] == "system":
+                    by_cause[f["cause"] or "?"] = by_cause.get(f["cause"] or "?", 0) + 1
                     a = by_area.setdefault(f["area"], {"n": 0, "min": 0, "keys": set()})
                     a["n"] += 1
                     a["min"] += f["min"]
@@ -730,12 +777,23 @@ def cmd_stats(args):
     print(f"Повернення за джерелом: {fmt(by_source)}")
     print(f"Втечі за кроком: {fmt(by_class)}")
     print(f"Ретро сесій: {sessions} · тертя за класом: {fmt(by_fric)}")
+    if by_cause:
+        # `?` = a retro written before `- тип:` existed; adherence = a rule that existed and did not fire
+        print(f"Причина (system-тертя + втечі): {fmt(by_cause)}")
     if by_area:
         print("Де болить Agentic OS (system-тертя за файлом, найдорожчі першими):")
         for area, a in sorted(by_area.items(), key=lambda kv: (-kv[1]["min"], -kv[1]["n"]))[:10]:
             print(f"  {area} · {a['n']}× · ~{a['min']} хв · {', '.join(sorted(a['keys'])[-4:])}")
     ls, hits = lessons(), lesson_hits()
     print(f"Уроки: {fmt({s: sum(x['status'] == s for x in ls) for s in LESSON_STATUS if any(x['status'] == s for x in ls)})}")
+    applied = [x for x in ls if x["status"] == "applied"]
+    if applied:
+        kinds = {}
+        for x in applied:
+            kinds[x["kind"] or "?"] = kinds.get(x["kind"] or "?", 0) + 1
+        removed = sum(int(m) for x in applied if x["kind"] == "consolidate"
+                      for m in re.findall(r"[−-](\d+) B\b", x["change"]))
+        print(f"Уроки за видом: {fmt(kinds)}" + (f" · прибрано тексту −{removed} B" if removed else ""))
     for x in ls:
         if x["status"] == "applied":
             h = hits_for(x, hits)

@@ -182,9 +182,10 @@ take the longer of the two, instead of their sum):
   sessions' suites, builds and e2e runs — a `WAITING: heavy lock — <holder>` line is that queue, not a
   hang). A spec far from the diff goes red here, not at `/dev-push` (ISTL-7787 found it there and paid a
   whole fix round), and a template / AOT error the specs never import goes red in the build. Every step
-  that passed on this tree is `cached`: the implementer's `test` runs ARE the full suite and its
-  self-check already ran `fix tsc`, so an unchanged tree costs seconds, and `/dev-push` reads the same
-  cache. Measured 2026-10-15 on a clean tree: suite 1 657 tests + dev build ≈ 115 s. `RESULT: FAIL` →
+  that passed on this tree is `cached` (the implementer's self-check already ran `fix tsc`), and `/dev-push`
+  reads the same cache. The suite step is the exception while a warm runner is alive: a warm `test`
+  caches only `test`, so `gate` runs the suite cold once (~60 s, the CI-equivalent proof); only a COLD
+  `test` with no file list counts as the suite. Measured 2026-10-15 on a clean tree: suite 1 657 tests + dev build ≈ 115 s. `RESULT: FAIL` →
   `SendMessage` the implementer once with the failing specs / residue / build errors (its round, its
   scope); still red → `🔴` in **Зверни увагу** with them, and the first option is `Повернути →
   /dev-implement`. `TIMEOUT` → call `gate` once more (passed steps are cached, it resumes where it
@@ -201,8 +202,7 @@ take the longer of the two, instead of their sum):
   every changed spec with its reference — the frozen RED copy, or origin/main for a spec that was already
   there, so a skipped Specs step still guards the existing specs — and `--prove` then runs `prove-new`
   by itself when it listed a `NEW`, `CHANGED` or `TAMPERED?` file (one batch, ~1.5 min, on a detached
-  `origin/main` tree beside a control spec that must pass; a candidate that does not compile there is
-  reported as such, not as proof). Fix round whose spec fingerprint (§ 1) did not move → plain `check`,
+  `origin/main` tree beside a control spec that must pass). Fix round whose spec fingerprint (§ 1) did not move → plain `check`,
   no `--prove`: no spec changed since the round that proved them, so its verdict stands — say
   `prove-new: specs unchanged this round` in **Готово**.
   The implementer's `fix` already formatted the specs before (b) starts, so the two calls see the same text.
@@ -212,6 +212,11 @@ take the longer of the two, instead of their sum):
   a spec) are § 4 disputes with the hunk from `work/<KEY>/spec-tamper.md` in the preview:
   `Повернути спек` · `Зміна правильна — прийняти` · `Обговорити`. More than 3 → the 🔴 first, the rest named.
 - `PROVES-NOTHING` — a spec green without the feature: `Переписати спек` · `Лишити — фіксує стару поведінку`.
+  A PROVES-NOTHING line that names a lint reason (skip/only, typing as one event) has the same options.
+- `PROVES-DEPENDENCY` — red only because the spec does not compile without the ticket's files (expected for
+  a spec of a new component / method). A § 4 dispute, recommended first: `Лишити — компіляції достатньо`
+  (then `spec-tamper.sh <KEY> accept <path>`) · `Переписати спек` — when the spec's assertions could pass
+  with an empty implementation.
 - `Зміна правильна — прийняти` / `Лишити…` → `spec-tamper.sh <KEY> accept <path>` right after recording the
   answer, so later checks compare against the accepted text instead of asking again.
 - benign rows and `CLEAN:` / `PROVED:` → one line in **Готово**. `ERROR:` from `prove-new` (a run that
@@ -229,7 +234,16 @@ is no scope dispute: the selector is the launch question alone, carrying the per
 list, the file count and `spec-tamper` / suite lines (ISTL-7707 paid 10 scope gates for 10 one-file
 fixes, each a rubber stamp). `NEEDS-DECISION` → every DRIFT file is its own § 4 dispute (`Лишити` ·
 `Прибрати` · `Обговорити`). `SKIP:` (no tree id in the source's
-round header) → judge by hand as on a first round.
+round header) → judge by hand as on a first round. On a round `from review` it also lists `FAILING INPUTS`: a
+confirmed 🔴 finding missing from the round, a `failing-input` line not carried verbatim, a `still failing`
+re-check with no Blocking twin, an anchorless Blocking bullet (`UNPARSED`), or a `departs` line without
+`(user:` turns any verdict into `NEEDS-DECISION` — each such line is its own § 4 dispute
+(`Додати й виправити` · `Прийняти без нього` · `Обговорити`; the label names no command), because a dropped failing input is how ISTL-7787's «type 1920»
+bug shipped after review round 1 had named it. `Додати й виправити` → append the missing item / the line
+from `fix-scope.sh <KEY> --emit-repros` to the OPEN round (never a new round — the check runs only on a
+round `from review`), then re-run the implementer on it. `Прийняти без нього` → append
+`  - failing-input-waived \`<file:line>\` (user: Прийняти без нього)` (a dropped 🔴: `  - resolved at gate
+(user: …) \`<file:line>\``) to the open round, so the next `fix-scope.sh` does not ask again.
 
 **The implementer STOPPED on a red spec it could not turn green, cause unknown** (not a wrong spec —
 that goes to the human): the gate leads with a `Варіанти` question — what failed and the spec that
@@ -239,10 +253,11 @@ the resulting diff.
 
 `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "implement done: <ISO> · agents:1"` BEFORE the selector, then present the `implement` selector (`AskUserQuestion`,
 `rules/phase-report.md § The selector`; the changed-file list, diffstat and every out-of-plan item go IN the question),
-each out-of-plan item is its own § 4 dispute question (`Лишити` · `Прибрати` · `Обговорити`), record the answers; `implement gate: approved` lands on
+each out-of-plan item (a file / behavior outside `plan.md`, a plan step done differently) is its own § 4 dispute question (`Лишити` · `Прибрати` · `Обговорити`), record the answers.
+Launch options, in order: `Усе за планом → /dev-review` · `Повернути → /dev-implement` · `Прийняти й оновити план` · `Поки що зупинитися`; `implement gate: approved` lands on
 `Усе за планом → /dev-review` (approve + launch in one pick) or `Прийняти й оновити план` (update `plan.md`, approve, then a closing
 `Далі` question) via `bash .claude/scripts/state-log.sh <KEY> approve implement`, or via `/dev-review`'s first action (`--if-pending`);
 `Повернути → /dev-implement` is the loop-back (`rules/phase-report.md § After the answer` «Loop-back options»):
 `… line "note: implement gate: Повернути — <notes>"` + launch, the gate stays 🔒, the implementer round re-runs. Put the honest diffstat and test result in **Зроблено**
 (`7 файлів · +276/−8 · 6/6 зелені`), and anything the implementer flagged — plus the BE/serve warmup
-state from step 0.5 — in **Лишилось**. `▸ Next: /dev-review <KEY>`
+state from step 0.5 — in **Лишилось**.

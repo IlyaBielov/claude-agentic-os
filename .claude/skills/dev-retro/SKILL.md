@@ -72,8 +72,11 @@ Read back only the summary — the file is the artifact. Then `state-log.sh <KEY
 - **One question per proposed lesson** (≤3, costliest first; a recurring area outranks a one-off;
   the rest named in the launch question), `header: "Урок"`. `question`: what happened and what it cost,
   the class and the OS file, the lesson — ≤400 characters, plain text. `preview`: the exact change (a
-  `diff` fence of the target file's lines; for `brief` the line the planner will see). Options:
-  `Прийняти урок` · `Тільки в brief` (only when the proposal edits a file) · `Без уроку` · `Обговорити`.
+  `diff` fence of the target file's lines; for `brief` the line the planner will see; for `consolidate`
+  the deletion `diff` and `−<n> B`). Options: `Прийняти урок` · `Тільки в brief` (only when the proposal
+  edits a file with a prose line) · `Без уроку` · `Обговорити`. The question names the cause type
+  (`gap` / `adherence` / `bug`): an `adherence` lesson that ADDS a paragraph is not offered — the retro
+  agent re-proposes it as a salience move, a check or a `consolidate` (`agents/retro.md` § Lesson hygiene).
 - **The launch question, last**, `header: "Ретро"`, ≤900 characters: `<KEY> · Ретро сесії` · Готово
   (робота · чекання · втрачено ~n хв; тертя за класом: system a · tech b · business c · decision d; the
   top OS file) · Зверни увагу (a recurring area and its KEYs; a `hook` lesson — hooks change only on the
@@ -133,9 +136,10 @@ escape means no lesson for that escape.
 - **One question per proposed lesson** (≤3; more → the 3 with the cheapest change kind, the rest named
   in the launch question), `header: "Урок"`. `question`: what slipped and at which step, the evidence in
   one line, the lesson — ≤400 characters, plain text. `preview`: the exact change (a `diff` fence of the
-  target file's lines; for `brief` — the line the planner will see). Options: `Прийняти урок` · `Тільки
-  в brief` (only when the proposal edits a file: keep it as a capability lesson instead) · `Без уроку` ·
-  `Обговорити`.
+  target file's lines; for `brief` — the line the planner will see; for `consolidate` — the deletion
+  `diff` and `−<n> B`). Options: `Прийняти урок` · `Тільки в brief` (only when the proposal edits a file
+  with a prose line: keep it as a capability lesson instead) · `Без уроку` · `Обговорити`. Same
+  `adherence` rule as § Session S3.
 - **The launch question, last**, `header: "Ретро"`, ≤900 characters: `<KEY> · Ретро <n>` · Готово
   (verdict ours / not ours / mixed · escapes by step · the regression scenario the fix must add) · Зверни
   увагу (an escape with no lesson and why; low confidence) · the question. Options:
@@ -146,8 +150,11 @@ escape means no lesson for that escape.
 
 ## 4 — After the answer, in the SAME turn
 1. **Lessons.** Each `Прийняти урок`:
-   `history.sh lessons add --class <c> --scope <scope> --from "<KEY> retro-<n>" --lesson "<line>" --change "<kind · file — what>" --status proposed`,
-   then apply the change — Edit the target file exactly as previewed (a `script` change: also run its
+   `history.sh lessons add --class <c> --scope <scope> --from "<KEY> retro-<n>" --lesson "<line>" --change "<kind · file — what>[ · −<n> B]" [--cause gap|adherence|bug] --status proposed`
+   (`<kind>` is one of `script hook e2e skill agent rule brief consolidate`; `--cause` = the FIRST word of the retro's `- тип:` — `adherence`, not `adherence — file:line`),
+   then apply the change — Edit the target file exactly as previewed: the rule line only; the story from
+   the retro goes to `.claude/rationale/<basename of the target>.md` under `## L-<nnn>` (create the file
+   when missing); a `consolidate` applies the deletion diff (a `script` change: also run its
    test, e.g. `scenarios-lint.sh` on a live ticket; an `agent` change takes effect from the next session)
    — then `history.sh lessons set <L-nnn> applied`. `Тільки в brief` → the same with `--change brief`
    and no file edit. `Без уроку` → `lessons add … --status rejected` (the agent reads rejected lessons and
@@ -157,8 +164,10 @@ escape means no lesson for that escape.
    retro-<n> · <ours|not-ours> · уроки <L-… | немає>"` and append the regression scenario to
    `user-context` (`printf '%s\n' "### <ISO> — retro-<n>" "<the scenario>" | bash .claude/scripts/jira/research-write.sh <KEY> user-context --append`),
    so `/dev-plan` puts it in the delta. No work dir yet → `/dev-research` picks the retro up from history.
-4. A system file edited → `bash .claude/scripts/system-doctor.sh` once; a 🔴 it reports is fixed before
-   the launch.
+4. A system file edited → `bash .claude/scripts/system-doctor.sh` once (a clean run is `findings: 0`);
+   a 🔴 or 🟠 it reports is fixed before the launch — a lesson that changed one copy of a fact must change
+   its owner and every copy (§ 10). A hook or `settings.local.json` edited → also
+   `bash .claude/scripts/hooks-contract-test.sh`, all passed.
 5. Launch per the pick (`phase-launch-guard.sh`), or STOP with one line.
 
 ## Scan — `--scan [--days 45]`

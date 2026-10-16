@@ -99,7 +99,10 @@ need_repo() {
 need_deps() {
   [[ -d "$E2E_REPO/node_modules/@playwright/test" ]] || die "e2e repo deps missing — bash .claude/scripts/e2e.sh install" 3
 }
-need_key() { [[ -n "$1" ]] || die "this command needs --key <KEY> (or the KEY as its argument)" 2; }
+# `run` takes no bare KEY (its positionals are the scope and spec files), so its hint names only --key
+need_key() { [[ -n "$1" ]] && return 0
+  [[ "${CMD:-}" == run ]] && die "run needs --key <KEY> (a bare KEY is read as a spec file here)" 2
+  die "this command needs --key <KEY> (or the KEY as its argument)" 2; }
 
 branch_for() {          # $1 = KEY → the FE worktree's branch name (their lane format `feature/ISTL-NNNN-<slug>`)
   local b=""
@@ -374,7 +377,10 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
     local cfp ccode cat
     if [[ -f "$art/cache" && -f "$art/cache.log" ]] && read -r cfp ccode cat <"$art/cache" && [[ "$cfp" == "$fp" ]]; then
       say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base  ${c_yel}CACHED${c_rst} — same code, tests and arguments as the run $(( ($(date +%s) - cat) / 60 )) min ago (--no-cache forces it)"
-      cat "$art/cache.log"; return "$ccode"
+      # the verdict line carries CACHED too: a caller that greps for `^PASS|passed` saw the replayed
+      # «4 passed (1.1m)» without the header and read it as a fresh run (ISTL-7711 /dev-push, 2026-10-16)
+      sed '$d' "$art/cache.log"; printf '%s  %sCACHED — no browser ran%s\n' "$(tail -n 1 "$art/cache.log")" "$c_yel" "$c_rst"
+      return "$ccode"
     fi
   fi
 
@@ -430,7 +436,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
 ${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose before touching it (/dev-e2e heal)${c_rst}"; fi
   say "$result"
   if [[ -n "$fp" && ( $code -eq 0 || $code -eq 1 ) ]] && grep -qE '^  [0-9]+ (passed|failed)' "$run_log"; then
-    { awk '/^  [0-9]+ (failed|flaky|passed|skipped|did not run|interrupted)/{on=1} /^To open last HTML report/{on=0} on' "$run_log"
+    { awk '/^  [0-9]+ (failed|flaky|passed|skipped|did not run|interrupted)/{on=1} /^To open last HTML report/{on=0} on && !/^# exit /' "$run_log"
       say "$result"; } >"$art/cache.log"
     printf '%s %s %s\n' "$fp" "$code" "$(date +%s)" >"$art/cache"
   else rm -f "$art/cache"; fi

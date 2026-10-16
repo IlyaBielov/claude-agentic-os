@@ -184,9 +184,9 @@ A4. **A returning ticket.** `history: none` → nothing to do. Anything else mea
      `bash .claude/scripts/history.sh return <KEY> --source jira|slack|dm --by "<who>" --at <ISO>
      --link <url> --text "<what is wrong, one line>"` (deduplicated by link, so a resume re-files nothing).
      New scope that is not a defect («додайте ще й …») is NOT a return — leave it to the plan.
-   - D8's launch question then offers `Розібрати повернення → /dev-retro <KEY>` FIRST (recommended:
-     learning from the escape before planning the fix puts the regression scenario into the plan) and
-     `Далі → /dev-workspace <KEY>` second. `history.sh show <KEY> --brief` again after filing gives the
+   - D8's launch question then offers `Розібрати повернення → /dev-retro <KEY> --return` FIRST, recommended
+     (the flag is in the label: a bare `<KEY>` is the session retro, and the guard refuses a flag the pick
+     does not name; the escape's regression scenario then reaches the plan), `Далі → /dev-workspace` second. `history.sh show <KEY> --brief` again after filing gives the
      `повернень n (відкритих m)` count for the question.
 
 ### Pass B — the fan-out, ONE message
@@ -419,20 +419,24 @@ D6. **Log it — BEFORE the selector** (`rules/state-machine.md`: the `done` lin
    status line shows the 🔒 while the user decides): append `research done: <ISO> · agents:<n>[ · captions:<n>]`
    via `bash .claude/scripts/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
    fast path with nothing to polish; up to 4 = jira-ticket + jira-captions + jira-related + digest-editor).
+   No gate this run (D7's condition is false: no `gate: NEEDED`, no `NEEDS-DECISION`) → write
+   `research done (no gate): <ISO> · agents:<n>[ · captions:<n>]` instead: the round is `ungated`, no 🔒,
+   and `/dev-workspace`'s `approve research --if-pending` records nothing.
    `state-log.sh` is the file's only writer (shared grammar — the status line and `phase-times.sh` parse it).
 D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or open uncertainties),
    **or `git.md` says `decision: NEEDS-DECISION`**, present every question in ONE `AskUserQuestion` call
-   (≤4 questions, the `research` option sets per `rules/phase-report.md § The selector`), recommended default first,
-   each question carrying its own facts — the report is re-rendered in the final message after the answer,
-   so nothing the answer depends on may live only in text before the call. On the answer record
+   (≤4 questions, each carrying its own facts — `rules/phase-report.md` § 1). A digest question: the
+   digest's recommended default · the alternatives it names · `Ігнорувати сигнал`. Then the `Далі`
+   question (D8). On the answer record
    `research gate: approved <ISO>` (`bash .claude/scripts/state-log.sh <KEY> approve research`), then `Далі`.
-   Otherwise no gate — say so and go on.
-   - The git question is always the same shape: list each unreleased branch with its facts (in
-     `dev`? commits? last commit) and ask which ONE the ticket continues; the answer becomes
+   Otherwise no gate (D6 wrote the `(no gate)` form) — go on to D8.
+   - The git question: one option per unreleased branch, the ≤ 3 most recent (description: in `dev`? ·
+     commits · last commit; more → named in the question, picked via `Other`) + `Нова гілка від
+     origin/main`; it asks which ONE the ticket continues; the answer becomes
      `WORKTREE_BRANCH=<exact-name>` for the workspace phase, and `Нова гілка від origin/main` becomes
      `WORKTREE_NEW_BRANCH=1` (a fresh `feature/<KEY>-<slug>[-N]` from `origin/main`, never dev).
-     A partly-released branch (`git.md` `in_main: partial`) is the same question with one branch. ⛔ Never auto-pick a branch, and never
-     invent a second branch to dodge the question.
+     A partly-released branch (`in_main: partial`) is the same question with one branch. ⛔ Never auto-pick,
+     never invent a second branch to dodge it.
    - `dev-history` (a branch carries commits from `dev`'s own line — dev was merged into it): that branch
      is NEVER an option — offer only the clean branches (if any) and `Нова гілка від origin/main`; say
      in the question that the work is ported by hand onto the fresh branch.
@@ -443,11 +447,10 @@ D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or o
      `WORKTREE_*`, a pick of a dev-tainted branch) → STOP and report it; `Далі` offers only `Поки що зупинитися`.
    - A `CONTINUE` / `RESURRECT` / `NEW` decision is NOT a gate on its own — it is reported, the user
      can override it at the plan gate, and `worktree-setup.sh` re-derives it anyway.
-D8. **Report (in the selector's launch question) + STOP** per `.claude/rules/phase-report.md` — **Зроблено**,
-   **Лишилось**, then the `▸ Next` selector (`§ The selector`: `Далі → /dev-workspace <KEY>` launches it, else STOP; a returning
-   ticket with an `open` return puts `Розібрати повернення → /dev-retro <KEY>` first, A4). Parse is done and cached, so the next step is the workspace, not a re-parse:
-   `/dev-workspace <KEY>` — and name the branch it will work on (`git.md`'s `branch:`), so the user
-   sees WHERE the code will land before they start it. If the digest reported node-scoped figma
+D8. **Report (in the `Далі` launch question) + STOP** — **Зроблено**, **Лишилось**, then the options
+   `Далі → /dev-workspace` · `Поки що зупинитися` (an `open` return puts `Розібрати повернення →
+   /dev-retro <KEY> --return` first, A4); launch on the pick, else STOP. Name the branch the workspace
+   will work on (`git.md`'s `branch:`), so the user sees WHERE the code will land. If the digest reported node-scoped figma
    links, mention `/dev-figma` as the step before planning. **If the ticket matches
    `rules/measurement.md`'s «needed» list by its own words** (performance, bundle, load, scripts,
    budgets, a number in an AC), add one **Лишилось** line: `▲ заміри до/після, схоже, потрібні —

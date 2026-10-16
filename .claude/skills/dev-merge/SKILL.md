@@ -90,9 +90,10 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
        gate: present the red / deps selector, fix in the kept worktree, re-check with
        `--verify --continue` (no push). Only a green tree reaches the step-2 gate.
      - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
-       script printed, and the options as the `merge — conflicts` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`:
-       author rebases the feature onto latest `origin/main` + re-push, then re-run; or resolve together;
-       or stop). Do NOT proceed to `--push`. NEVER resolve by merging dev into
+       script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/phase-report.md § The selector`):
+       `Автор ребейзить на origin/main` (rebase + re-push, then re-run — offered ONLY while no commit of the
+       branch is in `dev`; a re-merged branch gets a fix commit instead) · `Розв'язати разом (--take-*/--resolve)` ·
+       `Стоп`. Every `--take-dev` / `--take-feature` / `--resolve` choice is its own dispute. Do NOT proceed to `--push`. NEVER resolve by merging dev into
        the feature.
        The script has already exported every file that needs a human to
        `.worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks}` and printed one line per
@@ -116,7 +117,7 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
      `🔵` line in the gate, not a freeze.
    - Slack unavailable → `🔵 Slack недоступний — заборону мержу не перевірено` in the gate; never block on it.
 2. **GATE: confirm the merge.** Show the user the clean / lock-auto result and get explicit approval to push —
-   the `merge` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`; the exact `<feature> <sha> → dev <sha>` line,
+   the `merge` selector — `Merge → dev` · `Стоп, не мержити` (`AskUserQuestion`, shape per `rules/phase-report.md § The selector`; the exact `<feature> <sha> → dev <sha>` line,
    the lock-regenerated note and the step-1 result «merged tree verified green: tsc + lint + test:ci, <n> specs» IN the question).
    `Merge → dev` → `bash .claude/scripts/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
    gate PRECEDES its done — `rules/state-machine.md` § The state machine; a re-merge of an already-merged
@@ -145,7 +146,7 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
      dev advanced → just re-run, it re-checks against the new tip.
    - **`4` — MERGED TREE RED, nothing pushed, worktree kept.** The script prints the failing specs and the
      first errors (full log `.worktrees/.merge/<KEY>.log`). This is the fix-in-the-merge loop:
-     a. Present the `merge — red merged tree` selector (`rules/phase-report.md`): `Виправити в merge-коміті`
+     a. Present the `merge — red merged tree` selector, the failing specs IN the question: `Виправити в merge-коміті`
         (recommended) · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`.
      b. On «Виправити»: diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
         input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
@@ -201,7 +202,7 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   The `Далі` selector (`rules/phase-report.md § The selector`): `Далі → /dev-retro` (step 11 — how the
+   The `Далі` selector: `Далі → /dev-retro` (step 11 — how the
    run went and what the Agentic OS should learn from it) · `Без ретро → /dev-spec-sync` (first
    `state-log.sh <KEY> line "retro skipped (declined): <ISO>"`, then launch) · `Поки що зупинитися`.
    `/dev-spec-sync` (outside the 11) folds the delta into the living capability spec and then removes BOTH

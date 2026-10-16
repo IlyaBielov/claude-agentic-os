@@ -38,7 +38,7 @@
 ## L-007 · system · agent · applied
 - з: ISTL-7793 retro-1 · 2026-10-14
 - урок: A choice for the person is never a Risk: BE merged on dev but missing locally becomes an Open question (sync or mock), sync recommended
-- зміна: agent · agents/planner.md § Risks — paragraph under the Risks template
+- зміна: agent · .claude/agents/planner.md § Hard rules 3 + § Open questions — how to write them (sync-or-mock); critic § Lesson checks
 
 ## L-008 · system · script · applied
 - з: ISTL-7793 retro-1 · 2026-10-14
@@ -68,7 +68,7 @@
 ## L-013 · system · plan · applied
 - з: ISTL-7684 retro-1 · 2026-10-14
 - урок: Every rule the Plan gate checks by script is also written in the planner's instructions: no invented AC numbers, Also touches for specs other living specs cite
-- зміна: agent · .claude/agents/planner.md § Spec map — AC numbering + Also touches paragraph
+- зміна: agent · .claude/agents/planner.md § Hard rules 7 + § Spec map — AC numbering, Also touches; critic § Lesson checks
 
 ## L-014 · system · verify · applied
 - з: ISTL-7684 retro-1 · 2026-10-14
@@ -118,7 +118,7 @@
 ## L-023 · system · planner · applied
 - з: ISTL-7689 retro-1 · 2026-10-15
 - урок: A departure from a ticket people's user-visible rule (description, AC, BE handoff, QA) is an Open question to the reporter, ticket rule recommended, with a per-viewer example — never a Decision
-- зміна: agent · .claude/agents/planner.md § Decisions — paragraph under the template
+- зміна: agent · .claude/agents/planner.md § Hard rules 4 + § Open questions — people's rule never a Decision; critic § Lesson checks
 
 ## L-024 · system · planner · applied
 - з: ISTL-7689 retro-1 · 2026-10-15

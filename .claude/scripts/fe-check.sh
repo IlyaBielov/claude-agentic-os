@@ -61,7 +61,7 @@
 #   ones required (`--expect`). A spec file created after the start is unknown to the watcher (the
 #   Angular builder fixes its entry points at start): `test` restarts it then and waits for the full run.
 #   A rebuild that fails is `🔴 test — build failed` with the ✘ [ERROR] lines, same as cold. Stopped by
-#   `cold`, worktree-stop.sh (so `/dev-serve --restart` and `/dev-exit`'s stop) and the teardown.
+#   `cold`, worktree-stop.sh (so `/dev-exit`'s stop; `/dev-serve --restart` passes --keep-warm) and the teardown.
 #
 # Result cache: a step that PASSED on the same code is not run again. The key is the worktree's tree id
 # (lib/ws.sh tree_id: tracked edits + untracked files) + the step (+ its explicit spec list); `lint` and

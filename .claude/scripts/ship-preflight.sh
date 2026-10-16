@@ -21,6 +21,10 @@
 #            key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
 #   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
+#   ac       ac-status.sh --ship: each criterion's ★ ran and passed on the tree being shipped (ticket files
+#            unchanged since); skipped without work/<KEY>/plan.md + scenarios.md, and when nothing is
+#            uncommitted or unpushed; judged by its LAST line (UNPROVEN=n · SHIP-READY · SKIP:) — anything else
+#            (a crash) is the reason «ac-status --ship gave no verdict»
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
 #            assignees, url (--pr-only prints just this section — the step-7 re-check after the push)
 #
@@ -30,7 +34,8 @@
 #   READY: committed and pushed — only the PR is left …            the same, but no open PR (step 7 opens it)
 #   NEEDS-DECISION (<reason>[; <reason>…])                        scan hits · foreign dev commits · an open
 #                                                                  PR whose base is not dev · >1 open PR ·
-#                                                                  a branch name without the KEY
+#                                                                  a branch name without the KEY · a ★ not
+#                                                                  proven on the shipped tree (`ac: n headline(s)…`)
 #   ERROR: <why>                                                   no worktree, no merge-base, bad usage
 # Exit: 0 for READY / NEEDS-DECISION · 1 ERROR · 2 usage.
 set -uo pipefail
@@ -292,6 +297,41 @@ if [ -e "$EWT/.git" ]; then
   fi
 else
   echo "  no e2e worktree for $KEY"
+fi
+
+# ── ac: every criterion's ★ ran and passed on the code being shipped (ac-status.sh --ship) ──────────
+# The ticks the gates show may rest on a word match, a round verdict, a run on an older tree or a hand
+# check; this is the one place that ties each headline test to the tree in the commit. No work dir or
+# no plan (an ad-hoc /dev-push) → nothing to tie, said once.
+echo "## ac"
+WD="${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}"
+AC_NOTHING=0
+[ "$(grep -c . <<<"$PORC" || true)" -eq 0 ] && [ "$UNPUSHED" -eq 0 ] && [ "$E2E_DIRTY" -eq 0 ] && [ "$E2E_AHEAD" -eq 0 ] && AC_NOTHING=1
+if [ "$AC_NOTHING" -eq 1 ]; then
+  echo "  🔵 nothing uncommitted or unpushed — no new code to tie a ★ to"
+elif [ -f "$WD/plan.md" ] && [ -f "$WD/scenarios.md" ]; then
+  ACOUT="$(bash "$WS/.claude/scripts/ac-status.sh" "$WD" --ship 2>&1)"; ACRC=$?
+  sed 's/^/  /' <<<"$ACOUT"
+  # the verdict is the LAST line — a crash (node stack, exit 1) must not read as «0 unproven»
+  AC_LAST="$(tail -n 1 <<<"$ACOUT")"
+  case "$AC_LAST" in
+    UNPROVEN=*) REASONS+=("ac: ${AC_LAST#UNPROVEN=} headline(s) unproven on the shipped tree") ;;
+    SHIP-READY|SKIP:*) ;;
+    *) echo "  🟠 ac-status --ship gave no verdict (exit $ACRC) — judge the ★ by hand"
+       REASONS+=("ac: ac-status --ship gave no verdict — the ★ are unjudged") ;;
+  esac
+else
+  echo "  🔵 no work/$KEY plan + scenarios — no ★ to tie (ad-hoc push)"
+fi
+# a later phase's re-run (a review after verify) closes the verify round: the ★ rows above may be
+# carried, but no human judged THIS verify — `approve verify --if-pending` would only SKIP it
+if [ "$AC_NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
+  VST="$(bash "$WS/.claude/scripts/state-log.sh" "$KEY" status verify 2>/dev/null | tail -n 1)"
+  case "$VST" in
+    approved|skipped|pending) echo "  verify round: ${VST}" ;;
+    *) echo "  🟠 verify round: ${VST:-none} — no approved verify stands for this code"
+       REASONS+=("verify ${VST:-none} — no approved verify round") ;;
+  esac
 fi
 
 # ── pr + verdict ───────────────────────────────────────────────────────────────────────────────────

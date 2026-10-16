@@ -1,12 +1,11 @@
 ---
 name: dev-db
-description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and during Research/Analyze.
+description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and by the main loop at Verify.
 paths:
-  # Loads when the main loop touches a ticket's artifacts or the spec tree — the phases where it
-  # seeds fixtures or reads the DB back. The planner and the verify agent read this file themselves
-  # (agents/planner.md, agents/verify.md), so it need not be resident on every turn.
-  - ".claude/work/**"
-  - ".claude/specs/**"
+  # Loads when the main loop touches verify.md — step 7, the one phase where the main loop picks the
+  # accounts, seeds a fixture or reads the DB back. The planner and the verify agent read this file
+  # themselves (agents/planner.md, agents/verify.md); every other phase's work/** touch never needs it.
+  - ".claude/work/*/verify.md"
 ---
 
 # Dev DB awareness (CRITICAL — do not break the shared dev database)

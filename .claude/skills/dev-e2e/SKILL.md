@@ -25,9 +25,10 @@ Ticket flow (Mode 1) only. Exception to step 2: a `pending` review round whose `
 has a confirmed blocking finding is never approved here — STOP and re-present the review gate (its
 loop-back is `/dev-implement`).
 
-**MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario** (`rules/tdd-bdd.md`): those
-scenarios' ONLY certification is here, so skipping leaves the visual half of the contract proven by
-nothing. Optional only when every scenario was routed `unit`. If it must be skipped for cause (no
+**MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario or ≥1 `check` row** (`rules/tdd-bdd.md`,
+`rules/verify-design.md`): those rows' ONLY certification is here — a `★ check` included — so skipping
+leaves that half of the contract proven by nothing. Optional only when every scenario was routed `unit`
+and there is no `check` row. If it must be skipped for cause (no
 served env), the step is `🟠`, never silently dropped: write
 `bash .claude/scripts/state-log.sh <KEY> line "verify skipped (<reason>): <ISO>"` (status line 🟤 + the `🟠`
 reason in **Лишилось**; `/dev-push`'s first action then has nothing to clear).
@@ -137,6 +138,12 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    - Then `bash .claude/scripts/ac-ledger.sh <KEY> open [same flags]` appends `## round N · <ISO> · tree
      <sha>` to `verify.md` with every carried row under the scenario's own name and a `⏳` row per
      scenario to drive — the agent only appends verdicts, so a carried row can no longer be misnamed.
+   - **`drive 0` and nothing to author** (every row carried or 🟤, no `verify·e2e` row without a test) →
+     no agent. Run step 4's suite in the FOREGROUND (nothing runs next to it), then the MAIN LOOP appends
+     to `verify.md` under the round ledger opened: one line why nothing was driven, the `### e2e suite`
+     block in the agent's shape (`own:` · `planned:` with the run summary · `known-red:` if any ·
+     `authored: none (author: no) · red-proof: n/a`) and `### Verdict: PASS (0 driven, <n> carried, <k> 🟤)`.
+     A red in that run → spawn the agent for leg 2 alone (diagnosis, step 4c); never a hand diagnosis.
 4. **Launch the round — suite ∥ agent, both in ONE message.**
    (a) The suite, ONE Bash call with `run_in_background: true` — the one named exception to `e2e.sh`
    running in the foreground (`/dev-push` runs its e2e in the foreground, after the gate):
@@ -222,10 +229,9 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
      eslint + the id grammar — the same gate their CI and pre-commit run), `bash .claude/scripts/e2e.sh
      status <KEY>` and `bash .claude/scripts/ac-status.sh <KEY>` (next bullet).
      A lint FAIL goes back to the agent (SendMessage) before the gate — a test that does not compile is
-     not authored. Every `verify·e2e` row still without a test on a final round is a § 4 dispute
-     (author it, or route it `manual` with the reason — but a `★` row is never re-routed `manual`: its
-     options are author it, or the person puts it off → `★ verify·e2e (test deferred — user, verify gate)`) — a `test deferred — user` row is not: the person
-     already decided; the launch question names it in one line (`🔵 тест відкладено: <scenario>`).
+     not authored. A final round's untested `verify·e2e` row (§ GATE Спірне) offers: author it, or route it
+     `manual` with the reason — a `★` row never: author it, or the person puts it off → `★ verify·e2e (test
+     deferred — user, verify gate)`, named after that in one launch-question line (`🔵 тест відкладено: <scenario>`).
    - **An edited existing file re-runs its users.** When leg 2 changed a tracked file of the e2e repo
      (`git -C e2e-tests/.worktrees/<KEY> diff --name-only origin/main -- pages utils` is non-empty — a Page
      Object, a helper), run `bash .claude/scripts/e2e.sh run own --key <KEY> "${KR[@]}"` once more before the
@@ -239,11 +245,9 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
      SendMessage with the 🟠 lines: it renames / splits the rows in `verify.md`, re-judges nothing. Still
      there after that → each one is a § 4 dispute. The gate's per-AC PASS/FAIL table is this script's
      table, never one rebuilt by hand — the gate and the pane show the same ticks.
-   - **No separate author gate inside the ticket flow.** The ticket's new tests and every change to an
-     existing test (a planned spec diagnosed STALE, a Page Object edited) are listed in the verify
-     selector: count + ids in the question, each changed EXISTING test as its own § 4 dispute with the
-     diff in `preview` — changing a test someone else owns is the decision here. They are committed at
-     `/dev-push` and reviewed by QA in the PR opened after `/dev-merge`.
+   - **No separate author gate inside the ticket flow.** New tests: count + ids in the verify question;
+     a changed EXISTING test is a dispute (§ GATE). Committed at `/dev-push`, reviewed by QA in the PR
+     opened after `/dev-merge`.
 
 `--annotate` — interactive design feedback, MAIN context, no subagent (a subagent cannot hold a
 user-interactive session). Same precheck + serve, then:
@@ -261,18 +265,21 @@ second header and never overwrite an earlier round: the loop's history is the ev
 `/dev-e2e <KEY> --annotate` (the user marks up the live page; findings land in `design-feedback.md`
 and feed the next implement round).
 
-🔒 **GATE:** show the PASS/FAIL verdict per acceptance criterion as the `verify` selector (`AskUserQuestion`,
-`rules/phase-report.md § The selector`; the per-AC PASS/FAIL table goes in the question — plus the
-measurement's 3–5 headline deltas from `perf/compare.md` when one ran; on a visual ticket `Пройти разом (--annotate)` REPLACES `Перевірити ще раз` — the launch question never exceeds 4 options). BEFORE the selector — for PASS and FAIL alike —
-`bash .claude/scripts/state-log.sh <KEY> line "verify done (PASS|FAIL, n/m runtime): <ISO> · agents:<n>"`,
-so the status line shows the 🔒 and phase-times measures the wait. An AC judged from indirect evidence, a
-`manual` / skipped row or an accepted Figma deviation — plus, on a final round, the items of
-`rules/phase-report.md` § 4 (verify row) — is a § 4 dispute question before the launch question.
-Answer: PASS `Прийняти → /dev-push --push` / FAIL `Виправити → /dev-implement` →
-`bash .claude/scripts/state-log.sh <KEY> approve verify` + launch (the verdict is what is judged, so an
-accepted FAIL is approved too) · `Перевірити ще раз` / `Пройти разом (--annotate)` / `Вердикт хибний` /
-PASS `Доробити → /dev-implement` → `… line "note: verify gate: <option> — <notes>"` only, the gate stays 🔒
-(a re-check writes a NEW `verify done` for its round). Options: `rules/phase-report.md § The selector`.
+🔒 **GATE:** the `verify` selector (`AskUserQuestion`, shape per `rules/phase-report.md § The selector`):
+the per-AC PASS/FAIL table in the question, plus `perf/compare.md`'s 3–5 headline deltas when one ran. BEFORE
+it — PASS and FAIL alike — `bash .claude/scripts/state-log.sh <KEY> line "verify done (PASS|FAIL, n/m runtime): <ISO> · agents:<n>"`.
+**Спірне** (§ 4 disputes, before the launch question): an AC judged from indirect evidence · a `manual` /
+skipped row · a Figma deviation accepted as OK · each EXISTING e2e test or Page Object the round changed (a
+planned spec diagnosed STALE — the diff in `preview`) · on a final round: a `verify·e2e` row still without a
+test (a `test deferred — user` row is one line in the launch question, not a dispute), a test whose authoring
+stopped at the 3-cycle budget, a core test without `red-proof`.
+**Options**, recommended first — PASS: `Прийняти → /dev-push --push` · `Перевірити ще раз` (a visual
+ticket: `Пройти разом (--annotate)` instead — never more than 4) · `Доробити → /dev-implement` · `Поки що
+зупинитися`. FAIL: `Виправити → /dev-implement` · `Перевірити ще раз` · `Вердикт хибний` · `Поки що зупинитися`.
+Answer: `Прийняти` / `Виправити` → `state-log.sh <KEY> approve verify` + launch (the verdict is what is
+judged, so an accepted FAIL is approved too) · `Перевірити ще раз` / `Пройти разом` / `Вердикт хибний` /
+`Доробити` → `… line "note: verify gate: <option> — <notes>"` only, the gate stays 🔒 (a re-check writes a
+NEW `verify done` for its round).
 The PASS label carries `--push` because step 8 IS commit + push + PR (a bare `/dev-push` commits and
 stops); `/dev-push`'s own Q2 stays the second confirmation, and `phase-launch-guard.sh` refuses a flag
 the picked label does not name. If the user instead just runs `/dev-push`, its first action clears a
@@ -332,7 +339,8 @@ the whole job; editing the test before deciding is the same self-approval the im
    when unsure — a test green on stage and red on this ticket's serve points at the ticket.
 4. REGRESSION → the test is right and the app is wrong: the fix is code, through the normal flow. Do NOT
    touch the test. STALE → the minimal Page Object / expectation change in the ticket's e2e worktree, the
-   diff shown and approved through the `heal STALE` selector (`AskUserQuestion`, diff in `preview`).
+   diff shown and approved through the `heal STALE` selector (`AskUserQuestion`, diff in `preview`):
+   `Застосувати правку локатора` · `Ні — це REGRESSION`.
 5. A test red for a reason nobody will fix soon is QA's call (`@known-bug` + a Jira link, their
    `jira-linking.md`) — never `.skip`, never delete it to green a run.
 

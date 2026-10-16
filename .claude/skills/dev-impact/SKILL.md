@@ -68,9 +68,11 @@ filled by a script; the judgment sections are completed from the ticket's cached
    Non-visual ticket → "None" for Visual changes; pure-infra → "None — internal only" for Behaviour.
 4. **🔒 GATE, then upload** (unless `--no-upload`): first write the close-out `done` line (§ Close-out) —
    the doc is finished, and `state-log.sh approve report-back` is REFUSED until a `done` exists. Then
-   present the `report-back` selector (`AskUserQuestion`,
+   present the `report-back` selector (`AskUserQuestion`, shape per
    `rules/phase-report.md § The selector`; the doc path, the `## ⚠ Needs from Backend` items and the
-   script's `PR #<n>: …` line IN the question). Answer:
+   script's `PR #<n>: …` line IN the question). **Спірне:** each BE ask and each «why it was decided»
+   claim the team will read — one dispute each. Options: `Завантажити в Jira` · `Відредагувати перед
+   завантаженням` · `Не завантажувати` (an outward-facing gate: they name no command). Answer:
    `Завантажити в Jira` → `bash .claude/scripts/state-log.sh <KEY> approve report-back`, then
    `bash .claude/scripts/jira/jira-upload.sh <KEY> .claude/work/<KEY>/<KEY>-FE-IMPACT.md` ·
    `Відредагувати перед завантаженням` → `… line "note: report-back gate: Відредагувати — <what>"`, edit,
@@ -84,8 +86,8 @@ filled by a script; the judgment sections are completed from the ticket's cached
    prints each `deleted old copy` id. Exit `7` = uploaded, but an old copy could not be deleted →
    report it `🟠` with the id for a hand delete; do NOT re-run the upload. Exit `6` = nothing was
    uploaded (pre-read failed).
-5. **Report** per `CLAUDE.md § Output style` (KEY **bold** → Jira link, `#PR` link, `code` paths,
-   `🟢`/`🟠` dots): the doc path, the attachment id, and any section you couldn't fully fill (`🟠`).
+5. **Report** — in the closing `Далі` question, not as chat text (`rules/phase-report.md` § 1): the doc
+   path, the attachment id, and any section you couldn't fully fill (`🟠`).
 
 ## Reliability rules
 - **The doc is LIVING — update it, never duplicate it.** Returning to a ticket (reopen, follow-up
@@ -104,8 +106,11 @@ filled by a script; the judgment sections are completed from the ticket's cached
   the creds file yourself.
 
 ## Close-out
-`state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "report-back done: <ISO> · agents:<n>"` (token unchanged), written at the start of step 4, BEFORE the selector (a `--no-upload` draft run writes it too — the gate then waits for the real upload run). The phase runs BEFORE the merge on purpose: the team — BE especially — needs
+`state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "report-back done: <ISO> · agents:<n>"` (token unchanged), written at the start of step 4, BEFORE the selector. A `--no-upload` draft run writes NO `done`: it writes
+`bash .claude/scripts/state-log.sh <KEY> line "note: report-back draft (no upload) · <ISO>"` instead, so the round
+is not `pending` and `/dev-merge`'s `approve report-back --if-pending` answers `SKIP` rather than approving an
+upload that never happened; the real upload run writes the `done` and holds the gate. The phase runs BEFORE the merge on purpose: the team — BE especially — needs
 the `## ⚠ Needs from Backend` block as soon as the PR exists, not after a merge that may wait a day
 on CI or a reviewer. Then fold in
 `bash .claude/scripts/phase-times.sh <KEY>` — the per-phase work-vs-gate-wait breakdown — so every
-ticket ends by saying where the wall-clock actually went. `▸ Next: /dev-merge <KEY>` (step 10) once CI is green — re-read it from `dev-impact.sh <KEY>`'s `PR #<n>:` line — as the `Далі` selector (`rules/phase-report.md § The selector`); CI still red → `Поки що зупинитися` is the honest pick.
+ticket ends by saying where the wall-clock actually went. The closing `Далі` selector: `Далі → /dev-merge` (step 10) once CI is green — re-read it from `dev-impact.sh <KEY>`'s `PR #<n>:` line · `Поки що зупинитися` (CI still red → the honest pick).

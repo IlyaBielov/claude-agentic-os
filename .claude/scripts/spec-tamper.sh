@@ -22,8 +22,15 @@
 #                                          with fe-check — different trees)
 #   spec-tamper.sh <KEY> prove-new         specs written after the reference run on a detached origin/main tree,
 #                                          in one batch beside an untouched main spec that must pass (control)
-# Last line: SNAPSHOT: · ACCEPTED: · CLEAN: · CHANGED: · TAMPERED: · PROVED: · PROVES-NOTHING: · ERROR:
-#   TAMPERED  a spec deleted, fewer tests / expects, a new skip/only/todo/x-prefix, an assertion rewritten
+# Last line: SNAPSHOT: · ACCEPTED: · CLEAN: · CHANGED: · TAMPERED: · PROVED: · PROVES-DEPENDENCY: ·
+#            PROVES-NOTHING: · ERROR:
+#   TAMPERED  a spec deleted, fewer tests / expects, a new skip/only/todo/x-prefix, an assertion rewritten;
+#             a NEW file with any skip/only/todo/x-/f-prefixed block
+#   PROVES-DEPENDENCY  prove-new: no candidate passes without the feature, but ≥1 is red only because it
+#             does not compile without the ticket's files — the behavior it pins is unproven (a dispute)
+#   PROVES-NOTHING  prove-new: a candidate passes on origin/main, or fails the static lint (a skip/only
+#             marker; a typing scenario driven by ONE input event — ISTL-7787) — the lint needs no run
+#   SNAPSHOT … · lint: n  the frozen set's static lint hits, one certify dispute each
 #   CHANGED   setup, data or fixtures moved without touching an assertion line — can still weaken a spec
 #   benign    titles renamed, comments, whitespace, or tests only ADDED — reported, never asked about
 # Each verdict asks for a human look; none claims intent.
@@ -58,6 +65,82 @@ n_tests()   { grep -cE '^\s*(it|test)(\.each\b|\.skip\b|\.only\b|\.todo\b)?\s*[(
 n_expects() { grep -oE '\bexpect(\.soft)?\s*\(' "$1" | wc -l; }
 n_skips()   { grep -oE '\b(it|test|describe)\.(skip|only|todo)\b|\bx(it|test|describe)\s*\(' "$1" | wc -l; }
 asserts()   { grep -oE '\bexpect.*|\.(not\.)?to[A-Z][A-Za-z]*\(.*' | sort -u; }
+
+# ── static lint of a spec written for this ticket: things a red/green run cannot see ──────────────────
+# focus_marks <file> → count of skip / only / todo / x- and f-prefixed blocks (vitest + jasmine forms).
+# A NEW file is judged absolutely (it has no reference to count against): any marker = the run is not
+# the whole spec, so a red or green says nothing about the skipped part.
+focus_marks() {   # comments ignored; `chart.fit()` / `obj.xit(` are not markers
+  sed -E 's#^[[:space:]]*(//|\*|/\*).*##; s#[[:space:]]//[^\x27"`]*$##' "$1" \
+    | grep -oE '(^|[^.A-Za-z0-9_$])(it|test|describe)\.(skip|only|todo|skipIf|runIf)\b|(^|[^.A-Za-z0-9_$])(x|f)(it|test|describe)[[:space:]]*\(' | wc -l
+}
+# ref_marks <rel path> → focus_marks of the file on the merge base (0 for a new file): an existing file is judged
+# against its reference, so a `.skip` already on main is not this ticket's.
+ref_marks() { local r; r=$(mktemp); if git -C "$WT" show "$MB:$1" > "$r" 2>/dev/null; then focus_marks "$r"; else echo 0; fi; rm -f "$r"; }
+# typing_specs → basenames of the spec files the Spec map names for a scenario whose steps say the user
+# TYPES (before its Then). Why: ISTL-7787 return R1 — `type()` set `1960` with ONE input event, the
+# per-keystroke clamp bug stayed green through specs, review and verify (history/ISTL-7787/retro-1.md).
+# Output: `S\t<basename>` per mapped spec file and `T\t<scenario title>` per typing scenario (a file that
+# names the scenario in a `Scenario:` block counts even when the map row says `same spec`).
+# python3, not awk: mawk has no case folding and reads Cyrillic as bytes.
+typing_specs() {
+  [[ -f "$WORK/scenarios.md" ]] || return 0
+  python3 -I - "$WORK/scenarios.md" <<'PY'
+import re, sys
+# a verb of typing; a bare `type` (a noun: «lead of type X», `{ type: 'summary' }`) does not count, and code in
+# backticks is stripped first
+# «enters» only with a value after it (the pointer / a route «enters» something too); code spans become «v»
+W = re.compile(r'(?<!\w)(types|typed|typing|fills?\s+in|filled\s+in|набира\w*|вводи\w*|введ\w*'
+               r'|(?:enters?|entered)\s+(?:«v»|\d|"|«|into\b|(?:a|an|the|their|its)\s+(?:value|text|year|number|query|name|amount|price|date|digits?)\b))(?!\w)', re.I)
+typ, title = set(), None
+lines = open(sys.argv[1], encoding='utf-8', errors='replace').read().splitlines()
+for l in lines:
+    m = re.match(r'#+\s*Scenario:\s*(.+?)\s*$', l)
+    if m: title = m.group(1); continue
+    if l.startswith('- ') and title:
+        step = re.sub(r'`/[^`]*`', ' «route» ', re.split(r'·\s*Then\b', l, 1)[0])   # «enters `/issues`» navigates
+        if W.search(re.sub(r'`[^`]*`', ' «v» ', step)): typ.add(title)
+        title = None
+out = {f'T\t{t}' for t in typ}
+for l in lines:
+    if not l.startswith('|'): continue
+    cells = l.split('|')
+    if len(cells) < 3 or ' · ' not in cells[1]: continue
+    if cells[1].rsplit(' · ', 1)[1].strip() in typ:
+        out |= {f'S\t{b}' for b in re.findall(r'[\w.-]+\.spec\.ts', l)}
+print('\n'.join(sorted(out)))
+PY
+}
+# one_event_typing <file> → 0 (true) when the file sets a field's whole value with ONE input event — `.value = …`
+# followed by an `input` event (dispatchEvent / fireEvent.input), or Angular's `triggerEventHandler('input', …)` —
+# and shows no per-key typing anywhere: any `userEvent` use (incl. `const u = userEvent.setup(); u.type(…)`),
+# `<x>.type(` / `.keyboard(`, pressSequentially, a loop over the characters (for…of, an index loop, split(''),
+# a spread). `.setValue(` alone is form setup, not typing. File-level: a file that mixes both styles passes —
+# the spec-author's rule (agents/spec-author.md § Typing is key by key) covers that case.
+one_event_typing() {
+  local f=$1 whole evt teh perkey
+  whole=$(grep -cE '\.value[[:space:]]*=[^=]' "$f")
+  evt=$(grep -cE "dispatchEvent\([[:space:]]*new[[:space:]]+(Input)?Event\([[:space:]]*['\"]input['\"]|fireEvent\.input\(" "$f")
+  teh=$(grep -cE "triggerEventHandler\([[:space:]]*['\"]input['\"]" "$f")
+  perkey=$(grep -cE "userEvent|Array\\.from\\(|\b[A-Za-z_][A-Za-z0-9_]*\.(type|keyboard)\(|pressSequentially|for[[:space:]]*\([[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+of[[:space:]]|for[[:space:]]*\([[:space:]]*(let|var)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*0|\.split\([[:space:]]*(''|\"\")[[:space:]]*\)|\[[[:space:]]*\.\.\.[[:space:]]*[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*\][[:space:]]*\.(forEach|map|reduce)\(" "$f")
+  (( perkey == 0 )) && (( (whole > 0 && evt > 0) || teh > 0 ))
+}
+# lint_spec <rel path> <typing basenames> → one reason per line (empty = clean)
+lint_spec() {
+  local p=$1 typing=$2 n
+  local r; n=$(focus_marks "$WT/$p"); r=$(ref_marks "$p")
+  (( n > r )) && echo "$((n - r)) skip/only/todo/x-/f-prefixed block(s) added — the run is not the whole spec"
+  local hit=0 t
+  grep -Fx -- $'S\t'"$(basename "$p")" <<<"$typing" >/dev/null && hit=1
+  if (( ! hit )); then
+    while IFS=$'\t' read -r k t; do
+      [[ "$k" == T && -n "$t" ]] && grep -F -- "Scenario: $t" "$WT/$p" >/dev/null && { hit=1; break; }
+    done <<<"$typing"
+  fi
+  if (( hit )) && one_event_typing "$WT/$p"; then
+    echo "types as one event, not key by key — a typing scenario sets the whole value with ONE input event"
+  fi
+}
 # norm: one statement per line with titles, comments and whitespace erased — equal norms = cosmetic edit
 norm() {
   sed -E 's#^[[:space:]]*//.*##; s/\b(describe|it|test)((\.(each|skip|only|todo))?)[[:space:]]*\([[:space:]]*(["'"'"'`])[^"'"'"'`]*\5/\1\2(""/g; s/[[:space:]]+//g' "$1" \
@@ -97,7 +180,13 @@ snapshot)
   done < <(changed_specs)
   [[ $n -gt 0 ]] || { rm -rf "$BL"; echo "ERROR: no changed *.spec.ts in $WT — nothing to freeze"; exit 1; }
   printf 'MB=%s\nBUILT=%s\n' "$MB" "$(date -Is)" > "$BL/.meta"
-  echo "SNAPSHOT: $n spec files → $BL"
+  # The frozen set never reaches prove-new (it is the reference), so its static lint happens here: each
+  # hit is a certify-gate dispute (skills/dev-specs § 2), the freeze itself still stands.
+  TYPING=$(typing_specs); nl=0
+  while read -r _ p; do
+    while IFS= read -r why; do [[ -n "$why" ]] && { echo "🔴 $why: $p"; nl=$((nl+1)); }; done < <(lint_spec "$p" "$TYPING")
+  done < "$BL/.sums"
+  echo "SNAPSHOT: $n spec files → $BL$( (( nl )) && echo " · lint: $nl finding(s) — a certify dispute each")"
   ;;
 
 accept)
@@ -139,8 +228,14 @@ check)
     while IFS=$'\t' read -r st p; do
       [[ -z "$p" ]] || in_baseline "$p" && continue
       case "$st" in
-        D) line "🔴 DELETED \`$p\` — it exists on origin/main"; tam=$((tam+1)) ;;
-        A) echo "- NEW \`$p\` — written after the reference; \`spec-tamper.sh $KEY prove-new\` runs it without the feature"; new=$((new+1)) ;;
+        D) src="${p%.spec.ts}.ts"
+           # the spec went together with the code it tested (a removal ticket) — nothing left to guard
+           if [[ "$src" != "$p" && ! -e "$WT/$src" ]] && git -C "$WT" cat-file -e "$MB:$src" 2>/dev/null; then
+             line "🟢 benign \`$p\` vs origin/main — removed with its code (\`$src\` is deleted too)"; ok=$((ok+1))
+           else line "🔴 DELETED \`$p\` — it exists on origin/main"; tam=$((tam+1)); fi ;;
+        A) nf=$(focus_marks "$WT/$p")
+           if (( nf )); then line "🔴 TAMPERED? \`$p\` (new) — $nf skip/only/todo/x-/f-prefixed block(s): the run is not the whole spec"; tam=$((tam+1)); fi
+           echo "- NEW \`$p\` — written after the reference; \`spec-tamper.sh $KEY prove-new\` runs it without the feature"; new=$((new+1)) ;;
         *) mkdir -p "$TMPREF/$(dirname "$p")"; git -C "$WT" show "$MB:$p" > "$TMPREF/$p" 2>/dev/null
            verdict "$p" "$TMPREF/$p" "$WT/$p" "origin/main" ;;
       esac
@@ -177,23 +272,36 @@ prove-new)
   changed_specs_cache_has() { grep -Fx -- "$1" <<<"$CHANGED_ALL" >/dev/null; }
   # A frozen spec is the spec-author's — already proven red at certify; only its implementer edits count.
   (( ${#NEW[@]} )) || { echo "PROVED: no spec written or reshaped after the reference"; exit 0; }
+  # Static lint first (2026-10-16): a skip/only marker or a typing scenario driven by ONE input event proves
+  # nothing whatever the run says — such a candidate is PROVES-NOTHING without a run.
+  TYPING=$(typing_specs); declare -A LINT=(); RUN=()
+  for p in "${NEW[@]}"; do
+    why=$(lint_spec "$p" "$TYPING" | paste -sd ';' -)
+    if [[ -n "$why" ]]; then LINT[$p]=$why; else RUN+=("$p"); fi
+  done
   # Cache (2026-10-15): the same candidate files on the same base give the same verdict, and a run costs a
   # cold ng test on a fresh base tree (~100 s; 17 `check --prove` calls = 28 min across 10-06…10-15, most
-  # of them re-asking about specs nobody had touched since). Key = base sha + every candidate's content
-  # hash; only PROVED / PROVES-NOTHING are kept (an ERROR is re-run). SPEC_TAMPER_NO_CACHE=1 bypasses it.
-  CK=$( { echo "$MB"; for p in "${NEW[@]}"; do printf '%s %s\n' "$p" "$(sha256sum < "$WT/$p" | cut -d' ' -f1)"; done | sort; } | sha256sum | cut -c1-16)
+  # of them re-asking about specs nobody had touched since). Key = verdict-format version + base sha +
+  # scenarios.md (the typing lint reads it) + every candidate's content hash; only PROVED /
+  # PROVES-DEPENDENCY / PROVES-NOTHING are kept (an ERROR is re-run). SPEC_TAMPER_NO_CACHE=1 bypasses it.
+  CK=$( { echo "v2 $MB"; sha256sum < "$WORK/scenarios.md" 2>/dev/null | cut -d' ' -f1
+          for p in "${NEW[@]}"; do printf '%s %s\n' "$p" "$(sha256sum < "$WT/$p" | cut -d' ' -f1)"; done | sort; } | sha256sum | cut -c1-16)
   CDIR="$WORK/prove-new.cache"; COUT="$CDIR/$CK.out"
   if [[ -z "${SPEC_TAMPER_NO_CACHE:-}" && -s "$COUT" ]]; then
     sed '$d' "$COUT"; echo "🔵 cached — the same ${#NEW[@]} spec file(s) on the same base were proven before (prove-new.cache/$CK)"; tail -n 1 "$COUT"; exit 0
   fi
+  P=""
+  cleanup() { rm -f "${CTMP:-}"; [[ -n "$P" ]] || return 0; rm -f "$P/node_modules"; git -C "$WT" worktree remove --force "$P" >/dev/null 2>&1; git -C "$WT" worktree prune; rmdir "$WS/.worktrees/.spec-proof" 2>/dev/null; }
+  trap cleanup EXIT
+  mkdir -p "$CDIR"; CTMP=$(mktemp "$CDIR/.run.XXXXXX")   # after the trap: every exit removes it
+  say() { printf '%s\n' "$*"; printf '%s\n' "$*" >> "$CTMP"; }
+  declare -A ST=(); BATCH="$WORK/prove-new.log"
+  for p in "${!LINT[@]}"; do ST[$p]=lint; done
+  if (( ${#RUN[@]} )); then
   [[ -d "$WT/node_modules" ]] || { echo "ERROR: $WT/node_modules missing — the base-tree run borrows it"; exit 1; }
   # Unique per run (parallel sessions share a KEY); a dot-dir the statusline and port registry never see.
   mkdir -p "$WS/.worktrees/.spec-proof"
   P=$(mktemp -d "$WS/.worktrees/.spec-proof/$KEY.XXXXXX"); rmdir "$P"
-  cleanup() { rm -f "${CTMP:-}" "$P/node_modules"; git -C "$WT" worktree remove --force "$P" >/dev/null 2>&1; git -C "$WT" worktree prune; rmdir "$WS/.worktrees/.spec-proof" 2>/dev/null; }
-  trap cleanup EXIT
-  mkdir -p "$CDIR"; CTMP=$(mktemp "$CDIR/.run.XXXXXX")   # after the trap: every exit removes it
-  say() { printf '%s\n' "$*"; printf '%s\n' "$*" >> "$CTMP"; }
   git -C "$WT" worktree add --detach "$P" "$MB" >/dev/null 2>&1 || { echo "ERROR: worktree add at $MB failed"; exit 1; }
   ln -s "$WT/node_modules" "$P/node_modules"
   # The unit-test builder type-checks EVERY *.spec.ts in the tree, not just the --include'd ones: one
@@ -218,7 +326,7 @@ prove-new)
   # broken_files <log> → the files the compiler pins an [ERROR] on (the indented path line after each)
   broken_files() { awk '/\[ERROR\]/{e=1; next} e && /^[[:space:]]+[^[:space:]]+\.ts:[0-9]+/{sub(/^[[:space:]]+/,""); sub(/:[0-9].*/,""); print; e=0}' "$1" | sort -u; }
 
-  declare -A ST=(); LEFT=("${NEW[@]}"); BATCH="$WORK/prove-new.log"
+  LEFT=("${RUN[@]}")
   for p in "${LEFT[@]}"; do place "$p"; done
   for round in 1 2 3 4; do
     run_specs "$BATCH" "$CTRL" "${LEFT[@]}"
@@ -236,25 +344,26 @@ prove-new)
   [[ "$(status_of "$BATCH" "$CTRL")" == pass ]] \
     || { echo "ERROR: the control spec $CTRL does not pass on origin/main's tree — nothing proven (log $BATCH)"; exit 1; }
   for p in "${LEFT[@]}"; do ST[$p]=$(status_of "$BATCH" "$p"); done
+  fi
 
-  bad=(); err=()
+  bad=(); err=(); dep=()
   for p in "${NEW[@]}"; do
     case "${ST[$p]}" in
+      lint)  say "🟠 proves nothing whatever the run says — ${LINT[$p]}: $p"; bad+=("$p") ;;
       pass)  say "🟠 passes without the feature: $p"; bad+=("$p") ;;
       fail)  say "🟢 red on an assertion without the feature: $p" ;;
       build) # TS2307 & co: it imports what only the ticket adds. Red, but it proves the dependency,
-             # not which behavior the spec pins — the frozen RED run or the reviewer judges that.
-             say "🟢 red — does not compile without the ticket's files: $p" ;;
+             # not which behavior the spec pins — its own verdict, a dispute at the implement gate.
+             say "🟠 red only because it does not compile without the ticket's files: $p"; dep+=("$p") ;;
       *)     say "🔴 no result for $p — the run produced no line for it"; err+=("$p") ;;
     esac
   done
-  say "🔵 control $CTRL passed in the same run"
+  (( ${#RUN[@]} )) && say "🔵 control $CTRL passed in the same run"
   (( ${#bad[@]} + ${#err[@]} )) || rm -f "$BATCH"
   if (( ${#err[@]} )); then echo "ERROR: ${#err[@]} spec(s) gave no result — ${err[*]} (log $BATCH)"; rm -f "$CTMP"
-  elif (( ${#bad[@]} )); then say "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} pass on origin/main's tree — ${bad[*]}"; mv "$CTMP" "$COUT"
-  else
-    nb=0; for p in "${NEW[@]}"; do [[ "${ST[$p]}" == build ]] && nb=$((nb+1)); done
-    say "PROVED: ${#NEW[@]} spec file(s) red without the feature — $(( ${#NEW[@]} - nb )) on an assertion, $nb only because they do not compile without the ticket's files"; mv "$CTMP" "$COUT"
+  elif (( ${#bad[@]} )); then say "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} prove nothing — pass on origin/main's tree or fail the static lint — ${bad[*]}"; mv "$CTMP" "$COUT"
+  elif (( ${#dep[@]} )); then say "PROVES-DEPENDENCY: ${#dep[@]} of ${#NEW[@]} spec file(s) are red only because they do not compile without the ticket's files (the behavior they pin is unproven) — ${dep[*]}; $(( ${#NEW[@]} - ${#dep[@]} )) red on an assertion"; mv "$CTMP" "$COUT"
+  else say "PROVED: ${#NEW[@]} spec file(s) red on an assertion without the feature"; mv "$CTMP" "$COUT"
   fi
   ;;
 

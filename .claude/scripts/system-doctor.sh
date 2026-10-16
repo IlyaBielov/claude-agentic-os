@@ -6,26 +6,30 @@
 # working, and the stale pointer only surfaces when somebody follows it. This checks them against disk.
 #
 # Read-only. 0 tokens. Exit 0 = clean, 1 = findings.
-#   system-doctor.sh [--quiet]      # --quiet prints only findings
+#   system-doctor.sh [--quiet] [--commit]   # --quiet prints only findings · --commit (os-precommit): a
+#                                           # machine-local state (§ 9: an MCP server toggled in /mcp) is 🟤
 set -uo pipefail
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
+QUIET=0; COMMIT=0
+for a in "$@"; do case "$a" in --quiet) QUIET=1 ;; --commit) COMMIT=1 ;; esac; done
 
-python3 - "$WS" "$QUIET" <<'PY'
+python3 - "$WS" "$QUIET" "$COMMIT" <<'PY'
 import os,re,sys,glob,json
-WS,QUIET=sys.argv[1],sys.argv[2]=="1"
+WS,QUIET,COMMIT=sys.argv[1],sys.argv[2]=="1",sys.argv[3]=="1"
 C=os.path.join(WS,'.claude')
 os.chdir(WS)
 def read(p):
     try: return open(p,encoding='utf-8',errors='replace').read()
     except Exception: return ''
 
-# Config surface only — ticket artifacts under work/ and grown specs/ are OUTPUT, not the system.
+# Config surface only — ticket artifacts under work/, grown specs/ and archived rounds under history/
+# are OUTPUT, not the system (history/ cites the FE repo's own scripts/: 10 false 🟠 per run before).
+# rationale/ holds lesson stories (agents/retro.md § Lesson hygiene) — history, never loaded, not wiring.
 def cfg_files():
     out=[]
     for p in glob.glob('.claude/**/*',recursive=True):
         if not os.path.isfile(p): continue
-        if any(s in p for s in ('/work/','/specs/','.doctor-backups','/node_modules/','/attachments/','/.state/')): continue
+        if any(s in p for s in ('/work/','/specs/','/history/','/rationale/','.doctor-backups','/node_modules/','/attachments/','/.state/')): continue
         if p.endswith(('.md','.sh','.js','.mjs','.cjs','.py','.json')): out.append(p)
     for p in ('CLAUDE.md',): 
         if os.path.exists(p): out.append(p)
@@ -47,8 +51,10 @@ def add(sev,f,ln,msg): F.append((sev,f,ln,msg))
 # meaning the skill's own scripts dir. A basename-only check reports 5 false alarms here.
 PAT=re.compile(r'(?:\$CLAUDE_PROJECT_DIR/|'+re.escape(WS)+r'/|(?<![\w-]))((?:\.claude/)?(?:skills|scripts|agents|rules|hooks|templates|workflows)/[\w./-]+\.(?:sh|py|mjs|js|md|json))')
 HIST=re.compile(r'\b(old|older|removed?|delete[sd]?|dropped|replaced?s?|replaces|supersede[sd]?|rename[sd]?|deprecated|was |formerly|until |pre-\d|no longer|used to|gone)\b',re.I)
+# a placeholder in a comment (`.claude/scripts/x.sh`) or a fixture is an example, not wiring
+PLACEHOLDER={'x','foo','bar','example','not-in-git-yet'}
 for f in FILES:
-    if f.endswith('system-doctor.sh'): continue   # its own regexes/examples are not wiring
+    if f.endswith(('system-doctor.sh','hooks-contract-test.sh')): continue   # own regexes / test fixtures are not wiring
     d=os.path.dirname(f)
     skillroot=d
     while skillroot and os.path.basename(os.path.dirname(skillroot))!='skills' and skillroot!='.claude':
@@ -62,6 +68,7 @@ for f in FILES:
             r=m[8:] if m.startswith('.claude/') else m
             cands=[os.path.join('.claude',r), m, os.path.join(d,r), os.path.join(skillroot,r) if skillroot else r]
             if any(os.path.exists(c) for c in cands): continue
+            if os.path.splitext(os.path.basename(m))[0] in PLACEHOLDER: continue
             if HIST.search(pctx): continue          # a sentence that says it is history is not drift
             add('🟠',f,i,f"path does not resolve: `{m}`")
 
@@ -179,18 +186,19 @@ for f in FILES:
                 add('🟠',f,i,f"refers to a `{m}` skill that exists neither in .claude/skills nor on the allow-list of external ones")
 
 # ── 8. the auto-memory stays an index, not a second CLAUDE.md ──
+# All 🟤: the memory is local and untracked — it must never block an OS commit (os-precommit blocks 🔴/🟠).
 # MEMORY.md is loaded into EVERY session; it grows one line per lesson and nobody prunes it unless told.
 # Budgets: index ≤ 8 KB, a line ≤ 200 chars, one memory ≤ 6 KB; every index line resolves; every file is indexed.
 MEM=os.path.expanduser('~/.claude/projects/'+re.sub(r'[^A-Za-z0-9]','-',WS)+'/memory')
 if os.path.isdir(MEM):
     idxp=os.path.join(MEM,'MEMORY.md'); idx=read(idxp) if os.path.exists(idxp) else ''
     mi='memory/MEMORY.md'
-    if len(idx)>8000: add('🟠',mi,0,f"index is {len(idx)} chars (budget 8000) — merge or drop memories; it loads every session")
+    if len(idx)>8000: add('🟤',mi,0,f"index is {len(idx)} chars (budget 8000) — merge or drop memories; it loads every session")
     for i,line in enumerate(idx.splitlines(),1):
         if len(line)>200: add('🟤',mi,i,f"index line is {len(line)} chars (budget 200) — the hook belongs in the file, not the index")
     linked=set(re.findall(r'\]\(([^)]+\.md)\)',idx))
     for l in sorted(linked):
-        if not os.path.exists(os.path.join(MEM,l)): add('🟠',mi,0,f"index points at missing {l}")
+        if not os.path.exists(os.path.join(MEM,l)): add('🟤',mi,0,f"index points at missing {l}")
     names=set()
     for p in sorted(glob.glob(os.path.join(MEM,'*.md'))):
         b=os.path.basename(p)
@@ -229,10 +237,78 @@ elif cj is not None:
     off=set(proj.get('disabledMcpServers') or [])
     for name,(f,i) in sorted(ADV.items()):
         if name not in have:
-            add('🔴',f,i,f"advertises the `{name}` MCP server, which is configured nowhere (~/.claude.json user/local, .mcp.json) — `claude mcp add {name} …`")
+            add('🟤' if COMMIT else '🔴',f,i,f"advertises the `{name}` MCP server, which is configured nowhere (~/.claude.json user/local, .mcp.json) — `claude mcp add {name} …`")
         elif name in off:
-            add('🔴',f,i,f"advertises the `{name}` MCP server ({have[name]} scope), but it is in this project's disabledMcpServers — re-enable it in /mcp")
+            add('🟤' if COMMIT else '🔴',f,i,f"advertises the `{name}` MCP server ({have[name]} scope), but it is in this project's disabledMcpServers — re-enable it in /mcp")
     MCP_OK=sorted(n for n in ADV if n in have and n not in off)
+
+# ── 10. a fact restated in prose must agree with the script that enforces it ──
+# Sections 1–9 prove a pointer resolves; none proves two copies of one fact agree. The phase facts are
+# restated in CLAUDE.md, rules and every SKILL.md, and drift silently (phase-report.md kept `verify ·
+# review` for a day after review moved before verify). Owners: the token list → state-log.sh `TOKENS=`,
+# the phase-command set → phase-launch-guard.sh `PHASES`, step numbers → CLAUDE.md § The ticket flow.
+# A restatement that disagrees is 🔴: the model reads it at the phase it governs.
+SL=read('.claude/scripts/state-log.sh'); m=re.search(r'^TOKENS="([^"]+)"',SL,re.M)
+TOK=m.group(1).split() if m else []
+PG=read('.claude/hooks/phase-launch-guard.sh'); m=re.search(r'PHASES\s*=\s*\{([^}]*)\}',PG)
+PHASES=set(re.findall(r'"(dev-[a-z0-9-]+)"',m.group(1))) if m else set()
+if not TOK: add('🔴','.claude/scripts/state-log.sh',0,"no `TOKENS=\"…\"` line — the token owner moved; teach system-doctor § 10 where")
+if not PHASES: add('🔴','.claude/hooks/phase-launch-guard.sh',0,"no `PHASES = {…}` set — the phase-command owner moved; teach system-doctor § 10 where")
+MD=[p for p in FILES if p.endswith('.md')]
+def lineno(t,off): return t.count('\n',0,off)+1
+if TOK:
+    alt='|'.join(re.escape(t) for t in sorted(TOK,key=len,reverse=True))
+    RUN=re.compile(rf'(?<![\w-])(?:{alt})(?:\s*·\s*(?:{alt})(?![\w-])){{5,}}')
+    for f in MD:
+        t=read(f)
+        for r in RUN.finditer(t):
+            seq=[s.strip() for s in r.group(0).split('·')]
+            it=iter(TOK)
+            if not all(s in it for s in seq):   # an in-order slice is fine; a wrong order or a stray token is not
+                add('🔴',f,lineno(t,r.start()),f"token list `{' · '.join(seq)}` ≠ state-log.sh TOKENS `{' · '.join(TOK)}`")
+if PHASES:
+    RUNC=re.compile(r'dev-research(?:\s*·\s*[a-z][a-z0-9-]*){5,}')
+    for f in MD:
+        t=read(f)
+        for r in RUNC.finditer(t):
+            got={('dev-'+s.strip()) if not s.strip().startswith('dev-') else s.strip() for s in r.group(0).split('·')}
+            # an unknown command is always drift; a missing one only in a run that claims the full list
+            if (got-PHASES) or (len(got)>=len(PHASES)-1 and PHASES-got):
+                add('🔴',f,lineno(t,r.start()),f"phase-command list differs from phase-launch-guard.sh PHASES: missing {sorted(PHASES-got) or '—'} · extra {sorted(got-PHASES) or '—'}")
+ROW=re.compile(r'^\|\s*(\d+)\s*\|\s*`/(dev-[a-z0-9-]+)`\s*\|\s*([^|]+?)\s*\|[^|]*\|\s*([^|]*)\|',re.M)
+CM=read('CLAUDE.md'); FLOW={}
+for r in ROW.finditer(CM):
+    n,cmd,step,toks=int(r.group(1)),r.group(2),r.group(3),re.findall(r'`([a-z-]+)`',r.group(4))
+    FLOW[cmd]=(n,step,lineno(CM,r.start()))
+    if PHASES and cmd not in PHASES: add('🔴','CLAUDE.md',FLOW[cmd][2],f"ticket-flow row `/{cmd}` is not in phase-launch-guard.sh PHASES — its launch would pass unguarded")
+    for x in toks:
+        if TOK and x not in TOK: add('🔴','CLAUDE.md',FLOW[cmd][2],f"ticket-flow row `/{cmd}` names token `{x}`, which state-log.sh refuses")
+if FLOW:
+    total=max(n for n,_,_ in FLOW.values())
+    for cmd,(n,step,ln) in FLOW.items():
+        sk=f'.claude/skills/{cmd}/SKILL.md'; t=read(sk)
+        for s in re.finditer(r'Step (\d+) of (\d+)',t):
+            if (int(s.group(1)),int(s.group(2)))!=(n,total):
+                add('🔴',sk,lineno(t,s.start()),f"says `Step {s.group(1)} of {s.group(2)}`, CLAUDE.md § The ticket flow says step {n} of {total}")
+    PR='.claude/rules/phase-report.md'; t=read(PR); byn={n:step for n,step,_ in FLOW.values()}
+    for r in re.finditer(r'^\|\s*(\d+)\s*\|\s*([A-Za-z][A-Za-z &-]*?)\s*\|',t,re.M):
+        n=int(r.group(1))
+        if n in byn and r.group(2)!=re.sub(r'\s*\(.*\)$','',byn[n]):   # `Specs (RED)` ≡ `Specs`
+            add('🔴',PR,lineno(t,r.start()),f"gate table step {n} = `{r.group(2)}`, CLAUDE.md § The ticket flow says `{byn[n]}`")
+
+# ── 11. instruction files stay under a byte budget ─────────────────────────
+# Every byte of an agent / skill / rule / CLAUDE.md is read on every run of it, and adherence drops as
+# the text grows (planner.md 13.8 → 30.3 KB in 10 days stayed the top friction file). Over budget is
+# 🟤 housekeeping — it never blocks a commit; the retro proposes a `consolidate` lesson for it.
+# Budgets sit just above the healthy files of each kind, so only the real outliers trip. Per-file
+# overrides go in BUDGET_FILE.
+BUDGET_KIND={'.claude/agents/':23000,'.claude/skills/':25000,'.claude/rules/':20000,'CLAUDE.md':24000}
+BUDGET_FILE={}
+for f in sorted(set(['CLAUDE.md']+glob.glob('.claude/agents/*.md')+glob.glob('.claude/skills/*/SKILL.md')+glob.glob('.claude/rules/*.md'))):
+    lim=BUDGET_FILE.get(f) or next((v for k,v in BUDGET_KIND.items() if f.startswith(k) or f==k),None)
+    if not lim: continue
+    n=len(read(f).encode('utf-8'))
+    if n>lim: add('🟤',f,0,f"over budget: {n} B > {lim} B (+{n-lim}) — consolidate: cut stories to .claude/rationale/, merge duplicates, drop what a script enforces")
 
 order={'🔴':0,'🟠':1,'🟤':2}
 F.sort(key=lambda x:(order.get(x[0],9),x[1],x[2]))

@@ -52,8 +52,13 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
 - **Money paths assert the split**, not "paid": which balance was charged how much, and whether the
   card was charged at all (`rules/domain-knowledge.md`).
 - **No-verdict rule:** a scenario whose Then cannot be reached deterministically on dev (wall-clock
-  instants, a cron with no manual trigger, shared data a teammate can change) is not a scenario — a
-  note in the plan's Risks instead.
+  instants, a cron with no manual trigger) is not a scenario — a note in the plan's Risks instead.
+- **Shared dev data** (a Then that depends on records a teammate can change) stays a scenario, routed
+  `verify·manual`: the hand-driven read is the evidence, and no durable test asserts shared data
+  (`rules/e2e-repo.md` § Data). That row is never a `★` (a `★` on a hand check does not count). When it
+  is a criterion's only proof, the criterion has no valid `★` yet: the plan lists it under
+  `### Open questions` (how the person wants it proven — a fixture, an FE mock, or accepting the manual
+  read), so the gate asks it; it is never parked in Risks. This rule owns the case; `tdd-bdd.md` points here.
 - **Blocked precondition ≠ failure.** When a scenario needs something only the user may authorize
   (a global setting, a cron trigger, a DB fixture), the plan names it up front; at verify an unmet
   precondition is `🟤 SKIPPED (<gate>)`, never FAILED.

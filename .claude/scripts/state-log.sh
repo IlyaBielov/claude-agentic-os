@@ -16,7 +16,7 @@
 #   state-log.sh <KEY|path> show [n]                                    → tail -n (default 5)
 #
 # Round semantics live in lib/state-machine.awk — the SAME program statusline.sh runs for its 🔒, so the
-# board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · closed.
+# board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · ungated · closed.
 #
 # approve:
 #   - token ∈ research plan certify implement review verify ship report-back merge retro; analyze/workspace → REFUSED.
@@ -25,6 +25,8 @@
 #     held gate: the human's OK for the NEXT push/merge, recorded BEFORE that round's done. Only
 #     /dev-push and /dev-merge pass it, right after their selector answer — so an accidental duplicate
 #     approve can never silently pre-approve a future push/merge.
+#   - ungated (research reported `done (no gate)`: no signal, no gate shown) → NO-GATE, exit 0, nothing
+#     appended — so /dev-workspace's `approve research --if-pending` never records a gate nobody saw.
 #   - skipped → SKIPPED, exit 0, nothing appended (a skipped phase has no gate — e.g. dev-merge after a
 #     declined or skipped FE-Impact).
 #   - none / closed → ship/merge: appended (held for the coming done); others → REFUSED (no done yet,
@@ -38,6 +40,7 @@
 #   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):
 #   note: <free text> · run start: <ISO> · spec-sync done: <ISO> · <token> done[ (<verdict>)]: <ISO>[ · …]
+#   (the verdict `no gate` is research's alone)
 #   · <token> skipped (<reason>): <ISO>. A gate approval never goes through `line`; a non-note line may
 #   not carry `NEXT` (exit notes are `note: <status> · NEXT: …`).
 # Every read+append runs under a per-KEY flock (lib/ws.sh lock_path), so two sessions cannot interleave.
@@ -126,6 +129,7 @@ case "$CMD" in
       approved)
         if (( ! pre || ! NXT )); then echo "ALREADY: ${TOKEN} gate is approved for this round — nothing appended (a NEW push/merge round: --next-round)"; sed -n "${ln}p" "$STATE"; exit 0; fi;;
       skipped) echo "SKIPPED: ${TOKEN} was skipped this round — no gate to clear, nothing appended"; sed -n "${ln}p" "$STATE"; exit 0;;
+      ungated) echo "NO-GATE: ${TOKEN} reported without a gate (no signal) — nothing to approve, nothing appended"; exit 0;;
       none) (( pre )) || { echo "REFUSED: no '${TOKEN} done:' line in $STATE — the phase has not reported, so there is no gate to clear"; exit 2; };;
       closed) (( pre )) || { echo "REFUSED: the last '${TOKEN} done' was voided by a loop-back (an earlier phase reported again) — run that phase again, then approve"; exit 2; };;
     esac
@@ -170,12 +174,14 @@ case "$CMD" in
       [[ "$TEXT" =~ ^spec-sync\ done:\ ${ISO_P}$ ]] && ok=1
       [[ "$TEXT" =~ ^${TOK_RE}\ done(\ \([^\)]+\))?:\ ${ISO_P}(\ ·\ .+)?$ ]] && ok=1
       [[ "$TEXT" =~ ^${TOK_RE}\ skipped\ \([^\)]+\):\ ${ISO_P}$ ]] && ok=1
+      [[ "$TEXT" == *"(no gate)"* && "$TEXT" != "research done (no gate): "* ]] && ok=0
       [[ "$TEXT" == *NEXT* ]] && ok=0
       if (( ! ok )); then
         echo "REFUSED: not a state.md line. Allowed (ISO = $(now), seconds required):"
         echo "  note: <free text — exit lines: note: <status> · NEXT: <command>>"
         echo "  run start: <ISO>  ·  spec-sync done: <ISO>"
         echo "  <token> done: <ISO> · agents:<n>[ · …]   (verify: verify done (PASS|FAIL, n/m runtime): <ISO> · agents:<n>)"
+        echo "  research done (no gate): <ISO> · agents:<n>   (research with no signal — no gate shown)"
         echo "  <token> skipped (<reason>): <ISO>"
         echo "  tokens: $TOKENS"
         exit 2

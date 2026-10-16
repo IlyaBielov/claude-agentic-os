@@ -152,7 +152,7 @@ const forceDrive = rowsOf('--drive')
 const forceCarry = rowsOf('--carry')
 
 // ── decide ──────────────────────────────────────────────────────────────────────────────────────────
-type Pick = { name: string; why: string; from?: number; note?: string }
+type Pick = { name: string; why: string; from?: number; note?: string; forced?: boolean }
 const drive: Pick[] = []
 const carry: Pick[] = []
 const skipped: Pick[] = []
@@ -177,8 +177,9 @@ for (const m of runtime) {
   // the pane's ≈ into a ✓ nobody verified (--carry still can, the caller's call)
   if (!how?.exact && row.state === 'pass' && !forceCarry.has(m)) { drive.push({ name: m.name, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
   if (row.state !== 'pass' && row.state !== 'skipped') { drive.push({ name: m.name, why: `${row.state.toUpperCase()} in round ${at.n}` }); continue }
-  const done = (): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, why: '', from: at.n, note: row.note }) }
-  if (forceCarry.has(m)) { done(); continue }
+  const done = (forced = false): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, why: '', from: at.n, note: row.note, forced }) }
+  // a forced carry is marked in its row: ac-status --ship never counts it as proof of the new tree
+  if (forceCarry.has(m)) { done(true); continue }
   if (full !== '') { drive.push({ name: m.name, why: 'full round' }); continue }
   const moved = changedSince(at.tree)
   if (moved === null) { drive.push({ name: m.name, why: `round ${at.n} has no usable tree id` }); continue }
@@ -207,7 +208,7 @@ console.log(`mode: ${full === '' ? 'scoped' : `full (${full})`}${files === null 
 console.log(`DRIVE ${drive.length}`)
 for (const d of drive) console.log(`- ${d.name} — ${d.why}`)
 console.log(`CARRY ${carry.length}`)
-for (const c of carry) console.log(`- ${c.name} — PASS since round ${c.from}`)
+for (const c of carry) console.log(`- ${c.name} — PASS since round ${c.from}${c.forced === true ? ' (by the caller)' : ''}`)
 console.log(`SKIPPED ${skipped.length}`)
 for (const s of skipped) console.log(`- ${s.name} — 🟤 round ${s.from}: ${cut(s.note ?? '', 90)}`)
 console.log(`unit ${unit} — proved by unit specs (fe-check), not driven in verify`)
@@ -228,7 +229,7 @@ const block = [
   `<!-- opened by ac-ledger.sh: drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length} — verdicts are appended below -->`,
   '### Acceptance criteria',
   ...drive.map(d => `- ⏳ ${d.name} — not yet tested`),
-  ...carry.map(c => `- [x] ${c.name} — PASS (carried from round ${c.from} — no touched file)`),
+  ...carry.map(c => `- [x] ${c.name} — PASS (carried from round ${c.from} — ${c.forced === true ? 'by the caller' : 'no touched file'})`),
   ...skipped.map(s => `- 🟤 ${s.name} — SKIPPED (carried from round ${s.from}): ${cut((s.note ?? '').replace(/\n/g, ' '), 200)}`),
   '',
 ].join('\n')

@@ -53,6 +53,11 @@ Agentic OS»: the system frictions by file, costliest first, with their tickets.
 capability trap the planner sees only for tickets in that scope). One lesson per escape, at the level of
 the class of bug, and only when it would have caught THIS return. `history.sh stats` flags a `brief`
 lesson no plan cited in 60 days as a candidate to retire — rules that never fire are cost, not safety.
+A capability-scoped prose lesson is a `brief` by default; `agent` / `rule` edits are for scope `*`. A
+lesson's cause (`- причина:` gap · adherence · bug): an `adherence` one (the rule existed and did not fire)
+raises salience or becomes a check, never another paragraph; `consolidate` is the lesson that removes text
+(`−<n> B`). The rule text in a system file is the imperative only — its story lives in
+`.claude/rationale/<file>.md` under the L-id (`agents/retro.md` § Lesson hygiene).
 
 ## Commands
 

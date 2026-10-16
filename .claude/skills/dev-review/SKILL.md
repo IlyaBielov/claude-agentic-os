@@ -90,7 +90,14 @@ Ticket flow only.
    looped: the gate recommends fixing one only when it is a correctness defect with a user-reachable
    failing input. Review round ≥ 2 reviews the FIX DELTA only (`git diff-tree <prev-tree> <this-tree>`,
    ONE `reviewer`, not the panel): it raises only blocking findings the delta caused; anything else
-   goes under `### Noted` and never becomes a fix-list item. Every fix round goes
+   goes under `### Noted` and never becomes a fix-list item. **Repro re-check first:** its prompt
+   pastes every `failing-input` line of the fix-list round it reviews (older rounds: `repro`), verbatim, and
+   asks the reviewer to trace each one through the NEW code before anything else — `### Repro re-check`,
+   one line per failing input, starting with its `` `file:line` ``:
+   `fixed — <file:line / spec that proves it>` · `still failing — <why>` · `cannot tell — <what is missing>`.
+   `still failing` is a blocking finding of this round (same `file:line`, same failing input);
+   `cannot tell` is a § 4 dispute at the gate. ISTL-7787 shipped the «type 1920» bug that round 1 had
+   named, because round 2 looked only at the delta. Every fix round goes
    `/dev-implement` → `/dev-review` (the fix delta, one reviewer) → `/dev-e2e` (re-drive only the
    scenarios the fix touches, its step 3b) — a fix round from a verify FAIL as well: its delta review is
    one reviewer on the fix, then verify re-drives the failing rows. `implement done` closes every later
@@ -103,20 +110,41 @@ Ticket flow only.
    the spec-map row whose `Files` cover the finding's file (several → the first in the ticket's order;
    none → `- own ·`) — and the items stand in the ticket's order (`rules/tdd-bdd.md` § The criterion is
    the unit of work). The implementer's fix round is scoped to exactly that list; a new session reads it there.
+   **Failing-input lines — the one fixed form, owned here.** Under each item (🔴 or a non-blocking one the
+   user chose to fix) whose `review.md` bullet names a `**failing input:**`, one sub-line, pasted — never
+   retyped — from `bash .claude/scripts/fix-scope.sh <KEY> --emit-repros`, which prints exactly
+   `  - failing-input \`<file:line exactly as in review.md>\`: <the failing input>`
+   (the name keeps it apart from verify's playwright `repro:` lines; rounds written before 2026-10-16 say
+   `repro` and are still read). A 🔴 the user settled at this gate without code (`RESOLVED`, declined) gets
+   `  - resolved at gate (user: <the picked label>) \`<file:line>\`` instead of an item.
+   **A different fix direction is the user's call.** When the fix you intend is not the reviewer's
+   `**fix:**` — narrower, another mechanism, or declining part of it (ISTL-7787: «do NOT take it») — it is
+   a § 4 dispute at THIS gate (`header: "Фікс"`; the reviewer's fix vs yours, what each changes for the
+   user), asked before any fix-list is written; the answer goes under the item as
+   `  - departs (user: <the picked label>): <how the fix differs>`. The failing input stays required
+   either way. `fix-scope.sh` checks them mechanically at the implement gate: a confirmed 🔴 finding
+   missing from the round, a failing input not carried verbatim, a `still failing` re-check line with no
+   Blocking twin, a Blocking bullet with no `file:line` anchor, a `departs` line without `(user:` →
+   `NEEDS-DECISION`.
    🔒 **GATE:** show the round's findings and let the user decide to proceed — the `review` selector
    (`AskUserQuestion`, `rules/phase-report.md § The selector`; blocking/non-blocking counts and the top
    findings one line each IN the question, `review.md` by path). BEFORE that
    `AskUserQuestion` call write `bash .claude/scripts/state-log.sh <KEY> line "review done: <ISO> · agents:<n>"`
    (the status line shows the 🔒 while the user reads). A blocking finding the refuter disputed, a non-blocking
-   one left unfixed, or a dead finder is a § 4 dispute question first. 🟣 pre-existing findings (bugs the
-   diff did not cause) are ONE dispute question, `header: "Старі баги"`: `Відкинути` · `Виправити в цьому
-   тікеті → /dev-implement`; there is no third way, no follow-up ticket. Answer: `Прийняти → /dev-e2e` →
+   correctness finding with a user-reachable failing input, or a dead finder is a § 4 dispute question
+   first; every other non-blocking finding (style, typing, comments, spec hygiene) is only counted in the
+   launch question and recorded in `review.md`. 🟣 pre-existing
+   findings (bugs the diff did not cause) are ONE dispute question, `header: "Старі баги"`: `Відкинути` ·
+   `Виправити в цьому тікеті`; there is no third way, no follow-up ticket. A dispute answered with a fix
+   launches nothing from that call: record the note and re-present the gate with `Виправити →
+   /dev-implement` first; dispute labels name no command. Launch options: 0 confirmed blocking →
+   `Прийняти → /dev-e2e` first; blocking > 0 → `Виправити → /dev-implement` first · `Ще один раунд` ·
+   `Поки що зупинитися`; «обговорити» = a dispute question or `Other`. Answer: `Прийняти → /dev-e2e` →
    `bash .claude/scripts/state-log.sh <KEY> approve review` + launch · the loop-backs `Виправити → /dev-implement`
    (note + launch) / `Ще один раунд` → `… line "note: review gate: <option> — <notes>"`, the gate stays 🔒
    (a new round writes a new `review done`) — exactly `rules/phase-report.md § After the answer`
-   «Loop-back options». Options: `rules/phase-report.md § The selector`.
+   «Loop-back options».
    If the user instead just runs `/dev-e2e`, its first action clears it (`approve review --if-pending`).
-   `▸ Next: /dev-e2e <KEY>`.
 
 ## Reliability rules
 - Reviewer is read-only — it must never edit; if it reports it "fixed" something, treat that as a reviewer bug and say so.
