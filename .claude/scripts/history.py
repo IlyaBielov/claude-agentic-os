@@ -22,7 +22,7 @@ ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 # (INDEX.md has their captions). ticket.md stays — it is the requirement AS WE READ IT, which is what
 # tells «we missed it» from «the ticket changed after we shipped».
 KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "scenarios.md", "specs.red.md",
-        "spec-tamper.md", "design.md", "design-feedback.md", "verify.md", "fix-list.md", "review.md",
+        "spec-tamper.md", "design.md", "design-feedback.md", "check.md", "verify.md", "fix-list.md", "review.md",
         "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")

@@ -11,7 +11,7 @@
 #
 # Inputs:  the LAST `## round N` of fix-list.md (its `- ` items; every `src/…` path in them, with or without
 #          backticks and `:line`), the tree id of the code the round's source judged — `from review` → the last
-#          `## round N · … · tree <sha>` of review.md, `from verify` → the same in verify.md, any other source → the
+#          `## round N · … · tree <sha>` of review.md, `from check` → check.md, `from verify` → verify.md, any other source → the
 #          newer of the two — and the worktree's tree id now (lib/ws.sh tree_id — tracked edits + untracked).
 #          --from / --to override the two trees (a replay of an archived round, a test).
 # In scope: a cited file, anything under a cited directory, the sibling spec of a cited file (`x.ts` → `x.spec.ts`)
@@ -192,10 +192,11 @@ last_tree() {   # <file> → the tree id of its last `## round N … tree <sha>`
   [ -f "$1" ] || return 0
   grep -oE '^## round [0-9]+ .*\btree [0-9a-f]{40}' "$1" | tail -1 | grep -oE '[0-9a-f]{40}$' || true
 }
-SRC=$(grep -oE 'from (review|verify|scope)' <<<"$HEADER" | head -1 | cut -d' ' -f2)
+SRC=$(grep -oE 'from (review|check|verify|scope)' <<<"$HEADER" | head -1 | cut -d' ' -f2)
 if [ -z "$FROM" ]; then
   case "$SRC" in
     review) FROM=$(last_tree "$WORK/review.md"); SRCF=review.md ;;
+    check)  FROM=$(last_tree "$WORK/check.md"); SRCF=check.md ;;   # fe-check.sh gate's round (step 7)
     verify) FROM=$(last_tree "$WORK/verify.md"); SRCF=verify.md ;;
     *)      # the later header of the two files wins
             if [ "$WORK/review.md" -nt "$WORK/verify.md" ]; then FROM=$(last_tree "$WORK/review.md"); SRCF=review.md

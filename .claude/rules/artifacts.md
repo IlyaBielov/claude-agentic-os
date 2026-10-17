@@ -17,9 +17,10 @@ Gitignored, persist after merge.
 | `specs.red.md`                     | main loop (`/dev-specs`) | the spec-authors' outputs + the combined red run, as a report |
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
-| `verify.md` / `design-feedback.md` | step 7            | the verify gate · a FAIL's fix-list round · spec-sync's test ids |
-| `fix-list.md`                      | loop-back picks (steps 5–7) | the open fix round's scope, items prefixed `AC<n> ·`; read by `/dev-implement` |
+| `verify.md` / `design-feedback.md` | step 8            | the verify gate · a FAIL's fix-list round · spec-sync's test ids |
+| `fix-list.md`                      | loop-back picks (steps 5–8) | the open fix round's scope, items prefixed `AC<n> ·`; read by `/dev-implement` |
 | `ac-runs.md`                       | `fe-check.sh` (`ac <n>` · `suite`) | per-criterion unit verdicts, append-only, last line per criterion wins; `ac-status.sh` + the HUD tick unit rows from it |
+| `check.md`                         | `fe-check.sh gate` (step 7) | one round per gate run: tree id · verdict · a line per step · `fix rewrote:`; `/dev-push` ships only that tree (`ship-preflight.sh` `## check`), `fix-scope.sh` reads it for a round `from check` |
 | `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N · <ISO> · tree <sha>` (fix-scope.sh reads the tree) |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |

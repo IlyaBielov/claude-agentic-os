@@ -45,13 +45,15 @@ phase (cheap cost telemetry):
 <token> done: <ISO> · agents:<n>
 ```
 Tokens are FROZEN and machine-read — display labels moved, tokens did not:
-`research · analyze · workspace · plan · certify · implement · review · verify · ship · report-back · merge · retro`
-(board order — review runs before verify since 2026-10-15; the order is what a loop-back closes)
+`research · analyze · workspace · plan · certify · implement · review · check · verify · ship · report-back · merge · retro`
+(board order — review runs before verify since 2026-10-15, the static checks between them since 2026-10-16;
+the order is what a loop-back closes)
 - `certify` → the "Specs" step (`/dev-specs`) · `ship` → "Commit & PR" (`/dev-push`) ·
   `report-back` → "FE-Impact" (`/dev-impact`) · `analyze` → logged by `/dev-plan`'s scout pre-pass;
-  the board (status line, `dev-hud` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
+  the board (status line, `dev-hud` pane) shows it as Plan in flight, never 🔒 · `merge` → step 11 (`/dev-merge`, added 2026-08-31).
+  · `check` → step 7, "Checks" (`/dev-check`, added 2026-10-16): the ONE tsc · lint · suite · build run per round. Write EXACTLY
   `merge done:` / `merge gate:` — loose prose like "merged to dev" is deliberately unmatched. · `retro` →
-  step 11 (`/dev-retro`, the session retro, added 2026-10-12); a return retro (`/dev-retro <KEY> <report>`)
+  step 12 (`/dev-retro`, the session retro, added 2026-10-12); a return retro (`/dev-retro <KEY> <report>`)
   writes only `note:` lines, never the token.
 
 Variants:
@@ -61,7 +63,9 @@ research done (no gate): <ISO> · agents:<n>[ · captions:<n>]   # no signal →
 certify skipped (<reason>): <ISO>                          # zero unit-routed scenarios — e.g. (0 unit scenarios)
 certify done (clean): <ISO> · agents:<n>                   # zero disputes: /dev-specs chains into /dev-implement (phase-launch-guard reads it)
 implement done (clean): <ISO> · agents:<n>                 # the clean chain (phase-report.md § Clean chain) → /dev-review
-review done (clean): <ISO> · agents:<n>                    # → /dev-e2e
+review done (clean): <ISO> · agents:<n>                    # → /dev-check
+check done (clean): <ISO> · agents:0                       # fe-check gate green → /dev-e2e
+check done (FAIL, <steps>): <ISO> · agents:0               # before the check selector; never clean
 verify done (PASS, n/m runtime, clean): <ISO> · agents:<n> # → /dev-push --push; a FAIL is never clean
 <token> gate: approved <ISO> · clean-chain                 # approve <token> --clean-chain, the chained phase's first action
 verify done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>   # written BEFORE the selector, PASS and FAIL alike
@@ -81,7 +85,7 @@ note: <token> gate: <option label> — <notes>
 note: <status> · NEXT: <command>                           # /dev-exit; the only place `NEXT` may appear
 ```
 
-**Gate line** — appended when a human 🔒 gate is cleared (gated: research-conditional, plan, certify,
+**Gate line** — appended when a human 🔒 gate is cleared (gated: research-conditional, plan, certify, check,
 implement, review, verify, ship, report-back, merge, retro):
 ```
 <token> gate: approved <ISO>
@@ -117,19 +121,20 @@ Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `s
 | 3 | `plan` | before the selector | on the answer · else `--if-pending` by `/dev-specs`, or by `/dev-implement` on a 0-unit plan |
 | 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval · zero disputes → `certify done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-implement` · the clean chain: `--clean-chain` |
 | 5 | `implement` | before the selector · zero disputes → `implement done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-review` · the clean chain: `--clean-chain` |
-| 6 | `review` | before the selector · 0 blocking, zero disputes → `review done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-e2e` (not while a confirmed blocking finding is open) · the clean chain: `--clean-chain` |
-| 7 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only · a clean PASS (`… runtime, clean)`, no selector): `--clean-chain` by `/dev-push` |
-| 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither · the `Докази` loop-back (an unproven ★, `ship-preflight.sh` `## ac`): the dispute answer → `note: ship gate: Докази — <answer>`, then a separate `Докази` launch call `Довести → /dev-e2e` (`→ /dev-implement` for a red / absent unit run) — it approves nothing, ship stays 🔒, and the re-driven verify round's `done` closes the ship round |
-| 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
-| 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
-| 11 | `retro` | after the `retro` agent, before the selector · or `retro skipped (declined)` by `/dev-merge`'s `Без ретро → /dev-spec-sync` | on `Записати …` · else `--if-pending` by `/dev-spec-sync` |
+| 6 | `review` | before the selector · 0 blocking, zero disputes → `review done (clean)`, no selector | on the answer · else `--if-pending` by `/dev-check` (not while a confirmed blocking finding is open) · the clean chain: `--clean-chain` |
+| 7 | `check` | green → `check done (clean)`, no selector · red → `check done (FAIL, <steps>)` before the selector | `Виправити → /dev-implement` (the FAIL is what was judged) · else `--if-pending` by `/dev-e2e` · green: `--clean-chain` by `/dev-e2e` |
+| 8 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-push --push` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-push`, PASS only · a clean PASS (`… runtime, clean)`, no selector): `--clean-chain` by `/dev-push` |
+| 9 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither · the `Докази` loop-back (an unproven ★, `ship-preflight.sh` `## ac`): the dispute answer → `note: ship gate: Докази — <answer>`, then a separate `Докази` launch call `Довести → /dev-e2e` (`→ /dev-implement` for a red / absent unit run) — it approves nothing, ship stays 🔒, and the re-driven verify round's `done` closes the ship round |
+| 10 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
+| 11 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
+| 12 | `retro` | after the `retro` agent, before the selector · or `retro skipped (declined)` by `/dev-merge`'s `Без ретро → /dev-spec-sync` | on `Записати …` · else `--if-pending` by `/dev-spec-sync` |
 
-`spec-sync done: <ISO>` follows the retro, outside the 11.
+`spec-sync done: <ISO>` follows the retro, outside the 12.
 
 **Resuming:** there is no `--from=` flag — run that step's command. Every step is an entry point and
 re-presents its own gate if the `gate: approved` line is missing:
 `1 /dev-research · 2 /dev-workspace · 3 /dev-plan · 4 /dev-specs · 5 /dev-implement · 6 /dev-review ·
-7 /dev-e2e · 8 /dev-push · 9 /dev-impact · 10 /dev-merge · 11 /dev-retro`.
+7 /dev-check · 8 /dev-e2e · 9 /dev-push · 10 /dev-impact · 11 /dev-merge · 12 /dev-retro`.
 
 Example of a real file (follows the table exactly; the second `run start` is a resumed session):
 ```
@@ -145,6 +150,9 @@ implement done: 2026-07-08T18:03:19+03:00 · agents:1
 implement gate: approved 2026-07-08T18:05:00+03:00
 review done: 2026-07-08T18:16:51+03:00 · agents:7
 review gate: approved 2026-07-08T18:20:00+03:00
+check started: 2026-07-08T18:20:10+03:00
+check done (clean): 2026-07-08T18:23:05+03:00 · agents:0
+check gate: approved 2026-07-08T18:23:20+03:00 · clean-chain
 verify done (PASS, 3/3 runtime): 2026-07-08T18:48:10+03:00 · agents:1
 verify gate: approved 2026-07-08T19:02:00+03:00
 ship gate: approved 2026-07-08T19:12:40+03:00

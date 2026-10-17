@@ -429,20 +429,22 @@ describe('ticket artifacts', () => {
     // a loop-back from review re-opens implement and closes the review round
     expect(parsePhase('review done: a\nreview gate: approved b\nimplement done: c')).toEqual({ token: 'implement', label: 'Реалізація', step: 5, isGate: true })
     // review is step 6 and verify step 7: a new review round voids the verify that came after the old one
-    expect(parsePhase('review done: a\nreview gate: approved b\nverify done (PASS, 1/1 runtime): c')).toEqual({ token: 'verify', label: 'Перевірка', step: 7, isGate: true })
+    expect(parsePhase('review done: a\nreview gate: approved b\nverify done (PASS, 1/1 runtime): c')).toEqual({ token: 'verify', label: 'Перевірка', step: 8, isGate: true })
     expect(parsePhase('verify done (PASS, 1/1 runtime): a\nverify gate: approved b\nreview done: c')).toEqual({ token: 'review', label: "Рев'ю", step: 6, isGate: true })
     // ship: the gate comes before the done, so a done after it is not waiting
-    expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
+    expect(parsePhase('ship gate: approved a\nship done: b')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 9, isGate: false })
+    expect(parsePhase('review done (clean): a\ncheck done (FAIL, lint): b')).toEqual({ token: 'check', label: 'Лінт і тести', step: 7, isGate: true })
+    expect(parsePhase('check done (clean): a\ncheck gate: approved b · clean-chain\nreview done: c')).toEqual({ token: 'review', label: "Рев'ю", step: 6, isGate: true })
     // notes never move the board; analyze moves it to Plan in flight, but never past a Plan already there
     expect(parsePhase('plan done: a\nanalyze done: b\nnote: verify done c')).toEqual({ token: 'plan', label: 'План', step: 3, isGate: true })
     expect(parsePhase('workspace done: a\nrun start: b\nanalyze done: c')).toEqual({ token: 'plan', label: 'План', step: 3, isGate: false })
     // a started step is the one in flight, until its own done reports (and may wait on a gate)
     expect(parsePhase('plan done: a\nplan gate: approved b\ncertify started: c')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: false })
-    expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 8, isGate: false })
+    expect(parsePhase('review done: a\nreview gate: approved b\nship started: c')).toEqual({ token: 'ship', label: 'Коміт і PR', step: 9, isGate: false })
     expect(parsePhase('certify started: a\ncertify done: b')).toEqual({ token: 'certify', label: 'Специ', step: 4, isGate: true })
-    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Синхронізовано', step: 12, isGate: false })
+    expect(parsePhase('merge done: a\nspec-sync done: b')).toEqual({ token: 'spec-sync', label: 'Синхронізовано', step: 13, isGate: false })
     // step 11: the session retro is gated like any board phase, and a loop-back voids its round
-    expect(parsePhase('merge done: a\nretro done: b')).toEqual({ token: 'retro', label: 'Ретро', step: 11, isGate: true })
+    expect(parsePhase('merge done: a\nretro done: b')).toEqual({ token: 'retro', label: 'Ретро', step: 12, isGate: true })
     expect(parsePhase('merge done: a\nretro done: b\nretro gate: approved c')?.isGate).toBe(false)
     expect(parsePhase('merge done: a\nretro skipped (x): b')?.isGate).toBe(false)
     expect(parsePhase('note: only prose')).toBe(null)

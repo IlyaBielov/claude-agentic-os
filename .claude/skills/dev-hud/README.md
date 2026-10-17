@@ -82,8 +82,7 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   - **Opening a criterion** (one at a time — opening another closes it): «Тікет просить» (the criterion as Jira words it) and the plan's line for it, each in a fixed label column, a line apart, labelled by what it answers — «Ми робимо» (this round), «Чому пізніше», «Чому вже так», «Як тримаємо», «Хто робить» —
     then the groups «Головний тест», «Ще N перевірок», «Вручну, на око verify», «Спільні з «<title>»», each with its tally.
   - **Поза AC**: ours and the person's rows that name no criterion — regressions, self-checks; folds on its head.
-  The head reads `9 з 10 виконано ▰▰▱ · перевірок 44 з 44 · 1 відкладено · 1 поза AC`, the language toggle (`e`) on
-  the right. The state joins
+  The head reads `9 з 10 виконано ▰▰▱ · перевірок 44 з 44 · 1 відкладено · 1 поза AC`. The state joins
   scenarios.md § Spec map with verify.md (every round, later rows win; a row's `R<n>` id joins rounds only while
   its names agree; an `[extra]` row ticks nothing). `[✓]` comes only from a row under the scenario's own title,
   green specs, or the plan's `already true`: a `unit` scenario ticks from `work/<KEY>/ac-runs.md` — the verdict
@@ -98,13 +97,13 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   a runtime scenario with no row in the last round (the two verify-side ones — a loose row, a scenario with no row — are a calm cyan `◌ N нові сценарії — перевірить наступний раунд · не помилка` instead, listed by name with their kind, not counted, and their rows in the tree wear `◌ … наступний раунд` — while a plan or implement round is newer than the last verify round, or a FAIL verdict was already answered at its gate: the next round owes them); and once the map marks a `★`, a `★` on a row that cannot head
   (ours or the person's, or not an e2e / check), a criterion of the round without one or with two, a decision of the person's under no criterion, a sub-criterion of ours that is no test. The work dir's files are re-read every 5 s while the pane is
   open, so a write no tool call of this session made (a background agent, another session) still shows.
-  The card's title and these texts show in Ukrainian (`hooks/translate.ts`): `sonnet` translates each English
-  text once, told what it is about — the ticket, and for a scenario its requirement and Given/When/Then — so a
-  coined name («rail», «flip») becomes what is observed, not a calque; the prompt fixes the orthography, the
-  dev words and the phase names, and the form per kind (a headline, a full criterion, a short tag, a note).
-  `$.store` keeps each answer across sessions under `uk2:` — bump `VERSION` with the prompt to retranslate.
-  The English shows until it lands or while the model fails (a retry after 10 min); an opened row shows the
-  English under the Ukrainian; `e` switches the whole block to the original and back.
+  Nothing is translated here (2026-10-17: the model's calques read worse than the writers' own words, and the
+  pane called a model on its own). The texts are Ukrainian at the source (`CLAUDE.md` § Language): the card's
+  title is research.md's digest `title:`, each criterion's text its `Критерії приймання` item `n) …` (an
+  older digest without the numbers: its items by order, when they count the same), the AC titles, scenario
+  names and notes come from plan.md, scenarios.md and verify.md as their agents wrote them. A text the
+  digest lacks shows as the ticket has it; an opened criterion shows the ticket's own words under
+  «У Jira». `hooks/ticket.ts` `digestUk` reads the digest.
   A spec map written before the tags puts a row with no AC under «Поза AC». Click a row for its full text,
   the plan's words and its scenarios; click a section head to fold it. A section head, one column for all three:
   name, how many, an 8-cell bar, `✓ усі` or `✓ n  ✗ n  ~ n  · n ще не перевірено`, `· n відкладено`, and what
@@ -132,7 +131,7 @@ noun forms, the runs' stage words); names stay as they are — files, commands, 
   the desktop for a passed run over 2 min, `off` leaves the feed alone. Everything lands in the pane's «Події» feed
   (last 5, with the time), so a missed toast is still there. It starts folded to one line — the latest event —
   and `v` opens it.
-- Keys: `b` vs HEAD / vs main · `r` refresh · `a` all diffs · `f` flagged only · `g` lockfiles · `c` fold criteria · `e` criteria in the original · `t` open the test runs · `v` open the «Події» feed · `h` open «Історія» · `n` `p` `l` in a file · `o` WebStorm · `u` e2e UI.
+- Keys: `b` vs HEAD / vs main · `r` refresh · `a` all diffs · `f` flagged only · `g` lockfiles · `c` fold criteria · `t` open the test runs · `v` open the «Події» feed · `h` open «Історія» · `n` `p` `l` in a file · `o` WebStorm · `u` e2e UI.
 
 It reads what the OS already writes — `work/<KEY>/` (ticket, state, plan, fix-list, scenarios,
 specs.red, spec-tamper, review, verify), `history.sh show KEY --json`, `.worktrees/.ports`, the status line's caches in

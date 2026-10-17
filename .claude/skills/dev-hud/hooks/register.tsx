@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { DiffBase, DiffFile, DiffSnapshot, Finding, HistoryInfo, Note, NoteLevel, NoteMode, Run, RunProgress, RunState, SpecMark, Tick, TicketInfo, Waiting } from '../types'
+import type { AcItem, DiffBase, DiffFile, DiffSnapshot, Finding, HistoryInfo, Note, NoteLevel, NoteMode, Run, RunProgress, RunState, SpecMark, Tick, TicketInfo, Waiting } from '../types'
 import type { Cells } from './activity'
 import { stageWord, uk } from './words'
 import { bounce, checkStage, checkSummary, clock, doneBar, estimate, fractionBar, isAbandoned, isRealRun, NO_PROGRESS, parsePlaywright, parseTaskNotification, parseVitest, quietLevel, runsOfCommand, since, spinner, taskOutputOf, verdictOf, visibleRuns } from './activity'
@@ -11,8 +11,7 @@ import { acLint, criteria, signOf as markOf } from './criteria'
 import { historySummary, openReturns, parseHistory, returnDot, returnNote, roundLine, sourceWord } from './history'
 import type { NoteBody } from './notify'
 import { channels, DOT, FEED_KEPT, gateNote, hungRunNote, IDLE_NOTE, MODE_WORD, parseMode, permissionNote, questionLine, REMIND_MS, REPEAT_MS, runNote, toastText, waitLine } from './notify'
-import { aboutOf, batches, isStaleKey, MODEL, parseReply, requestOf, scenarioContext, storeKey, SYSTEM, ticketItems, VERSION } from './translate'
-import { gateOf, isPlanned, parsePhase, parsePort, parseTamper, parseTitle, scopeTokens } from './ticket'
+import { digestUk, gateOf, isPlanned, parsePhase, parsePort, parseTamper, parseTitle, scopeTokens } from './ticket'
 
 // The built-in /diff panel follows the session's cwd only. The ispeedtolead
 // workspace root is the Agentic OS repo, with the product repos and ticket
@@ -51,12 +50,6 @@ const acFoldedAtom = atom({ plugin: 'dev-hud', key: 'isAcFolded' } as const, fal
 // Criteria sections folded to their header ('ticket' · 'own' · 'user'), and the extra scenarios opened.
 const acGroupsFoldedAtom = atom({ plugin: 'dev-hud', key: 'acGroupsFolded' } as const, [] as string[])
 const openExtrasAtom = atom({ plugin: 'dev-hud', key: 'openExtras' } as const, [] as string[])
-// The card's and the criteria's English texts in Ukrainian (kept in $.store across sessions; the
-// key carries the prompt's version, so a reload after a better prompt starts afresh);
-// whether a translation is on its way; whether the person asked for the original (e).
-const ukAtom = atom({ plugin: 'dev-hud', key: 'uk2' } as const, {} as Record<string, string>)
-const ukBusyAtom = atom({ plugin: 'dev-hud', key: 'isUkBusy' } as const, false)
-const originalAtom = atom({ plugin: 'dev-hud', key: 'isOriginal' } as const, false)
 // The «Події» feed, the person's notify mode (kept in $.store across sessions), the question Claude waits on.
 const notesAtom = atom({ plugin: 'dev-hud', key: 'notes' } as const, [] as Note[])
 // The feed is folded to one line (the latest event) until the person opens it (v).
@@ -365,8 +358,9 @@ const tellReturns = async ($: EngineInterface, ticket: TicketInfo | null) => {
 const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: string | null, branch: string, files: readonly DiffFile[]): Promise<TicketInfo> => {
   const work = `${root}/.claude/work/${key}`
   const cache = `${(await $.env.get('XDG_RUNTIME_DIR').catch(() => null)) || '/tmp'}/istl-cache`
-  const [ticketMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, acRunsMd, ports, gh, jira, freshMd] = await Promise.all([
+  const [ticketMd, researchMd, stateMd, planMd, fixMd, scenMd, tamperMd, verifyMd, reviewMd, acRunsMd, ports, gh, jira, freshMd] = await Promise.all([
     readOr($, `${work}/ticket.md`),
+    readOr($, `${work}/research.md`),
     readOr($, `${work}/state.md`),
     readOr($, `${work}/plan.md`),
     readOr($, `${work}/fix-list.md`),
@@ -399,9 +393,16 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
   }
   const phase = parsePhase(stateMd ?? '')
   const fresh = repo === null ? { conflicts: null, at: null, error: null } : parseFreshness(freshMd)
+  // The card and the criteria speak Ukrainian from the digest; the ticket's own words stay under them.
+  const uk = digestUk(researchMd ?? '')
+  const ukOf = (items: readonly AcItem[]): AcItem[] =>
+    items.map((a, i) => {
+      const text = uk.acs.get(a.n) ?? (uk.ordered.length === items.length ? uk.ordered[i] : undefined)
+      return text === undefined || text === a.text ? a : { ...a, text, original: a.text }
+    })
   return {
     key,
-    title: parseTitle(ticketMd ?? '', key),
+    title: uk.title || parseTitle(ticketMd ?? '', key),
     phase,
     port: parsePort(ports ?? '', key),
     gh: (gh ?? '').trim(),
@@ -413,7 +414,7 @@ const ticketInfo = async ($: EngineInterface, root: string, key: string, repo: s
     freshAt: fresh.at,
     freshError: fresh.error,
     // criteria() once per read: the lint reuses it
-    ...((docs => (computed => ({ acs: computed.items, acSource: computed.source, acExtras: computed.extras, acFindings: acLint(docs, computed) }))(criteria(docs)))(
+    ...((docs => (computed => ({ acs: computed.source === 'ticket' ? ukOf(computed.items) : computed.items, acSource: computed.source, acExtras: computed.extras, acFindings: acLint(docs, computed) }))(criteria(docs)))(
       { ticket: ticketMd ?? '', plan: planMd ?? '', scenarios: scenMd ?? '', verify: verifyMd ?? '', state: stateMd ?? '', acRuns: acRunsMd ?? '' },
     )),
     history: await historyOf($, root, key).catch(() => null),
@@ -494,7 +495,6 @@ const refreshNow = async ($: EngineInterface) => {
     return
   }
   await update($, snapAtom, () => ({ ...snap, ticket }))
-  if (at !== null) translateSoon($, ticket, at.root)
   await tellReturns($, ticket)
 }
 
@@ -521,77 +521,7 @@ const ticketOnly = async ($: EngineInterface, key: string) => {
     return
   }
   await update($, snapAtom, () => ({ repo: '', branch: '', base: 'head' as DiffBase, files: [], error: '', at, ticket }))
-  translateSoon($, ticket, root)
   await tellReturns($, ticket)
-}
-
-// One translation at a time; a refresh meanwhile leaves its ticket for the next pass.
-let translating: Promise<void> | null = null
-let translateNext: { ticket: TicketInfo | null; root: string } | null = null
-// A failed request waits this long before the next try: refreshes come every few seconds.
-const RETRY_MS = 10 * 60_000
-let translateFailedAt = -RETRY_MS
-const STORE_UK_MAX = 1500
-
-const translateSoon = ($: EngineInterface, ticket: TicketInfo | null, root: string) => {
-  translateNext = { ticket, root }
-  if (translating !== null) return
-  translating = (async () => {
-    try {
-      while (translateNext !== null) {
-        const next = translateNext
-        translateNext = null
-        // A translation is a nicety: whatever goes wrong, the English stays on screen.
-        if (next.ticket !== null) await translateNow($, next.ticket, next.root).catch(() => undefined)
-      }
-    } finally {
-      translating = null
-    }
-  })()
-}
-
-const translateNow = async ($: EngineInterface, ticket: TicketInfo, root: string) => {
-  const known = (await read($, ukAtom)) ?? {}
-  const missing = ticketItems(ticket).filter(i => known[i.text] === undefined)
-  if (missing.length === 0) return
-  // The store first: a text this or another session translated costs nothing.
-  const found: Record<string, string> = {}
-  const ask: typeof missing = []
-  for (const item of missing) {
-    const kept = (await $.store.get(storeKey(item.text)).catch(() => undefined)) as { en?: unknown; uk?: unknown } | undefined
-    if (kept?.en === item.text && typeof kept.uk === 'string') found[item.text] = kept.uk
-    else ask.push(item)
-  }
-  if (Object.keys(found).length > 0) await update($, ukAtom, m => ({ ...(m ?? {}), ...found }))
-  if (ask.length === 0 || (await $.clock.now()) - translateFailedAt < RETRY_MS) return
-  await update($, ukBusyAtom, () => true)
-  try {
-    // What the texts are about: the ticket, and each scenario's requirement and steps.
-    const work = `${root}/.claude/work/${ticket.key}`
-    const [ticketMd, scenMd] = await Promise.all([readOr($, `${work}/ticket.md`), readOr($, `${work}/scenarios.md`)])
-    const about = aboutOf(ticketMd ?? '')
-    const scenarios = scenarioContext(scenMd ?? '')
-    for (const batch of batches(ask)) {
-      const prompt = requestOf(ticket.title, about, batch, scenarios)
-      const r = await $.model.complete({ model: MODEL, system: SYSTEM, prompt, maxTokens: 8000, effort: 'medium' }).catch(() => null)
-      const list = r !== null && r.isAnswered ? parseReply(r.text, batch.length) : null
-      if (list === null) {
-        translateFailedAt = await $.clock.now()
-        return
-      }
-      const got: Record<string, string> = {}
-      batch.forEach((item, i) => (got[item.text] = list[i] ?? item.text))
-      for (const [en, uk] of Object.entries(got)) await $.store.set(storeKey(en), { en, uk }).catch(() => undefined)
-      await update($, ukAtom, m => ({ ...(m ?? {}), ...got }))
-    }
-    // An older prompt's answers go, then the oldest once the store holds too many: it shares 4 MiB with the run timings.
-    const all = (await $.store.keys().catch(() => [])) ?? []
-    for (const k of all.filter(isStaleKey)) await $.store.delete(k).catch(() => undefined)
-    const keys = all.filter(k => k.startsWith(`${VERSION}:`))
-    for (const k of keys.slice(0, Math.max(0, keys.length - STORE_UK_MAX))) await $.store.delete(k).catch(() => undefined)
-  } finally {
-    await update($, ukBusyAtom, () => false)
-  }
 }
 
 // Bash runs in bursts (a phase script, a test run): at most one refresh per 1.5 s of it.
@@ -608,7 +538,7 @@ const refreshSoon = ($: EngineInterface) => {
 // another session on the same ticket, state-log.sh from a hook. Their mtimes are read every
 // WATCH_MS while the pane is open, so the criteria tick when the file does, not at the next call.
 const WATCH_MS = 5000
-const WATCHED = ['ticket.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md', 'ac-runs.md']
+const WATCHED = ['ticket.md', 'research.md', 'state.md', 'plan.md', 'scenarios.md', 'verify.md', 'review.md', 'fix-list.md', 'spec-tamper.md', 'ac-runs.md']
 let watcher: { cancel: () => void } | null = null
 let watchedSig = ''
 let watchedRoot = ''
@@ -1232,6 +1162,8 @@ export const register: Register = on => {
         await openPane($, false)
       }
     }
+    // Translations an older version kept in the store: the texts are Ukrainian at the source now.
+    for (const k of (await $.store.keys().catch(() => [])) ?? []) if (/^uk\d*:/.test(k)) await $.store.delete(k).catch(() => undefined)
     // The person's notify mode outlives the session.
     const mode = await $.store.get(NOTIFY_MODE).catch(() => undefined)
     if (mode === 'all' || mode === 'important' || mode === 'off') await update($, notifyModeAtom, () => mode)
@@ -1394,11 +1326,6 @@ export const register: Register = on => {
     const isAcFolded = (await read($, acFoldedAtom)) ?? false
     const acGroupsFolded = (await read($, acGroupsFoldedAtom)) ?? []
     const openExtras = (await read($, openExtrasAtom)) ?? []
-    const ukMap = (await read($, ukAtom)) ?? {}
-    const isUkBusy = (await read($, ukBusyAtom)) ?? false
-    const isOriginal = (await read($, originalAtom)) ?? false
-    // The criteria in Ukrainian; the English text until its translation lands, or when asked (e).
-    const tr = (text: string) => (isOriginal ? text : ukMap[text.trim()] ?? text)
     const width = Math.max(40, e.props.bodyColumns)
 
     if (snap === null || (repo === '' && (snap.ticket ?? null) === null)) {
@@ -1799,8 +1726,8 @@ export const register: Register = on => {
               {'  '}
               {kindTag(s.route)}
               <Text color={signColor}>{sign}</Text>
-              <Text bold={s.headline === true} dimColor={s.headline !== true && s.state === 'pass'}>{plain(tr(s.name))}</Text>
-              {why !== '' ? <Text color={signColor} dimColor italic>{`  ${plain(tr(why))}`}</Text> : null}
+              <Text bold={s.headline === true} dimColor={s.headline !== true && s.state === 'pass'}>{plain(s.name)}</Text>
+              {why !== '' ? <Text color={signColor} dimColor italic>{`  ${plain(why)}`}</Text> : null}
             </Text>
             {/* one line always: a long path is cut, never wrapped under the row */}
             {isNextRound ? (
@@ -1815,10 +1742,10 @@ export const register: Register = on => {
             <Text wrap="wrap" dimColor italic>{`   ${BASIS_WORD[s.basis ?? '']}`}</Text>
           ) : null}
           {isOpen && s.reading !== null && s.reading !== undefined && s.reading !== '' && s.origin !== 'own' && s.origin !== 'user' ? (
-            <Text wrap="wrap" color="magenta" dimColor>{`   наше прочитання: ${plain(tr(s.reading))}`}</Text>
+            <Text wrap="wrap" color="magenta" dimColor>{`   наше прочитання: ${plain(s.reading)}`}</Text>
           ) : null}
           {s.note !== '' && s.state !== 'pass' ? (
-            <Text wrap={isOpen ? 'wrap' : 'truncate-end'} color={s.state === 'fail' ? 'red' : undefined} dimColor={s.state !== 'fail'}>{`   ${plain(tr(s.note))}`}</Text>
+            <Text wrap={isOpen ? 'wrap' : 'truncate-end'} color={s.state === 'fail' ? 'red' : undefined} dimColor={s.state !== 'fail'}>{`   ${plain(s.note)}`}</Text>
           ) : null}
         </Box>
       )
@@ -1878,7 +1805,7 @@ export const register: Register = on => {
       [...new Set(l.map(s => s.home ?? s.parents?.[0]).filter((n): n is number => n !== undefined))]
         .map(n => acs.find(a => a.n === n))
         .filter((a): a is (typeof acs)[number] => a !== undefined)
-        .map(a => `«${cutEnd(!isOriginal && (a.title ?? '') !== '' ? (a.title ?? '') : tr(a.text), 40)}»`)
+        .map(a => `«${cutEnd((a.title ?? '') !== '' ? (a.title ?? '') : a.text, 40)}»`)
         .join(', ')
     const isShared = (s: Scen, n: number) => (s.home ?? s.parents?.[0] ?? n) !== n
     // A labelled paragraph of the opened criterion: the label in a column of its own, the text wrapping after it.
@@ -1909,8 +1836,8 @@ export const register: Register = on => {
       const unitRun = a.unitRun ?? null
       const unitWord = unitRun === null ? '' : `спеки ${unitRun.state === 'fail' ? '✗' : unitRun.state === 'stale' ? '≈' : '✓'} ${unitRun.iso.slice(11, 16)}`
       const room = Math.max(8, acRoom - (fate === '' ? 0 : fate.length + 2) - (unitWord === '' ? 0 : unitWord.length + 2))
-      // `e` (оригінал) shows the ticket's own words; otherwise the plan's short title when it has one
-      const title = !isOriginal && (a.title ?? '') !== '' ? (a.title ?? '') : tr(a.text)
+      // the plan's short title when it has one, else the criterion as the digest retells it
+      const title = (a.title ?? '') !== '' ? (a.title ?? '') : a.text
       // a deferred criterion keeps its ticket rows (ours under it stand in «Поза AC»): drawn when opened,
       // a failed one even folded — its failure is never lost
       const all = isLater ? a.scenarios : allOf(a)
@@ -1936,8 +1863,9 @@ export const register: Register = on => {
           {isOpen ? (
             <Box flexDirection="column" paddingLeft={5} rowGap={0}>
               {/* what Jira asks, at full strength; what we do with it, a line apart and dim */}
-              {para(`act:${a.n}`, 'Тікет просить', plain(tr(a.text)), { isSpaced: true })}
-              {a.fate !== '' && a.fateNote !== '' ? para(`acp:${a.n}`, FATE_LABEL[a.fate] ?? 'Ми робимо', plain(tr(a.fateNote)), { isDim: true, isSpaced: true }) : null}
+              {para(`act:${a.n}`, 'Тікет просить', plain(a.text), { isSpaced: true })}
+              {(a.original ?? '') !== '' ? para(`aco:${a.n}`, 'У Jira', plain(a.original ?? ''), { isDim: true }) : null}
+              {a.fate !== '' && a.fateNote !== '' ? para(`acp:${a.n}`, FATE_LABEL[a.fate] ?? 'Ми робимо', plain(a.fateNote), { isDim: true, isSpaced: true }) : null}
               {all.length === 0 && !isLater ? (
                 <Text color="yellow">{a.state === 'uncovered' ? 'Жоден сценарій його ще не перевіряє — питання до плану.' : 'Сценаріїв ще нема.'}</Text>
               ) : null}
@@ -1987,7 +1915,7 @@ export const register: Register = on => {
       const [glyph, color] = SCEN_MARK[x.state]
       const isOpen = openExtras.includes(x.name)
       const sign = x.origin === 'own' ? '+' : '◆'
-      const why = x.why === '' ? '' : cutEnd(tr(x.why), Math.max(10, Math.floor(acRoom / 2)))
+      const why = x.why === '' ? '' : cutEnd(x.why, Math.max(10, Math.floor(acRoom / 2)))
       const room = Math.max(8, acRoom - (why === '' ? 0 : why.length + 2))
       return (
         <Box key={`ax:${x.origin}:${x.name}`} flexDirection="column">
@@ -1998,11 +1926,11 @@ export const register: Register = on => {
               <Text dimColor={x.state === 'open'}>]</Text>
               <Text color={x.origin === 'own' ? 'cyan' : 'magenta'}>{`  ${sign}  `}</Text>
             </Text>
-            <Button key={`axb:${x.origin}:${x.name}`} plain dimColor={x.state === 'pass'} label={cutEnd(tr(x.name), room).padEnd(room)} hover={{ bold: true }} onPress={() => toggleExtra(x.name)} />
+            <Button key={`axb:${x.origin}:${x.name}`} plain dimColor={x.state === 'pass'} label={cutEnd(x.name, room).padEnd(room)} hover={{ bold: true }} onPress={() => toggleExtra(x.name)} />
             {why === '' ? null : <Text dimColor>{`  ${why}`}</Text>}
           </Box>
           {!isOpen && (x.state === 'fail' || x.state === 'partial') && x.note !== '' ? (
-            <Text wrap="truncate-end" color={x.state === 'fail' ? 'red' : 'yellow'}>{'        ↳ '}{tr(x.note)}</Text>
+            <Text wrap="truncate-end" color={x.state === 'fail' ? 'red' : 'yellow'}>{'        ↳ '}{x.note}</Text>
           ) : null}
           {isOpen ? (
             <Box flexDirection="column" paddingLeft={8} marginBottom={1}>
@@ -2100,10 +2028,8 @@ export const register: Register = on => {
               {deferred.length > 0 ? <Text dimColor>{`   ·   ${deferred.length} відкладено`}</Text> : null}
               {extras.length > 0 ? <Text dimColor>{`   ·   ${extras.length} поза AC`}</Text> : null}
               {ticket?.acSource === 'plan' ? <Text dimColor>  · з plan.md</Text> : ticket?.acSource === 'verify' ? <Text dimColor>  · з verify.md</Text> : null}
-              {isUkBusy && !isOriginal ? <Text dimColor>{`  ${spin} перекладаю`}</Text> : null}
             </Text>
            </Box>
-            <Button key="ac-lang" plain dimColor hotkey="e" label={isOriginal ? 'українською' : 'оригінал'} hover={{ bold: true }} onPress={() => update($, originalAtom, v => !v)} />
           </Box>
           {/* Where the files disagree: the ticks above are only as true as these are few. */}
           {acFindings.length > 0 ? (
@@ -2133,7 +2059,7 @@ export const register: Register = on => {
                 <Text key={`acp:${i}`} wrap="truncate-end" dimColor>
                   {'    '}
                   {kindTag(f.route ?? '')}
-                  {plain(tr(f.scenario ?? f.text))}
+                  {plain(f.scenario ?? f.text)}
                 </Text>
               ))}
               {isAcFolded ? null : pendingOther.slice(0, Math.max(0, 4 - pendingNew.length)).map((f, i) => (
@@ -2293,7 +2219,7 @@ export const register: Register = on => {
             </Text>
             {snap.repo !== '' ? baseWord : null}
           </Box>
-          {ticket.title !== '' ? <Text wrap="wrap">{tr(ticket.title)}</Text> : null}
+          {ticket.title !== '' ? <Text wrap="wrap">{ticket.title}</Text> : null}
           {snap.repo === '' ? <Text dimColor>worktree ще нема</Text> : null}
         </Box>
       )

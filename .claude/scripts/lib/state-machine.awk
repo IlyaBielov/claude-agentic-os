@@ -32,11 +32,11 @@
 function sm_init(   n, i, o) {
   if (SM_INIT) return
   SM_INIT = 1
-  n = split("research analyze workspace plan certify implement review verify ship report-back merge retro", o, " ")
+  n = split("research analyze workspace plan certify implement review check verify ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_RANK[o[i]] = i
-  n = split("research plan certify implement review verify ship report-back merge retro", o, " ")
+  n = split("research plan certify implement review check verify ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_GATED[o[i]] = 1
-  n = split("plan certify implement review verify ship report-back merge retro", o, " ")
+  n = split("plan certify implement review check verify ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_BOARD[o[i]] = 1
   SM_PRE["ship"] = 1; SM_PRE["merge"] = 1
 }

@@ -134,7 +134,7 @@ commit subjects · PR states). Read it right before judging; no file = no git co
 ## 3. The judgment layer → research.md § `analysis`
 
 Ticket text stays in its **original language** — never translate a quote; **your own prose — the
-analysis and every human-readable digest value — is written українською**, with proper orthography:
+analysis and every human-readable digest value, `title:` included — is written українською**, with proper orthography:
 великі літери на початку речень і пунктів списку, правильні коми, тире «—» (не дефіс), крапки в кінці
 повних речень.
 
@@ -224,13 +224,13 @@ prose (`context:` is where a caller directive goes). Paths stay relative to the 
 
 **Language split (machine-parsed AND human-read):** KEYS and status TOKENS stay English exactly as
 written (`parse:` `CACHED`/`DELTA`/`FULL`/`UNVERIFIED`, `gate:` `NEEDED`/`not needed`, `context: … | none`,
-`MERGED`/`OPEN`); every human-readable VALUE, the `gate:` reason included, is **українською** (§3);
-`title:` and quoted ticket text stay original.
+`MERGED`/`OPEN`); every human-readable VALUE, the `gate:` reason and `title:` included, is
+**українською** (§3); quoted ticket text and UI names stay original.
 
 ```
 <KEY> · <type> · <status> · reporter → assignee
 parse: CACHED (unchanged since <iso>) | CACHED (judgment added) | DELTA (n changes) | FULL (first parse) | UNVERIFIED (<reason>)
-title: <one line>
+title: <one line, українською — the ticket's summary as a headline (UI names as written); the /dev-hud card shows it>
 body: <lead: 1–2 lines, українською — що зробити, the ask in one breath>
    - <Label>: <факти цього зрізу через " · "; PR-ланцюжки через " → ">
    - <Label>: …
@@ -238,7 +238,8 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       paragraph; each `- Label: …` continuation line becomes a labeled fact row. **The label set is
       CANONICAL — use EXACTLY these names, in THIS order, and ⛔ never invent another**: `Статус` (ЗАВЖДИ
       перший — де тікет зараз і передісторія) · `Критерії приймання` (повна назва, НЕ «AC» —
-      вимоги/критерії, tasks) · `Проблема` (що зламано — bugs) · `Варіанти фіксу` (запропоновані в
+      вимоги/критерії, tasks; one item per criterion of the ticket's list, in its order, each led by
+      the ticket's number — `1) …` · `2) …`: the /dev-hud pane shows item n as criterion n) · `Проблема` (що зламано — bugs) · `Варіанти фіксу` (запропоновані в
       тікеті варіанти — bugs) · `Рішення` · `Пул реквести`. A row whose content the ticket simply does
       not have is OMITTED (a bug with no PRs has no `Пул реквести` row); never pad with empty rows,
       never substitute a synonym label. Separate items inside a row with " · " (≥3 items render as a

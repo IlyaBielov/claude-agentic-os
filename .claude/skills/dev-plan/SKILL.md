@@ -1,10 +1,10 @@
 ---
 name: dev-plan
-description: Step 3 of 11 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Runs workflows/plan-panel.js (scout ∥ blind CoV questions ∥ BE contract → planner → Chain-of-Verification critic → one revise), read-only. Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 3 of 12 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Runs workflows/plan-panel.js (scout ∥ blind CoV questions ∥ BE contract → planner → Chain-of-Verification critic → one revise), read-only. Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-plan — step 3 of 11  🔒 GATE
+# /dev-plan — step 3 of 12  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 

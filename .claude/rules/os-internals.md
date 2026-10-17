@@ -108,8 +108,8 @@ tools.
   read the permission layer cannot resolve statically.
 - **phase-launch-guard** accepts only the user's pick of an offered label naming `/dev-<phase> <KEY>`
   (last question, this turn). Free text launches only when it is a bare command. Fail-closed, one
-  pick one launch — except the clean chain specs → implement → review → e2e → push: each link only when
-  the KEY's last phase line is the previous phase's clean done (`certify|implement|review done (clean)`,
+  pick one launch — except the clean chain specs → implement → review → check → e2e → push: each link only when
+  the KEY's last phase line is the previous phase's clean done (`certify|implement|review|check done (clean)`,
   `verify done (PASS, …, clean)`) and the launches since the pick (or typed command) are the chain so far;
   only `--push` rides into /dev-push (`PLG_WORK_DIR` points the fixtures at a temp work dir, `HC_PLG` at a
   staged guard).
@@ -164,8 +164,8 @@ tools.
   and a bare `gh pr *` are NOT allow-listed (removed 2026-10-09): each is arbitrary execution or an
   outward write, and under auto mode the classifier judges them per call. `bash .claude/scripts/*` stays
   allow-listed — that is why every hook above must fail closed on its own invariant.
-- **No per-edit lint hook** (removed 2026-10-06: ~4.5 s per Edit, duplicated by the implementer's
-  self-check, `/dev-push` lint-parity, husky lint-staged and CI `ng lint`).
+- **No per-edit lint hook** (removed 2026-10-06: ~4.5 s per Edit, duplicated by `/dev-check`'s
+  `fix gate`, husky lint-staged and CI `ng lint`).
 - **session handoff** is injected when <21 days old and there is real open work.
 
 ## Script contracts (`.claude/scripts/`)
@@ -251,7 +251,13 @@ selector and routes, from project.db or the worktree route file) and prints one 
 **`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [build] [gate]`** — the
 ONLY way agents run tsc / lint / unit specs / the build. `gate` = tsc → lint → the cold
 suite → `ng build` in the dev-CI configuration (read from the worktree's angular.json); after a failed step
-the heavy ones are skipped, every passed step is cached, a TIMEOUT is resumed by calling `gate` again. `ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
+the heavy ones are skipped, every passed step is cached, a TIMEOUT is resumed by calling `gate` again.
+`gate` runs ONCE per round, at step 7 (`/dev-check`, 2026-10-16) — Implement runs only `ac <n>`, Review and
+Verify run nothing of it, `/dev-push` runs nothing — and appends the round to `work/<KEY>/check.md`
+(`## round N · <ISO> · tree <sha> · PASS|FAIL (…)|TIMEOUT (…)`, a line per step, `- fix rewrote: <files>`;
+fe-check is its only writer). `ship-preflight.sh`'s `## check` compares that tree with the one being
+shipped; `fix-scope.sh` reads it for a fix round `from check`.
+`ac <n>` is the implementer's loop unit: one criterion's unit specs (resolved from the
 spec map by `lib/ac-specs.ts`), judged on the warm runner, the verdict appended to `work/<KEY>/ac-runs.md`
 (fe-check is its only writer; `suite` stamps every criterion); `ac-status.sh` and the HUD tick the
 criterion's unit rows from it, `≈` when a file the row depends on moved since the run. Every step: one foreground call, 540 s deadline, ng-test lock taken, last line `RESULT: PASS | FAIL |
@@ -261,8 +267,8 @@ matches its own loop and hangs the phase). A PASS is cached per step under the w
 those refs), so a fetch that moves dev does not re-run tsc or the suite. `test` with no file list IS the
 full suite (the ~42 s build is the cost of any COLD ng test call, the affected filter saved ~4 s; its build
 type-checks what the specs import). A COLD `test` with no file list caches `suite` too; a WARM `test`
-caches only `test`, so while a warm runner is alive Implement's `fix gate` runs the suite cold once
-(~60 s, the CI-equivalent proof), and `/dev-push` then gets `cached`. `FE_CHECK_NO_CACHE=1` bypasses it.
+caches only `test`, so while a warm runner is alive `/dev-check`'s `fix gate` runs the suite cold once
+(~60 s, the CI-equivalent proof). `FE_CHECK_NO_CACHE=1` bypasses it.
 **Warm runner** (`warm` / `cold`, `lib/fe-warm.sh` + `lib/fe-warm.py`): one detached `ng test --watch`
 per worktree, pid in `.worktrees/.serves/<KEY>.warm.pid`, log + merged state under `istl-check/<KEY>/`.
 While it is alive, `test` waits until the watcher's last cycle began after the newest edit under `src/`
@@ -279,7 +285,7 @@ forces the cold path. One runner per worktree is enforced by a lock: parallel sp
 
 **`fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]`** — the implement gate's scope answer on a FIX round,
 from files: the files that moved since the tree the round's source judged (`from review` → review.md's
-last `tree`, `from verify` → verify.md's) vs the paths and file names
+last `tree`, `from check` → check.md's, `from verify` → verify.md's) vs the paths and file names
 the open `fix-list.md` round cites (a cited component covers its own `.ts/.html/.scss/.spec.ts`). `READY:` →
 no scope dispute, the gate is the launch question alone; `NEEDS-DECISION (n file(s) outside the fix list)` →
 one dispute per file; `SKIP:` → no mechanical answer (no fix list, no tree id), the gate judges by hand.
@@ -310,13 +316,15 @@ branch HEAD) or a candidate moved since, and swaps all files in or none (a failu
 `/dev-spec-sync`. Golden-tested 2026-10-15 against the hand syncs of ISTL-7684 (byte-identical new specs),
 7691, 7787, 7793, 7799 (only provenance wording differs).
 
-**`ship-preflight.sh <KEY> [--pr-only] [--no-gh]`** — `/dev-push`'s survey in one read-only call (no fetch;
+**`ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh]`** — `/dev-push`'s survey in one read-only call (no fetch;
 the age of the last fetch is printed): branch vs origin/main and origin/dev (own commits already in dev,
 foreign dev commits), the tree by area, a scan of ADDED lines only (secret · debug under src/tests/pages ·
 focus in specs · ticket-key comment · localhost outside environments/), the e2e worktree, `## ac` (`ac-status.sh --ship`; skipped when nothing is uncommitted or unpushed; its LAST line is the
-verdict — anything but `UNPROVEN=n` · `SHIP-READY` · `SKIP:` adds «ac-status --ship gave no verdict»), and the branch's
-PRs (gh failures degrade to one line). Last line `READY: …` · `READY: nothing to ship` ·
-`NEEDS-DECISION (<reasons>`, an unproven ★ among them`)` → one dispute each at the ship gate · `ERROR:`. `--pr-only` is step 7's PR re-check.
+verdict — anything but `UNPROVEN=n` · `SHIP-READY` · `SKIP:` adds «ac-status --ship gave no verdict»), `## check`
+(`check.md`'s last round PASS on this very tree, else `check: never ran | last round FAIL | tree moved` → `/dev-check`),
+and the branch's PRs (gh failures degrade to one line). Last line `READY: …` · `READY: nothing to ship` ·
+`NEEDS-DECISION (<reasons>`, an unproven ★ among them`)` → one dispute each at the ship gate · `ERROR:`. `--pr-only` is
+`/dev-push` step 7's PR re-check; `--scan-only` is `/dev-check`'s scan before its gate.
 
 **`spec-tamper.sh … prove-new`** — verdicts `PROVED` · `PROVES-DEPENDENCY` (red only because it does not
 compile without the ticket's files: the behavior is unproven, a dispute) · `PROVES-NOTHING` (passes on

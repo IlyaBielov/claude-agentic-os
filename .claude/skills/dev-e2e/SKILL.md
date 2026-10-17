@@ -1,29 +1,32 @@
 ---
 name: dev-e2e
-description: Step 7 of 11 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its plan names (`### e2e to check`). Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 8 of 12 (Verify) — proves a ticket works at runtime against its local stack AND leaves durable tests behind in the company e2e repo (iSpeedToLead/e2e-tests), written by that repo's rules. Runs only the ticket's own tests and the tests its plan names (`### e2e to check`). Invoke explicitly as /dev-e2e <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[<TICKET-KEY> | heal <KEY> | run <KEY> | status] [--criteria] [--annotate]"
 ---
 
-# /dev-e2e — step 7 of 11 (Verify)  🔒 GATE  ·  tests in the company e2e repo
+# /dev-e2e — step 8 of 12 (Verify)  🔒 GATE  ·  tests in the company e2e repo
 
-In the ticket flow (`/dev-e2e <KEY>`, Mode 1) this is **step 7**: read
+In the ticket flow (`/dev-e2e <KEY>`, Mode 1) this is **step 8**: read
 `.claude/rules/phase-report.md` first — report contract, STOP rule. Modes 3–4 are ad-hoc (no state.md
 lines). Where the tests live and whose rules they follow: `.claude/rules/e2e-repo.md` — read it first.
 
-**Verify runs AFTER Review** (swapped back 2026-10-15): 9 of 12 rounds looped back from review, and
-each loop used to re-drive this step on code the review then changed. Now the browser drives only code
-the review let through, and this step is the last check before the push gate. A FAILED row still loops
-back (implement → a delta review → here); the re-loop re-drives only the scenarios the fix touches,
+**Verify runs AFTER Review and Checks** (review first since 2026-10-15; the static checks got their own
+step 7 on 2026-10-16): 9 of 12 rounds looped back from review, and each loop used to re-drive this step on
+code the review then changed. Now the browser drives only code the review let through and `/dev-check`
+proved green, and this step is the last check before the push gate — the e2e suite runs HERE only, never
+again at `/dev-push`. No `fe-check.sh` in this phase, main loop or agent. A FAILED row still loops
+back (implement → a delta review → check → here); the re-loop re-drives only the scenarios the fix touches,
 not the whole pass (step 3b: `ac-ledger.sh`).
 
 **First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
+2. `bash .claude/scripts/state-log.sh <KEY> approve check --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise); when the previous phase CHAINED into this one (it reported clean and launched this command itself, no pick), `--clean-chain` instead of `--if-pending` (`rules/phase-report.md § Clean chain`);
 3. `bash .claude/scripts/state-log.sh <KEY> begin verify`.
 
-Ticket flow (Mode 1) only. Exception to step 2: a `pending` review round whose `review.md` round still
-has a confirmed blocking finding is never approved here — STOP and re-present the review gate (its
-loop-back is `/dev-implement`).
+Ticket flow (Mode 1) only. Precondition: `state-log.sh <KEY> status check` is `approved` (or the step-2
+call just approved it) and `work/<KEY>/check.md`'s last round is `PASS` — anything else (`none`, `closed`
+after a later implement round, a FAIL) → STOP and run `/dev-check <KEY>` first; a browser never drives
+code the static checks have not passed.
 
 **MANDATORY when `scenarios.md` has ≥1 `verify`-routed scenario or ≥1 `check` row** (`rules/tdd-bdd.md`,
 `rules/verify-design.md`): those rows' ONLY certification is here — a `★ check` included — so skipping
@@ -44,8 +47,8 @@ OS's old suite in `.claude/e2e/` was removed 2026-10-15 (frozen since 2026-10-12
 (new or changed in its e2e branch) ∪ the tests `plan.md § e2e to check` names — the list the planner
 proposed from `e2e.sh affected` and the person approved at the Plan gate. No computed `affected` run
 (user, 2026-10-15: «тільки той який ми змінювали або продумали в плані» — it ran every round and slowed
-the machine and Claude Code). The Commit & PR gate runs the same `ticket` scope and gets `CACHED` on
-an unchanged tree.
+the machine and Claude Code). The Commit & PR step runs no e2e at all (user, 2026-10-16): this round is
+the e2e proof of the tree it ships (`ac-status.sh --ship`).
 Testing one ticket never touches another: own worktree, own serve port, own test data.
 
 ## The script — read this before touching anything
@@ -59,7 +62,7 @@ bash .claude/scripts/e2e.sh doctor --key <KEY>                  # repo · deps �
 bash .claude/scripts/e2e.sh setup <KEY>                         # the e2e worktree (idempotent) → READY: <path> · branch <b>
 bash .claude/scripts/e2e.sh run own --key <KEY>                 # the ticket's own tests (+ users of a changed Page Object)
 bash .claude/scripts/e2e.sh run planned --key <KEY>             # the tests plan.md § e2e to check names
-bash .claude/scripts/e2e.sh run ticket --key <KEY>              # own ∪ planned — the Verify and Commit & PR run
+bash .claude/scripts/e2e.sh run ticket --key <KEY>              # own ∪ planned — the Verify run (Commit & PR runs none)
 bash .claude/scripts/e2e.sh run <spec file>… --key <KEY> [--grep RE]   # exactly these files
 bash .claude/scripts/e2e.sh affected <KEY>                      # CANDIDATES the FE diff can break, each with its reason
                                                                 # (the planner proposes § e2e to check from it; never a phase's run)
@@ -128,7 +131,7 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    fingerprints the worktree as a tree id, and re-opens a runtime scenario only when it has no row, was
    not PASS / 🟤 last time, or a file in its spec-map `Files` cell changed since the round that judged it.
    A changed runtime file in no scenario's `Files` → a full round (the map does not know what it
-   touches). `unit` scenarios never enter verify — `fe-check.sh` proves them at Implement. A scoped round
+   touches). `unit` scenarios never enter verify — `ac <n>` proves them at Implement and the full suite at Checks. A scoped round
    also re-drives one smoke row (the main flow's first runtime scenario).
    - Read its DRIVE / CARRY / SKIPPED. A 🟤 row the user asked to re-try (a gate answer, `fix-list.md`) →
      a file with its title, passed as `--drive <file>`. A spec map without a `Files` column (plans before
@@ -146,7 +149,7 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
      A red in that run → spawn the agent for leg 2 alone (diagnosis, step 4c); never a hand diagnosis.
 4. **Launch the round — suite ∥ agent, both in ONE message.**
    (a) The suite, ONE Bash call with `run_in_background: true` — the one named exception to `e2e.sh`
-   running in the foreground (`/dev-push` runs its e2e in the foreground, after the gate):
+   running in the foreground:
    ```bash
    L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
    K=.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$(realpath "$K")")
@@ -157,7 +160,7 @@ after` (noise), the red-proof (it breaks the code the serve shows), two agents o
    FE nor the e2e tree moved, and a red test is re-checked alone (`e2e.sh run <spec> --key <KEY>`), never
    the set again (user, ISTL-7707: «конкретно перевір тест який падає, не потрібно ганяти завжди всі тести»).
    **Known reds are skipped, not re-run.** When `work/<KEY>/e2e-known-red.txt` exists, every `run` here
-   and at `/dev-push` takes `--known-red <abs path>`: the ids it lists (one per line, `<id> — <why>`) are
+   takes `--known-red <abs path>`: the ids it lists (one per line, `<id> — <why>`) are
    left out via `--grep-invert`, and the run says how many. The file is written by the main loop from the
    previous round's `### e2e suite` `known-red:` lines (the agent's diagnosis: env, seed data, a stale
    test awaiting heal — never a REGRESSION, never an own test), appended, never edited by an agent beyond
@@ -286,7 +289,7 @@ Answer: `Прийняти` / `Виправити` → `state-log.sh <KEY> approv
 judged, so an accepted FAIL is approved too) · `Перевірити ще раз` / `Пройти разом` / `Вердикт хибний` /
 `Доробити` → `… line "note: verify gate: <option> — <notes>"` only, the gate stays 🔒 (a re-check writes a
 NEW `verify done` for its round).
-The PASS label carries `--push` because step 8 IS commit + push + PR (a bare `/dev-push` commits and
+The PASS label carries `--push` because step 9 IS commit + push + PR (a bare `/dev-push` commits and
 stops); `/dev-push`'s own Q2 stays the second confirmation, and `phase-launch-guard.sh` refuses a flag
 the picked label does not name. If the user instead just runs `/dev-push`, its first action clears a
 PASS round (`approve verify --if-pending`).

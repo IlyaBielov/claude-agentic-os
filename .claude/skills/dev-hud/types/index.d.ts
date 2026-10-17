@@ -15,7 +15,7 @@ export type TicketPhase = {
   token: string
   /** The board step's name as the status line shows it: Implement, Review, Commit & PR, … */
   label: string
-  /** k of 11 (12 once spec-sync folded the delta in). */
+  /** k of 12 (13 once spec-sync folded the delta in). */
   step: number
   /** The step reported done and its 🔒 gate waits on the person. */
   isGate: boolean
@@ -117,6 +117,8 @@ export type AcItem = {
   text: string
   /** The plan's short title for it (`- AC3 «…» →` in § Scope); '' without one. Absent in older state. */
   title?: string
+  /** The ticket's own words when `text` is the digest's Ukrainian retelling of them (research.md); absent otherwise. */
+  original?: string
   state: AcState
   /** For a failed / partial / skipped one: which scenario and why, in a line. */
   note: string
@@ -330,12 +332,6 @@ declare module 'claude-code' {
       acGroupsFolded: string[]
       /** Extra scenarios the person opened, by name. */
       openExtras: string[]
-      /** English texts of the card and the criteria → Ukrainian, as far as translated (prompt v2). */
-      uk2: Record<string, string>
-      /** A translation request is on its way. */
-      isUkBusy: boolean
-      /** The person asked for the criteria in English (e). */
-      isOriginal: boolean
       /** What the session told the person, newest first. */
       notes: Note[]
       notifyMode: NoteMode

@@ -469,10 +469,10 @@ const planText = await agent(
     `each hit goes into ### Risks with the dev-side change named:\n${A.hot}\n` : '') +
   (S_LANE
     ? `\nS-lane: NO critic checks this plan after you — check every criterion's rules, boundaries, viewers ` +
-      `and BE premises yourself before you return it. Write the scenario titles in Ukrainian `
+      `and BE premises yourself before you return it. Write the plan in Ukrainian, its skeleton English, as your Output section says `
     : `\nA Chain-of-Verification critic will check your plan against the ticket after you — every criterion's ` +
-      `rules, boundaries, viewers and BE premises. Write the scenario titles in Ukrainian `) +
-  `(no « — » inside a title). Return the WHOLE plan as markdown.`,
+      `rules, boundaries, viewers and BE premises. Write the plan in Ukrainian, its skeleton English, as your Output section says `) +
+  `(no « — » inside a scenario title). Return the WHOLE plan as markdown.`,
   { label: 'plan:planner', phase: 'Plan', agentType: 'planner', ...PLANNER_OPTS },
 )
 if (!planText) throw new Error('plan-panel: the planner returned nothing')

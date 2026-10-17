@@ -1,10 +1,10 @@
 ---
 name: dev-review
-description: Step 6 of 11 — adversarial review of the ticket's diff via the review panel (or a single reviewer on a trivial diff), looping at most 2 rounds behind a human gate. Also usable standalone on any diff scope outside the ticket flow. Read-only; reports findings, fixes nothing. Invoke explicitly as /dev-review; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 6 of 12 — adversarial review of the ticket's diff via the review panel (or a single reviewer on a trivial diff), looping at most 2 rounds behind a human gate. Also usable standalone on any diff scope outside the ticket flow. Read-only; reports findings, fixes nothing. Invoke explicitly as /dev-review; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
 ---
 
-# /dev-review — step 6 of 11  🔒 GATE
+# /dev-review — step 6 of 12  🔒 GATE
 
 Inside the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract,
 STOP rule. Standalone (no KEY, or a cwd diff) it just reports.
@@ -12,9 +12,12 @@ STOP rule. Standalone (no KEY, or a cwd diff) it just reports.
 **Review runs BEFORE Verify** (swapped back 2026-10-15). 9 of 12 rounds looped back from review, and
 with Verify first every such loop re-drove the browser on code the review was about to change. Now the
 browser drives only code the review let through: a blocking finding costs implement + a delta review,
-no verify run. The panel judges the diff against the ticket, the plan, the RED specs and the
-`fe-check.sh gate` result, not `verify.md` — a claim about runtime behavior is something step 7 then
-checks, never a fact the review may assume.
+no verify run. The panel judges the diff against the ticket, the plan and the RED specs, not `verify.md`
+— a claim about runtime behavior is something step 8 then checks, never a fact the review may assume.
+
+**Review runs no check** (user, 2026-10-16): no `fe-check.sh` of any kind, no `ng test`, no lint, no
+build — not in the main loop before a round, not in a reviewer. The static checks run once, at step 7
+(`/dev-check`), on the code this review let through; a type or lint error is never a review finding.
 
 Runs in MAIN context. Spawns the `reviewer` agent (opus, adversarial, read-only) on a
 diff scope — writer ≠ certifier: if Claude wrote the code in this session, the review
@@ -101,9 +104,10 @@ Ticket flow only.
    `still failing` is a blocking finding of this round (same `file:line`, same failing input);
    `cannot tell` is a § 4 dispute at the gate. ISTL-7787 shipped the «type 1920» bug that round 1 had
    named, because round 2 looked only at the delta. Every fix round goes
-   `/dev-implement` → `/dev-review` (the fix delta, one reviewer) → `/dev-e2e` (re-drive only the
-   scenarios the fix touches, its step 3b) — a fix round from a verify FAIL as well: its delta review is
-   one reviewer on the fix, then verify re-drives the failing rows. `implement done` closes every later
+   `/dev-implement` → `/dev-review` (the fix delta, one reviewer) → `/dev-check` (the one gate run) →
+   `/dev-e2e` (re-drive only the scenarios the fix touches, its step 3b) — a fix round from a check or a
+   verify FAIL as well: its delta review is one reviewer on the fix, then check, then verify re-drives the
+   failing rows. `implement done` closes every later
    round (`rules/state-machine.md`), so no path skips the re-review or the verify run.
    "With the specific findings" means ON DISK: every pick that launches `/dev-implement` first appends a
    round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
@@ -137,7 +141,7 @@ Ticket flow only.
    findings and zero § 4 disputes (none of the dispute sources below: no disputed blocker, no non-blocking
    correctness finding with a failing input, no dead finder, no 🟣 pre-existing finding) → write
    `review done (clean): <ISO> · agents:<n>` and `note: review clean — <n> non-blocking recorded in
-   review.md`, then `Skill(dev-e2e, <KEY>)` in the same turn, no selector. Otherwise:
+   review.md`, then `Skill(dev-check, <KEY>)` in the same turn, no selector. Otherwise:
    🔒 **GATE:** show the round's findings and let the user decide to proceed — the `review` selector
    (`AskUserQuestion`, `rules/phase-report.md § The selector`; blocking/non-blocking counts and the top
    findings one line each IN the question, `review.md` by path). BEFORE that
@@ -150,13 +154,13 @@ Ticket flow only.
    `Виправити в цьому тікеті`; there is no third way, no follow-up ticket. A dispute answered with a fix
    launches nothing from that call: record the note and re-present the gate with `Виправити →
    /dev-implement` first; dispute labels name no command. Launch options: 0 confirmed blocking →
-   `Прийняти → /dev-e2e` first; blocking > 0 → `Виправити → /dev-implement` first · `Ще один раунд` ·
-   `Поки що зупинитися`; «обговорити» = a dispute question or `Other`. Answer: `Прийняти → /dev-e2e` →
+   `Прийняти → /dev-check` first; blocking > 0 → `Виправити → /dev-implement` first · `Ще один раунд` ·
+   `Поки що зупинитися`; «обговорити» = a dispute question or `Other`. Answer: `Прийняти → /dev-check` →
    `bash .claude/scripts/state-log.sh <KEY> approve review` + launch · the loop-backs `Виправити → /dev-implement`
    (note + launch) / `Ще один раунд` → `… line "note: review gate: <option> — <notes>"`, the gate stays 🔒
    (a new round writes a new `review done`) — exactly `rules/phase-report.md § After the answer`
    «Loop-back options».
-   If the user instead just runs `/dev-e2e`, its first action clears it (`approve review --if-pending`).
+   If the user instead just runs `/dev-check`, its first action clears it (`approve review --if-pending`).
 
 ## Reliability rules
 - Reviewer is read-only — it must never edit; if it reports it "fixed" something, treat that as a reviewer bug and say so.

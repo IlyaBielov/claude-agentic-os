@@ -34,17 +34,20 @@
 #               gets a FAIL line too (`regressed after AC<n>`) and the call fails. A unit row whose spec is not
 #               written yet is a FAIL (`spec missing`), never skipped. Only fe-check writes ac-runs.md.
 #   suite       the FULL unit suite explicitly (~1 min) — what CI runs; a PASS stamps every criterion in
-#               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-implement runs it once per
-#               round and /dev-push reads the cached result; a `test` run on the same tree already answers it.
+#               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-check runs it once per
+#               round, inside `gate`; a `test` run on the same tree already answers it.
 #               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
 #               Under the machine-wide heavy lock (res-guard.sh: one cold suite · ng build · e2e run at a time).
 #   build       `ng build` in the configuration dev-CI builds (angular.json: `dev`, else `development`, else the
 #               default), output to the worktree's gitignored dist/. Under the machine-wide heavy lock.
 #   gate        the end-of-round check, ONE call: tsc → lint → suite → build, each answered from the
 #               cache when it passed on this tree; after a failure the heavy steps (suite, build) are skipped.
-#               /dev-implement runs it once per round, before Review; /dev-push runs it again and gets
-#               `cached` for every step the tree did not invalidate. A TIMEOUT here: call `gate` again —
-#               the passed steps are cached, the next call starts where this one stopped.
+#               Step 7 (/dev-check) runs it ONCE per round, after Review (user, 2026-10-16: Implement and Review
+#               ran it too, /dev-push a third time — «запускатися повинно один раз»). It appends the round to
+#               work/<KEY>/check.md — `## round N · <ISO> · tree <sha> · PASS|FAIL (<steps>)|TIMEOUT (<step>)`, one
+#               `- <step>: …` line each, `- fix rewrote: <files>` — and /dev-push only compares that tree with
+#               the one it ships (ship-preflight.sh `## check`), never runs a step. A TIMEOUT here: call `gate`
+#               again — the passed steps are cached, the next call starts where this one stopped.
 #   warm        start the ticket's WARM runner: ONE detached `ng test --watch` per worktree (lib/fe-warm.sh,
 #               reader lib/fe-warm.py) that rebuilds in 2–3 s and reruns only the specs an edit reaches.
 #               Idempotent, returns at once; the first results land ~50 s later and a self-priming touch
@@ -112,7 +115,7 @@ BIN="$WT/node_modules/.bin"
 # No prompt may ever wait on stdin: CI=1 + analytics off + </dev/null on every step.
 export CI=1 NG_CLI_ANALYTICS=false FORCE_COLOR=0 NO_COLOR=1
 
-FAILED=() TIMED_OUT=""
+FAILED=() TIMED_OUT="" CHECK_LOG=() FIX_FILES=""
 
 left() { echo $(( DEADLINE - SECONDS )); }
 
@@ -538,13 +541,25 @@ TEST_SPECS=("${SPECS[@]}")
 [ ${#TEST_SPECS[@]} -eq 0 ] || mapfile -t TEST_SPECS < <(printf '%s\n' "${TEST_SPECS[@]}" | sort -u)
 BASES="$(git -C "$WT" rev-parse -q --verify origin/main 2>/dev/null) $(git -C "$WT" rev-parse -q --verify origin/dev 2>/dev/null)"
 TREE="$(tree_id "$WT" 2>/dev/null)" || TREE=""
+TREE0=$TREE
+
+# gate only: the round /dev-push compares with the tree it ships (header: `gate`); no work dir → nothing
+check_record() { # <verdict>
+  [ "$GATE" = 1 ] && [ -d "$WORK" ] || return 0
+  local n; n=$(grep -c '^## round ' "$WORK/check.md" 2>/dev/null); n=$(( ${n:-0} + 1 ))
+  { [ -s "$WORK/check.md" ] || printf '# %s · check rounds (fe-check.sh gate — the only writer)\n' "$KEY"
+    printf '\n## round %d · %s · tree %s · %s\n' "$n" "$(date -Iseconds)" "${TREE:--}" "$1"
+    printf '%s\n' "${CHECK_LOG[@]}"
+    [ -z "$FIX_FILES" ] || printf -- '- fix rewrote: %s\n' "$FIX_FILES"
+  } >>"$WORK/check.md"
+}
 
 echo "fe-check $KEY · $([ "$GATE" = 1 ] && echo "gate: ")${STEPS[*]} · budget ${FE_CHECK_BUDGET:-540}s · tree ${TREE:0:9} · logs $LOGS"
 for step in "${STEPS[@]}"; do
-  [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; continue; }
+  [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; CHECK_LOG+=("- $step: skipped after the $TIMED_OUT timeout"); continue; }
   # the gate does not pay a heavy step on a tree that already failed a cheap one
   if [ "$GATE" = 1 ] && [ ${#FAILED[@]} -gt 0 ] && { [ "$step" = suite ] || [ "$step" = build ]; }; then
-    echo "🟤 $step — skipped: fix ${FAILED[*]} first (the gate re-runs it then)"; continue
+    echo "🟤 $step — skipped: fix ${FAILED[*]} first (the gate re-runs it then)"; CHECK_LOG+=("- $step: skipped after ${FAILED[*]}"); continue
   fi
   case "$step" in
     tsc)   implied=(tsc) ;;
@@ -558,6 +573,7 @@ for step in "${STEPS[@]}"; do
   if cache_hit "${implied[@]}"; then
     if [ "$step" = ac ]; then step_ac cached || FAILED+=(ac); else echo "🟢 $step — cached: passed on this tree (${TREE:0:9})"; fi   # the verdict is known; the ledger must still say so
     if [ "$step" = suite ] || { [ "$step" = test ] && cache_hit suite; }; then ac_stamp_all PASS "cached: full suite green on this tree"; fi
+    CHECK_LOG+=("- $step: PASS (cached)")
     continue
   fi
   case "$step" in
@@ -574,6 +590,10 @@ for step in "${STEPS[@]}"; do
   rc=$?
   # --fix may have rewritten files: what follows runs on (and is cached under) the new tree
   [ "$step" != fix ] || TREE="$(tree_id "$WT" 2>/dev/null)" || TREE=""
+  if [ "$step" = fix ] && [ -n "$TREE0" ] && [ -n "$TREE" ] && [ "$TREE" != "$TREE0" ]; then
+    FIX_FILES=$(git -C "$WT" diff-tree -r --name-only "$TREE0" "$TREE" 2>/dev/null | paste -sd' ')
+  fi
+  case $rc in 0) CHECK_LOG+=("- $step: PASS") ;; 124) CHECK_LOG+=("- $step: TIMEOUT") ;; *) CHECK_LOG+=("- $step: FAIL — $LOGS/$step.log") ;; esac
   if [ $rc -eq 0 ]; then
     case "$step" in
       lint|fix) cache_put lint fix ;;
@@ -588,7 +608,9 @@ done
 
 if [ -n "$TIMED_OUT" ]; then
   [ "$GATE" = 1 ] && echo "    gate: call it again in the foreground — every step that passed is cached, the next call starts at $TIMED_OUT"
+  check_record "TIMEOUT ($TIMED_OUT)"
   echo "RESULT: TIMEOUT ($TIMED_OUT) after $SECONDS s — report it, do not poll or re-run it in the background"; exit 124
 fi
-if [ ${#FAILED[@]} -gt 0 ]; then echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1; fi
+if [ ${#FAILED[@]} -gt 0 ]; then check_record "FAIL (${FAILED[*]})"; echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1; fi
+check_record PASS
 echo "RESULT: PASS in $SECONDS s"

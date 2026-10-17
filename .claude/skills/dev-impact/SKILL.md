@@ -1,10 +1,10 @@
 ---
 name: dev-impact
-description: "Step 9 of 11 (FE-Impact) — write or REFRESH the ticket's FE report for the team (QA · BE · PM) and attach it to Jira: what changed, why it was decided that way, what the backend still owes, and the context another engineer needs to pick it up cold. Living document — re-run it whenever the ticket is reworked so the Jira attachment never goes stale. Invoke explicitly as /dev-impact <KEY>; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 10 of 12 (FE-Impact) — write or REFRESH the ticket's FE report for the team (QA · BE · PM) and attach it to Jira: what changed, why it was decided that way, what the backend still owes, and the context another engineer needs to pick it up cold. Living document — re-run it whenever the ticket is reworked so the Jira attachment never goes stale. Invoke explicitly as /dev-impact <KEY>; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "<TICKET-KEY> [--no-upload] [--force]"
 ---
 
-# /dev-impact — step 9 of 11 (FE-Impact)  🔒 GATE
+# /dev-impact — step 10 of 12 (FE-Impact)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 The 🔒 is **before the Jira upload**: the attachment is outward-facing, so the user sees the doc first.
@@ -113,4 +113,4 @@ upload that never happened; the real upload run writes the `done` and holds the 
 the `## ⚠ Needs from Backend` block as soon as the PR exists, not after a merge that may wait a day
 on CI or a reviewer. Then fold in
 `bash .claude/scripts/phase-times.sh <KEY>` — the per-phase work-vs-gate-wait breakdown — so every
-ticket ends by saying where the wall-clock actually went. The closing `Далі` selector: `Далі → /dev-merge` (step 10) once CI is green — re-read it from `dev-impact.sh <KEY>`'s `PR #<n>:` line · `Поки що зупинитися` (CI still red → the honest pick).
+ticket ends by saying where the wall-clock actually went. The closing `Далі` selector: `Далі → /dev-merge` (step 11) once CI is green — re-read it from `dev-impact.sh <KEY>`'s `PR #<n>:` line · `Поки що зупинитися` (CI still red → the honest pick).

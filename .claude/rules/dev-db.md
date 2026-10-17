@@ -2,7 +2,7 @@
 name: dev-db
 description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and by the main loop at Verify.
 paths:
-  # Loads when the main loop touches verify.md — step 7, the one phase where the main loop picks the
+  # Loads when the main loop touches verify.md — step 8, the one phase where the main loop picks the
   # accounts, seeds a fixture or reads the DB back. The planner and the verify agent read this file
   # themselves (agents/planner.md, agents/verify.md); every other phase's work/** touch never needs it.
   - ".claude/work/*/verify.md"
@@ -73,7 +73,7 @@ Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for
 seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
 other hand-seeded rows).
 
-## How verify/testing uses the DB (step 7 — via the verify agent)
+## How verify/testing uses the DB (step 8 — via the verify agent)
 - **Before:** the MAIN LOOP picks an existing `ilya-*` account, or seeds the fixture through a gated
   write the user authorized, and hands the verify agent the logins + expected values. The verify agent
   itself never writes (`agents/verify.md`); wrong data → it stops and reports.

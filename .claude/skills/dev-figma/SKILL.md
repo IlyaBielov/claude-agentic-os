@@ -13,7 +13,7 @@ Governed by `.claude/rules/figma.md`.
 
 **Fetch once, read many.** Every later consumer — planner, implementer, the verify agent — reads the
 cache this skill writes, never Figma. The verify agent has no Figma MCP tools (only the read-only
-mongodb ones), so a design that is not cached here cannot be checked at step 7 (Verify); and re-fetching the same node is wasted calls against
+mongodb ones), so a design that is not cached here cannot be checked at step 8 (Verify); and re-fetching the same node is wasted calls against
 whatever limit the plan has (`mcp__figma__whoami` names it).
 
 ## Preconditions

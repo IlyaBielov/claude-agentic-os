@@ -1,10 +1,10 @@
 ---
 name: dev-implement
-description: Step 5 of 11 (Implement) — turn the red specs green, then hold the scope gate. Pulls the branch, warms the serve + local backend for step 7 (Verify) in the background, then spawns the implementer to write the minimum code following the approved plan. The implementer may never weaken a spec to pass. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 5 of 12 (Implement) — turn the red specs green, then hold the scope gate. Pulls the branch, warms the serve + local backend for step 8 (Verify) in the background, then spawns the implementer to write the minimum code following the approved plan. The implementer may never weaken a spec to pass. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-implement — step 5 of 11  🔒 GATE
+# /dev-implement — step 5 of 12  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
@@ -38,7 +38,7 @@ branch from the base when SAFE (no local commits). Gate on its FINAL line: `READ
 `NEEDS-DECISION (...)` → STOP and ask. On divergence the ONLY option is rebase — merging the base branch
 INTO a feature branch is FORBIDDEN by project git flow. Never resolve divergence silently.
 Fix round → skip it when `.worktrees/<KEY>` exists and `git -C .worktrees/<KEY> rev-parse --abbrev-ref HEAD`
-is still the ticket's branch: nothing is committed before step 8, so the earlier round's pull still
+is still the ticket's branch: nothing is committed before step 9, so the earlier round's pull still
 stands, and `/dev-push` re-runs the script before anything is committed. Any other branch → run it.
 
 Then, every round: `bash .claude/scripts/freshness.sh <KEY>` (add `--fetch` when the setup run above was
@@ -51,7 +51,7 @@ the user accepts resolving them at `/dev-merge`.
 
 ## 0.5 — Warm the verify path NOW (background, ∥ the implementer)
 
-Step 7 (Verify) needs a hot serve and usually the local BE; both take minutes cold, so start them here —
+Step 8 (Verify) needs a hot serve and usually the local BE; both take minutes cold, so start them here —
 they warm up while the implementer and then the review run — rather than when verify hits them.
 - **Serve:** if the ticket's port (`.worktrees/.ports`) isn't listening,
   `bash .claude/scripts/worktree-serve.sh <KEY>` (idempotent; detaches `ng serve` itself and returns —
@@ -61,8 +61,8 @@ they warm up while the implementer and then the review run — rather than when 
   `🟠` with the idlest serve it names, and the person decides what to stop (never stop one yourself).
 - **Warm test runner:** `bash .claude/scripts/fe-check.sh <KEY> warm` in the same parallel message
   (idempotent, returns at once; detaches one `ng test --watch` for the worktree and primes it — ~85 s of
-  background work the implementer never waits for). From then on every `fe-check.sh <KEY> test` the
-  implementer runs is answered in ~5 s instead of a ~55 s cold build; `suite` at the gate stays cold.
+  background work the implementer never waits for). From then on every `fe-check.sh <KEY> ac <n>` the
+  implementer runs is answered in ~5 s instead of a ~55 s cold build; the suite runs once, cold, at step 7.
   Over res-guard's caps (≥ 2 runners or < 6 GB RAM) it prints `🟠 warm runner not started — …` and the
   round runs cold — say so in **Зверни увагу**; a runner nobody asked for 30 min stops itself.
 - **BE:** `bash .claude/scripts/be-status.sh`. If the local BE is down AND `scenarios.md` has ≥1
@@ -95,8 +95,8 @@ are grouped `#### Foundation` / `#### AC<n>` in the ticket's order, and the impl
 criterion with ONE green `fe-check.sh <KEY> ac <n>` (that criterion's unit specs on the warm runner, the
 verdict recorded in `work/<KEY>/ac-runs.md` — fe-check is its only writer), then a refactor checkpoint on
 the ticket's own code while it is green and one more `ac <n>` (`agents/implementer.md` step 2b). Say so in the prompt, and
-that the whole suite is not run between criteria: the self-check's `test` and the gate's `gate` (§ 2) are the
-round's two full passes. Lint and the build are not per-criterion work — they run once, in `gate`.
+that `ac <n>` is the phase's ONLY check: no full suite, no `tsc`, no lint, no build — they run once per round,
+on reviewed code, at step 7 (`/dev-check`; user, 2026-10-16: «на кроці implement цього не повинно бути»).
 
 **No RED baseline → freeze one before spawning.** `certify skipped` (any reason) and no
 `work/<KEY>/specs.red/.meta` → `bash .claude/scripts/spec-tamper.sh <KEY> snapshot` BEFORE the
@@ -143,20 +143,20 @@ so review never spends a round on it.
 spec is itself wrong it STOPS and reports — the contract is fixed with the human, never quietly by the
 implementer. Adding *new* specs is fine; gutting existing ones is a BLOCKING finding at step 6 (Review).
 
-It runs the specs until green — `fe-check.sh <KEY> test`, which with no file list judges the FULL suite
-(on the warm runner started in § 0.5: ~5 s per call, the watcher reruns only the specs an edit reaches and
-`test` reads the merged state; cold, a ~55 s build; either way the build type-checks what the specs import,
-so an iteration carries no `tsc`) — each time as ONE bounded call to
+It runs a criterion's specs until green — `fe-check.sh <KEY> ac <n>` (on the warm runner started in § 0.5:
+~5 s per call, the watcher reruns only the specs an edit reaches and judges the merged state, so a spec of an
+already-green criterion going red shows up too; cold, a ~55 s build; either way the build type-checks what
+the specs import) — each time as ONE bounded call to
 `scripts/fe-check.sh <KEY> …` (540 s deadline, ends in `RESULT:`; never a background run or a
 `pgrep` wait loop — that is what hung implement rounds). Its prompt repeats that rule, because agent
 definitions are snapshotted per session: "Work the plan's `#### AC<n>` groups in order; iterate on a criterion with
 `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> ac <n>` until it is green, refactor the ticket's own code
 while green (duplication, names, leftovers, the Brief's rules — no new behavior, no new files), `ac <n>` once more, then the next
-(`test`, `tsc` and `fix` only once, in the self-check), every check as ONE plain Bash call with `timeout: 600000` — never `run_in_background`, never
-a wait loop; `RESULT: TIMEOUT` twice → STOP and report." No per-edit lint hook: the self-check below, `/dev-push` lint-parity, husky
-lint-staged and CI cover it. Before returning it runs its pre-handoff self-check (spec-integrity diff vs
-`specs.red.md` + eslint/prettier auto-fix on its own changed files) so review round 1 doesn't burn on
-mechanical findings — the reviewer still re-checks everything independently.
+(never `test`, `tsc`, `lint`, `fix`, `suite`, `build` or `gate` — step 7 runs them once), every check as ONE plain Bash call with `timeout: 600000` — never `run_in_background`, never
+a wait loop; `RESULT: TIMEOUT` twice → STOP and report." No per-edit lint hook: `/dev-check`'s `fix gate`, husky
+lint-staged and CI cover it. Before returning it runs its pre-handoff self-check — the spec-integrity diff vs
+`specs.red.md` — and the reviewer still re-checks everything independently; formatting is `/dev-check`'s `fix`,
+never a review finding.
 
 ## 2 — 🔒 GATE: scope, not quality
 
@@ -169,30 +169,18 @@ tidies only the ticket's own code in the plan's files, which is not drift). A ch
 `Out of scope` line is drift by definition — name it first.
 
 ⛔ This is NOT a code-quality gate. Do not ask the user to review correctness, RxJS/signal usage,
-a11y or rule conformance — step 6 judges the code adversarially and step 7 judges behavior at runtime,
+a11y or rule conformance — step 6 judges the code adversarially and step 8 judges behavior at runtime,
 and duplicating them here just spends the user's attention twice. Scope is the one thing **neither**
 of those checks, and the one thing only the user owns.
 
 **Static checks — once per round, before the selector, as ONE message with TWO parallel Bash calls**
-(they read different trees: (a) the ticket worktree, (b) a detached `origin/main` tree; together they
-take the longer of the two, instead of their sum):
-- (a) `bash .claude/scripts/fe-check.sh <KEY> fix gate && bash .claude/scripts/ac-ledger.sh <KEY> unmapped && bash .claude/scripts/ac-status.sh <KEY>`
-  (`timeout: 600000`): `gate` = tsc → lint on the files CI lints (vs `origin/dev` too) → the FULL unit suite → `ng build` in the dev-CI
-  configuration, the suite and the build under the machine-wide heavy lock (one at a time with other
-  sessions' suites, builds and e2e runs — a `WAITING: heavy lock — <holder>` line is that queue, not a
-  hang). A spec far from the diff goes red here, not at `/dev-push` (ISTL-7787 found it there and paid a
-  whole fix round), and a template / AOT error the specs never import goes red in the build. Every step
-  that passed on this tree is `cached` (the implementer's self-check already ran `fix tsc`), and `/dev-push`
-  reads the same cache. The suite step is the exception while a warm runner is alive: a warm `test`
-  caches only `test`, so `gate` runs the suite cold once (~60 s, the CI-equivalent proof); only a COLD
-  `test` with no file list counts as the suite. Measured 2026-10-15 on a clean tree: suite 1 657 tests + dev build ≈ 115 s. `RESULT: FAIL` →
-  `SendMessage` the implementer once with the failing specs / residue / build errors (its round, its
-  scope); still red → `🔴` in **Зверни увагу** with them, and the first option is `Повернути →
-  /dev-implement`. `TIMEOUT` → call `gate` once more (passed steps are cached, it resumes where it
-  stopped); a second `TIMEOUT` → `🟠`, and `/dev-push` runs it.
-  A green `suite` stamps every criterion in `ac-runs.md`; `ac-status.sh`'s `unit за AC` line (`AC1 ✓ · AC2 ✓ ·
-  AC3 ✗`) goes into **Зроблено** instead of a bare green count — a criterion `✗` or `—` that has unit rows is a
-  `🟠` in **Зверни увагу** (its specs never went green as a criterion), never folded into the total.
+(they read different trees: (a) the ticket worktree, (b) a detached `origin/main` tree). No tsc, lint,
+suite or build here — step 7 (`/dev-check`) runs them once, after Review; a far spec or a template error
+that goes red there loops back as a fix round `from check`.
+- (a) `bash .claude/scripts/ac-ledger.sh <KEY> unmapped && bash .claude/scripts/ac-status.sh <KEY>` (seconds):
+  `ac-status.sh`'s `unit за AC` line (`AC1 ✓ · AC2 ✓ · AC3 ✗`, from the implementer's `ac <n>` runs in
+  `ac-runs.md`) goes into **Зроблено** instead of a bare green count — a criterion `✗` or `—` that has unit
+  rows is a `🟠` in **Зверни увагу** (its specs never went green as a criterion), never folded into the total.
   `ac-ledger.sh … unmapped`: a changed file in no spec-map row's `Files` would make every later verify
   round a full one. `NEEDS-DECISION` → add the globs to the matching rows' `Files` cells yourself
   (metadata, not the contract — no scenario text changes) and record
@@ -205,7 +193,6 @@ take the longer of the two, instead of their sum):
   `origin/main` tree beside a control spec that must pass). Fix round whose spec fingerprint (§ 1) did not move → plain `check`,
   no `--prove`: no spec changed since the round that proved them, so its verdict stands — say
   `prove-new: specs unchanged this round` in **Готово**.
-  The implementer's `fix` already formatted the specs before (b) starts, so the two calls see the same text.
 
 **Spec integrity — what (b) means at the gate.**
 - `TAMPERED?` (🔴) and `CHANGED` (🟠: setup or data moved, no assertion line touched — it can still weaken
@@ -231,7 +218,7 @@ in the same parallel message as the static checks) compares the files that moved
 round's source judged (`from review` → the last review.md round, `from verify` → the last verify.md
 round) with the paths and file names the open fix-list round cites. `READY:` → there
 is no scope dispute: the selector is the launch question alone, carrying the per-item fixed / not fixed
-list, the file count and `spec-tamper` / suite lines (ISTL-7707 paid 10 scope gates for 10 one-file
+list, the file count and `spec-tamper` / `ac` lines (ISTL-7707 paid 10 scope gates for 10 one-file
 fixes, each a rubber stamp). `NEEDS-DECISION` → every DRIFT file is its own § 4 dispute (`Лишити` ·
 `Прибрати` · `Обговорити`). `SKIP:` (no tree id in the source's
 round header) → judge by hand as on a first round. On a round `from review` it also lists `FAILING INPUTS`: a
@@ -252,7 +239,7 @@ failing spec(s) and a one-paragraph account of the failed attempt) · `Обго�
 the resulting diff.
 
 **Clean → no gate** (2026-10-16, user — `rules/phase-report.md § Clean chain`). Nothing to judge when the
-implementer finished every criterion (no STOP), `fe-check.sh gate` is green, and there is zero § 4 dispute:
+implementer finished every criterion (no STOP), every criterion's last `ac <n>` is green (`ac-status.sh`), and there is zero § 4 dispute:
 no out-of-plan item on a first round, `fix-scope.sh` `READY:` with every fix-list item fixed on a fix round.
 Then write `implement done (clean): <ISO> · agents:<n>` and call `Skill(dev-review, <KEY>)` in the same
 turn, no selector; the gate's facts (diffstat, tests, red/green, warmup) go into

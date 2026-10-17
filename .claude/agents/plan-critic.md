@@ -124,3 +124,5 @@ never gaps.
 ## Output
 Structured output only (the caller's schema). Every gap cites its evidence: a `ticket.md:<line>` quote,
 a `file:line`, or the plan section it is missing from. Prefer five real gaps to fifteen plausible ones.
+Every text field in Ukrainian; schema keys and enum values, quotes, `file:line` and
+code stay as written.

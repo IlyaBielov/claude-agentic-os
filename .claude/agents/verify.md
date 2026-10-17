@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Angular FE runtime verifier and e2e author. Use at step 7 (Verify), AFTER review, to prove a feature works by driving the running app with playwright-cli (browser via Bash), and to turn what you proved into a durable test in the company e2e repo (iSpeedToLead/e2e-tests), by that repo's rules. Reports PASS/FAIL vs acceptance criteria. Independent of the implementer.
+description: Angular FE runtime verifier and e2e author. Use at step 8 (Verify), AFTER review, to prove a feature works by driving the running app with playwright-cli (browser via Bash), and to turn what you proved into a durable test in the company e2e repo (iSpeedToLead/e2e-tests), by that repo's rules. Reports PASS/FAIL vs acceptance criteria. Independent of the implementer.
 model: sonnet
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash, mcp__mongodb__find, mcp__mongodb__count, mcp__mongodb__aggregate, mcp__mongodb__collection-schema
@@ -53,6 +53,7 @@ So: **`work/<KEY>/verify.md` is the artifact, not your final message.**
    file path, with the script's last line (`CLEAN` / `FINDINGS=<n>`). The caller reads the file.
 
 ## The ticket's e2e tests run NEXT TO you — two legs
+Never call `fe-check.sh`: step 7 ran unit specs, tsc, lint and the build on this tree.
 The tests live in the company e2e repo, in the ticket's e2e worktree `e2e-tests/.worktrees/<KEY>/` (the
 caller names it). FIRST read `.claude/rules/e2e-repo.md` — whose rules bind you there, which tests run,
 the data rules.
@@ -95,7 +96,7 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
 
 ## Setup
 - **The caller provides the URL** — a per-ticket port from `<workspace>/.worktrees/.ports` (≥ 4201). NEVER `http://localhost:4200` (the user's serve of the main checkout — the wrong code). No URL passed → stop and return `NEEDS-CONTEXT: url` as your whole report (a subagent cannot ask the person), never guess.
-- **Serve down mid-run** → `bash .claude/scripts/worktree-serve.sh <KEY>` ONCE as a plain call (`timeout: 150000`; `READY:` / `STARTING:` / `FAILED:`). On `STARTING:` wait for the port with the Monitor tool (an `until curl -s http://localhost:<port> …` loop; foreground `sleep` is blocked) — never re-run it, never `run_in_background` it, never start `ng serve`/`npm start` yourself. **Leave no background task behind** — a live one keeps you "running" after your report.
+- **Serve down mid-run** → `bash .claude/scripts/worktree-serve.sh <KEY>` ONCE as a plain call (`timeout: 150000`; `READY:` / `STARTING:` / `FAILED:`). On `STARTING:` wait for the port with the Monitor tool (an `until curl -s http://localhost:<port> …` loop; foreground `sleep` is blocked) — never re-run or background it, never start `ng serve`/`npm start` yourself. **Leave no background task behind** — a live one keeps you "running" after your report.
 - **Drive the browser with `playwright-cli`** (a global CLI via Bash). FIRST read
   `.claude/skills/playwright-cli/SKILL.md`. Core loop: `open <url>` → each command echoes a snapshot
   with refs (`e15`) → act on refs (`click e15`, `fill e5 "text" --submit`) → `find "text"` on a big page.
@@ -187,7 +188,7 @@ file)`, ONE row per criterion, never a merged `R1, R2, R5 — PASS` line.
    - **Data**: arrange the test's own user / lead through the suite's fixtures (`dataGenerator`,
      `registerUser`, the seeding helpers) and hand each to the cleanup store at once; log in to shared seed
      accounts read-only; assert only data the test created. That is the ONLY write path to `stl-dev` —
-     yours stays read-only (step 7).
+     yours stays read-only (step 8).
    - **Map**: reconcile the touched Subsystem Map (what the test relies on, a new Gotcha), `last_touched`
      = `date +%F`; their pre-commit hook refuses the commit otherwise.
    - **Then run them together** (ticket flow: in leg 2 only — the suite job holds the lock in leg 1): every
@@ -246,6 +247,8 @@ every round — no `R1` ids, route tags or shortening (the HUD ticks by that tit
 spec map is its own row starting `[extra]`: `- [x] [extra] <what> — PASS: …`. Notes and diagnoses are
 not rows — they go under `### Console / network`. Steps concrete enough to reproduce; `FAILED` / `🟤`
 never softened. A turn-cap end says so: `PARTIAL (14/23 tested — hit turn cap)`.
+The notes after `PASS:` / `FAILED:` / `SKIPPED:` and every prose line are Ukrainian (the HUD shows them as
+written); the tokens, headings, `[extra]`, ids, commands, values and quoted UI text stay as they are.
 
 ## Bash shape (auto mode)
 Absolute paths only (`grep -n x /abs/file`, `git -C /abs/dir …`); never `cd <dir>; <cmd> <relative>` — it is a permission prompt that stalls the phase.

@@ -19,7 +19,7 @@
 # board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · ungated · closed.
 #
 # approve:
-#   - token ∈ research plan certify implement review verify ship report-back merge retro; analyze/workspace → REFUSED.
+#   - token ∈ research plan certify implement review check verify ship report-back merge retro; analyze/workspace → REFUSED.
 #   - pending (the open round's done has no gate) → appended.
 #   - approved / held → ALREADY (nothing appended). ship/merge `approved` + `--next-round` → appended as a
 #     held gate: the human's OK for the NEXT push/merge, recorded BEFORE that round's done. Only
@@ -35,7 +35,7 @@
 #     action — clear the previous gate" of every phase uses it, so it never invents a gate.
 #   - `--clean-chain` (2026-10-16, user: chain past clean gates up to the push gate) → `--if-pending` that
 #     appends `… · clean-chain`, and REFUSES unless the open round's done reported clean — `certify|implement|
-#     review done (clean)`, `verify done (PASS, n/m runtime, clean)`. The chained phase's first action; the
+#     review|check done (clean)`, `verify done (PASS, n/m runtime, clean)`. The chained phase's first action; the
 #     push gate lists these lines as «пройшли самі».
 #   - `--at <ISO>` records when the human actually answered (phase-times.sh counts that gap as USER WAIT);
 #     HH:MM without seconds is normalized to HH:MM:00.
@@ -73,8 +73,8 @@ else
 fi
 DIR="${STATE%/*}"
 
-TOKENS="research analyze workspace plan certify implement review verify ship report-back merge retro"
-GATED="research plan certify implement review verify ship report-back merge retro"
+TOKENS="research analyze workspace plan certify implement review check verify ship report-back merge retro"
+GATED="research plan certify implement review check verify ship report-back merge retro"
 TOK_RE="(${TOKENS// /|})"
 now() { date +%Y-%m-%dT%H:%M:%S%:z; }
 ISO_P='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)'
@@ -131,7 +131,7 @@ case "$CMD" in
     if (( CC )); then
       dl=$(grep -E "^${TOKEN} done" "$STATE" | tail -n 1)
       case "$TOKEN" in
-        certify|implement|review) [[ "$dl" == "$TOKEN done (clean): "* ]] && SUF=" · clean-chain";;
+        certify|implement|review|check) [[ "$dl" == "$TOKEN done (clean): "* ]] && SUF=" · clean-chain";;
         verify) [[ "$dl" =~ ^verify\ done\ \(PASS,\ [^\)]*,\ clean\):\  ]] && SUF=" · clean-chain";;
       esac
       [ -n "$SUF" ] || { echo "REFUSED: ${TOKEN}'s round did not report clean (${dl:-no done line}) — present its gate, the chain stops here"; exit 2; }

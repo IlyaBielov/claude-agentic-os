@@ -16,7 +16,7 @@
 #                                                       # planned:  the specs plan.md names under `### e2e to check`
 #                                                       #           (the planner proposes them from `e2e.sh affected`,
 #                                                       #           the person approves them at the Plan gate)
-#                                                       # ticket:   own ∪ planned — the Verify and Commit & PR run
+#                                                       # ticket:   own ∪ planned — the Verify run (Commit & PR runs no e2e)
 #                                                       # affected: specs the FE diff CAN break (e2e-affected.py) —
 #                                                       #           a by-hand run only; no phase runs it (2026-10-15)
 #   e2e.sh affected <KEY>                               # the CANDIDATE list (own ∪ what the FE diff can break) with
@@ -290,7 +290,7 @@ known_red_regex() {     # $1 = file → one --grep-invert regex over the ids (ti
 
 # ---------------------------------------------------------------- run
 
-tree_id() {             # $1 = worktree → a tree sha of its current files, untracked included (nothing is committed before step 8)
+tree_id() {             # $1 = worktree → a tree sha of its current files, untracked included (nothing is committed before step 9)
   local idx t
   idx="$(mktemp)"
   cp "$(git -C "$1" rev-parse --path-format=absolute --git-path index)" "$idx" 2>/dev/null || { rm -f "$idx"; return 1; }

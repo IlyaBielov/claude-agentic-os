@@ -6,17 +6,17 @@ import type { Finding, GatePart, SpecMark, TicketPhase } from '../types'
 // Board order; `analyze` is a sub-step of Plan: its done shows Plan in flight (never 🔒).
 const RANK: Record<string, number> = {
   research: 1, workspace: 2, plan: 3, certify: 4, implement: 5,
-  review: 6, verify: 7, ship: 8, 'report-back': 9, merge: 10, retro: 11,
+  review: 6, check: 7, verify: 8, ship: 9, 'report-back': 10, merge: 11, retro: 12,
 }
 const LABEL: Record<string, string> = {
   research: 'Дослідження', workspace: 'Середовище', plan: 'План', certify: 'Специ', implement: 'Реалізація',
-  review: "Рев'ю", verify: 'Перевірка', ship: 'Коміт і PR', 'report-back': 'FE-Impact', merge: 'Мерж', retro: 'Ретро',
+  review: "Рев'ю", check: 'Лінт і тести', verify: 'Перевірка', ship: 'Коміт і PR', 'report-back': 'FE-Impact', merge: 'Мерж', retro: 'Ретро',
 }
 const TOKENS = new Set([...Object.keys(RANK), 'analyze'])
-const GATED = new Set(['research', 'plan', 'certify', 'implement', 'review', 'verify', 'ship', 'report-back', 'merge', 'retro'])
+const GATED = new Set(['research', 'plan', 'certify', 'implement', 'review', 'check', 'verify', 'ship', 'report-back', 'merge', 'retro'])
 // Research's gate is conditional (only on signals), so the status line never paints it 🔒.
 const LOCKED = new Set([...GATED].filter(t => t !== 'research'))
-const BOARD = new Set(['plan', 'certify', 'implement', 'review', 'verify', 'ship', 'report-back', 'merge', 'retro'])
+const BOARD = new Set(['plan', 'certify', 'implement', 'review', 'check', 'verify', 'ship', 'report-back', 'merge', 'retro'])
 // ship / merge: the human OKs the outward action before it reports done.
 const PRE = new Set(['ship', 'merge'])
 
@@ -65,7 +65,7 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
     if (t in RANK) { cur = t; kind = kd }
     else if (t === 'analyze' && kd === 'done' && cur !== 'plan') { cur = 'plan'; kind = 'active' }
   }
-  if (cur === 'spec-sync') return { token: 'spec-sync', label: 'Синхронізовано', step: 12, isGate: false }
+  if (cur === 'spec-sync') return { token: 'spec-sync', label: 'Синхронізовано', step: 13, isGate: false }
   if (cur === '') return null
   const isGate = kind === 'done' && LOCKED.has(cur) && open.get(cur) === true && paired.get(cur) !== true && held.get(cur) !== true
   return { token: cur, label: LABEL[cur] ?? cur, step: RANK[cur] ?? 0, isGate }
@@ -76,6 +76,30 @@ export const parsePhase = (stateMd: string): TicketPhase | null => {
 export const parseTitle = (ticketMd: string, key: string): string => {
   const line = ticketMd.split('\n').find(l => l.startsWith(`# ${key}`)) ?? ''
   return line.slice(2 + key.length).replace(/^\s*[—–-]\s*/, '').replace(/\[[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim()
+}
+
+const CYRILLIC = /[Ѐ-ӿ]/
+
+// The ticket in Ukrainian, as jira-ticket wrote it in research.md § digest: the `title:` line and the
+// `- Критерії приймання:` row, one item per criterion — `1) …` · `2) …` by the ticket's numbers (older
+// digests: `(1) …`, or `1) … 2) …` after a full stop), or items in the ticket's order. A numbering that
+// does not run 1, 2, 3… is a number inside the text, not a list. Nothing is translated here: a text the
+// digest lacks stays as the ticket has it.
+export const digestUk = (researchMd: string): { title: string; acs: Map<number, string>; ordered: string[] } => {
+  const at = researchMd.search(/^## section: digest\s*$/m)
+  const digest = at === -1 ? '' : (researchMd.slice(at).split(/\n(?=## section: )/)[0] ?? '')
+  const title = /^title:\s*(.+)$/m.exec(digest)?.[1]?.trim() ?? ''
+  const row = /^\s*-\s*Критерії приймання:\s*(.+)$/m.exec(digest)?.[1] ?? ''
+  const acs = new Map<number, string>()
+  const found = [...row.matchAll(/(?:^|\s·\s|(?<=[.;])\s+)\(?(\d+)\)\s+/g)]
+  const heads = found.every((m, i) => Number(m[1]) === i + 1) ? found : []
+  heads.forEach((m, i) => {
+    const end = heads[i + 1]?.index ?? row.length
+    const text = row.slice((m.index ?? 0) + m[0].length, end).trim()
+    if (CYRILLIC.test(text)) acs.set(Number(m[1]), text)
+  })
+  const ordered = heads.length > 0 ? [] : row.split(/\s·\s/).map(t => t.trim()).filter(t => CYRILLIC.test(t))
+  return { title: CYRILLIC.test(title) ? title : '', acs, ordered }
 }
 
 const EXT = '(?:ts|tsx|js|mjs|html|scss|css|json)'

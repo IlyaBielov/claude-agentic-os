@@ -1,18 +1,18 @@
 ---
 name: dev-merge
-description: "Step 10 of 11 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 11 of 12 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
 argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push | --pr-state] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
 ---
 
-# /dev-merge — step 10 of 11 (Merge)  🔒 GATE
+# /dev-merge — step 11 of 12 (Merge)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (a bare branch, no work dir) it skips state.md.
 
-The ticket's last CODE step: step 8 opened the PR, step 9 told the team what changed, and this lands the
+The ticket's last CODE step: step 9 opened the PR, step 10 told the team what changed, and this lands the
 code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
 blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
-step 10 for a day without anything being wrong. After it, step 11 `/dev-retro <KEY>` looks back at how
+step 11 for a day without anything being wrong. After it, step 12 `/dev-retro <KEY>` looks back at how
 the run went (while `work/<KEY>/` and the transcripts are fresh), then the ticket leaves the flow:
 `/dev-spec-sync <KEY>` folds the delta into the living spec and tears the caches down.
 
@@ -202,10 +202,10 @@ A skipped or declined FE-Impact (`report-back skipped (…)`) answers `SKIP: rep
    review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (rank 10). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   The `Далі` selector: `Далі → /dev-retro` (step 11 — how the
+   The `Далі` selector: `Далі → /dev-retro` (step 12 — how the
    run went and what the Agentic OS should learn from it) · `Без ретро → /dev-spec-sync` (first
    `state-log.sh <KEY> line "retro skipped (declined): <ISO>"`, then launch) · `Поки що зупинитися`.
-   `/dev-spec-sync` (outside the 11) folds the delta into the living capability spec and then removes BOTH
+   `/dev-spec-sync` (outside the 12) folds the delta into the living capability spec and then removes BOTH
    `work/<KEY>/` and the worktree.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)

@@ -51,8 +51,8 @@ not file by file, not "everything green at the end":
   `work/<KEY>/ac-runs.md` (fe-check is its only writer). Green → a **refactor checkpoint** on the code the
   ticket wrote so far (duplication, names, leftovers, the binding rules — `agents/implementer.md` step 2b),
   then `ac <n>` once more; the loop budget never fixes style later, so this is where it gets fixed. It iterates inside a criterion as TDD needs, but
-  runs no full suite between criteria — `suite` runs once per round, at the gate, and stamps every
-  criterion. The same call names a spec of an already-green criterion that went red (`AC<k> regressed`), and
+  runs no full suite, tsc, lint or build at all — `gate` runs once per round, at step 7 (`/dev-check`,
+  after Review), and its `suite` stamps every criterion. The same call names a spec of an already-green criterion that went red (`AC<k> regressed`), and
   holds a criterion red for a unit row no test names (`scenario without a test`) — a row added at a gate or in
   a fix round whose RED spec nobody wrote; it finds a scenario's test by its `describe('Scenario: <title>')`
   block (`agents/spec-author.md`), in files that use that form.
@@ -104,7 +104,7 @@ Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the
 - **A test arranges its own data.** Through the local backend the suite writes to `stl-dev`; a test writes
   only records it created and cleans them up, and never asserts or mutates shared data
   (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual` (`rules/verify-design.md` § Shared dev data).
-- **The ticket's tests run next to the hand-driven pass** at step 7 (`/dev-e2e` step 4) — a row that has a
+- **The ticket's tests run next to the hand-driven pass** at step 8 (`/dev-e2e` step 4) — a row that has a
   test waits for its result (`e2e-wait`) instead of being driven; a `verify·e2e` row is authored on its
   first PASS and from then on carried by its test, not re-driven. An unchanged tree is not run twice
   (`e2e.sh`'s run cache).
@@ -158,13 +158,13 @@ So each scenario is routed independently (the planner's spec map does this):
   testable seam here — per the no-logic-in-templates rule, extract the decision into a
   `computed()`/selector and certify *that* (the DfT matrix in `philosophy.md`), rather than giving up
   to verify.
-- **`verify` → runtime/visual proof (step 7, `/dev-e2e`).** Pixel/layout fidelity, animation,
+- **`verify` → runtime/visual proof (step 8, `/dev-e2e`).** Pixel/layout fidelity, animation,
   responsive breakpoints (drive the real app, compare against the Figma mockup, check a11y + console).
   This IS the certification for visual work — just not a unit one. Each `verify` row is further marked
   **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
   dev data — `rules/verify-design.md` § Shared dev data). See "Durable e2e tests" above.
-- **`check` → a deterministic command at step 7.** What no browser can observe — a build, the dist, a
+- **`check` → a deterministic command at step 8.** What no browser can observe — a build, the dist, a
   file size, a grep: the Target names the command, Assert via the expected output; the verify agent runs
   it and records the output as the evidence. No judgment, so it is a test, unlike `manual`.
 

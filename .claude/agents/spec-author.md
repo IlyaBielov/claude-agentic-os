@@ -34,7 +34,7 @@ EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
 
 ## Do
 1. For each **`unit`-routed** scenario in the spec map (NOT the `verify`-routed ones — those are visual/
-   runtime fidelity certified at step 7 (Verify), never unit-specced; faking a red spec for them is banned
+   runtime fidelity certified at step 8 (Verify), never unit-specced; faking a red spec for them is banned
    by `rules/tdd-bdd.md`), create/scaffold the sibling `*.spec.ts` — use
    `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/scaffold-spec.sh <src.ts>` for boilerplate,
    then write REAL assertions (never leave a `toBeTruthy()` shell).

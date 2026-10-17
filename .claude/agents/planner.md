@@ -98,6 +98,10 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
   matches it (e.g. `min-height` on the shared container), plus its adjacency.
 
 ## Output — the ONLY thing the orchestrator receives: complete and self-contained
+The prose is Ukrainian — steps, decisions, risks, the AC titles and the words after a fate token, scenario
+titles, Given/When/Then bodies, the AC cell's words after ` — `. The skeleton below stays English: headings,
+fate tokens (`this round` `later` `post-release` `every commit` `not FE` `already true`), `own` / `user`,
+Gherkin keywords, Requirement names, routes, paths and ids.
 ```markdown
 ## Plan: <ticket key/title>
 
@@ -109,7 +113,7 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
   - AC1 «Папка img схудла до ~12 МБ, збірки зелені» → this round: [file/approach]
   - AC3 «Прод: тиждень без 404 у CloudFront» → post-release: [why the dev cycle cannot prove it]
   - AC7 «…» → later: [the step or ticket that owns it]
-  - AC11 «…» → every commit: [how — fe-check, lint-parity]
+  - AC11 «…» → every commit: [how — the /dev-check gate]
   - AC5 «…» → not FE: [who owns it]
   - AC2 «…» → already true: [what already proves it]
   No numbered criteria → the same line, numbered by you.

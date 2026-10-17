@@ -1,10 +1,10 @@
 ---
 name: dev-workspace
-description: Step 2 of 11 — put the ticket's worktree and dev server into the state the work needs. Runs worktree-setup.sh (branch from origin/main, blocking `npm ci --force`) + worktree-serve.sh on the ticket's stable port, then reports and stops. Invoke explicitly as /dev-workspace <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 2 of 12 — put the ticket's worktree and dev server into the state the work needs. Runs worktree-setup.sh (branch from origin/main, blocking `npm ci --force`) + worktree-serve.sh on the ticket's stable port, then reports and stops. Invoke explicitly as /dev-workspace <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-workspace — step 2 of 11
+# /dev-workspace — step 2 of 12
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — it holds the report contract and the
 `Далі` selector + STOP rule that ends this command.
@@ -112,7 +112,7 @@ in `.worktrees/.ports`; re-runs reuse it, a listening port just reports its URL.
 for the user's own serve of the main checkout — never take it.**
 
 **Backend:** the serve defaults to the LOCAL backend (v1 `:3000` / v2 `:3001`). If the ticket exercises
-the API — i.e. anything that will reach step 7 Verify — check `bash .claude/scripts/be-status.sh` and
+the API — i.e. anything that will reach step 8 Verify — check `bash .claude/scripts/be-status.sh` and
 bring it up with `/dev-be-serve` if it is down. Degraded (VPN, DNS) → surface it and STOP-and-ask.
 ⛔ NEVER auto-serve `--remote-dev`: strict user opt-in, never an agent fallback.
 

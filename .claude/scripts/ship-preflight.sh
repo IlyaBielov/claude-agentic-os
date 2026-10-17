@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ship-preflight.sh <KEY> [--pr-only] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
+# ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
 #
 # WHY: /dev-push assembled this by hand on every run — ~33 commands per run over 36 runs (2026-10-06 …
 # 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, the same on the
@@ -21,12 +21,19 @@
 #            key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
 #   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
+#   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at /dev-check): PASS on the very tree
+#            being shipped, or a reason — never ran · last round not PASS · the tree moved since (files named). /dev-push
+#            runs no tsc / lint / suite / build / e2e of its own (user, 2026-10-16: «запускатися повинно один раз»);
+#            a moved tree goes back through /dev-check. Skipped like `ac` when nothing is uncommitted or unpushed.
 #   ac       ac-status.sh --ship: each criterion's ★ ran and passed on the tree being shipped (ticket files
 #            unchanged since); skipped without work/<KEY>/plan.md + scenarios.md, and when nothing is
 #            uncommitted or unpushed; judged by its LAST line (UNPROVEN=n · SHIP-READY · SKIP:) — anything else
 #            (a crash) is the reason «ac-status --ship gave no verdict»
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
 #            assignees, url (--pr-only prints just this section — the step-7 re-check after the push)
+# --scan-only prints just `## scan` and the verdict, no gh — /dev-check runs it before its gate, so a debug /
+# focus / key-comment hit is removed BEFORE the one gate run, not after it (ISTL-7787: a key comment found at
+# /dev-push re-ran the gate and the e2e set).
 #
 # Last line:
 #   READY: <files> file(s) · <commits> commit(s) · <pr>          nothing blocks the commit gate
@@ -42,16 +49,17 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/git-branch.sh"
 
-KEY=""; PR_ONLY=0; USE_GH=1
+KEY=""; PR_ONLY=0; USE_GH=1; SCAN_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr-only) PR_ONLY=1; shift ;;
+    --scan-only) SCAN_ONLY=1; USE_GH=0; shift ;;
     --no-gh) USE_GH=0; shift ;;
-    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--no-gh]"; exit 2 ;;
+    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh]"; exit 2 ;;
     *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
   esac
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--no-gh]"; exit 2; }
+[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh]"; exit 2; }
 WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"; EWT="${SHIP_PREFLIGHT_E2E_WT:-$WS/e2e-tests/.worktrees/$KEY}"
 [ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
 g() { git -C "$WT" "$@"; }
@@ -174,6 +182,7 @@ else
   UNPUSHED=$AHEAD; UPS_TXT="no upstream yet ($AHEAD commit(s) to push)"
 fi
 
+[ "$SCAN_ONLY" = 1 ] && exec 3>&1 1>/dev/null      # --scan-only: branch + tree are computed, not printed
 echo "## branch"
 echo "  ${BR:-DETACHED HEAD} · merge-base ${MB:0:9} · origin refs fetched $AGE"
 echo "  ahead of origin/main $AHEAD · behind $BEHIND$([ "$HAS_DEV" = "1" ] && [ "$AHEAD" -gt 0 ] && echo " · own commits already in origin/dev $OWN_IN_DEV") · $UPS_TXT"
@@ -259,6 +268,7 @@ for ln in sys.stdin:
 ' "$KEY"
 }
 
+[ "$SCAN_ONLY" = 1 ] && { exec 1>&3 3>&-; REASONS=(); }
 HITS="$(scan_added "$WT" "$MB")"
 NHITS=$(grep -c . <<<"$HITS" || true)
 echo "## scan (added lines vs merge-base)"
@@ -269,6 +279,7 @@ else
   [ "$NHITS" -gt 25 ] && echo "  … $((NHITS - 25)) more"
   REASONS+=("scan: $(cut -f1 <<<"$HITS" | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')")
 fi
+[ "$SCAN_ONLY" = 1 ] && { verdict "scan clean · $NFILES file(s)"; exit 0; }
 
 # ── e2e worktree ───────────────────────────────────────────────────────────────────────────────────
 E2E_DIRTY=0; E2E_AHEAD=0
@@ -322,6 +333,35 @@ elif [ -f "$WD/plan.md" ] && [ -f "$WD/scenarios.md" ]; then
   esac
 else
   echo "  🔵 no work/$KEY plan + scenarios — no ★ to tie (ad-hoc push)"
+fi
+# ── check: the ONE gate run (/dev-check) judged exactly this tree ──────────────────────────────────
+echo "## check"
+if [ "$AC_NOTHING" -eq 1 ]; then
+  echo "  🔵 nothing uncommitted or unpushed — no new code to check"
+elif [ ! -f "$WD/state.md" ]; then
+  echo "  🔵 no work/$KEY state — ad-hoc push, no /dev-check round to tie to"
+elif ! grep -q '^## round ' "$WD/check.md" 2>/dev/null; then
+  echo "  🟠 no /dev-check round in check.md — tsc · lint · suite · build never ran for this ticket"
+  REASONS+=("check: never ran — /dev-check")
+else
+  CH="$(grep '^## round ' "$WD/check.md" | tail -n 1)"
+  CT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$CH" | tail -n 1 | cut -c6-)"
+  CV="${CH##* · }"
+  NOWT="$(tree_id "$WT" 2>/dev/null || true)"
+  if [ "$CV" != PASS ]; then
+    echo "  🔴 ${CH#\#\# } — the last gate run is not green"
+    REASONS+=("check: last round $CV — /dev-check")
+  elif [ -z "$CT" ] || [ -z "$NOWT" ]; then
+    echo "  🟠 ${CH#\#\# } — no tree to compare (tree id missing)"
+    REASONS+=("check: tree unknown — /dev-check")
+  elif [ "$CT" = "$NOWT" ]; then
+    echo "  🟢 ${CH#\#\# } — the tree being shipped"
+  else
+    MOVED="$(g diff-tree -r --name-only "$CT" "$NOWT" 2>/dev/null)"
+    echo "  🟠 the tree moved since ${CH#\#\# }: $(grep -c . <<<"$MOVED" || true) file(s)"
+    head -8 <<<"$MOVED" | sed 's/^/     /'
+    REASONS+=("check: tree moved since /dev-check ($(grep -c . <<<"$MOVED" || true) file(s))")
+  fi
 fi
 # a later phase's re-run (a review after verify) closes the verify round: the ★ rows above may be
 # carried, but no human judged THIS verify — `approve verify --if-pending` would only SKIP it

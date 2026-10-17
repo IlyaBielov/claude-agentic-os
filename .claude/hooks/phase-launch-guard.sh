@@ -21,11 +21,11 @@
 # text carries the phase report, which may name the very command the user declines. An unanswered last
 # question is the stop option, even when an earlier dispute in the same call was answered.
 # THE clean chain (2026-10-15 specs → implement; 2026-10-16 user: on to push): `/dev-specs` →
-# `/dev-implement` → `/dev-review` → `/dev-e2e` → `/dev-push` from ONE human pick, each link only while
+# `/dev-implement` → `/dev-review` → `/dev-check` → `/dev-e2e` → `/dev-push` from ONE human pick, each link only while
 # the phase before it found nothing to judge. Allowed iff the pick (or the typed command) named a chain
 # phase P0, the phase launches since are exactly the chain from P0 up to the phase before this call,
 # and the KEY's state.md shows its LAST phase line as that phase's clean done — `certify done (clean)`,
-# `implement done (clean)`, `review done (clean)`, `verify done (PASS, n/m runtime, clean)` (each phase
+# `implement done (clean)`, `review done (clean)`, `check done (clean)`, `verify done (PASS, n/m runtime, clean)` (each phase
 # writes it only with zero § 4 disputes). The chain carries no flag but `--push` into /dev-push, whose
 # own push question stays the human confirmation. Anything else → that phase's selector, as before.
 # Hard stop after fix round 5: a label-picked /dev-implement is refused once fix-list.md holds 6 rounds
@@ -35,8 +35,8 @@ set -uo pipefail
 
 INPUT=$(cat)
 # Fail-CLOSED without a judge: a phase launch cannot be proven when python3 is missing. The bash
-# pre-check names the same 12 phases as PHASES below, so a non-phase Skill still passes (fail open).
-PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|spec-sync|retro)"'
+# pre-check names the same 13 phases as PHASES below, so a non-phase Skill still passes (fail open).
+PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|workspace|plan|specs|implement|check|e2e|review|push|impact|merge|spec-sync|retro)"'
 if ! command -v python3 >/dev/null 2>&1; then
   if printf '%s' "$INPUT" | grep -Eq "$PHASE_RE"; then
     printf 'phase-launch-guard: python3 is missing — refusing a phase launch (fail closed). Let the user type the command.\n' >&2
@@ -47,7 +47,7 @@ fi
 printf '%s' "$INPUT" | PLG_SELF="${BASH_SOURCE[0]}" python3 -c '
 import sys, json, os, re
 
-PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-e2e",
+PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-check","dev-e2e",
           "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync","dev-retro"}
 KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 
@@ -59,13 +59,14 @@ def block(reason, skill, args):
         "user type the command. Never retry this call as-is.\n" % (skill, args, reason, skill))
     sys.exit(2)
 
-TOKENS = {"research","analyze","workspace","plan","certify","implement","review","verify","ship",
+TOKENS = {"research","analyze","workspace","plan","certify","implement","review","check","verify","ship",
           "report-back","merge","retro"}
 WORK = os.environ.get("PLG_WORK_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(os.environ.get("PLG_SELF", ".")))), "work")
 
-CHAIN = ["dev-specs", "dev-implement", "dev-review", "dev-e2e", "dev-push"]
-CHAIN_TOK = {"dev-specs": "certify", "dev-implement": "implement", "dev-review": "review", "dev-e2e": "verify"}
+CHAIN = ["dev-specs", "dev-implement", "dev-review", "dev-check", "dev-e2e", "dev-push"]
+CHAIN_TOK = {"dev-specs": "certify", "dev-implement": "implement", "dev-review": "review", "dev-check": "check",
+             "dev-e2e": "verify"}
 
 def clean_before(skill, args):
     # the last phase line of the KEY (any token line: started, done, gate) is the clean done of the chain

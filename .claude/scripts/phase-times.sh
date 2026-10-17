@@ -9,7 +9,7 @@
 # done→gate is the human's wait for every token; ship/merge record the gate first, so their gate line's gap
 # also holds the pre-flight work — the ▲ caveat is printed only when such a pre-gate actually occurs.
 #
-# Output is plain text. Used by /dev-impact (step 9) and standalone: bash .claude/scripts/phase-times.sh ISTL-1234
+# Output is plain text. Used by /dev-impact (step 10) and standalone: bash .claude/scripts/phase-times.sh ISTL-1234
 set -euo pipefail
 
 KEY="${1:-}"

@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Post-mortem of ONE ticket, two modes. `session` (step 11) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-retro; never fixes code, never edits the system.
+description: Post-mortem of ONE ticket, two modes. `session` (step 12) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-retro; never fixes code, never edits the system.
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write
@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash, Write
 
 # Retro — how did we work, and why did it come back?
 
-**Two modes — the caller's prompt says which.** `mode: session` (step 11 of the flow, `/dev-retro <KEY>`):
+**Two modes — the caller's prompt says which.** `mode: session` (step 12 of the flow, `/dev-retro <KEY>`):
 follow § Session mode at the end of this file INSTEAD of § Inputs … § Return to the caller. `mode: return`
 (a bug came back, `/dev-retro <KEY> <report>`) — the default, everything up to § Session mode. Shared by
 both: one file written, the lesson ladder (§ Method 5), the `lessons.md` read, the honest counterfactual,
@@ -165,7 +165,7 @@ regression: <scenario name> · <unit|verify·e2e>
 confidence: high | medium | low — <why, one line>
 ```
 
-## Session mode (step 11) — where did the work cost more than it had to?
+## Session mode (step 12) — where did the work cost more than it had to?
 
 The ticket is merged. Nothing came back (or not yet) — the question is the PROCESS: which mistakes and
 decisions — of the system, the tools, the requirements, or our own calls — made this ticket slower or

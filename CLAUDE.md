@@ -11,9 +11,15 @@ Playwright repo), holds the durable browser tests; a ticket writes them in `e2e-
 This file is the map; procedures live in each `SKILL.md`, rationale in each script's header.
 When this file and a SKILL disagree, the SKILL wins and this file gets fixed.
 
-- **User-facing language is Ukrainian**: reports, gate prompts, digests, summaries.
-  Code, commands, file names, Jira keys and git artifacts stay English.
-  Commit messages and PR bodies are English.
+- **Language: Ukrainian for everything a person reads** — reports, gate prompts, and every artifact
+  the OS writes: `research.md` (its `title:` too), `plan.md`, `scenarios.md`, `review.md`, `fix-list.md`,
+  `verify.md`, retros. The writer writes it in Ukrainian; nothing is translated after the fact (the
+  `/dev-hud` pane shows the files as they are).
+  English stays: code, commands, paths, Jira keys, test ids; the skeleton scripts parse — section
+  headings (`### Scope`, `## round N`), Gherkin keywords (`Requirement:` `Scenario:` `Given` `When`
+  `Then` `SHALL`), Requirement names (the living spec's keys), status tokens (`PASS` `FAILED`
+  `blocking` `this round` `later` `own` `user`…); UI text and ticket quotes as written; git
+  artifacts — branch names, commit messages, PR title and body; the FE-IMPACT file; the e2e repo.
 
 ## Project rules
 
@@ -38,7 +44,7 @@ fits the existing codebase instead of a generic default.
 **Who sees what**
 
 - Main session: `rules/phase-report.md` (no frontmatter) is always resident; `rules/dev-db.md` loads
-  on `work/*/verify.md` — step 7's main loop (the planner and verify agent read it themselves);
+  on `work/*/verify.md` — step 8's main loop (the planner and verify agent read it themselves);
   `rules/tdd-bdd.md` loads on scenarios / plans / `*.spec.ts` / living specs / the rounds files; the rest
   load by `paths:` — each rule's frontmatter is the source of truth.
 - Subagents DO load this file, the global one, `phase-report.md` and the memory index (~44 KB) —
@@ -58,7 +64,7 @@ Scripts do deterministic work, tiered agents do judgment, and every decision sta
 
 ### The ticket flow
 
-Eleven phase commands, one per board step:
+Twelve phase commands, one per board step:
 
 | #  | Command          | Step        | Gate | Token             | Agents / scripts                                                                 |
 |----|------------------|-------------|------|-------------------|----------------------------------------------------------------------------------|
@@ -66,13 +72,14 @@ Eleven phase commands, one per board step:
 | 2  | `/dev-workspace` | Workspace   | —    | `workspace`       | `worktree-setup` · `worktree-serve`                                              |
 | 3  | `/dev-plan`      | Plan        | 🔒   | `analyze`, `plan` | `workflows/plan-panel.js`: `scout` ∥ `plan-critic` questions ∥ BE contract → `planner` → `plan-critic` → revise |
 | 4  | `/dev-specs`     | Specs (RED) | 🔒?  | `certify`         | `spec-author` — 🟤 skipped if 0 unit scenarios · no dispute → straight on to 5   |
-| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`) · `fe-check.sh fix gate` — gate = SCOPE vs `plan.md` |
-| 6  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool                 |
-| 7  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent                    |
-| 8  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` · lint-parity · `fe-check.sh gate` → e2e `run ticket` · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
-| 9  | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
-| 10 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
-| 11 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync` (`spec-sync.sh plan` → diff gate → `apply`), outside the 11 |
+| 5  | `/dev-implement` | Implement   | 🔒   | `implement`       | `implementer` (one AC at a time: `fe-check.sh ac <n>`, nothing else) — gate = SCOPE vs `plan.md` |
+| 6  | `/dev-review`    | Review      | 🔒   | `review`          | `reviewer`, or `workflows/review-panel.js` via the Workflow tool — runs no check |
+| 7  | `/dev-check`     | Checks      | 🔒?  | `check`           | `ship-preflight.sh --scan-only` · `fe-check.sh fix gate` (tsc · lint · suite · build, once per round → `check.md`) — green → straight on to 8 |
+| 8  | `/dev-e2e`       | Verify      | 🔒   | `verify`          | `ac-ledger.sh` (which rows to drive) · `e2e.sh` ∥ verify agent — the only e2e run |
+| 9  | `/dev-push`      | Commit & PR | 🔒   | `ship`            | `ship-preflight.sh` (`## check` + `## ac`: the shipped tree is the checked and verified one; runs nothing) · commit (+ e2e repo) · `--push`: `gh pr create --base dev` · merge dry-run |
+| 10 | `/dev-impact`    | FE-Impact   | 🔒   | `report-back`     | `dev-impact.sh` · `jira-upload.sh` (before the merge, so BE gets its asks early) |
+| 11 | `/dev-merge`     | Merge       | 🔒   | `merge`           | `merge-to-dev.sh`                                                                |
+| 12 | `/dev-retro`     | Retro       | 🔒   | `retro`           | `session-trace.sh` → `retro` agent — then `/dev-spec-sync` (`spec-sync.sh plan` → diff gate → `apply`), outside the 12 |
 
 **How a phase ends · Gates** → `rules/phase-report.md` (resident): one selector call per phase end
 (report + disputes + a launch question whose approve option also launches), `phase-launch-guard.sh`,
@@ -80,10 +87,13 @@ the frozen `state.md` tokens. Each gate's option set and its Спірне source
 
 **Ordering**
 
-- Review (6) runs before Verify (7) (2026-10-15): 9 of 12 rounds looped back from review, and each
+- Review (6) runs before Verify (8) (2026-10-15): 9 of 12 rounds looped back from review, and each
   loop re-drove the browser on code the review then changed. The browser now drives only reviewed code.
-- A blocking review finding sends work back to step 5: implement → a delta review → verify.
-  A FAILED verify row loops the same way; verify re-drives only the scenarios the fix touches.
+- Checks (7) sit between them (2026-10-16): tsc · lint · the full suite · the build run ONCE per round,
+  on reviewed code, and nowhere else — Implement runs only `ac <n>`, Review and Push run nothing, Verify
+  runs only e2e (the ISTL-7787 round ran the gate at implement, review and twice at push, plus e2e again).
+- A blocking review finding sends work back to step 5: implement → a delta review → check → verify.
+  A red check and a FAILED verify row loop the same way; verify re-drives only the scenarios the fix touches.
 
 **Owners**
 
@@ -109,7 +119,7 @@ Phase commands run in the MAIN loop (not a fork) so they can spawn agents and ho
 ### 1. Gates belong to the user
 
 Only the user clears a gate. One standing exception, granted by the user 2026-10-16: the **clean chain**
-— Specs → Implement → Review → Verify run on from one pick while each finds nothing to judge, and stop at
+— Specs → Implement → Review → Checks → Verify run on from one pick while each finds nothing to judge, and stop at
 the push gate, which lists them (`rules/phase-report.md § Clean chain`, enforced by `phase-launch-guard.sh`).
 
 On resume, cached work is trusted only when BOTH markers are in `work/<KEY>/state.md`:
@@ -165,14 +175,14 @@ Owner: `rules/tdd-bdd.md`. An all-`unit` ticket with no `check` row may skip run
 | Ad-hoc review            | `/dev-review [KEY \| --staged \| --range]`               |
 | Ad-hoc proof             | `/dev-e2e <KEY> [--criteria] [--annotate]`               |
 | Ad-hoc commit            | `/dev-push [--push]`                                     |
-| How did the run go?      | `/dev-retro <KEY>` (step 11, any time ad hoc) · `--stats` = where the OS hurts across tickets |
+| How did the run go?      | `/dev-retro <KEY>` (step 12, any time ad hoc) · `--stats` = where the OS hurts across tickets |
 | Shipped ticket came back | `/dev-retro <KEY> <link \| text>` · `<KEY> --return` · `<link \| text>` · `--scan` |
 | Durable acceptance tests | `/dev-e2e [run \| heal \| status] <KEY>` · `e2e.sh affected <KEY>` · `e2e.sh doctor` |
 
 - You pick the KEY. Each phase ends in a selector whose launch options name the next command
   (`rules/phase-report.md`) — there is no `▸ Next` line.
 - Refetch is probe-first: unchanged = zero re-parse, same branch, same port.
-- The command name IS the entry point; `k/11` on the status line says where you are.
+- The command name IS the entry point; `k/12` on the status line says where you are.
 - Ad-hoc commands run with no work dir. Review is read-only. Push only with `--push` + a second
   confirmation. A hook rejection means STOP — never `--no-verify`.
 - Durable browser tests live in the company e2e repo, written at Verify by THAT repo's rules; a ticket
@@ -212,8 +222,8 @@ What each check covers: `rules/os-internals.md` § Health checks.
 
 | When                     | Do                                                  |
 |--------------------------|-----------------------------------------------------|
-| Merge PR → dev (step 10) | `/dev-merge <KEY \| branch> [--push]`               |
-| Retro (step 11)          | `/dev-retro <KEY>`                                  |
+| Merge PR → dev (step 11) | `/dev-merge <KEY \| branch> [--push]`               |
+| Retro (step 12)          | `/dev-retro <KEY>`                                  |
 | After the retro          | `/dev-spec-sync <KEY> [--force]` (no arg = sweep)   |
 | Cleanup                  | `/dev-ticket-close [KEY] [--force] [--keep-branch]` |
 | Before `/exit`           | `/dev-exit [KEY \| --all]`                          |
@@ -238,7 +248,7 @@ Each SKILL owns the how.
   implemented on an unsound red.
 - Blocking review findings loop back to implement; the review-round cap and the fix-round count are
   defined once, in `rules/phase-report.md` § Loop budget.
-- **Self-improvement.** `/dev-retro` turns a run's frictions (step 11) or a returned bug into at most
+- **Self-improvement.** `/dev-retro` turns a run's frictions (step 12) or a returned bug into at most
   one class-level lesson per finding, each approved by the user; the system never edits its own rules
   without that gate (`skills/dev-retro/SKILL.md`, `history/README.md`).
 - Spec-tamper and delta-conformance findings are BLOCKING; only a green full suite is pushed.
@@ -260,7 +270,7 @@ What binds on every call:
   `/dev-e2e`'s round suite next to the verify agent. `fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test
   [<spec>…]] [suite] [build] [gate] [warm] [cold]` is the ONLY way agents run tsc / lint / unit
   specs / the build, cached per tree: `ac <n>` = one criterion on the warm runner (~5 s) · `gate` = tsc →
-  lint → cold suite → `ng build`, once per Implement round and cached at `/dev-push`. Heavy jobs
+  lint → cold suite → `ng build`, once per round at `/dev-check` (`check.md`); `/dev-push` only reads it. Heavy jobs
   share one machine-wide lock; over the serve cap `worktree-serve.sh` ends in `NEEDS-DECISION (res-cap)`
   (exit 0 — read the line) and the person picks what to stop; over the warm cap fe-check runs cold with a 🟠 line. Contracts: `rules/os-internals.md`.
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` — `hooks/path-guard.sh` refuses every

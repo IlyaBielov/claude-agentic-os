@@ -1,10 +1,10 @@
 ---
 name: dev-specs
-description: Step 4 of 11 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate only on a dispute (a clean red run chains straight into /dev-implement). No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 4 of 12 — the TDD red step. Spawns the spec-author to write FAILING certification specs from the approved BDD scenarios (unit-routed only), confirms each fails for the right reason, and holds the red-baseline gate only on a dispute (a clean red run chains straight into /dev-implement). No feature code is written here. Invoke explicitly as /dev-specs <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-specs — step 4 of 11  🔒 GATE
+# /dev-specs — step 4 of 12  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 The TDD red step; `rules/tdd-bdd.md` is authoritative for it.
@@ -19,7 +19,7 @@ The TDD red step; `rules/tdd-bdd.md` is authoritative for it.
 is), because this step RUNS the specs. Not ready → stop and re-run `/dev-workspace <KEY>`, don't spawn.
 
 **Scope.** Covers only the scenarios the plan routed **`unit`** in the spec map. **`verify`**-routed
-scenarios (visual/design/responsive/a11y) are NOT unit-specced — they prove out at step 7 (Verify).
+scenarios (visual/design/responsive/a11y) are NOT unit-specced — they prove out at step 8 (Verify).
 
 **Skip condition.** ZERO `unit` scenarios in the spec map (pure SCSS/copy/config) → after the first
 action (the plan approval), mark the step `🟤 skipped` with the reason, write
@@ -83,7 +83,7 @@ and the snapshot always run again.
 Show `specs.red.md`. The user confirms the specs are RED **for the right reason** and that they
 faithfully certify the `unit` scenarios. Put the honest count in the report
 (`specs.red.md · <r> red / <g> green`) and say in **Лишилось** how many scenarios are still owed to
-step 7 as `verify`-routed.
+step 8 as `verify`-routed.
 
 If a scenario could not become a sound red spec, resolve the contract with the user before implementing
 — a scenario that resists a sound unit spec is usually really a `verify` one, so re-route it in

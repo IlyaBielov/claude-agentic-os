@@ -1,13 +1,13 @@
 # Phase report — what every `/dev-*` phase command ends with
 
-Resident rule (no `paths:`). Binds all 11 phase commands: append the `state.md` line, present the
+Resident rule (no `paths:`). Binds all 12 phase commands: append the `state.md` line, present the
 selector (report + disputes + launch options, ONE `AskUserQuestion` call), then **STOP** unless the user
 picked a launch option — never start the next phase on your own. Each phase's own option set and its
 Спірне sources live in its `SKILL.md` at the gate step; this file is the shared mechanics.
 
 ## 1 — The report lives ONLY in the selector
 No board and no report text in the chat: the status line (`scripts/statusline.sh`) shows each ticket's
-step `k/11`, the pending 🔒, serve, branch and PR from `state.md`; the phase's result goes into the
+step `k/12`, the pending 🔒, serve, branch and PR from `state.md`; the phase's result goes into the
 LAUNCH question (the call's last one) and nowhere else. After the answer the turn ends with at most ONE
 line (`Зупинено · ▸ Next: /dev-e2e <KEY>`), or the next phase starts. One exception: `/dev-research`
 prints `research-report.sh`'s digest BEFORE its selector — the parse IS the artifact.
@@ -56,8 +56,8 @@ Nothing disputable → `Спірного нема` in the launch question. ⛔ N
 change whatever the answer is not a question.
 
 **Loop budget — a recommendation never opens a round for polish.** Every fix round costs implement +
-scope + review + verify and seeds new findings. So:
-- a loop-back is the recommended (first) option only for a 🔴 blocking finding, a FAILED verify row, or
+scope + review + check + verify and seeds new findings. So:
+- a loop-back is the recommended (first) option only for a 🔴 blocking finding, a red check, a FAILED verify row, or
   a correctness defect with a user-reachable failing input; everything else is recommended `Лишити` and
   recorded;
 - **Fix rounds** (every loop-back): `n = grep '^## round' work/<KEY>/fix-list.md | grep -vc ' — amendment '`; each gate that can
@@ -87,11 +87,11 @@ re-presents the gate.
 ## STOP vs 🔒 GATE — not the same thing
 The next phase starts only from a HUMAN pick (a launch option `… → /dev-<next> <KEY>`) or a typed
 command. `hooks/phase-launch-guard.sh` refuses a `Skill` call of any phase command it names (`dev-research ·
-workspace · plan · specs · implement · e2e · review · push · impact · merge · spec-sync · retro`)
+workspace · plan · specs · implement · review · check · e2e · push · impact · merge · spec-sync · retro`)
 without that pick in the current turn; other skills pass — except the clean chain below.
 
 ### Clean chain (2026-10-16, user's standing permission)
-`/dev-specs` → `/dev-implement` → `/dev-review` → `/dev-e2e` → `/dev-push` run on from ONE human pick while
+`/dev-specs` → `/dev-implement` → `/dev-review` → `/dev-check` → `/dev-e2e` → `/dev-push` run on from ONE human pick while
 each phase finds nothing to judge: zero § 4 disputes and the phase's own clean test (its SKILL, at the
 gate step). Such a phase writes `<token> done (clean): …` (verify: `verify done (PASS, n/m runtime, clean)`)
 plus `note: <token> clean — <the facts its gate would show>`, presents NO selector and calls the next
@@ -122,13 +122,14 @@ never handed back to the user.
 | 2 | Workspace | — (`NEEDS-DECISION` / `REFUSED` from `worktree-setup.sh` is still STOP-and-ask) |
 | 3 | Plan | 🔒 the plan **and** the BDD scenarios-as-contract |
 | 4 | Specs | 🔒 red for the right reason — only on a dispute; a clean red run chains into Implement |
-| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan? Code quality is step 6's, behavior step 7's · clean → chains |
+| 5 | Implement | 🔒 **scope, not quality** — does the diff match the approved plan? Code quality is step 6's, the static checks step 7's, behavior step 8's · clean → chains |
 | 6 | Review | 🔒 proceed with the findings as resolved · clean → chains |
-| 7 | Verify | 🔒 the PASS/FAIL verdict — the last check before the push gate · clean PASS → chains |
-| 8 | Commit & PR | 🔒 before push — outward-facing |
-| 9 | FE-Impact | 🔒 before the Jira upload — outward-facing; runs BEFORE the merge |
-| 10 | Merge | 🔒 PR → dev |
-| 11 | Retro | 🔒 each lesson the retro proposes; `/dev-spec-sync` follows, outside the 11 |
+| 7 | Checks | 🔒 only on red — tsc · lint · suite · build, once per round · green → chains |
+| 8 | Verify | 🔒 the PASS/FAIL verdict — the last check before the push gate · clean PASS → chains |
+| 9 | Commit & PR | 🔒 before push — outward-facing |
+| 10 | FE-Impact | 🔒 before the Jira upload — outward-facing; runs BEFORE the merge |
+| 11 | Merge | 🔒 PR → dev |
+| 12 | Retro | 🔒 each lesson the retro proposes; `/dev-spec-sync` follows, outside the 12 |
 
 ## The selector — how a phase ends and how a 🔒 gate is PRESENTED
 Every phase end and every 🔒 (incl. Research's `NEEDS-DECISION`, `/dev-spec-sync`'s diff gate, the
@@ -150,7 +151,7 @@ Qn (last)   the LAUNCH question: the gate's own options, each that continues nam
 - **Outward-facing gates** (ship, report-back, merge) are two calls by design: the gate call (its options
   name no command), the action, then a closing `Далі` call with the outcome. Same for `NEEDS-DECISION`.
 - **`header`** = the tab, Ukrainian, ≤ 12 chars: `Дослідження` `Середовище` `План` `Специ` `Реалізація`
-  `Рев'ю` `Перевірка` `Коміт` / `Push і PR` `FE-Impact` `Мерж` `Спек` `Ретро`; `Далі` for a launch with no
+  `Рев'ю` `Лінт і тести` `Перевірка` `Коміт` / `Push і PR` `FE-Impact` `Мерж` `Спек` `Ретро`; `Далі` for a launch with no
   gate; a dispute → its subject in one word.
 - **`preview`** for anything compact the decision is about; single-select only. `multiSelect` only for
   independent items, never on a launch question or a gate.
@@ -193,7 +194,7 @@ Free text answers nothing — it is an instruction or a question:
    **Loop-backs** (`rules/state-machine.md` § The state machine) approve nothing: implement's
    `Повернути → /dev-implement`, review's `Виправити → /dev-implement` / `Ще один раунд`, verify-PASS's
    `Доробити → /dev-implement` record `note: <token> gate: <label>` and launch; the next round writes a new
-   `done`. At the verify-FAIL gate `Виправити → /dev-implement` DOES approve — the FAIL is what was judged.
+   `done`. At the check-FAIL and verify-FAIL gates `Виправити → /dev-implement` DOES approve — the FAIL is what was judged.
 2. **Act.** A changed artifact or free text → apply, present again. An option without a command
    (`Перевірити ще раз`, `Змінити — напишу що`) → do it, present again. A launch option → `Skill` with
    exactly that skill and args, right away. The stop option → **STOP**. `Обговорити` is not an

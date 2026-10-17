@@ -1,12 +1,12 @@
 ---
 name: dev-retro
-description: Step 11 of 11 (Retro) — the Agentic OS learning from its own work. `/dev-retro <KEY>` after the merge analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 12 of 12 (Retro) — the Agentic OS learning from its own work. `/dev-retro <KEY>` after the merge analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<KEY> | <KEY> <slack link | jira link | text> | <KEY> --return | <slack link | text> | --scan [--days N] | --stats"
 ---
 
-# /dev-retro — step 11 of 11 (Retro): how did we work, why did it come back, what does the system learn  🔒 GATE
+# /dev-retro — step 12 of 12 (Retro): how did we work, why did it come back, what does the system learn  🔒 GATE
 
-Step 11 follows `/dev-merge`; `/dev-spec-sync` (outside the 11) follows it and tears the caches down —
+Step 12 follows `/dev-merge`; `/dev-spec-sync` (outside the 12) follows it and tears the caches down —
 so the retro runs while `work/<KEY>/` and the session transcripts are still fresh. Runs in the MAIN loop:
 it reads Slack (the MCP does not reach subagents), spawns `retro` and holds the gate. Follow
 `.claude/rules/phase-report.md` (resident): one selector per end, no report text outside it.
@@ -20,7 +20,7 @@ rewrite its own rules unasked (CLAUDE.md § Gates belong to the user). The agent
 approves each lesson; only then does the main loop edit a system file.
 
 ## Modes
-- **`<KEY>`** — step 11, the SESSION retro (§ Session). In the flow it is launched from `/dev-merge`'s
+- **`<KEY>`** — step 12, the SESSION retro (§ Session). In the flow it is launched from `/dev-merge`'s
   closing selector; ad hoc it runs on any ticket with transcripts — mid-flow after a painful phase, or on
   an archived round (`work/<KEY>/` gone → `history/<KEY>/r<N>/`).
 - **`<KEY> <input>`** — a RETURN. `input` is what came back: a Slack permalink, a Jira comment link, or
@@ -33,7 +33,7 @@ approves each lesson; only then does the main loop edit a system file.
   § Output style): returns, escapes by step, session frictions by class and **«Де болить Agentic OS»** —
   the system files session retros named, costliest first, with their tickets. No gate.
 
-## Session — `/dev-retro <KEY>` (step 11)
+## Session — `/dev-retro <KEY>` (step 12)
 
 What the user gets: the ticket's run as it really went — where time and accuracy were lost, why, and
 which of it is the Agentic OS's own fault, by file. What the system gets: at most one approved lesson
@@ -90,7 +90,7 @@ class: `system tech business decision`); a `hook` lesson is added `--status prop
 say in the closing line that the user's typed «онови хук <name> …» applies it. Then
 `state-log.sh <KEY> approve retro` on `Записати …` (live work dir after the merge only; mid-flow a `note:`), § 4.4, and launch per the pick.
 
-**Skipping step 11** is a decision, never a silence: `/dev-merge`'s `Без ретро → /dev-spec-sync` writes
+**Skipping step 12** is a decision, never a silence: `/dev-merge`'s `Без ретро → /dev-spec-sync` writes
 `state-log.sh <KEY> line "retro skipped (declined): <ISO>"` before it launches.
 
 ## 0 — No KEY: whose ticket is this?

@@ -31,7 +31,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
 ## Mode B — Single ticket `<KEY>`
 
 1. **Locate + idempotency.** First `bash .claude/scripts/state-log.sh <KEY> approve retro --if-pending`
-   (running this command IS the approval of step 11's gate when its round is still `pending`; a skipped or
+   (running this command IS the approval of step 12's gate when its round is still `pending`; a skipped or
    never-run retro answers `SKIP` — spec-sync never waits for it). Read `.claude/work/<KEY>/scenarios.md`
    (the delta) and `.claude/work/<KEY>/state.md`.
    - No `scenarios.md` → "nothing to sync (no contract)", stop.

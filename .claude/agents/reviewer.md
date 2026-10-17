@@ -64,6 +64,7 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 - <what you checked and found sound>
 ```
 Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
+Write every finding's prose in Ukrainian; the headings above, `file:line`, the `**failing input:**` / `**fix:**` markers, code and identifiers stay as written — scripts parse them.
 
 ## Bash shape (auto mode)
 Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.

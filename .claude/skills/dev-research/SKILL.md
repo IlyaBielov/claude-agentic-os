@@ -1,10 +1,10 @@
 ---
 name: dev-research
-description: Step 1 of 11 — parse ONE Jira ticket into the per-ticket cache and judge it. Runs the fetch/attachment/git scripts itself in one parallel Bash call, then fans out three agents at once (jira-ticket judges the body · jira-captions reads the mockups · jira-related judges the neighbourhood) while the main loop sweeps Slack and writes its own verdicts. Takes a Jira URL or a bare key, plus optional free-text context that steers the judgment and persists for later sessions. Resuming an untouched ticket costs one freshness probe and no agents. Invoke explicitly as /dev-research <link|KEY> [context]; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 1 of 12 — parse ONE Jira ticket into the per-ticket cache and judge it. Runs the fetch/attachment/git scripts itself in one parallel Bash call, then fans out three agents at once (jira-ticket judges the body · jira-captions reads the mockups · jira-related judges the neighbourhood) while the main loop sweeps Slack and writes its own verdicts. Takes a Jira URL or a bare key, plus optional free-text context that steers the judgment and persists for later sessions. Resuming an untouched ticket costs one freshness probe and no agents. Invoke explicitly as /dev-research <link|KEY> [context]; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<jira-link | KEY> [free-text context…] [--refresh | --cached]"
 ---
 
-# /dev-research — step 1 of 11
+# /dev-research — step 1 of 12
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 This step also owns **ticket-key normalization** for the whole flow: a Jira link or a bare key becomes
