@@ -504,7 +504,9 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
     # which SCENARIOS went red (cold: ` FAIL  <file> > Scenario: <t> > <it>`; warm: `   × Scenario: <t> <it>`):
     # red-proof.sh holds each criterion to its own scenarios, not to a red neighbour in the same file
     local scen; scen="$(python3 -I "$HERE/lib/red-scenarios.py" extract "$LOGS/ac.log" "${mine[@]}" 2>/dev/null)"
-    ac_record "AC$AC_N" FAIL "${#red[@]} red: ${red[*]}${scen:+ · scenarios: $scen}" "${mine[@]}"
+    # and which TESTS: red-proof.sh --regression holds a fix round's added tests to being red on the old code
+    local tests; tests="$(python3 -I "$HERE/lib/red-scenarios.py" extract-tests "$LOGS/ac.log" "${mine[@]}" 2>/dev/null)"
+    ac_record "AC$AC_N" FAIL "${#red[@]} red: ${red[*]}${scen:+ · scenarios: $scen}${tests:+ · tests: $tests}" "${mine[@]}"
     return 1
   fi
   ac_record "AC$AC_N" PASS "" "${mine[@]}"

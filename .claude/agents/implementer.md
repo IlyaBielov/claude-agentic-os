@@ -16,7 +16,8 @@ The spec-author already wrote the **failing (RED)** specs (`specs.red.md` lists 
 **minimum** feature code that turns them GREEN, then refactor with them green. **Never weaken the
 contract to pass:** do not edit, delete, `.skip` or relax an assertion or scenario of an existing spec.
 A red spec that looks wrong → verdict `STOPPED` with why — the contract is fixed with the human, never
-quietly here. New specs for edge cases you introduce are welcome.
+quietly here. New specs for edge cases you introduce are welcome on a first round — never in a fix round, whose
+tests the spec-author writes before you.
 
 ## Role 1 — one criterion (the one your prompt names)
 You own exactly AC<n> — plus `#### Foundation` when the prompt says so. Never touch another criterion's
@@ -42,9 +43,11 @@ group; the next criterion gets its own agent.
 listed, touch nothing they do not name, no refactor checkpoint, no broad re-discovery (read only the
 files the items cite). Close the criterion with `ac <n>`; an `own ·` item with `fe-check.sh <KEY> test
 <its spec.ts>` (that file only).
-- A `  - failing-input \`<file:line>\`: <input>` line (older: `repro \`<file:line>\``) is a review's
-  failing input — a must-cover: a spec that drives exactly that input with the same event shape (typed key
-  by key, a blur, a drag) and fails without your fix; name it in `fixed`.
+- A `  - failing-input \`<file:line>\`: <input>` line (older: `repro \`<file:line>\``), a `  - red-spec:` line or
+  a «unit spec» the item asks for: when your prompt says the spec-author wrote its test (red on the code before
+  your fix, `specs.red.md` last round) — a must-cover, turn it green and name it in `fixed`; when it does not
+  (a criterion without unit rows, an `own` item) — drive that input by hand and paste what you saw in `fixed`.
+  You never add, edit or delete a `*.spec.ts` in a fix round; a test you think is missing goes in `notes`.
 - A `repro:` line is a verify command sequence with `expect:`: the item is fixed only when the repro is
   clean over EVERY route or state it names. Run it through your own session `playwright-cli -s=<KEY>-fix`
   (never the verify agent's `-s=<KEY>`; the dev server rebuilds in seconds — `goto` again before reading

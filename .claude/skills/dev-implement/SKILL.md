@@ -39,6 +39,9 @@ Otherwise a **first round**: the plan is the scope.
      nothing started, the person picks what to stop at the review gate;
    - `bash .claude/scripts/fe-check.sh <KEY> warm` — `🟠 warm runner not started` → `ac <n>` runs cold
      (~55 s a call), one `🔵` line at the review gate;
+   - `bash .claude/scripts/red-proof.sh <KEY> --mark-base` — the tree as this round found it (`BASE: <tree> (<round>)`),
+     before any agent writes; a re-run of the same round keeps the first base. `red-proof.sh --regression` accepts only a
+     red run on this code plus test files, else it runs the specs on this tree itself (one cold run);
    - `bash .claude/scripts/be-status.sh` — remote `VPN off` → one `🟠` line at the review gate; a ticket the
      person served `--local` with its local backend down → one `🟠` line too (never start it yourself);
    - `NODE_NO_WARNINGS=1 node .claude/scripts/lib/ac-specs.ts <abs work/<KEY>> <abs worktree>` — per
@@ -61,6 +64,8 @@ Workflow({ scriptPath: '<ws>/.claude/workflows/implement-flow.js', args: {
   acs: [{ n, title: <plan's «title»>, units: <has ac-specs lines>,
           red: <a `!` or `?` line for AC n, or a `🔴 red:` item for AC n in the open round (a stopped Red stage, or the
                 review gate's «Переписати спек» — the workflow sends those to the spec-author in any round)>,
+          // a fix item with a `  - red-spec:` / `  - failing-input` line (or «unit spec» in its text) needs no flag: the
+          // workflow sends its test to the spec-author before the fix and returns the criterion in `proof.regression`
           fix: ["- AC2 · 🔴 `src/x.ts:12` — … — fix: …\n  - failing-input `src/x.ts:12`: type 1920", …] }, …] } })
 ```
 `acs` = the plan's `this round` criteria in the plan's order (first round), or only the criteria the
@@ -78,7 +83,8 @@ in the background; wait for its notification, never poll.
 ## 3 — Check the result with scripts (one parallel message)
 
 Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tree is known red; the gate and
-`--prove` would pay a cold suite for nothing), then **Stopped**. `stage: check | done` → all of these:
+`--prove` would pay a cold suite for nothing — so `--regression` runs with `RED_PROOF_NO_FALLBACK=1`), then
+**Stopped**. `stage: check | done` → all of these (`red-proof.sh --regression` after them, below):
 
 - `bash .claude/scripts/ac-status.sh <KEY>` — every criterion of the round that HAS unit rows `✓` on its
   `ac <n>` run; a criterion without unit rows (e2e / check / manual only) is done when its agent returned
@@ -88,9 +94,16 @@ Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tr
   tree as it judged it, and re-runs whatever moved since; it must end `RESULT: PASS`.
 - `bash .claude/scripts/spec-tamper.sh <KEY> check --prove` (`timeout: 600000`) — its verdicts go to
   the review gate (TAMPERED? · CHANGED · PROVES-NOTHING · PROVES-DEPENDENCY are disputes there): carry its
-  last lines into the step-4 note.
-- `bash .claude/scripts/red-proof.sh <KEY> <n>…` on every criterion whose spec files appear in a
-  `specs.red.md` round written since `implement started` (a retry after a stopped Red stage included) — except a
+  last lines into the step-4 note. A `🟠 ADDED` file (tests added to a frozen spec after its freeze — the
+  Red stage never ran them red) → `unit-red: tests added outside Red: <file>` on a fix round (its tests are
+  the spec-author's), a `spec-tamper:` 🔵 on a first round (an implementer's edge-case spec). The Red stage's
+  `regressionLeft` (a regression test it could not write red before the fix) → `unit-red: regression not written: <why>`.
+- `bash .claude/scripts/red-proof.sh <KEY> <n>…` on the workflow's `proof.red` criteria, and
+  `red-proof.sh <KEY> --regression <n>…` on its `proof.regression` (a fix round's regression tests — the
+  spec-author wrote them before the fix, so every test they added must have failed on the old code; `UNPROVEN`
+  there is a `unit-red:` dispute like any other) — its OWN plain call AFTER this parallel message, `timeout:
+  600000`: its fallback runs the specs on the base tree under the heavy lock the gate and `--prove` hold, and
+  an `ERROR` / lock line in it is no verdict — call it once more. `proof.red` already leaves out a
   criterion the review gate sent back to rewrite its spec (its code exists: the workflow's `red.prove` line
   `red.prove` verbatim — whichever it is: «🟢 red on an assertion without the feature: <file>» with its «red scenarios
   on origin/main» line, «🟠 passes without the feature: <file>», «🟠 red only because it does not compile …: <file>»,

@@ -142,14 +142,15 @@ loops anyway; the proof waits for the round with zero 🔴).
    (`Справжній` · `Відкинути`) · a non-blocking correctness finding with a
    user-reachable failing input · a dead finder · 🟣 pre-existing bugs (ONE question: `Відкинути` ·
    `Виправити тут`) · spec-tamper TAMPERED? / CHANGED / PROVES-NOTHING (the hunk in the
-   preview; a `PROVES-NOTHING` on a spec `specs.red.md` marks «guard» is expected — one `🔵` line, no dispute) · Implement's leftovers — every non-empty field of its `note: implement —` line (scan left, not fixed,
+   preview; a `PROVES-NOTHING` on a spec `specs.red.md` marks «guard» is expected — one `🔵` line, no dispute; a
+   `🟠 ADDED` file is a dispute only as Implement's `unit-red:` field (a fix round), else one `🔵` line) · Implement's leftovers — every non-empty field of its `note: implement —` line (scan left, not fixed,
    drift, unmapped, spec-tamper, unit-red, dev-conflicts; `unit-red: UNPROVEN AC<n>` — the unit spec never
    failed before its PASS; the note's `spec-tamper:` lines for its file go in the `preview`. `Прийняти` is the
    recommendation only when «red scenarios on origin/main» names the criterion's OWN scenario (a red neighbour in the
    file proves nothing for it); «🟠 red only because it does not compile without the ticket's files» → `Прийняти`
    with a note (the behavior cannot be proven on main — another rewrite would end the same); no line at all (round 1:
    a frozen spec is never re-run on main) → `Переписати спек` is.
-   A rewrite round's «vs its frozen copy: …» line that is not BENIGN is a spec-tamper dispute of its own. Asks `Переписати спек` (a fix-list item `- AC<n> · 🔴 red: \`<spec>\` — UNPROVEN`,
+   A rewrite round's «vs its frozen copy: …» or «vs origin/main: …» line that is not BENIGN is a spec-tamper dispute of its own. Asks `Переписати спек` (a fix-list item `- AC<n> · 🔴 red: \`<spec>\` — UNPROVEN`,
    then `Виправити`) · `Прийняти` (a `note:`)) · a changed existing e2e test (STALE) · an `unplanned:` e2e spec · `authoring stopped` on a ★ row
    (try again, or the person puts the test off) · a carried row verify contradicts · fix-scope's disputes ·
    a fix the main loop would make differently from the reviewer's `**fix:**` · on a single-reviewer round, a
@@ -179,7 +180,9 @@ loops anyway; the proof waits for the round with zero 🔴).
      chose to fix (that item ending ` (user: <label>)`) — `- AC<n> · <severity> <file:line> — <what is
      wrong> — fix: <how>` (the AC whose spec-map `Files` cover the file, else `own`); a FAILED row as
      `- AC<n> · 🔴 FAILED «<row title>» — <observed vs expected>`; in the ticket's order; under each item its failing input pasted from `fix-scope.sh <KEY> --emit-repros`, a FAILED
-     row's `repro:` / `expect:` lines verbatim, and a different fix direction as
+     row's `repro:` / `expect:` lines verbatim, a new unit test the fix needs (the finding asks for one, or a unit test can
+     pin the bug) as `  - red-spec: <the behavior the test pins>` — the workflow has the spec-author write it red BEFORE
+     the fix, never the implementer — and a different fix direction as
      `  - departs (user: <label>): …`. A 🔴 the person rejected at this gate → `  - resolved at gate (user:
      <answer>) \`<file:line>\`` under the round; a failing input they waived → `  - failing-input-waived
      \`<file:line>\` (user: <answer>)` — so `fix-scope.sh` never asks it again. Then `state-log.sh <KEY> line

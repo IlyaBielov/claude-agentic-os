@@ -12,6 +12,16 @@
                                   or `AC<n> · user — …`, routed unit — not an `AC<n> · own` guard, not an
                                   `(existing` test) must start one recorded entry (the longest map title it starts with).
                                   Prints the titles that do not, one per line.
+  extract-tests <log> <spec>…     every failed TEST (not only its scenario) in these spec files, `|`-joined: cold
+                                  ` FAIL  <file> > … > <it>` gives `<it>`; warm `   × <fullName>` gives the whole name
+                                  (ancestors joined by spaces — a test title then ends it). fe-check.sh `ac <n>` and
+                                  spec-tamper prove-new --base record them.
+  regress <worktree> <base tree> <specs.red.md> <entries> <spec>…
+                                  red-proof.sh --regression: the tests the spec files gained since <base tree> (titles,
+                                  counted per file) that no entry names — a regression test that stayed green on the old
+                                  code. One the last specs.red.md round calls a «guard» (a positive control, green by
+                                  design) is not held to it. Prints the misses one per line; `NONE-ADDED` when the files
+                                  gained no test (nothing to judge per test).
 Case-folding is Python's (Cyrillic included): GNU tr lowercases ASCII only.
 """
 import re
@@ -56,6 +66,75 @@ def extract(log, mine):
             seen.add(k)
             uniq.append(e.replace("|", "/").replace("·", "-").strip())
     return "|".join(uniq)
+
+
+def extract_tests(log, mine):
+    out, cur = [], None
+    try:
+        lines = open(log, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return ""
+    mine = set(mine)
+    for l in lines:
+        l = re.sub(r"\x1b\[[0-9;]*m", "", l)
+        m = re.match(r"^\s*FAIL\s+(?:\|[^|]*\|\s+|(?!\S+\.spec\.ts)\S+\s+)?(\S+)(.*)$", l)
+        if m:
+            cur = m.group(1) if m.group(1) in mine else None
+            if cur and " > " in m.group(2):
+                out.append(m.group(2).rsplit(" > ", 1)[-1])
+            continue
+        if re.match(r"^\s*(PASS|✓)\s", l) or re.match(r"^\s*(Test Files|Tests)\s", l):
+            cur = None
+            continue
+        x = re.match(r"^   × (.*)$", l)
+        if cur and x:
+            out.append(re.sub(r"\s+\d+(?:\.\d+)?\s*m?s$", "", x.group(1)))
+    seen, uniq = set(), []
+    for e in out:
+        k = norm(e)
+        if k and k not in seen:
+            seen.add(k)
+            uniq.append(e.replace("|", "/").replace("·", "-").strip())
+    return "|".join(uniq)
+
+
+TEST_TITLE = re.compile(r"""(?<![\w.$])(?:it|test)\s*\(\s*(['"`])((?:\\.|(?!\1).)*?)\1""", re.S)
+
+
+def test_titles(text):
+    """every plain `it('…')` / `test('…')` title (an `.each` or a `${}` title cannot be matched by name: left out)"""
+    return [norm(t) for _, t in TEST_TITLE.findall(text or "") if "${" not in t]
+
+
+def regress(wt, base, red_md, entries, specs):
+    import subprocess
+    from collections import Counter
+    got = [norm(e) for e in entries.split("|") if e.strip()]
+    added = []
+    for p in specs:
+        try:
+            now = open(f"{wt}/{p}", encoding="utf-8").read()
+        except OSError:
+            continue
+        r = subprocess.run(["git", "-C", wt, "show", f"{base}:{p}"], capture_output=True, text=True)
+        before = Counter(test_titles(r.stdout if r.returncode == 0 else ""))
+        for t, n in Counter(test_titles(now)).items():
+            added += [t] * max(0, n - before.get(t, 0))
+    if not added:
+        print("NONE-ADDED")
+        return 0
+    try:
+        rounds = open(red_md, encoding="utf-8").read().split("\n## round")
+        last = [norm(l) for l in rounds[-1].splitlines() if "guard" in l.lower()]
+    except OSError:
+        last = []
+    for t in dict.fromkeys(added):
+        if any(g == t or g.endswith(" " + t) for g in got):
+            continue
+        if any(t in l for l in last):
+            continue
+        print(t)
+    return 0
 
 
 def all_titles(scen_md):
@@ -104,6 +183,11 @@ def main(a):
     if len(a) >= 3 and a[1] == "extract":
         print(extract(a[2], a[3:]))
         return 0
+    if len(a) >= 3 and a[1] == "extract-tests":
+        print(extract_tests(a[2], a[3:]))
+        return 0
+    if len(a) >= 7 and a[1] == "regress":
+        return regress(a[2], a[3], a[4], a[5], a[6:])
     if len(a) == 6 and a[1] == "check":
         got = [norm(e) for e in a[5].split("|") if e.strip()]
         want = wanted(a[2], a[3], a[4])
@@ -114,7 +198,8 @@ def main(a):
             if t not in owned:
                 print(t)
         return 0
-    print("usage: red-scenarios.py extract <ac.log> <spec>… | check <scenarios.md> <specs.red.md> <n> <entries>", file=sys.stderr)
+    print("usage: red-scenarios.py extract|extract-tests <log> <spec>… | check <scenarios.md> <specs.red.md> <n> <entries> | "
+          "regress <worktree> <base tree> <specs.red.md> <entries> <spec>…", file=sys.stderr)
     return 2
 
 

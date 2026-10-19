@@ -20,7 +20,8 @@
 #                                          --prove then runs prove-new itself when it listed a NEW / CHANGED /
 #                                          TAMPERED? file (one call for the Review gate, run in parallel
 #                                          with fe-check — different trees)
-#   spec-tamper.sh <KEY> prove-new         specs written after the reference run on a detached origin/main tree,
+#   spec-tamper.sh <KEY> prove-new [--base <tree>]
+#                                          specs written after the reference run on a detached origin/main tree,
 #                                          in one batch beside an untouched main spec that must pass (control)
 # Last line: SNAPSHOT: · ACCEPTED: · CLEAN: · CHANGED: · TAMPERED: · PROVED: · PROVES-DEPENDENCY: ·
 #            PROVES-NOTHING: · ERROR:
@@ -32,14 +33,17 @@
 #             marker; a typing scenario driven by ONE input event — ISTL-7787) — the lint needs no run
 #   SNAPSHOT … · lint: n  the frozen set's static lint hits, one review-gate dispute each
 #   CHANGED   setup, data or fixtures moved without touching an assertion line — can still weaken a spec
-#   benign    titles renamed, comments, whitespace, or tests only ADDED — reported, never asked about
+#   ADDED     tests only added to a FROZEN spec after its freeze — the Red stage never ran them red (an implementer's
+#             own test, ISTL-7710 round 4): reported with its hunk, never a TAMPERED; /dev-implement makes it a
+#             `unit-red:` dispute on a fix round. `accept` (the person) or the Red stage re-freezing it clears it
+#   benign    titles renamed, comments, whitespace, or tests only ADDED to a main spec (prove-new runs those)
 # Each verdict asks for a human look; none claims intent.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/heavy.sh"
 
 KEY=${1:-}; CMD=${2:-}
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ && -n "$CMD" ]] || { sed -n '15,21p' "$0" >&2; exit 2; }
+[[ "$KEY" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ && -n "$CMD" ]] || { sed -n '15,25p' "$0" >&2; exit 2; }
 shift 2
 WS=$(ws_root); WT="$WS/.worktrees/$KEY"; WORK="$WS/.claude/work/$KEY"; BL="$WORK/specs.red"
 [[ -e "$WT/.git" ]] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
@@ -206,7 +210,10 @@ accept)
   for p in "$@"; do
     [[ -f "$WT/$p" ]] || { echo "ERROR: $p not in $WT"; exit 1; }
     # a re-freeze replaces the reference: say what moved against the copy it replaces, so a weakening shows somewhere
-    if in_baseline "$p" && ! cmp -s "$BL/files/$p" "$WT/$p"; then echo "  $p vs its frozen copy: $(classify "$BL/files/$p" "$WT/$p")"; fi
+    if in_baseline "$p" && ! cmp -s "$BL/files/$p" "$WT/$p"; then echo "  $p vs its frozen copy: $(classify "$BL/files/$p" "$WT/$p")"
+    # a main spec frozen for the first time: its whole diff vs origin/main becomes the reference — say what it is
+    elif ! in_baseline "$p" && git -C "$WT" cat-file -e "$MB:$p" 2>/dev/null; then
+      r=$(mktemp); git -C "$WT" show "$MB:$p" > "$r"; cmp -s "$r" "$WT/$p" || echo "  $p vs origin/main: $(classify "$r" "$WT/$p")"; rm -f "$r"; fi
     freeze "$p"; echo "ACCEPTED_AT=$(date -Is) $p" >> "$BL/.meta"
     # a frozen file never reaches check / prove-new's lint again (it is the reference): lint it here, as snapshot does
     while IFS= read -r why; do [[ -n "$why" ]] && { echo "🔴 $why: $p"; nl=$((nl+1)); }; done < <(lint_spec "$p" "$TYPING")
@@ -215,7 +222,7 @@ accept)
   ;;
 
 check)
-  REP="$WORK/spec-tamper.md"; tam=0; chg=0; ok=0; same=0; new=0
+  REP="$WORK/spec-tamper.md"; tam=0; chg=0; ok=0; same=0; new=0; add=0; addm=0
   TMPREF=$(mktemp -d); trap 'rm -rf "$TMPREF"' EXIT
   line() { echo "## $1"; echo; [[ -n "${2:-}" ]] && { echo '```diff'; diff -u "$2" "$3" | tail -n +3 | grep -E '^[-+@]' | head -60; echo '```'; echo; }; }
   verdict() {   # <path> <ref> <cur> <ref-label>
@@ -223,6 +230,10 @@ check)
     case "$c" in
       TAMPERED*) line "🔴 TAMPERED? \`$1\` vs $4 — ${c#TAMPERED }" "$2" "$3"; tam=$((tam+1)) ;;
       CHANGED*)  line "🟠 CHANGED \`$1\` vs $4 — ${c#CHANGED }" "$2" "$3"; chg=$((chg+1)) ;;
+      "BENIGN tests only added"*)
+        if [[ "$4" == "frozen RED" ]]; then
+          line "🟠 ADDED \`$1\` vs $4 — ${c#BENIGN tests only added } tests added after the freeze, never run red by the Red stage" "$2" "$3"; add=$((add+1))
+        else line "🟢 benign \`$1\` vs $4 — ${c#BENIGN }"; ok=$((ok+1)); addm=$((addm+1)); fi ;;
       *)         line "🟢 benign \`$1\` vs $4 — ${c#BENIGN }"; ok=$((ok+1)) ;;
     esac
   }
@@ -257,31 +268,63 @@ check)
     done < <(changed_specs)
   } > "$REP"
   grep -E '^## |^- NEW' "$REP" | sed 's/^## //'
-  sum_line="$chg changed · $ok benign · $same untouched · $new new"
+  sum_line="$chg changed · $ok benign · $same untouched · $new new$( (( add )) && echo " · $add added after the freeze")"
   if   (( tam )); then echo "TAMPERED: $tam spec file(s) need a human look · $sum_line — $REP"
-  elif (( chg )); then echo "CHANGED: $sum_line — $REP"
+  elif (( chg + add )); then echo "CHANGED: $sum_line — $REP"
   else echo "CLEAN: $sum_line — $REP"; fi
   # --prove: one call for the Review gate — when a spec was written or reshaped after the reference,
   # go straight on to prove-new (its last line then ends this call); nothing to prove → say so and stop.
   if [[ "${1:-}" == --prove ]]; then
-    if (( new + chg + tam )); then exec bash "$0" "$KEY" prove-new   # the scripts are not +x: always `bash <script>`
-    else echo "PROVED: nothing to prove — no spec written or reshaped after the reference"; fi
+    # tests added to a main spec are prove-new candidates too; tests added to a FROZEN spec are not — the frozen
+    # neighbours in the file fail on main anyway, so «red on origin/main» would prove nothing about them
+    if (( new + chg + tam + addm )); then exec bash "$0" "$KEY" prove-new --skip-added-frozen   # the scripts are not +x: always `bash <script>`
+    else echo "PROVED: nothing to prove — no spec written or reshaped after the reference$( (( add )) && echo " (the $add file(s) with tests added after the freeze are the gate's dispute: main cannot prove them)")"; fi
   fi
   ;;
 
 prove-new)
   # Candidates: files ADDED since the reference, and existing specs whose edit is more than cosmetic
   # (a passing modified spec means its new lines do not detect the feature either).
+  # --skip-added-frozen (from `check --prove`): a frozen spec with tests only ADDED is the gate's ADDED dispute — on main
+  # its frozen neighbours fail anyway, so a «red» would prove nothing. A Red-stage rewrite calls prove-new bare: there
+  # an added `it` in a frozen file is exactly what it must prove, before it re-freezes the file.
+  # --base <tree> (red-proof.sh --regression's fallback): the proof tree is that tree — the code a fix round started
+  # from — and the candidates are the specs that differ from it now: a fix round's regression tests must be red there.
+  SKIP_ADDED=0; BASE_TREE=""; SUPPORT=()
+  while (( $# )); do
+    case "$1" in --skip-added-frozen) SKIP_ADDED=1; shift ;; --base) BASE_TREE=${2:-}; shift 2 || shift ;; *) shift ;; esac
+  done
+  REF=$MB; REF_LABEL="origin/main's tree"
+  if [[ -n "$BASE_TREE" ]]; then
+    [[ "$(git -C "$WT" cat-file -t "$BASE_TREE" 2>/dev/null)" == tree ]] || { echo "ERROR: --base $BASE_TREE is not a tree object in $WT"; exit 1; }
+    REF=$(git -C "$WT" commit-tree "$BASE_TREE" -m "spec-tamper prove-new --base" 2>/dev/null) || { echo "ERROR: could not make a commit of the base tree $BASE_TREE"; exit 1; }
+    REF_LABEL="the base tree ${BASE_TREE:0:8}"
+  fi
   NEW=()
   TMPREF=$(mktemp -d)
+  if [[ -n "$BASE_TREE" ]]; then
+    NOW=$(tree_id "$WT") || { echo "ERROR: could not read the tree of $WT"; exit 1; }
+    while IFS=$'\t' read -r st p; do [[ -n "$p" && "$st" != D ]] && NEW+=("$p"); done \
+      < <(git -C "$WT" -c core.quotePath=false diff-tree -r --name-status --no-renames "$BASE_TREE" "$NOW" -- '*.spec.ts')
+    # the test support the spec-author added beside them (red-proof.sh test_only's set): placed, never judged
+    SUPPORT=()
+    while IFS=$'\t' read -r st p; do
+      [[ -n "$p" && "$st" != D && "$p" != *.spec.ts ]] || continue
+      if [[ "$p" == *.mock.ts || "$p" == *.fixture.ts || "$p" == */testing/* || "$p" == *test-utils* ]] \
+         || { [[ "$st" == A ]] && grep -q "not implemented" "$WT/$p" 2>/dev/null; }; then SUPPORT+=("$p"); fi
+    done < <(git -C "$WT" -c core.quotePath=false diff-tree -r --name-status --no-renames "$BASE_TREE" "$NOW")
+  else
   while IFS=$'\t' read -r st p; do
     [[ -z "$p" || "$st" == D ]] && continue
     if in_baseline "$p"; then ref="$BL/files/$p"
     elif [[ "$st" == A ]]; then NEW+=("$p"); continue
     else mkdir -p "$TMPREF/$(dirname "$p")"; git -C "$WT" show "$MB:$p" > "$TMPREF/$p" 2>/dev/null; ref="$TMPREF/$p"; fi
     cmp -s "$ref" "$WT/$p" && continue
-    [[ "$(classify "$ref" "$WT/$p")" == "BENIGN titles"* ]] || NEW+=("$p")
+    c=$(classify "$ref" "$WT/$p")
+    (( SKIP_ADDED )) && in_baseline "$p" && [[ "$c" == "BENIGN tests only added"* ]] && continue
+    [[ "$c" == "BENIGN titles"* ]] || NEW+=("$p")
   done < <(changed_specs)
+  fi
   rm -rf "$TMPREF"
   CHANGED_ALL=$(changed_specs | cut -f2)
   changed_specs_cache_has() { grep -Fx -- "$1" <<<"$CHANGED_ALL" >/dev/null; }
@@ -299,7 +342,7 @@ prove-new)
   # of them re-asking about specs nobody had touched since). Key = verdict-format version + base sha +
   # scenarios.md (the typing lint reads it) + every candidate's content hash; only PROVED /
   # PROVES-DEPENDENCY / PROVES-NOTHING are kept (an ERROR is re-run). SPEC_TAMPER_NO_CACHE=1 bypasses it.
-  CK=$( { echo "v3 $MB"; sha256sum < "$WORK/scenarios.md" 2>/dev/null | cut -d' ' -f1
+  CK=$( { echo "v3 ${BASE_TREE:+base }${BASE_TREE:-$MB}"; sha256sum < "$WORK/scenarios.md" 2>/dev/null | cut -d' ' -f1
           for p in "${NEW[@]}"; do printf '%s %s\n' "$p" "$(sha256sum < "$WT/$p" | cut -d' ' -f1)"; done | sort; } | sha256sum | cut -c1-16)
   CDIR="$WORK/prove-new.cache"; COUT="$CDIR/$CK.out"
   if [[ -z "${SPEC_TAMPER_NO_CACHE:-}" && -s "$COUT" ]]; then
@@ -310,21 +353,22 @@ prove-new)
   trap cleanup EXIT
   mkdir -p "$CDIR"; CTMP=$(mktemp "$CDIR/.run.XXXXXX")   # after the trap: every exit removes it
   say() { printf '%s\n' "$*"; printf '%s\n' "$*" >> "$CTMP"; }
-  declare -A ST=(); BATCH="$WORK/prove-new.log"
+  # one log per run: `check --prove` and red-proof's base-tree fallback may both be in prove-new, one after the other
+  declare -A ST=(); BATCH=$(mktemp "$WORK/prove-new.XXXXXX.log")
   for p in "${!LINT[@]}"; do ST[$p]=lint; done
   if (( ${#RUN[@]} )); then
   [[ -d "$WT/node_modules" ]] || { echo "ERROR: $WT/node_modules missing — the base-tree run borrows it"; exit 1; }
   # Unique per run (parallel sessions share a KEY); a dot-dir the statusline and port registry never see.
   mkdir -p "$WS/.worktrees/.spec-proof"
   P=$(mktemp -d "$WS/.worktrees/.spec-proof/$KEY.XXXXXX"); rmdir "$P"
-  git -C "$WT" worktree add --detach "$P" "$MB" >/dev/null 2>&1 || { echo "ERROR: worktree add at $MB failed"; exit 1; }
+  git -C "$WT" worktree add --detach "$P" "$REF" >/dev/null 2>&1 || { echo "ERROR: worktree add at $REF failed"; exit 1; }
   ln -s "$WT/node_modules" "$P/node_modules"
   # The unit-test builder type-checks EVERY *.spec.ts in the tree, not just the --include'd ones: one
   # candidate that imports a file only the ticket adds fails the whole build, and with it every other
   # candidate and the control. Measured on ISTL-7698 (2026-10-05): the first version read that build
   # failure as "10 of 10 red" — proof by infrastructure failure. So: candidates whose build breaks are
   # attributed from the compiler's file:line, taken out, and the batch re-runs until it builds.
-  CTRL=$(git -C "$WT" ls-tree -r -l "$MB" | awk -F'[ \t]+' '$5 ~ /\.spec\.ts$/ && $4 >= 300 {print $4" "$5}' | sort -n | cut -d' ' -f2- \
+  CTRL=$(git -C "$WT" ls-tree -r -l "$REF" | awk -F'[ \t]+' '$5 ~ /\.spec\.ts$/ && $4 >= 300 {print $4" "$5}' | sort -n | cut -d' ' -f2- \
          | while read -r c; do changed_specs_cache_has "$c" || { echo "$c"; break; }; done)
   [[ -n "$CTRL" ]] || { echo "ERROR: no untouched origin/main spec to use as the control run"; exit 1; }
 
@@ -344,6 +388,7 @@ prove-new)
 
   LEFT=("${RUN[@]}")
   for p in "${LEFT[@]}"; do place "$p"; done
+  for p in ${SUPPORT[@]+"${SUPPORT[@]}"}; do place "$p"; done
   # One ng test per worktree at a time: fe-check's suite holds `<KEY>-ng-test` + the heavy lock; a proof run beside
   # it doubled the load and left nothing to blame when a spec moved mid-run (ISTL-7787). Same locks, same order.
   TREE_RUN="$(tree_id "$WT" 2>/dev/null)" || TREE_RUN=""
@@ -366,7 +411,7 @@ prove-new)
   done
   grep -q 'bundle generation failed' "$BATCH" && { echo "ERROR: the build still fails after 4 rounds — nothing proven (log $BATCH)"; exit 1; }
   [[ "$(status_of "$BATCH" "$CTRL")" == pass ]] \
-    || { echo "ERROR: the control spec $CTRL does not pass on origin/main's tree — nothing proven (log $BATCH)"; exit 1; }
+    || { echo "ERROR: the control spec $CTRL does not pass on $REF_LABEL — nothing proven (log $BATCH)"; exit 1; }
   for p in "${LEFT[@]}"; do ST[$p]=$(status_of "$BATCH" "$p"); done
   exec 7>&-; heavy_leave
   TREE_NOW="$(tree_id "$WT" 2>/dev/null)" || TREE_NOW=""
@@ -383,7 +428,12 @@ prove-new)
       fail)  say "🟢 red on an assertion without the feature: $p"
              # which scenarios: a red neighbour in the file is no proof for a scenario that passed (red-proof's rule)
              rs=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/red-scenarios.py" extract "$BATCH" "$p" 2>/dev/null)
-             [[ -z "$rs" ]] || say "   red scenarios on origin/main: $rs" ;;
+             [[ -z "$rs" ]] || say "   red scenarios on ${BASE_TREE:+the base tree}${BASE_TREE:-origin/main}: $rs"
+             # --base: which tests — red-proof.sh --regression holds each added test to it
+             if [[ -n "$BASE_TREE" ]]; then
+               rt=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/red-scenarios.py" extract-tests "$BATCH" "$p" 2>/dev/null)
+               say "   red tests on the base tree: $p: ${rt:-none named}"
+             fi ;;
       build) # TS2307 & co: it imports what only the ticket adds. Red, but it proves the dependency,
              # not which behavior the spec pins — its own verdict, a dispute at the review gate.
              say "🟠 red only because it does not compile without the ticket's files: $p"; dep+=("$p") ;;
@@ -393,11 +443,11 @@ prove-new)
   (( ${#RUN[@]} )) && say "🔵 control $CTRL passed in the same run"
   (( ${#bad[@]} + ${#err[@]} )) || rm -f "$BATCH"
   if (( ${#err[@]} )); then echo "ERROR: ${#err[@]} spec(s) gave no result — ${err[*]} (log $BATCH)"; rm -f "$CTMP"
-  elif (( ${#bad[@]} )); then say "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} prove nothing — pass on origin/main's tree or fail the static lint — ${bad[*]}"; mv "$CTMP" "$COUT"
+  elif (( ${#bad[@]} )); then say "PROVES-NOTHING: ${#bad[@]} of ${#NEW[@]} prove nothing — pass on $REF_LABEL or fail the static lint — ${bad[*]}"; mv "$CTMP" "$COUT"
   elif (( ${#dep[@]} )); then say "PROVES-DEPENDENCY: ${#dep[@]} of ${#NEW[@]} spec file(s) are red only because they do not compile without the ticket's files (the behavior they pin is unproven) — ${dep[*]}; $(( ${#NEW[@]} - ${#dep[@]} )) red on an assertion"; mv "$CTMP" "$COUT"
   else say "PROVED: ${#NEW[@]} spec file(s) red on an assertion without the feature"; mv "$CTMP" "$COUT"
   fi
   ;;
 
-*) sed -n '15,21p' "$0" >&2; exit 2 ;;
+*) sed -n '15,25p' "$0" >&2; exit 2 ;;
 esac

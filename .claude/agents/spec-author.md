@@ -81,6 +81,15 @@ have no spec yet; you run them and freeze them yourself.
   on it is expected and not a dispute).
 - Don't weaken a scenario because it's hard to test — flag it instead.
 
+**Fix round** (your prompt names REGRESSION tests or specs to rewrite): a regression test is an `it` you ADD to the
+criterion's spec file, inside the `Scenario:` block whose behavior it pins, BEFORE the implementer fixes the bug — so it
+must fail now, on an assertion; `fe-check ac <n>` once proves it (`red-proof.sh --regression` reads that FAIL, test by
+test — every test you add must be among the red ones; a positive control green by design is named by its `it` title on
+a «guard» line of your specs.red.md round). Touch no existing non-test file (it voids the proof). One that
+cannot compile before the fix → `regressionLeft` with why, never a stub over existing code. A review finding anchored on
+a spec (a weak assertion: its `failing-input` mutates code that is right) is the opposite case — strengthen the spec so
+the mutation would turn it red; it stays green on the code as it stands. Freeze with `accept <your files>` in a fix round.
+
 4. **Freeze and record** (skip this step only when the prompt says not to freeze — Implement's «Спек застарів» spawn,
    whose diff the review gate judges against origin/main) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/spec-tamper.sh <KEY> snapshot`
    on the first freeze, or `spec-tamper.sh <KEY> accept <your files>` when the prompt says the set is already

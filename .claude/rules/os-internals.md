@@ -144,10 +144,11 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   CI-equivalent proof). `worktree-stop.sh` kills it unless `--keep-warm`; `FE_CHECK_COLD=1` forces cold.
 - **`red-proof.sh <KEY> <n>…`** — each criterion's NEW specs failed before they passed (`ac-runs.md` since the
   round's `implement started:`; a FAIL must name the criterion's own red scenarios — `lib/red-scenarios.py`);
-  a criterion whose new unit scenarios are all `AC<n> · own` guards is green from the start by right. `PROVED:`
-  · `UNPROVEN: AC<k>, …` (exit 1).
+  a criterion whose new unit scenarios are all `AC<n> · own` guards is green from the start by right; `--regression`
+  (a fix round's `proof.regression`): every test added since the `--mark-base` tree red there (fe-check's ` · tests:`),
+  else the specs run on that tree (`spec-tamper prove-new --base`). `PROVED:` · `UNPROVEN: AC<k>, …` (exit 1).
 - **`spec-tamper.sh <KEY> snapshot|check [--prove]|prove-new`** — did a spec get weaker, as a diff against its
-  frozen RED copy (else origin/main); `--prove` chains into `prove-new`: the NEW / reshaped specs run on a
+  frozen RED copy (else origin/main); tests added to a frozen spec later are `🟠 ADDED` (`CHANGED:`); `--prove` chains into `prove-new`: the NEW / reshaped specs run on a
   detached origin/main tree under the same ng-test + heavy locks as fe-check — `PROVED` · `PROVES-DEPENDENCY`
   (red only because it does not compile without the ticket's files — a dispute) · `PROVES-NOTHING` (passes on
   origin/main, or the static lint) · `ERROR`; verdicts cached under `work/<KEY>/prove-new.cache/`.
@@ -227,5 +228,6 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
   · PR body → `skills/dev-push/SKILL.md` · phase report / state grammar → `rules/phase-report.md`.
 - **Config** — `.claude/settings.local.json` (Claude Code writes its "always allow" grants there too); MCP
-  servers in `~/.claude.json` (`figma` local, `webstorm` + `mongodb` user scope; no `.mcp.json`). `context7` /
+  servers in `~/.claude.json` (`figma` + `chrome-devtools` local, `webstorm` + `mongodb` user scope; no
+  `.mcp.json`). `context7` /
   `angular-cli` are absent on purpose: the rules make choices current docs don't.
