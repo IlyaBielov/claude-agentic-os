@@ -28,6 +28,12 @@ SESSION="$WORK/_session.md"
 #  nothing in the flow runs it any more, so its last reds would stand forever. A ticket's tests in the
 #  company e2e repo surface through the handoff rows below — `e2e-tests N uncommitted · M unpushed`.)
 
+# A new session starts on fresh local main / dev in every workspace repo (scripts/sync-refs.sh): detached,
+# so the network never delays the start; ff-only, a checked-out branch moves only in the clean FE checkout.
+if [ "$SOURCE" = "startup" ] && [ -f "$ROOT/.claude/scripts/sync-refs.sh" ]; then
+  ( setsid bash "$ROOT/.claude/scripts/sync-refs.sh" --quiet >/dev/null 2>&1 & ) 2>/dev/null || true
+fi
+
 [ -f "$SESSION" ] || exit 0
 # age in days of a section, from the ISO stamp in its `## <name> — <ISO>` header; 999 when unknown
 age() {

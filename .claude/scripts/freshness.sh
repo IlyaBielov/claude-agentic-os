@@ -13,7 +13,8 @@
 #   ERROR: … — no FE repo
 # Exit 0 on READY / NEEDS-DECISION (the last line is the verdict), 1 on ERROR.
 #
-# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel; a ref-lock
+# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel, then the local
+#          main / dev fast-forwarded to them (lib/ff-refs.sh, its 🟠 lines become rows); a ref-lock
 #          collision with another session is retried once. Without it: the refs as last fetched.
 # hot      print instead the dev-only drift — files origin/dev changed since its merge-base with origin/main
 #          that still differ from origin/main — one per line (the planner's «гарячі файли»).
@@ -36,6 +37,7 @@ done
 
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/be-lib.sh"   # ws.sh (ws_root, fe_repo) · ROOT · BE_DIR · MONO_DIR · repo_freshness — definitions only
+. "$SDIR/lib/ff-refs.sh"
 REPO="$(fe_repo 2>&1)" || { echo "ERROR: $REPO"; exit 1; }
 WT="$ROOT/.worktrees/$KEY"
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
@@ -51,7 +53,7 @@ fetch_repo() {   # <dir> <ref>… — two sessions fetching one repo collide on 
   sleep 2; git -C "$d" fetch origin "$@" --quiet 2>/dev/null
 }
 
-FETCH_FAIL=""
+FETCH_FAIL=""; FF_ROWS=""
 if [ "$FETCH" = "1" ]; then
   fetch_repo "$REPO" "$DEF" "$DEV" & p_fe=$!
   fetch_repo "$BE_DIR" dev & p_be=$!
@@ -61,6 +63,8 @@ if [ "$FETCH" = "1" ]; then
   wait "$p_be" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }ispeedtolead-be"
   wait "$p_mono" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }istl-monorepo"
   wait "$p_e2e" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }e2e-tests"
+  # a fetch never moves a local branch — move the base ones (checked-out ones stay: their owners move them)
+  FF_ROWS="$(ff_local_refs "$REPO" "$DEF" "$DEV"; ff_local_refs "$BE_DIR" main dev; ff_local_refs "$MONO_DIR" main dev; ff_local_refs "$E2E_REPO" main)"
 fi
 
 # ── hot: dev-only drift ────────────────────────────────────────────────────────────────────────────
@@ -79,6 +83,8 @@ DECIDE=()
 HEAD_SHA=""; DEV_SHA=""; STATUS_HASH=""; BEHIND=0; SHIPPED=false; CONFLICTS=(); ERR=""
 DEV_SHA="$(git -C "$REPO" rev-parse --verify -q "origin/$DEV" 2>/dev/null || true)"
 [ -n "$FETCH_FAIL" ] && echo "🟠 fetch — не вдався ($FETCH_FAIL): дані з останнього fetch"
+# a checked-out branch behind has its own row below (main checkout · BE) — only the other 🟠 lines here
+[ -n "$FF_ROWS" ] && grep -v ' checked out at ' <<<"$FF_ROWS"
 
 # ── the ticket branch ──────────────────────────────────────────────────────────────────────────────
 if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

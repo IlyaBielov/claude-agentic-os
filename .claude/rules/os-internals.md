@@ -189,6 +189,11 @@ checkouts vs origin/dev, `e2e-tests`, `project.db`. A stale unshipped branch or 
 `hot` = files changed on dev and not in main, for the planner to intersect with its files. Called by
 `worktree-setup.sh`, and with `--fetch` at the start of `/dev-implement` and `/dev-push`.
 
+**`sync-refs.sh [--quiet]`** (+ `lib/ff-refs.sh`) — fetch main + dev in all four repos and fast-forward the
+LOCAL branches to them (a fetch never moves one); every script that fetches main / dev calls `ff_local_refs`
+after it, and `session-resume-start.sh` runs it detached on every startup. ff-only; a checked-out branch moves
+only in the clean FE checkout (BE → `be-sync.sh`). `READY:`.
+
 **`lib/deps-store.sh`** — `node_modules` for every FE worktree and merge tree: one install per lock +
 `patches/` + node version in `.worktrees/.deps/<key>-<node>/`, `cp -al`-cloned into each tree (ext4 has
 no reflink). Store files are read-only, so an in-place write fails in the tree that tried it instead of
