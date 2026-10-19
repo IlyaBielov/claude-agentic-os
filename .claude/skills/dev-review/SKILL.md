@@ -80,12 +80,19 @@ Ticket flow only.
      Invoking it here is the explicit opt-in (this skill instructs the call). It runs headless — you
      present its result; there is no gate INSIDE the workflow.
    - **Trivial diff (a file or two, no real logic) → a single `reviewer`** invocation (cheaper): repo path, base ref, diff scope, and — if `work/<KEY>/` exists — pointers to `ticket.md`/`research.md`/`plan.md` for intent AND to `specs.red.md` + `scenarios.md` so it runs the spec-tamper + delta-conformance checks (`rules/tdd-bdd.md`) itself. When `EVIDENCE=` lists `hexAudit`, hand it `<BUNDLE>/evidence/hexAudit.md` too: a new hex literal that duplicates an existing CSS token is a 🟡 finding (`rules/figma.md` § Tokens). Findings with severity 🔴/🟠/🟡 + file:line + concrete fix.
+   - **Ticket flow, a full round (never a fix round — reviews are rate-limited; never `--staged` / `--range`)
+     → CodeRabbit too**, beside the panel or the reviewer: ONE Bash call with `run_in_background: true`:
+     `bash <abs ws>/.claude/scripts/coderabbit.sh <KEY>` (2–15 min; writes `work/<KEY>/coderabbit.md`).
+     `SKIP:` = not reviewed (one `🟤` line at the gate, never «clean»); `· ORG …` = the free limits applied (one `🟠` line).
 2b. **Freshness — after the panel returns, before you present anything.**
    `bash .claude/scripts/review-bundle.sh --check <BUNDLE>`. A bundle is a SNAPSHOT — deliberately,
    so every finder judges byte-identical code. But you share these worktrees with parallel sessions:
    on 2026-09-01 a real `console.log` finding was fixed 55 seconds INTO a run, and the panel still
    reported it as live. `STALE` means the worktree moved under the review — say so in the report,
    and re-bundle + re-run before any finding is treated as actionable.
+   A CodeRabbit run of this round still going → wait for its notification (its last line, READY / SKIP /
+   ERROR) before presenting: a gate shown without it could approve a `critical` it never offered.
+   `INCOMPLETE` / `SKIP` / `ERROR` → one `🟠` / `🟤` line, never «clean».
 3. Save the report (the panel's `markdown`, or the reviewer's output) to `work/<KEY>/review.md` when the work dir exists — append a `## round N · <ISO> · tree <the TREE= id, all 40 chars> · <engine>` header, keeping history through review rounds (`fix-scope.sh` compares a fix round from review with that tree); otherwise just present it.
 4. Present findings ranked, most severe first. Recommend, don't act: fixing is the user's call.
 5. **In the ticket flow only — the loop and the gate.** Blocking findings → back to `/dev-implement <KEY>`
@@ -147,7 +154,9 @@ Ticket flow only.
    findings one line each IN the question, `review.md` by path). BEFORE that
    `AskUserQuestion` call write `bash .claude/scripts/state-log.sh <KEY> line "review done: <ISO> · agents:<n>"`
    (the status line shows the 🔒 while the user reads). A blocking finding the refuter disputed, a non-blocking
-   correctness finding with a user-reachable failing input, or a dead finder is a § 4 dispute question
+   correctness finding with a user-reachable failing input, a dead finder, or a CodeRabbit `critical` / `major`
+   the panel did not raise at the same `file:line` (unrefuted: `Справжній` → a fix-list item `— CodeRabbit:
+   <title> … (user: Справжній)` · `Відкинути`; it never fails the round by itself) is a § 4 dispute question
    first; every other non-blocking finding (style, typing, comments, spec hygiene) is only counted in the
    launch question and recorded in `review.md`. 🟣 pre-existing
    findings (bugs the diff did not cause) are ONE dispute question, `header: "Старі баги"`: `Відкинути` ·

@@ -107,9 +107,9 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   stale-by-behind once a commit is in dev), the conflict forecast vs origin/dev in a throwaway index, the
   checkouts. `NEEDS-DECISION (stale-branch|dev-conflicts)` else 🟠 rows under `READY:`. `hot` = files changed
   on dev and not in main.
-- **`sync-refs.sh [--quiet]`** (+ `lib/ff-refs.sh`) — fetch main + dev in all four repos and fast-forward the
-  LOCAL branches to them (a fetch never moves one); every script that fetches main / dev calls `ff_local_refs`
-  after it. ff-only; a checked-out branch moves only in the clean FE checkout (BE → `be-sync.sh`). `READY:`.
+- **`sync-refs.sh`** · **`coderabbit.sh <KEY>`** — the local main / dev ff'd to origin (every fetch goes through
+  `lib/ff-refs.sh` `git_fetch`, queued per repo) · CodeRabbit on the ticket's diff, once per full review round
+  (unrefuted findings → `work/<KEY>/coderabbit.md`). Contracts in their headers.
 - **`worktree-serve.sh <KEY> [--local|--remote]`** / **`worktree-stop.sh <KEY> [--keep-warm]`** — the port from
   `.worktrees/.ports` (script-owned); `READY:` / `STARTING:` / `FAILED:` · `NEEDS-DECISION (res-cap)` with
   **exit 0** — read the line · `ERROR:`. Plain foreground calls, never `run_in_background`. Remote dev by
