@@ -45,13 +45,14 @@ export LC_ALL=C   # stable number parsing + byte==char widths for the ASCII colu
 MAX_WORKTREES=6   # cap rows; overflow noted as "+N more"
 TITLE_MAX=40      # ticket title width; 0 = hide (tightened on narrow terminals)
 BRANCH_MAX=44     # branch cell width; 0 = hide (tightened on narrow terminals)
+BRANCH_CAP=56     # surplus room grows the branch cell up to this; a longer ref ends in "..."
 BE_ROW=1          # 1 = shared local-backend health row; 0 = hide
 PR_STATUS=1       # 1 = PR state badge via a throttled `gh` cache; 0 = off
 PR_TTL=300        # seconds between background `gh` refreshes
 PR_CHECKS=1       # 1 = also CI/review/conflict/base badges; 0 = state only (the PR cache needs gh+python3)
 GIT_STATE=1       # 1 = per-worktree git state (uncommitted/unpushed/behind) via a throttled cache; 0 = off
 GIT_TTL=45        # seconds between background git refreshes
-ATTENTION=1       # 1 = the ▲ attention band; 0 = off
+ATTENTION=0       # 1 = the ▲ attention band; 0 = off (off 2026-10-19: the rows above already say it)
 STALE_DAYS=14     # age ≥ this = stale (red, counted on the ▲ band); amber from half of it
 BE_SVC=1          # 1 = monorepo per-service container tally via a throttled docker cache; 0 = off
 BE_SVC_TTL=30     # seconds between background docker refreshes (plain docker ps, active context)
@@ -122,8 +123,10 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "▓▓▓▓░░ 60% (600k/1M)" "context used; the bar and the % go green → amber → red as it fills"
   _r "73% (2h 21m) · 7d 41% (4d 7h)" "plan usage: 5-hour window first, then 7-day, each with time to reset"
   _h "Backend row — remote dev by default; the SHARED local backend only while it runs"
-  _r "BE remote dev" "the default backend of every serve: green up · amber VPN off (Cloudflare Access) · dim down"
-  _r "v1 localhost:3000" "legacy BE   ·   v2 localhost:3001 = NestJS monorepo   ·   rabbit = its bus"
+  _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"VPN off\" = it needs the VPN"
+  _r "local  v1 ✓  v2 ✓  rabbit ✓" "the shared local BE (v1 legacy :3000 · v2 monorepo :3001 · rabbit its bus), always shown; v1/v2 link while up"
+  _r "✓ green · … amber" "up · starting"
+  _r "✗ red · ✗ grey" "down and a running serve uses it — broken now · down, nobody uses it — just information"
   _r "green / amber / dim" "up / degraded / down — the NAME or LINK carries its own state, no dots"
   _r "3/4 svc (auth down)" "the monorepo SERVICES be-serve.sh selected, up; shown ONLY when one is down"
   _r "up 2h" "how long the stack has been up"
@@ -137,7 +140,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _c "(that step reported done, its gate is not recorded — Push · Merge · Retro too)."
   _r "     ↳ dim grey / dim / grey" "past the PR (commit&PR/impact/merge/retro/synced) / 🟤 skipped (the LAST line is"
   _c "\`certify|verify|report-back|retro skipped (…)\`) / in flight."
-  _r "localhost:4202" "the dev server, clickable — GREEN while it is serving, dim grey when it is not"
+  _r "localhost:4202" "the dev server, clickable — GREEN while it is serving, amber while it starts, dim grey when stopped"
   _c "(no dot any more: the link's own colour is the state). Bold = this session's row."
   _r "31 uncommitted" "the NEXT-ACTION cell: what this ticket needs next, one phrase, in this order:"
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
@@ -147,11 +150,11 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
   _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
-  _r "feature/ISTL-7524-sale-…" "the FULL branch name — dim when it is the canonical feature/<KEY>-… for this ticket"
+  _r "feature/ISTL-7524-sale-..." "the branch, cut with ... past BRANCH_CAP — dim when it is the canonical feature/<KEY>-… for this ticket"
   _r "     ↳ amber" "NOT this ticket's canonical branch: a fix//hotfix/ prefix, a -2 follow-up, a wrong key"
   _r "     ↳ detached" "red: detached HEAD"
   _r "#797 open ✓ → dev" "PR (clickable) + state open/merged/closed/draft + health + the branch it merges INTO"
-  _r "     ↳ ✓ ✗ •" "CI passed / failed / pending"
+  _r "     ↳ ✓ ✗ •" "CI passed / failed / pending (a CodeRabbit status is not CI; none = no badge)"
   _r "     ↳ appr · chng · conflict" "review approved / changes requested / merge conflict"
   _r "     ↳ → dev" "the PR's base: dim, because dev is the flow's target"
   _r "     ↳ → main (amber)" "a non-dev base on an OPEN PR — retarget it, or decide to keep it"
@@ -297,6 +300,8 @@ def ci(rollup):
     if not rollup: return 'none'
     fail = pend = ok = 0
     for c in rollup:
+        # a review bot's status is not CI: a conflicting PR runs no CI, yet CodeRabbit still posts SUCCESS
+        if 'coderabbit' in (c.get('name') or c.get('context') or '').lower(): continue
         t = c.get('__typename')
         if t == 'CheckRun':
             if c.get('status') != 'COMPLETED': pend += 1
@@ -615,16 +620,18 @@ G_SUM=""
 G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}"
 [[ -n "$EFFORT" ]] && G_WHO="${G_WHO}${DOT}${C_MODEL}${EFFORT}${RESET}"
 _grad "$PCT"; G_CTX="${BAR} ${REPLY}${PCT}%${RESET}"   # the % takes the bar's colour at its own position
+G_CTX_S=$G_CTX                                          # the short forms the narrow-terminal fit falls back to
 if (( INTOK > 0 )); then human "$INTOK"; _a=$REPLY; human "$CTXSIZE"; G_CTX="${G_CTX} ${GREY}(${_a}/${REPLY})${RESET}"; fi
 _limcol() { if [[ -n "$1" ]] && (( $1 >= LIMIT_WARN )); then REPLY=$RED; else REPLY=$C_USE; fi; }
-G_USE=""
+G_USE="" G_USE_S=""
 if [[ -n "$FIVE" ]]; then
   R5=""; [[ -n "$FIVE_R" ]] && (( FIVE_R > NOW && NOW > 0 )) && { hdur $(( (FIVE_R-NOW)*1000 )); R5=" ${DIM}(${REPLY})${RESET}"; }
-  _limcol "$FIVE"; G_USE="${REPLY}${FIVE}%${RESET}${R5}"
+  _limcol "$FIVE"; G_USE="${REPLY}${FIVE}%${RESET}${R5}"; G_USE_S="${REPLY}${FIVE}%${RESET}"
 fi
 if [[ -n "$WEEK" ]]; then
   [[ -n "$G_USE" ]] && G_USE="${G_USE}${DOT}"
   _limcol "$WEEK"; G_USE="${G_USE}${DIM}7d${RESET} ${REPLY}${WEEK}%${RESET}"
+  G_USE_S="${G_USE_S:+${G_USE_S}${DOT}}${DIM}7d${RESET} ${REPLY}${WEEK}%${RESET}"
   [[ -n "$WEEK_R" ]] && (( WEEK_R > NOW && NOW > 0 )) && { hdur $(( (WEEK_R-NOW)*1000 )); G_USE="${G_USE} ${DIM}(${REPLY})${RESET}"; }
 fi
 G_TAIL=""
@@ -637,16 +644,27 @@ if (( COST_SEG )); then   # opt-in; amber past COST_WARN, red past 2×
   G_TAIL="${COSTCOL}${_cost}${RESET}"
 fi
 [[ -n "$OSTYLE" && "$OSTYLE" != "default" ]] && G_TAIL="${G_TAIL:+$G_TAIL$DOT}${GREY}${OSTYLE}${RESET}"
-_gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_USE"; _gadd "$G_SUM"; _gadd "$G_TAIL"
-LINE1=""; for _g in "${_G[@]}"; do LINE1="${LINE1:+$LINE1$GSEP}$_g"; done
+# Narrow terminal: shed the least useful piece until line 1 fits the divider — the output style, the
+# session totals, the reset times, the token counts, the effort. Width = the text without its escapes
+# (counted in UTF-8 characters, +1 for the two-cell 🕐).
+shopt -s extglob
+_vw() { local LC_ALL=C.UTF-8 t=${1//$'\033'\[*([0-9;])m/}; REPLY=$(( ${#t} + 1 )); }
+for _fit in 0 1 2 3 4 5; do
+  case $_fit in 1) G_TAIL="";; 2) G_SUM="";; 3) G_USE=$G_USE_S;; 4) G_CTX=$G_CTX_S;; 5) G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}";; esac
+  _G=(); _gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_USE"; _gadd "$G_SUM"; _gadd "$G_TAIL"
+  LINE1=""; for _g in "${_G[@]}"; do LINE1="${LINE1:+$LINE1$GSEP}$_g"; done
+  _vw "$LINE1"; (( REPLY <= RULE_W )) && break
+done
 printf '%s\n' "$LINE1"
 
-# Branch cell → REPLY: the full branch (pasteable); dim plum when canonical feature/<KEY>-…, amber otherwise.
-_branchcell() { local br=$1 key=$2 t=$1; REPLY=""
+# Branch cell → REPLY (+ its visible width → BRW): the branch, cut to BRANCH_MAX with an ASCII "..." (a
+# padded column); dim plum when canonical feature/<KEY>-…, amber otherwise.
+_branchcell() { local br=$1 key=$2 t=$1; REPLY=""; BRW=0
   (( BRANCH_MAX > 0 )) || return 0
   [[ -z "$br" || "$br" == "?" ]] && return 0
-  [[ "$br" == "HEAD" ]] && { REPLY="${RED}detached${RESET}"; return 0; }
-  (( ${#t} > BRANCH_MAX )) && t="${t:0:BRANCH_MAX-1}…"
+  [[ "$br" == "HEAD" ]] && { REPLY="${RED}detached${RESET}"; BRW=8; return 0; }
+  (( ${#t} > BRANCH_MAX )) && t="${t:0:BRANCH_MAX-3}..."
+  BRW=${#t}
   if [[ "$br" == feature/"$key"-* ]]; then REPLY="${DIM}${C_REF}${t}${RESET}"; else REPLY="${AMBER}${t}${RESET}"; fi; }
 # Next-action cell → REPLY, ONE phrase in doing order: commit → push → rebase → retro → spec-sync → close; blank at rest.
 _gitword() { local d=$1 a=$2 b=$3 has=$4 key=$5; REPLY=""
@@ -670,11 +688,8 @@ printf '%s\n' "$RULE"
 # while up + service tally) · the fix when something is down. Each name/link's colour is its state.
 if (( BE_ROW )); then
   _bep="${ISTL_BE_PORT:-3000}"; _mop="${ISTL_MONO_PORT:-3001}"; _swp="${ISTL_SWAGGER_PORT:-8080}"
-  _bt="localhost:${_bep}"; _mt="localhost:${_mop}"
-  (( PORT_SHORT )) && { _bt=":${_bep}"; _mt=":${_mop}"; }
-  _statecol() { case "$1" in 🟢) REPLY=$C_LIVE;; 🟠) REPLY=$AMBER;; *) REPLY="${DIM}${GREY}";; esac; }
-  _statecol "$_bd"; hlink "http://localhost:${_bep}/api"    "${UL}${REPLY}${_bt}${RESET}"; _bl=$REPLY
-  _statecol "$_md"; hlink "http://localhost:${_mop}/api/v2" "${UL}${REPLY}${_mt}${RESET}"; _ml=$REPLY
+  hlink "http://localhost:${_bep}/api"    "${UL}${C_LIVE}v1${RESET}"; _bl_link=$REPLY   # v1 / v2 link only while up
+  hlink "http://localhost:${_mop}/api/v2" "${UL}${C_LIVE}v2${RESET}"; _ml_link=$REPLY
   _swseg=""; [[ "$_sw" == up ]] && { hlink "http://localhost:${_swp}/swagger" "${UL}${C_LIVE}swagger${RESET}"; _swseg=$REPLY; }
   _mp=""; [[ "$_ms" != up && -n "$_mph" && "$_mph" != - ]] && _mp="  ${AMBER}${_mph}${RESET}"   # boot phase beside v2
   _upn=0; for _d in "$_bd" "$_md" "$_rd"; do [[ "$_d" == "🟢" ]] && _upn=$((_upn+1)); done
@@ -693,23 +708,32 @@ if (( BE_ROW )); then
       (( PORT_SHORT )) || { [[ -n "$_upt" && "$_upt" != "-" ]] && _svcseg="${_svcseg:+$_svcseg$DOT}${GREY}up ${_upt}${RESET}"; }
     fi
   fi
-  # Remote dev — the default backend. Its name carries its state: green up · amber VPN off · dim down.
-  case "$_rm" in
-    up)  _g0="${GREY}BE${RESET} ${C_LIVE}remote dev${RESET}" ;;
-    vpn) _g0="${GREY}BE${RESET} ${AMBER}remote dev · VPN off${RESET}" ;;
-    *)   _g0="${GREY}BE${RESET} ${DIM}${GREY}remote dev${RESET}" ;;
-  esac
-  _anyloc=0; for _d in "$_bd" "$_md" "$_rd"; do [[ "$_d" == "🟢" || "$_d" == "🟠" ]] && _anyloc=1; done
-  _locserve=0; for _k in "${!BK_OF[@]}"; do [[ "${BK_OF[$_k]}" == local && "${SVC_OF[$_k]}" != "🟤" ]] && _locserve=1; done
-  _hint=""; (( _upn == 3 || ! _locserve )) || _hint="${AMBER}${_upn}/3 up${RESET}${DOT}${C_LINK}/dev-be-serve${RESET}"
-  _g1="${GREY}Local BE${RESET}${DOT}${GREY}v1${RESET} ${_bl}"
-  _statecol "$_rd"; _g2="${GREY}v2${RESET} ${_ml}${_mp}${DOT}${REPLY}rabbit${RESET}"
-  [[ -n "$_swseg" ]] && _g2="${_g2}${DOT}${_swseg}"
-  [[ -n "$_svcseg" ]] && _g2="${_g2}${DOT}${_svcseg}"
-  # The local backend is on demand: its cells show only while something of it runs or a serve needs it.
-  (( _anyloc || _locserve )) || { _g1=""; _g2=""; }
-  _BEROW=""; for _seg in "$_g0" "$_g1" "$_g2" "$_hint"; do [[ -n "$_seg" ]] && _BEROW="${_BEROW:+$_BEROW$GSEP}$_seg"; done
-  printf '%s\n' "$_BEROW"
+  # Every part carries its own state, in words AND colour (never colour alone):
+  #   name ✓ green — up · name … amber — starting · name ✗ red — down AND a running serve uses it ·
+  #   name ✗ grey — down, nobody uses it right now. Labels (BE, local) are grey; no ticket keys, no command
+  #   hints — the worktree rows say which serve is which. Both groups always show, so the row never changes shape.
+  _remk=0; _lock=0
+  for _k in "${!BK_OF[@]}"; do
+    [[ -n "${SVC_OF[$_k]:-}" && "${SVC_OF[$_k]}" != "🟤" ]] || continue
+    if [[ "${BK_OF[$_k]}" == local ]]; then _lock=1; else _remk=1; fi
+  done
+  _part() {   # <name> <🟢|🟠|other> <used 0|1> [linked text when up] → REPLY
+    case "$2" in
+      🟢) REPLY="${4:-${C_LIVE}$1${RESET}} ${C_LIVE}✓${RESET}" ;;
+      🟠) REPLY="${AMBER}$1 …${RESET}" ;;
+      *)  if (( $3 )); then REPLY="${RED}$1 ✗${RESET}"; else REPLY="${GREY}$1 ✗${RESET}"; fi ;;
+    esac
+  }
+  case "$_rm" in up) _st=🟢;; *) _st=down;; esac
+  _part dev "$_st" "$_remk"; _g0="${GREY}BE${RESET} ${REPLY}"
+  [[ -n "$_rm" ]] || _g0="${GREY}BE dev ?${RESET}"   # the probe has not answered yet: unknown, not down
+  if [[ "$_rm" == vpn ]]; then (( _remk )) && _g0="${_g0} ${RED}VPN off${RESET}" || _g0="${_g0} ${GREY}VPN off${RESET}"; fi
+  _part v1 "$_bd" "$_lock" "${_bl_link}"; _g1="${GREY}local${RESET}  ${REPLY}"
+  _part v2 "$_md" "$_lock" "${_ml_link}"; _g1="${_g1}  ${REPLY}${_mp}"
+  _part rabbit "$_rd" "$_lock"; _g1="${_g1}  ${REPLY}"
+  [[ -n "$_swseg" ]] && _g1="${_g1}${DOT}${_swseg}"
+  [[ -n "$_svcseg" ]] && _g1="${_g1}${DOT}${_svcseg}"
+  printf '%s\n' "${_g0}${GSEP}${_g1}"
   printf '%s\n' "$RULE"
 fi
 
@@ -807,6 +831,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
   FILENAME ~ /\/ticket\.md$/ {                            # "# KEY — title": drop key + [TAGS], ASCII only
     if (!(k in title) && $0 ~ /^# [A-Z]+-[0-9]+/) {
       t = $0; sub(/^# [A-Z]+-[0-9]+/, "", t); gsub(/\[[^]]*\]/, "", t); gsub(/[^ -~]/, "", t)
+      gsub(/\( *\)/, "", t)                                # brackets emptied by the ASCII filter (Cyrillic)
       gsub(/  +/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); title[k] = t }
     next }
   {                                                       # …/work/<KEY>/state.md
@@ -830,7 +855,8 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     for (i = 1; i <= nk; i++) {
       k = K[i]; b = cur[k] + 0; t = ctok[k]
       if (kind[k] == "done" && (t in gated) && sm_status(k, t) == "pending") g = "gate"   # 🔒: reported, not approved
-      else if (kind[k] == "skipped") g = "skipped"        # 🟤 (dim): certify / verify / report-back / retro skipped
+      else if (kind[k] == "skipped" && b < 5) g = "skipped"   # 🟤 (dim): certify / verify skipped; a skipped
+                                                          # report-back / retro leaves its step done, not dimmed
       else if (kind[k] == "active") g = "active"          # started, not yet reported
       else if (b >= 5) g = "done"                         # push / merge / retro / synced
       else if (kind[k] == "gate") g = "approved"
@@ -849,7 +875,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     }
   }' "${_wfiles[@]}" /dev/null 2>/dev/null)
 
-# Pass 1: plain fields per row + the widths to align on (titles cut on a whole word, no marker).
+# Pass 1: plain fields per row + the widths to align on (titles cut on a whole word + "...").
 ROWS=(); MAXK=0; MAXP=0; MAXT=0; MAXAGE=0; ANYPORT=0
 for K in "${KEYS[@]}"; do
   BEST=${W_BEST[$K]:-0}
@@ -860,8 +886,9 @@ for K in "${KEYS[@]}"; do
   if (( TITLE_MAX > 0 )); then
     TITLE=${W_TITLE[$K]:-}
     if (( ${#TITLE} > TITLE_MAX )); then
-      cut="${TITLE:0:TITLE_MAX}"; word="${cut% *}"
-      (( ${#word} >= TITLE_MAX * 3 / 5 )) && cut="$word"       # whole word unless it loses >40%
+      _tm=$(( TITLE_MAX > 6 ? TITLE_MAX - 3 : TITLE_MAX ))     # room for the "..." marker
+      cut="${TITLE:0:_tm}"; word="${cut% *}"
+      (( ${#word} >= _tm * 3 / 5 )) && cut="$word"             # whole word unless it loses >40%
       TITLE="${cut%[[:space:][:punct:]]}"
       _again=1
       while (( _again )); do _again=0                          # never end on a dangling stop-word
@@ -869,6 +896,7 @@ for K in "${KEYS[@]}"; do
           [[ "$TITLE" == *" $_sw" ]] && { TITLE="${TITLE% $_sw}"; _again=1; }
         done
       done
+      (( TITLE_MAX > 6 )) && TITLE="${TITLE}..."
     fi
   fi
   AGE=""; mt=${MT[$WS/.claude/work/$K/state.md]:-0}
@@ -894,9 +922,17 @@ if (( BRANCH_MAX > 0 && TITLE_MAX > MAXT && _fit_reflong > BRANCH_MAX )); then
   (( _need > _sur )) && _need=$_sur
   BRANCH_MAX=$(( BRANCH_MAX + _need ))
 fi
+(( BRANCH_MAX > BRANCH_CAP )) && BRANCH_MAX=$BRANCH_CAP
 
-# Pass 2: render. Only ASCII columns are padded; emoji never are.
-ATT_STALE=0
+# Branch + PR column widths, so the PR and next-action cells line up instead of stepping down the rows.
+MAXBR=0; MAXPRW=0
+for ROW in "${ROWS[@]}"; do
+  IFS=$'\037' read -r K _ _ _ _ _ _ _ _ _ _ _ _ BRANCH <<< "$ROW"
+  _branchcell "$BRANCH" "$K"; (( BRW > MAXBR )) && MAXBR=$BRW
+done
+
+# Pass 2: render. Only ASCII columns are padded; emoji never are. Each row is held until MAXPRW is known.
+ATT_STALE=0; R_HEAD=(); R_PRW=(); R_PR=(); R_NEXT=()
 for ROW in "${ROWS[@]}"; do
   IFS=$'\037' read -r K PLABEL GST PORT SVC PRNUM TITLE AGE DIRTY AHEAD BEHIND HASGIT PN BRANCH <<< "$ROW"
   printf -v KPAD '%*s' "$(( MAXK - ${#K} ))" ''
@@ -923,12 +959,14 @@ for ROW in "${ROWS[@]}"; do
     printf -v TPAD '%*s' "$(( MAXT - ${#TITLE} ))" ''
     LINE="${LINE}  ${_tc}${TITLE}${RESET}${TPAD}"
   fi
-  LINE="${LINE}  ${AGEC}${AGE}${RESET}${AGEPAD} ${DIM}·${RESET} ${_pc}${PLABEL^}${RESET}${PGX}${PPAD}"
+  (( MAXAGE > 0 )) && LINE="${LINE}  ${AGEC}${AGE}${RESET}${AGEPAD} ${DIM}·${RESET}"
+  LINE="${LINE} ${_pc}${PLABEL^}${RESET}${PGX}${PPAD}"
   # Serve link: green while serving, dim when not; a placeholder keeps columns when another row has a port.
   if (( ANYPORT )); then
     if [[ -n "$PORT" ]]; then
       _ptxt="localhost:${PORT}"; (( PORT_SHORT )) && _ptxt=":${PORT}"
       if [[ "$SVC" == "🟢" ]]; then _sl="${_lb}${UL}${C_LIVE}${_ptxt}${RESET}"
+      elif [[ "$SVC" == "🟠" ]]; then _sl="${_lb}${UL}${AMBER}${_ptxt}${RESET}"   # our serve is up, the port not yet: compiling
       else                          _sl="${_lb}${DIM}${UL}${GREY}${_ptxt}${RESET}"
       fi
       # the separator turns into a wave while the ticket's warm unit-test runner (~5 GB) is alive — 1 cell, columns stay aligned
@@ -938,34 +976,50 @@ for ROW in "${ROWS[@]}"; do
       printf -v SVPAD "%-$(( PORT_SHORT ? 5 : 14 ))s" '-'; LINE="${LINE} ${DIM}·${RESET} ${DIM}${SVPAD}${RESET}"
     fi
   fi
-  _branchcell "$BRANCH" "$K"; [[ -n "$REPLY" ]] && LINE="${LINE} ${DIM}·${RESET} ${REPLY}"
+  _branchcell "$BRANCH" "$K"
+  if (( MAXBR > 0 )); then
+    printf -v BRPAD '%*s' "$(( MAXBR - BRW ))" ''
+    if [[ -n "$REPLY" ]]; then LINE="${LINE} ${DIM}·${RESET} ${REPLY}${BRPAD}"; else LINE="${LINE}   ${BRPAD}"; fi
+  fi
   # PR: `#num` linking to GitHub, state badge, health badges for a live PR, and its base (amber only
   # while a non-dev base can still be retargeted; plum once settled).
-  PRTEXT="" PRBADGE=""
+  PRTEXT="" PRBADGE="" PRW=0   # PRW = visible width (✓ ✗ • → are one cell, several bytes)
   if [[ -n "$PRNUM" ]]; then
     if [[ -n "$GH_REPO" ]]; then hlink "${GH_REPO}/pull/${PRNUM}" "${UL}${C_LINK}#${PRNUM}${RESET}"; PRTEXT=$REPLY
     else PRTEXT="${C_LINK}#${PRNUM}${RESET}"; fi
     _st=${WF_ST[$K]:-}; _ci=${W_CI[$K]:-}; _rev=${W_RV[$K]:-}; _mg=${W_MG[$K]:-}; _base=${W_BS[$K]:-}
     case "$_st" in
-      MERGED|PREV) PRBADGE=" ${DIM}${GREY}merged${RESET}";;
-      OPEN)   PRBADGE=" ${C_LIVE}open${RESET}";;
-      CLOSED) PRBADGE=" ${RED}closed${RESET}";;
-      DRAFT)  PRBADGE=" ${GREY}draft${RESET}";;
+      MERGED|PREV) PRBADGE=" ${DIM}${GREY}merged${RESET}"; PRW=7;;
+      OPEN)   PRBADGE=" ${C_LIVE}open${RESET}"; PRW=5;;
+      CLOSED) PRBADGE=" ${RED}closed${RESET}"; PRW=7;;
+      DRAFT)  PRBADGE=" ${GREY}draft${RESET}"; PRW=6;;
     esac
+    PRW=$(( PRW + 1 + ${#PRNUM} ))
     if (( PR_CHECKS )) && [[ "$_st" == OPEN || "$_st" == DRAFT ]]; then
-      case "$_ci"  in pass) PRBADGE="${PRBADGE} ${DIM}${GREY}✓${RESET}";; fail) PRBADGE="${PRBADGE} ${RED}✗${RESET}";; pending) PRBADGE="${PRBADGE} ${AMBER}•${RESET}";; esac
-      [[ "$_mg" == conflict ]] && PRBADGE="${PRBADGE} ${RED}conflict${RESET}"
-      case "$_rev" in approved) PRBADGE="${PRBADGE} ${DIM}${GREY}appr${RESET}";; changes) PRBADGE="${PRBADGE} ${AMBER}chng${RESET}";; esac
+      case "$_ci"  in pass) PRBADGE="${PRBADGE} ${DIM}${GREY}✓${RESET}"; PRW=$((PRW+2));; fail) PRBADGE="${PRBADGE} ${RED}✗${RESET}"; PRW=$((PRW+2));; pending) PRBADGE="${PRBADGE} ${AMBER}•${RESET}"; PRW=$((PRW+2));; esac
+      [[ "$_mg" == conflict ]] && { PRBADGE="${PRBADGE} ${RED}conflict${RESET}"; PRW=$((PRW+9)); }
+      case "$_rev" in approved) PRBADGE="${PRBADGE} ${DIM}${GREY}appr${RESET}"; PRW=$((PRW+5));; changes) PRBADGE="${PRBADGE} ${AMBER}chng${RESET}"; PRW=$((PRW+5));; esac
     fi
     if (( PR_CHECKS )) && [[ -n "$_base" && "$_base" != "?" ]]; then
+      PRW=$(( PRW + 3 + ${#_base} ))
       if   [[ "$_base" == dev ]];                        then PRBADGE="${PRBADGE} ${DIM}${GREY}→ dev${RESET}"
       elif [[ "$_st" == OPEN || "$_st" == DRAFT ]];       then PRBADGE="${PRBADGE} ${AMBER}→ ${_base}${RESET}"
       else                                                    PRBADGE="${PRBADGE} ${DIM}${C_REF}→ ${_base}${RESET}"
       fi
     fi
   fi
-  [[ -n "$PRTEXT" ]] && LINE="${LINE} ${DIM}·${RESET} ${PRTEXT}${PRBADGE}"
-  _gitword "$DIRTY" "$AHEAD" "$BEHIND" "$HASGIT" "$K"; [[ -n "$REPLY" ]] && LINE="${LINE} ${DIM}·${RESET} ${REPLY}"
+  _gitword "$DIRTY" "$AHEAD" "$BEHIND" "$HASGIT" "$K"
+  R_HEAD+=("$LINE"); R_PRW+=("$PRW"); R_PR+=("${PRTEXT:+${PRTEXT}${PRBADGE}}"); R_NEXT+=("$REPLY")
+  (( PRW > MAXPRW )) && MAXPRW=$PRW
+done
+for _i in "${!R_HEAD[@]}"; do
+  LINE=${R_HEAD[$_i]}
+  # no PR yet → the next action takes the PR column (right after the branch), not a gap
+  [[ -n "${R_PR[$_i]}" ]] && LINE="${LINE} ${DIM}·${RESET} ${R_PR[$_i]}"
+  if [[ -n "${R_NEXT[$_i]}" ]]; then
+    [[ -n "${R_PR[$_i]}" ]] && { printf -v _p '%*s' "$(( MAXPRW - R_PRW[_i] ))" ''; LINE+=$_p; }
+    LINE="${LINE} ${DIM}·${RESET} ${R_NEXT[$_i]}"
+  fi
   printf '%s\n' "$LINE"
 done
 (( TOTAL > MAX_WORKTREES )) && printf '%b\n' "${GREY}… +$(( TOTAL - MAX_WORKTREES )) more worktree(s)${RESET}"
