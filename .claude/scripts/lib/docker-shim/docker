@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# docker shim for be-serve.sh — first on PATH only while it runs the monorepo's own `npm start`.
+# dev/start.js generates docker-compose.override.yml (ECR images, volumes) and then runs ONE
+# `docker compose up -d <infra> <every enabled service>`. With ISTL_MONO_ONLY set, that one call starts
+# only the selected services instead; every other docker call goes to the real binary untouched. So the
+# monorepo's start logic stays the monorepo's, and only the service list is ours.
+if [ "${1:-}" = compose ] && [ "${2:-}" = up ] && [ -n "${ISTL_MONO_ONLY:-}" ]; then
+  echo "be-serve: starting only: $ISTL_MONO_ONLY"
+  # shellcheck disable=SC2086  # a space-separated service list, split on purpose
+  exec "${ISTL_REAL_DOCKER:?}" compose up -d $ISTL_MONO_ONLY
+fi
+exec "${ISTL_REAL_DOCKER:?}" "$@"

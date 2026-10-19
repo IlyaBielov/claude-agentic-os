@@ -1,8 +1,8 @@
 ---
 name: dev-db
-description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and by the main loop at Verify.
+description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and by the main loop at Review's verify.
 paths:
-  # Loads when the main loop touches verify.md — step 8, the one phase where the main loop picks the
+  # Loads when the main loop touches verify.md — Review's verify, the one place where the main loop picks the
   # accounts, seeds a fixture or reads the DB back. The planner and the verify agent read this file
   # themselves (agents/planner.md, agents/verify.md); every other phase's work/** touch never needs it.
   - ".claude/work/*/verify.md"
@@ -54,7 +54,7 @@ ticket), with an explicit note of what you'll write and how it's reversible. Nev
 collections; never touch another user's documents. Prefer additive, clearly-tagged test data.
 
 ## The company e2e suite's fixtures — the one sanctioned automated write path (user, 2026-10-12)
-The e2e repo's tests (`rules/e2e-repo.md`) run against the local backend and therefore write to
+The e2e repo's tests (`rules/e2e-repo.md`) run against remote dev (or the local backend) and therefore write to
 `stl-dev`: a fixture registers a fresh `autotest+…` user and seeds a lead, and deletes both after the
 test. That is allowed — QA's own runs on dev already do it (≈1,100 `autotest+` users there) — under
 `rules/e2e-repo.md` § Data: a test writes only records it created itself, hands each one to the cleanup
@@ -73,7 +73,7 @@ Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for
 seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
 other hand-seeded rows).
 
-## How verify/testing uses the DB (step 8 — via the verify agent)
+## How verify/testing uses the DB (Review's verify — via the verify agent)
 - **Before:** the MAIN LOOP picks an existing `ilya-*` account, or seeds the fixture through a gated
   write the user authorized, and hands the verify agent the logins + expected values. The verify agent
   itself never writes (`agents/verify.md`); wrong data → it stops and reports.

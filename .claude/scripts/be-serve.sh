@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
-# be-serve.sh [--be] [--mono] [--swagger] [--sync] — bring up the SHARED local backend that the FE worktrees
-# serve against in the `local` env: legacy BE on :3000 (v1 /api) + NestJS monorepo on :3001 (v2
-# /api/v2). Both against the shared stl-dev Mongo.
+# be-serve.sh [--be] [--mono] [--for <KEY>] [--svc a,b] [--all-svc] [--swagger] [--sync] — bring up the
+# SHARED local backend that a worktree served with `--local` talks to: legacy BE on :3000 (v1 /api) +
+# NestJS monorepo on :3001 (v2 /api/v2). Both against the shared stl-dev Mongo.
+#
+#   - ON DEMAND ONLY (2026-10-19): the default serve target is the remote dev API (be-lib § Remote dev);
+#     the local backend comes up only when a ticket needs it — a BE change not deployed on dev, BE logs,
+#     a BE debug session — never "just in case".
+#   - ONLY THE NEEDED SERVICES: the monorepo starts the selection of be-lib § Monorepo service selection —
+#     infra + core + `--svc` + the v2 services `--for <KEY>` finds in the ticket's diff and plan (+
+#     search-service with the legacy BE). The monorepo's own dev/start.js still runs (override, ECR
+#     images); lib/docker-shim narrows its one `compose up`. `--all-svc` = every enabled service, as
+#     `npm start` alone would. A running selection is extended, never shrunk.
 #
 #   - IDEMPOTENT: a service already answering HTTP on its port is left running (never double-started).
 #     A nodemon still alive in the BE repo with its app crashed (port free) is REPORTED, not joined by a
@@ -28,19 +37,45 @@ set -uo pipefail
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/be-lib.sh"
 
-DO_BE=0; DO_MONO=0; DO_SWAGGER=0; DO_SYNC=0
-for a in "$@"; do
-  case "$a" in
+DO_BE=0; DO_MONO=0; DO_SWAGGER=0; DO_SYNC=0; SVC_ARG=""; FOR_KEY=""; ALL_SVC=0
+USAGE="usage: be-serve.sh [--be] [--mono] [--for <KEY>] [--svc a,b] [--all-svc] [--swagger] [--sync]"
+while [ $# -gt 0 ]; do
+  case "$1" in
     --be)            DO_BE=1 ;;
     --mono|--monorepo) DO_MONO=1 ;;
     --swagger|--docs) DO_SWAGGER=1 ;;
     --sync)          DO_SYNC=1 ;;
-    *) echo "unknown arg: $a  (usage: be-serve.sh [--be] [--mono] [--swagger] [--sync])" >&2; exit 2 ;;
+    --svc)           SVC_ARG="${SVC_ARG:+$SVC_ARG,}${2:?--svc needs a list}"; shift ;;
+    --svc=*)         SVC_ARG="${SVC_ARG:+$SVC_ARG,}${1#--svc=}" ;;
+    --for)           FOR_KEY="${2:?--for needs a KEY}"; shift ;;
+    --for=*)         FOR_KEY="${1#--for=}" ;;
+    --all-svc)       ALL_SVC=1 ;;
+    *) echo "unknown arg: $1  ($USAGE)" >&2; exit 2 ;;
   esac
+  shift
 done
 # No app selector → the default pair. --swagger alone counts as a selector (it must NOT drag the whole
-# backend up as a side effect), but it is never implied by the default.
+# backend up as a side effect), but it is never implied by the default. A service list implies --mono.
+[ -n "$SVC_ARG" ] && DO_MONO=1
 (( DO_BE || DO_MONO || DO_SWAGGER )) || { DO_BE=1; DO_MONO=1; }
+
+# ── The monorepo selection (be-lib § Monorepo service selection) ───────────────────────────────────
+SEL=""; SKIPPED=""
+if (( DO_MONO )) && (( ! ALL_SVC )) && [ -f "$MONO_DIR/dev/services.config.json" ]; then
+  want="$(mono_infra) $MONO_CORE"
+  (( DO_BE )) && want="$want search-service"
+  [ -n "$FOR_KEY" ] && want="$want $(mono_services_for "$FOR_KEY")"
+  for t in ${SVC_ARG//,/ }; do
+    n="$(mono_svc_name "$t")" && want="$want $n" || echo "🟤 --svc $t: no app answers to it in $MONO_DIR/apps — ignored"
+  done
+  # extend a RUNNING selection, never shrink it; a file left by a stack stopped outside be-stop.sh is stale
+  [ -f "$MONO_SEL" ] && port_listening "$MONO_PORT" && want="$want $(cat "$MONO_SEL" 2>/dev/null)"
+  enabled=" $(mono_services_enabled) "
+  for s in $(tr ' ' '\n' <<<"$want" | awk 'NF && !seen[$0]++'); do
+    if [[ "$enabled" == *" $s "* ]]; then SEL="$SEL $s"; else SKIPPED="$SKIPPED $s"; fi
+  done
+  SEL="${SEL# }"
+fi
 
 mkdir -p "$BE_STATE"
 
@@ -58,18 +93,27 @@ BE_STARTED=0; MONO_STARTED=0; BE_SEEN=0; MONO_SEEN=0   # SEEN = found running or
 # ── Legacy BE (:3000) — nodemon daemonized; index.js reads $PORT ─────────────────────────────
 if (( DO_BE )); then
   if port_listening "$BE_PORT"; then
-    if port_owned_by "$BE_PORT" "$BE_DIR"; then
-      BE_SEEN=1
-      if backend_healthy "$BE_PORT" "$BE_HEALTH_PATH"; then
-        echo "🟢 legacy BE already up on :$BE_PORT (left running, pid $(port_pid "$BE_PORT"))"
-      else
-        mongo_err="$(be_log_mongo_error)"
-        echo "🟠 legacy BE is listening on :$BE_PORT but $BE_HEALTH_PATH isn't answering — Mongo not connected?${mongo_err:+ be.log: $mongo_err} Left running. Tail: $BE_LOG"
-      fi
-    else
-      echo "🟤 NEEDS-DECISION: :$BE_PORT is held by a FOREIGN process (pid $(port_pid "$BE_PORT"), cwd $(pid_cwd "$(port_pid "$BE_PORT")")) — not the BE repo."
-      echo "    Free it (fuser -k $BE_PORT/tcp) or set ISTL_BE_PORT, then re-run. Not touching it."
-    fi
+    owner="$(port_owner "$BE_PORT" "$BE_DIR")"   # settles a nodemon reload (after --sync's pull) before judging
+    case "$owner" in
+      ours|reloading)
+        BE_SEEN=1
+        if [ "$owner" = reloading ]; then
+          echo "🔵 legacy BE is reloading on :$BE_PORT (nodemon after the pull) — waiting up to 20 s"
+          wait_healthy "$BE_PORT" "$BE_HEALTH_PATH" 20 || true
+        fi
+        if backend_healthy "$BE_PORT" "$BE_HEALTH_PATH"; then
+          echo "🟢 legacy BE already up on :$BE_PORT (left running, pid $(port_pid "$BE_PORT"))"
+        else
+          mongo_err="$(be_log_mongo_error)"
+          echo "🟠 legacy BE is listening on :$BE_PORT but $BE_HEALTH_PATH isn't answering — Mongo not connected?${mongo_err:+ be.log: $mongo_err} Left running. Tail: $BE_LOG"
+        fi ;;
+      foreign|unreadable)
+        pp="$(port_pid "$BE_PORT")"
+        echo "🟤 NEEDS-DECISION: :$BE_PORT is held by a FOREIGN process (pid ${pp:-unreadable, another user?}, cwd $(pid_cwd "$pp")) — not the BE repo."
+        echo "    Free it (fuser -k $BE_PORT/tcp) or set ISTL_BE_PORT, then re-run. Not touching it." ;;
+      *)
+        echo "🟠 :$BE_PORT was listening but no process owned it for ~5 s and no BE nodemon is alive — a listener dying? Re-run be-serve.sh in a moment." ;;
+    esac
   elif nm="$(be_nodemon_pids | tr '\n' ' ')"; [ -n "${nm// }" ]; then
     # nodemon outlived its app ("app crashed - waiting for file changes"): a second nodemon would race it.
     BE_SEEN=1
@@ -89,11 +133,18 @@ if (( DO_BE )); then
 fi
 
 # ── Monorepo (:3001) — `npm start` brings up docker compose; gateway host-maps to :3001 ──────
+for s in $SKIPPED; do echo "🟤 $s: off (false) in the monorepo's dev/services.config.json — your file; enable it there to start it"; done
+# A selection with a service not running yet goes through the start below even with the gateway up.
+SEL_MISSING=""; (( ALL_SVC )) && SEL_MISSING="all"
+if [ -n "$SEL" ] && docker_up; then
+  running=" $(docker ps --filter "label=com.docker.compose.project=$MONO_PROJECT" --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null | tr '\n' ' ') "
+  for s in $SEL; do [[ "$running" == *" $s "* ]] || SEL_MISSING="$SEL_MISSING $s"; done
+fi
 if (( DO_MONO )); then
-  if backend_healthy "$MONO_PORT" "$MONO_HEALTH_PATH"; then
+  if [ -z "$SEL_MISSING" ] && backend_healthy "$MONO_PORT" "$MONO_HEALTH_PATH"; then
     MONO_SEEN=1
     echo "🟢 monorepo gateway already answering on :$MONO_PORT (left running)"
-  elif port_listening "$MONO_PORT"; then
+  elif [ -z "$SEL_MISSING" ] && port_listening "$MONO_PORT"; then
     MONO_SEEN=1
     echo "🟠 :$MONO_PORT is bound (docker-proxy) but the gateway isn't ready ($MONO_HEALTH_PATH) — still booting or crash-looping. Tail: $MONO_LOG"
   elif [ ! -d "$MONO_DIR" ]; then
@@ -111,10 +162,19 @@ if (( DO_MONO )); then
       echo "🟤 monorepo: ECR login unavailable (rc=$ecr_rc, see above) — skipped."
     fi
   else
-    echo "→ starting monorepo on :$MONO_PORT  (npm start → docker compose)  log: $MONO_LOG"
+    if [ -n "$SEL" ]; then
+      echo "→ starting monorepo on :$MONO_PORT — only: $SEL  log: $MONO_LOG"
+      printf '%s\n' "$SEL" >"$MONO_SEL"
+      # `up` only what is missing: with pull_policy always, naming a running service would recreate it
+      only="$SEL"; [ -n "$SEL_MISSING" ] && [ "$SEL_MISSING" != all ] && only="${SEL_MISSING# }"
+      shim=(env PATH="$SDIR/lib/docker-shim:$PATH" ISTL_REAL_DOCKER="$(command -v docker)" ISTL_MONO_ONLY="$only")
+    else
+      echo "→ starting monorepo on :$MONO_PORT — every enabled service (npm start)  log: $MONO_LOG"
+      rm -f "$MONO_SEL"; shim=(env)
+    fi
     echo "   first run pulls/builds images — this can take a few minutes."
     # docker compose detaches (up -d), so there is no long-lived pid to track — don't write one.
-    ( cd "$MONO_DIR" && exec setsid npm start ) </dev/null >"$MONO_LOG" 2>&1 8>&- &
+    ( cd "$MONO_DIR" && exec setsid "${shim[@]}" npm start ) </dev/null >"$MONO_LOG" 2>&1 8>&- &
     MONO_STARTED=1; MONO_SEEN=1; stamp "monorepo launched (npm start)"
   fi
 fi
@@ -188,5 +248,5 @@ fi
 
 stamp "be-serve done ($(( $(date +%s) - T0 ))s)"
 flock -u 8
-echo "— serve the FE against this with:  /dev-serve <KEY>   (default = local backend)"
+echo "— serve the FE against this with:  /dev-serve <KEY> --local   (the default serve is remote dev)"
 exit 0

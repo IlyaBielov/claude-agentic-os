@@ -10,7 +10,9 @@ paths:
 
 The e2e suite is a project of its own: `iSpeedToLead/e2e-tests` (Playwright + TypeScript, owned by
 Automation QA, Oleksandr Kasianov). A ticket's durable browser tests are written THERE, by ITS rules, against
-the ticket's LOCAL stack — its worktree serve plus the shared local backend — and reach the repo through a
+the ticket's stack — its worktree serve plus the backend that serve talks to (remote dev by default, the
+shared local backend for a ticket served `--local`; `e2e.sh` follows `.worktrees/.serves/<KEY>.backend`) —
+and reach the repo through a
 review PR opened only after the feature is on dev. The OS's own old suite (`.claude/e2e/`) was frozen
 2026-10-12 and removed 2026-10-15, never ported — new tests come only with new tickets.
 
@@ -22,9 +24,10 @@ review PR opened only after the feature is on dev. The OS's own old suite (`.cla
 - `.claude/scripts/e2e.sh` — the ONLY way to run the suite (`run own|planned|ticket`, `lint`, `pr`,
   `teardown`, `doctor`, and `ui` — Playwright UI mode for a person, never a phase's run); never
   `npx playwright test` by hand. `e2e-affected.py` decides which specs a
-  ticket runs; `e2e-gateway.mjs` (:3005) gives their API client one host for `/api` (:3000) and `/api/v2` (:3001).
+  ticket runs; against remote dev their API client gets its one host directly; for a `--local` ticket
+`e2e-gateway.mjs` (:3005) gives it one host for `/api` (:3000) and `/api/v2` (:3001).
 - `.claude/browser/` is the browser layer the OS itself needs: `cli.config.json` (playwright-cli),
-  `.state/` (verify logins, perf), `.artifacts/runs/<KEY>/` (run logs the HUD reads). `scripts/perf` loads
+  `.state/` (verify logins, perf), `.artifacts/runs/<KEY>/` (run logs). `scripts/perf` loads
   Playwright from `e2e-tests/node_modules`. The old `.claude/e2e/` folder is gone (2026-10-15).
 
 ## Whose rules win where
@@ -83,8 +86,8 @@ suite on stage; a local full run is never part of the flow.
   it); the verify agent judges each red. A red it diagnosed as not this ticket's (env, seed data, a
   stale test awaiting heal) is a **known red**: listed in `work/<KEY>/e2e-known-red.txt` and skipped by
   every later run of the ticket (`e2e.sh run … --known-red`), named at each gate, never re-diagnosed.
-- `ticket` = `own` ∪ `planned` — the Verify round's run, the only one (user, 2026-10-16: Commit & PR runs
-  no e2e; a tree that moved after Verify goes back through `/dev-check` → `/dev-e2e`, where an unchanged
+- `ticket` = `own` ∪ `planned` — the Review round's run, the only one (user, 2026-10-16: Push runs
+  no e2e; a tree that moved after Review goes back through `/dev-review`, where an unchanged
   run answers `CACHED`). Every run takes the machine-wide heavy lock, niced.
 All three run UI specs only (`tests/**/UI/**`, project `Desktop Chrome`). Their API / integration specs
 write state every developer on stl-dev shares — global `settings` (`updateSettingBySlug`), premiums,
@@ -93,11 +96,12 @@ names them as "not run locally" and their stage CI runs them. A spec file named 
 (`e2e.sh run <spec>`) is run as asked — never an API spec on stl-dev without the user saying so.
 A `planned` spec that goes red is fixed IN THIS TICKET'S e2e branch (the locator or the expectation the
 feature legitimately changed), after the REGRESSION-vs-STALE diagnosis — in the ticket flow by the verify agent in leg 2, asked about at the
-verify gate; ad hoc through `/dev-e2e heal` (Mode 3). A REGRESSION is
+review gate; ad hoc: run `e2e.sh run <spec> --key <KEY>`, drive the step with `playwright-cli`, write the
+one-line diagnosis BEFORE any edit, and show a STALE edit's diff to the person first. A REGRESSION is
 an FE bug: the code is fixed, the test is not touched.
 
 ## Data — the suite's fixtures may write to stl-dev (user, 2026-10-12)
-Through the local backend the suite runs against the shared `stl-dev`. Its fixtures register a fresh user,
+Remote dev and the local backend share one database, `stl-dev`; the suite runs against it. Its fixtures register a fresh user,
 seed their own lead and delete both afterwards — that is the allowed write path, and the only one:
 - a new test arranges its OWN data: `dataGenerator.generateNewUser()` + `registerUser`, its own seeded
   lead; it hands each record to the cleanup store (`userData`, `leadIdsToDelete`) the moment it exists;
@@ -138,8 +142,8 @@ locally and the PR fails `doc-freshness`. `e2e.sh doctor` checks both.
 | Phase | What happens in the e2e repo |
 |---|---|
 | Plan | the planner reads the e2e main checkout: which Page Objects cover the touched screens, which existing specs are at risk; each `verify·e2e` row names the test it becomes — an existing id it changes or `new UI-<DOMAIN>-<GROUP>` |
-| Verify | `e2e.sh setup <KEY>`; each round runs `ticket` (own ∪ planned); the verify agent authors tests in the e2e worktree by their rules, fixes the planned reds it diagnosed STALE, runs `e2e.sh lint` and the specs |
-| Commit & PR | no run — Verify's round is the proof; the e2e worktree is committed (`ISTL-NNNN: …`, map reconciled) and its branch pushed with the FE push — no PR yet |
+| Review (verify) | `e2e.sh setup <KEY>`; each round runs `ticket` (own ∪ planned); the verify agent authors tests in the e2e worktree by their rules, fixes the planned reds it diagnosed STALE, runs `e2e.sh lint` and the specs |
+| Push | no run — Review's round is the proof; the e2e worktree is committed (`ISTL-NNNN: …`, map reconciled) and its branch pushed with the FE push — no PR yet |
 | Merge | after the FE merge to dev, the merge gate's second question opens the review PR (`e2e.sh pr`) → `main`; `pr` first runs the range half of their PR CI (`check_map_freshness.py --range origin/main HEAD`, the AI-trailer scan) so the PR never opens red |
 | Spec sync | the living spec's Provenance names the test ids; `e2e.sh teardown` removes the e2e worktree (refuses unpushed work); the PR lives on, QA merges it once the feature reaches stage |
 | Return | QA review comments after teardown → `e2e.sh setup <KEY>` recreates the worktree from the pushed branch |

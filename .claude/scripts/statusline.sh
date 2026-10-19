@@ -5,8 +5,9 @@
 # stdin (schema: https://code.claude.com/docs/en/statusline) and renders whatever we print. Rows:
 #   line 1      — 🕐 clock · model · effort · gradient context bar · tokens · plan usage (5h/7d %, time to
 #                 reset) · session time · lines±. Context %/limits are threshold-coloured. ($ cost: COST_SEG=1.)
-#   backend row — shared local BE: v1/v2/rabbit (+ swagger only while up) + monorepo per-service tally.
-#   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/12 (amber bold = a 🔒
+#   backend row — remote dev (the default backend: up · VPN off · down); the shared local BE — v1/v2/rabbit
+#                 (+ swagger only while up) + the monorepo tally of its SELECTED services — only while it runs.
+#   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/6 (amber bold = a 🔒
 #                 gate waits on you) · localhost link (green = serving) · branch · PR + state + CI/review/
 #                 conflict/base badges · the next action (uncommitted → unpushed → behind → retro → spec-sync → close).
 #   attention   — ▲ only what the rows cannot say: hidden merged/synced tickets, BE down while serving,
@@ -109,30 +110,31 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "green"        "UP NOW: the serve link while it serves · a PR still open · an MCP server used"
   _c "this session · the live ▶ call."
   _r "periwinkle"   "MINE: THIS session's ticket — its key, its title a shade lighter, a bold link."
-  _r "dim grey"     "FINISHED, and therefore quiet: Commit & PR · Impact · Merge · merged · CI ✓ · a stopped serve link."
+  _r "dim grey"     "FINISHED, and therefore quiet: Push · Merge · merged · CI ✓ · a stopped serve link."
   _r "amber"        "ACT NOW, and nothing else: a 🔒 gate · N uncommitted / N unpushed · an"
   _c "off-pattern git ref · a PR aimed at the wrong base · a degraded backend ·"
   _c "the ▲ band · an ageing worktree."
   _r "red"          "DANGER: CI failed · PR closed · conflict · N behind · ≥${STALE_DAYS}d stale · MCP down."
-  _r "dim grey"     "CONTEXT: separators · a correct PR base · k/12 · a fresh age · idle MCP · uptime."
+  _r "dim grey"     "CONTEXT: separators · a correct PR base · k/6 · a fresh age · idle MCP · uptime."
   _h "Session row"
   _r "🕐 Fri 28 Aug 13:01" "clock · then session elapsed · lines added/removed this session"
   _r "Opus 5 · high" "model · reasoning effort"
   _r "▓▓▓▓░░ 60% (600k/1M)" "context used; the bar and the % go green → amber → red as it fills"
   _r "73% (2h 21m) · 7d 41% (4d 7h)" "plan usage: 5-hour window first, then 7-day, each with time to reset"
-  _h "Backend row — the SHARED local backend behind every worktree"
+  _h "Backend row — remote dev by default; the SHARED local backend only while it runs"
+  _r "BE remote dev" "the default backend of every serve: green up · amber VPN off (Cloudflare Access) · dim down"
   _r "v1 localhost:3000" "legacy BE   ·   v2 localhost:3001 = NestJS monorepo   ·   rabbit = its bus"
   _r "green / amber / dim" "up / degraded / down — the NAME or LINK carries its own state, no dots"
-  _r "19/20 svc (auto-connect down)" "monorepo containers up; shown ONLY when one is down"
+  _r "3/4 svc (auth down)" "the monorepo SERVICES be-serve.sh selected, up; shown ONLY when one is down"
   _r "up 2h" "how long the stack has been up"
   _h "Worktree rows — one per .worktrees/<KEY>, newest-touched first"
   _r "ISTL-7524" "Jira key, clickable (cyan).  PERIWINKLE key + title (+ bold link) = this session's"
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
-  _r "Review 6/12" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
-  _c "12-step board (/dev-research … /dev-merge, /dev-retro)."
+  _r "Review 4/6" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
+  _c "6-step board (/dev-research … /dev-merge; /dev-retro after)."
   _r "     ↳ amber bold" "a 🔒 GATE IS WAITING ON YOU; the one colour on this line that means \"act now\""
-  _c "(that step reported done, its gate is not recorded — Commit & PR · Impact · Merge · Retro too)."
+  _c "(that step reported done, its gate is not recorded — Push · Merge · Retro too)."
   _r "     ↳ dim grey / dim / grey" "past the PR (commit&PR/impact/merge/retro/synced) / 🟤 skipped (the LAST line is"
   _c "\`certify|verify|report-back|retro skipped (…)\`) / in flight."
   _r "localhost:4202" "the dev server, clickable — GREEN while it is serving, dim grey when it is not"
@@ -141,7 +143,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
   _r "     ↳ N unpushed" "amber: local commits not on the remote → /dev-push --push"
   _r "     ↳ N behind" "red: somebody pushed to YOUR branch → rebase (never merge dev in)"
-  _r "     ↳ → /dev-retro" "amber+cyan: the PR merged and step 12 (the session retro) has not run or been skipped yet"
+  _r "     ↳ → /dev-retro" "amber+cyan: the PR merged and the session retro has not run or been skipped yet"
   _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
   _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
@@ -362,13 +364,16 @@ _r_git() { local tmp="$GITCACHE.tmp.$BASHPID" d k dirty br up ahead behind
   mv "$tmp" "$GITCACHE"; }
 # Monorepo service tally: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" for the compose project with the most
 # containers (plain docker ps = the ACTIVE context; pinning one breaks it).
-_r_besvc() { local out proj tmp="$BESVCCACHE.tmp.$BASHPID"
-  out=$(timeout 5 docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}' 2>/dev/null)
+# Only the services be-serve.sh selected count (.worktrees/.be/mono-services); none running → an empty cache:
+# a stopped stack is the resting state now, not «0/37 svc».
+_r_besvc() { local out proj sel="" tmp="$BESVCCACHE.tmp.$BASHPID"
+  out=$(timeout 5 docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}' 2>/dev/null)
   [[ -n "$out" ]] || return 0
+  [[ -f "$WS/.worktrees/.be/mono-services" ]] && sel=" $(<"$WS/.worktrees/.be/mono-services") "
   proj=$(printf '%s\n' "$out" | awk -F'|' '$4!=""{c[$4]++} END{m=0;p="";for(k in c)if(c[k]>m){m=c[k];p=k}; print p}')
   [[ -n "$proj" ]] || return 0
-  printf '%s\n' "$out" | awk -F'|' -v P="$proj" '
-    $4==P {
+  printf '%s\n' "$out" | awk -F'|' -v P="$proj" -v SEL="$sel" '
+    $4==P && (SEL == "" || index(SEL, " " $5 " ")) {
       t++; if($2=="running") r++; if($3 ~ /unhealthy/) u++
       if($2!="running" || $3 ~ /unhealthy/) down = down (down?",":"") $1
       if($1 ~ /api-gateway/) gw=$3
@@ -378,7 +383,7 @@ _r_besvc() { local out proj tmp="$BESVCCACHE.tmp.$BASHPID"
       if (match(gw, /Up [0-9]+ (second|minute|hour|day|week)/)) { s=gw; sub(/^Up /,"",s); split(s,a," "); up=a[1] substr(a[2],1,1) }
       else if (gw ~ /Up About an hour/) up="1h"
       else if (gw ~ /Up.*(minute|second)/) up="1m"
-      printf "%d %d %d %s %s\n", r+0, t+0, u+0, up, (down?down:"-")
+      if (r > 0) printf "%d %d %d %s %s\n", r+0, t+0, u+0, up, (down?down:"-")
     }' > "$tmp" && mv "$tmp" "$BESVCCACHE"
   rm -f "$tmp"; }
 # Port/HTTP probes → "BE <state> <dot>" · "MO <state> <dot> <boot phase>" · "RB <dot>" · "SW up|down" ·
@@ -411,12 +416,14 @@ _r_probe() { local tmp="$PROBECACHE.tmp.$BASHPID" bs ms bb=0 mb=0 k
       echo "MO $ms $(_svcdot "$ms" "$mb") $([[ "$ms" == up ]] && echo - || _mono_phase)"
       if port_listening "${ISTL_RABBIT_PORT:-5672}"; then echo "RB 🟢"; else echo "RB $(_svcdot down "$mb")"; fi
       if port_listening "${ISTL_SWAGGER_PORT:-8080}"; then echo "SW up"; else echo "SW down"; fi
+      ( . "$_here/be-lib.sh" >/dev/null 2>&1 && echo "RM $(remote_state)" )   # remote dev: up · vpn · down
     fi
     for k in "${WTKEYS[@]}"; do
       [[ -n "${PORT_OF[$k]:-}" ]] || continue
-      if port_listening "${PORT_OF[$k]}"; then echo "SV $k 🟢"
-      elif serve_pid_alive "$k" >/dev/null; then echo "SV $k 🟠"
-      else echo "SV $k 🟤"; fi
+      _bk=local; [[ -f "$WS/.worktrees/.serves/$k.backend" ]] && _bk=$(<"$WS/.worktrees/.serves/$k.backend")   # none = a pre-2026-10-19 local serve
+      if port_listening "${PORT_OF[$k]}"; then echo "SV $k 🟢 $_bk"
+      elif serve_pid_alive "$k" >/dev/null; then echo "SV $k 🟠 $_bk"
+      else echo "SV $k 🟤 $_bk"; fi
       # the warm unit-test runner (fe-check.sh warm). An `if`, not `&&`: as the block's last command a
       # false `&&` made the whole group fail, so `&& mv` never ran and the probe cache froze.
       if serve_pid_alive "$k" warm >/dev/null; then echo "WR $k 1"; fi
@@ -432,10 +439,11 @@ if [[ -n "$WS" && -d "$WS/.claude/work" ]] && (( BE_ROW || ${#PORT_OF[@]} > 0 ))
   if [[ ! -f "$PROBECACHE" ]]; then : > "$PROBECACHE.stamp" 2>/dev/null; _r_probe 2>/dev/null   # first render: fill it now
   elif _due "$PROBECACHE" "$PROBE_TTL"; then _bg "$PROBECACHE" _r_probe; fi
 fi
-_bs="" _ms="" _bd="" _md="" _rd="" _mph="-" _sw=""; declare -A SVC_OF=() WARM_OF=()
+_bs="" _ms="" _bd="" _md="" _rd="" _mph="-" _sw="" _rm=""; declare -A SVC_OF=() WARM_OF=() BK_OF=()
 if [[ -f "$PROBECACHE" ]]; then
   while read -r _t _a _b _c; do
-    case "$_t" in BE) _bs=$_a _bd=$_b;; MO) _ms=$_a _md=$_b _mph=${_c:--};; RB) _rd=$_a;; SW) _sw=$_a;; SV) SVC_OF[$_a]=$_b;; WR) WARM_OF[$_a]=$_b;; esac
+    case "$_t" in BE) _bs=$_a _bd=$_b;; MO) _ms=$_a _md=$_b _mph=${_c:--};; RB) _rd=$_a;; SW) _sw=$_a;; RM) _rm=$_a;;
+      SV) SVC_OF[$_a]=$_b; BK_OF[$_a]=${_c:-local};; WR) WARM_OF[$_a]=$_b;; esac
   done < "$PROBECACHE"
 fi
 
@@ -443,7 +451,7 @@ fi
 # the scan state plus the byte offset/line count reached; a tick whose size+mtime match costs nothing,
 # a growing transcript costs only its new complete lines. Ticket ladder, most explicit first:
 # (1) the last invoked `/dev-<cmd> <KEY>` · (2) the last Edit/Write into `.worktrees/<KEY>/` · (3) the last
-# Edit/Write into `work/<KEY>/`. The same rule the dev-hud pane follows (register.tsx `tool.call`): WORK on a
+# Edit/Write into `work/<KEY>/`. The same rule session-handoff-end.sh follows: WORK on a
 # ticket claims it, LOOKING never does — a session that only reads another ticket's files (an audit, a
 # cross-check, a `git -C .worktrees/<KEY> log`) is not that ticket's session (2026-10-06).
 _mused=" "; _mlive=""; _mfail=" "; _mpend=" "; _minflight=""; STKEY=""
@@ -518,7 +526,7 @@ FILENAME == memo {                                       # restore the previous 
   # may quote one) would hijack the row, and so would a Read/Grep/Bash that merely looks at a ticket's
   # files. (1) a typed `/dev-<cmd> <KEY>` (a user line's <command-name> + its <command-args>) or a Skill
   # tool_use of dev-<cmd> with the KEY in its args; (2)/(3) the file_path of an Edit/Write/NotebookEdit.
-  ph = "(research|workspace|plan|specs|implement|e2e|review|push|impact|merge|retro|spec-sync|ticket-close|serve|figma)"
+  ph = "(research|plan|implement|review|push|merge|retro|spec-sync|ticket-close|serve|figma|be-serve|exit)"
   istu = index($0, "\"type\":\"tool_use\"")
   if (index($0, "\"type\":\"user\"") && !index($0, "\"tool_use_id\"") && match($0, "<command-name>/dev-" ph "</command-name>")) {
     s = substr($0, RSTART)
@@ -649,7 +657,7 @@ _gitword() { local d=$1 a=$2 b=$3 has=$4 key=$5; REPLY=""
   fi
   if [[ "${WF_SYNCED[$key]:-0}" == 1 ]]; then REPLY="${DIM}${GREY}→ /dev-ticket-close${RESET}"; return 0; fi
   if [[ "${WF_ST[$key]:-}" == MERGED ]]; then
-    if (( ${W_BEST[$key]:-0} < 12 )); then REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-retro${RESET}"   # step 12 not run/skipped
+    if (( ${W_BEST[$key]:-0} < 7 )); then REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-retro${RESET}"   # the retro (rank 7) not run/skipped
     else REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-spec-sync${RESET}"; fi
   fi
   return 0; }
@@ -685,12 +693,22 @@ if (( BE_ROW )); then
       (( PORT_SHORT )) || { [[ -n "$_upt" && "$_upt" != "-" ]] && _svcseg="${_svcseg:+$_svcseg$DOT}${GREY}up ${_upt}${RESET}"; }
     fi
   fi
-  _hint=""; (( _upn == 3 )) || _hint="${AMBER}${_upn}/3 up${RESET}${DOT}${C_LINK}/dev-be-serve${RESET}"
+  # Remote dev — the default backend. Its name carries its state: green up · amber VPN off · dim down.
+  case "$_rm" in
+    up)  _g0="${GREY}BE${RESET} ${C_LIVE}remote dev${RESET}" ;;
+    vpn) _g0="${GREY}BE${RESET} ${AMBER}remote dev · VPN off${RESET}" ;;
+    *)   _g0="${GREY}BE${RESET} ${DIM}${GREY}remote dev${RESET}" ;;
+  esac
+  _anyloc=0; for _d in "$_bd" "$_md" "$_rd"; do [[ "$_d" == "🟢" || "$_d" == "🟠" ]] && _anyloc=1; done
+  _locserve=0; for _k in "${!BK_OF[@]}"; do [[ "${BK_OF[$_k]}" == local && "${SVC_OF[$_k]}" != "🟤" ]] && _locserve=1; done
+  _hint=""; (( _upn == 3 || ! _locserve )) || _hint="${AMBER}${_upn}/3 up${RESET}${DOT}${C_LINK}/dev-be-serve${RESET}"
   _g1="${GREY}Local BE${RESET}${DOT}${GREY}v1${RESET} ${_bl}"
   _statecol "$_rd"; _g2="${GREY}v2${RESET} ${_ml}${_mp}${DOT}${REPLY}rabbit${RESET}"
   [[ -n "$_swseg" ]] && _g2="${_g2}${DOT}${_swseg}"
   [[ -n "$_svcseg" ]] && _g2="${_g2}${DOT}${_svcseg}"
-  _BEROW=""; for _seg in "$_g1" "$_g2" "$_hint"; do [[ -n "$_seg" ]] && _BEROW="${_BEROW:+$_BEROW$GSEP}$_seg"; done
+  # The local backend is on demand: its cells show only while something of it runs or a serve needs it.
+  (( _anyloc || _locserve )) || { _g1=""; _g2=""; }
+  _BEROW=""; for _seg in "$_g0" "$_g1" "$_g2" "$_hint"; do [[ -n "$_seg" ]] && _BEROW="${_BEROW:+$_BEROW$GSEP}$_seg"; done
   printf '%s\n' "$_BEROW"
   printf '%s\n' "$RULE"
 fi
@@ -739,7 +757,7 @@ if (( BRANCH_MAX > 0 )) && [[ -f "$GITCACHE" ]]; then
   done < "$GITCACHE"
   (( _fit_ref > 0 )) && _fit_ref=$(( _fit_ref + 3 ))       # + its " · " separator
 fi
-# key+gap · age(3)+sep · phase+" k/12"(16 = "Implement 12/12")+sep · serve+sep · ref · PR cell(27 = the
+# key+gap · age(3)+sep · phase+" k/6"(13 = "implement 3/6")+sep · serve+sep · ref · PR cell(27 = the
 # widest "#123 open ✓ conflict → main")+sep · next action(19 = "→ /dev-ticket-close")
 _fit_fixed=$(( _fit_k + 2 + 3 + 3 + 16 + 3 + $(( PORT_SHORT ? 5 : 14 )) + 3 + _fit_ref + 27 + 3 + 19 ))
 _fit_room=$(( RULE_W - 2 - _fit_fixed )); (( _fit_room < 0 )) && _fit_room=0
@@ -771,9 +789,10 @@ while IFS=$'\037' read -r _k _pn _ps _sy _be _gd _ti _dd _aa _bb _hg _br _ci _rv
   W_CI[$_k]=$_ci; W_RV[$_k]=$_rv; W_MG[$_k]=$_mg; W_BS[$_k]=$_bs2
 done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
   BEGIN {
-    n = split("research workspace plan certify implement review check verify ship report-back merge retro", o, " ")
-    for (i = 1; i <= n; i++) rank[o[i]] = i                # k/12 = the board step; analyze has no rank
-    ng = split("plan certify implement review check verify ship report-back merge retro", G, " ")
+    # k/6 = the step of the six-step flow (2026-10-17); legacy tokens fold into the step that now does their work
+    n = split("research:1 workspace:1 plan:2 certify:3 implement:3 check:3 review:4 verify:4 ship:5 report-back:5 merge:6 retro:7", o, " ")
+    for (i = 1; i <= n; i++) { split(o[i], kv, ":"); rank[kv[1]] = kv[2] + 0 }   # analyze has no rank
+    ng = split("plan review ship report-back merge retro", G, " ")
     for (i = 1; i <= ng; i++) gated[G[i]] = 1              # the research gate is conditional → never 🔒 here
     sm_init()
   }
@@ -795,7 +814,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
     l = tolower($0)
     if (l ~ /^note:/) next                                # free text: never a phase, gate or PR signal
     if (match($0, /PR #[0-9]+/)) pr[k] = substr($0, RSTART + 4, RLENGTH - 4)
-    if (l ~ /^spec-sync done/) { cur[k] = 13; kind[k] = "done"; ctok[k] = ""; synced[k] = 1; next }
+    if (l ~ /^spec-sync done/) { cur[k] = 8; kind[k] = "done"; ctok[k] = ""; synced[k] = 1; next }
     kd = sm_feed(k, $0); tok = SM_TOK                     # rounds + gates: lib/state-machine.awk (= state-log.sh)
     if (match(l, /^[a-z-]+ started:/)) {                 # state-log.sh begin: the step in flight
       tok = substr(l, 1, index(l, " ") - 1)
@@ -813,7 +832,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       if (kind[k] == "done" && (t in gated) && sm_status(k, t) == "pending") g = "gate"   # 🔒: reported, not approved
       else if (kind[k] == "skipped") g = "skipped"        # 🟤 (dim): certify / verify / report-back / retro skipped
       else if (kind[k] == "active") g = "active"          # started, not yet reported
-      else if (b >= 9) g = "done"                         # commit&PR / impact / merge / retro / synced
+      else if (b >= 5) g = "done"                         # push / merge / retro / synced
       else if (kind[k] == "gate") g = "approved"
       else g = "active"
       p = (k in pr) ? pr[k] : (((k in keyref) && (keyref[k] in refnum)) ? refnum[keyref[k]] : "")
@@ -821,7 +840,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       # A merged PR while this round has not reached Commit & PR is from an EARLIER round (one branch per
       # ticket: a follow-up re-opens the same branch, its merged PR stays the newest by ref). PREV draws
       # as merged but asks for nothing — /dev-spec-sync would tear down the work in flight.
-      if (ps == "MERGED" && b >= 1 && b < 9) ps = "PREV"
+      if (ps == "MERGED" && b >= 1 && b < 5) ps = "PREV"
       h = (gs && (k in gl)) ? 1 : 0
       printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n",
         k, p, ps, (k in synced) ? 1 : 0, b, g, title[k],
@@ -834,8 +853,8 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
 ROWS=(); MAXK=0; MAXP=0; MAXT=0; MAXAGE=0; ANYPORT=0
 for K in "${KEYS[@]}"; do
   BEST=${W_BEST[$K]:-0}
-  case "$BEST" in 13) PLABEL="synced";; 12) PLABEL="retro";; 11) PLABEL="merge";; 10) PLABEL="impact";; 9) PLABEL="Commit & PR";; 8) PLABEL="verify";; 7) PLABEL="checks";; 6) PLABEL="review";; 5) PLABEL="implement";; 4) PLABEL="specs";; 3) PLABEL="plan";; 2) PLABEL="workspace";; 1) PLABEL="research";; *) PLABEL="active";; esac
-  PN=0; (( BEST >= 1 && BEST <= 12 )) && PN=$BEST            # synced → no k/12
+  case "$BEST" in 8) PLABEL="synced";; 7) PLABEL="retro";; 6) PLABEL="merge";; 5) PLABEL="push";; 4) PLABEL="review";; 3) PLABEL="implement";; 2) PLABEL="plan";; 1) PLABEL="research";; *) PLABEL="active";; esac
+  PN=0; (( BEST >= 1 && BEST <= 6 )) && PN=$BEST              # retro / synced → no k/6
   PORT=${PORT_OF[$K]:-}; SVC=""; [[ -n "$PORT" ]] && SVC=${SVC_OF[$K]:-🟤}
   TITLE=""
   if (( TITLE_MAX > 0 )); then
@@ -863,7 +882,7 @@ for K in "${KEYS[@]}"; do
   ROW="$K"$'\037'"$PLABEL"$'\037'"${W_G[$K]:-active}"$'\037'"$PORT"$'\037'"$SVC"$'\037'"${WF_PR[$K]:-}"$'\037'"$TITLE"$'\037'"$AGE"$'\037'"${W_D[$K]:-0}"$'\037'"${W_A[$K]:-0}"$'\037'"${W_B[$K]:-0}"$'\037'"${W_H[$K]:-0}"$'\037'"$PN"$'\037'"${W_BR[$K]:-}"
   ROWS+=("$ROW")
   (( ${#K} > MAXK )) && MAXK=${#K}
-  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 4 + ${#PN}))  # " k/12"
+  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 4 + ${#PN}))  # " k/6"
   (( _lw > MAXP )) && MAXP=$_lw
   (( ${#TITLE} > MAXT )) && MAXT=${#TITLE}
   (( ${#AGE} > MAXAGE )) && MAXAGE=${#AGE}
@@ -877,12 +896,11 @@ if (( BRANCH_MAX > 0 && TITLE_MAX > MAXT && _fit_reflong > BRANCH_MAX )); then
 fi
 
 # Pass 2: render. Only ASCII columns are padded; emoji never are.
-ATT_STALE=0; ANY_SERVE_UP=0
+ATT_STALE=0
 for ROW in "${ROWS[@]}"; do
   IFS=$'\037' read -r K PLABEL GST PORT SVC PRNUM TITLE AGE DIRTY AHEAD BEHIND HASGIT PN BRANCH <<< "$ROW"
-  [[ "$SVC" == "🟢" ]] && ANY_SERVE_UP=1
   printf -v KPAD '%*s' "$(( MAXK - ${#K} ))" ''
-  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/12${RESET}"; _lw=$((_lw + 4 + ${#PN})); fi
+  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/6${RESET}"; _lw=$((_lw + 4 + ${#PN})); fi
   printf -v PPAD '%*s' "$(( MAXP - _lw ))" ''
   printf -v AGEPAD '%*s' "$(( MAXAGE - ${#AGE} ))" ''
   AGEC=$GREY
@@ -973,7 +991,13 @@ if (( ATTENTION )); then
     printf -v _keys '%s, ' "${ATT_CLOSE[@]}"; _keys=${_keys%, }
     _att+=("${GREY}${#ATT_CLOSE[@]} hidden → /dev-ticket-close${RESET} ${DIM}(${_keys})${RESET}")
   fi
-  if (( ANY_SERVE_UP )) && [[ -n "${_bs:-}" ]] && { [[ "$_bs" != up ]] || [[ "$_ms" != up ]]; }; then
+  _locup=0 _remup=0
+  for _k in "${!SVC_OF[@]}"; do
+    [[ "${SVC_OF[$_k]}" == "🟢" ]] || continue
+    if [[ "${BK_OF[$_k]:-local}" == local ]]; then _locup=1; else _remup=1; fi
+  done
+  (( _remup )) && [[ -n "$_rm" && "$_rm" != up ]] && _att+=("${RED}remote dev ${_rm/vpn/VPN off} while serving${RESET}")
+  if (( _locup )) && [[ -n "${_bs:-}" ]] && { [[ "$_bs" != up ]] || [[ "$_ms" != up ]]; }; then
     _down=""; [[ "$_bs" != up ]] && _down="v1"; [[ "$_ms" != up ]] && _down="${_down:+$_down+}v2"
     _att+=("${RED}local BE ${_down} down while serving${RESET}")
   fi

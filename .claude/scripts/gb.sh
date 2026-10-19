@@ -23,12 +23,12 @@
 #   gb.sh json              raw SDK payload
 #   gb.sh doctor            what this script resolved, and whether each step worked
 # Options:
-#   --env <name>  environment file to read the key from (default: local — what `/dev-serve` uses;
-#                 --remote-dev serves local-dev). `--env prod` reads environment.ts.
+#   --env <name>  environment file to read the key from (default: local-dev — what `/dev-serve` uses;
+#                 a ticket served --local reads local). `--env prod` reads environment.ts.
 set -uo pipefail
 
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib/ws.sh"
-ENVNAME="local"
+ENVNAME="local-dev"
 CMD=""
 ARG=""
 while [ $# -gt 0 ]; do

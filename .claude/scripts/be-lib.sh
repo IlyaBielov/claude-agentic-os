@@ -77,11 +77,108 @@ be_log_mongo_error() {
 
 # pid currently listening on a TCP port (first match), and the cwd of a pid — used to tell OUR
 # process from a foreign app squatting on the same port before we adopt/kill it.
-port_pid() { fuser "$1/tcp" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$' | head -1; }
+port_pid() {       # fuser (psmisc) first; `ss` when it is missing — without a pid every held port read FOREIGN
+  local p; p="$(fuser "$1/tcp" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$' | head -1)"
+  [ -n "$p" ] || p="$(ss -ltnpH "sport = :$1" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)"
+  printf '%s' "$p"
+}
 pid_cwd()  { [ -n "${1:-}" ] && readlink -f "/proc/$1/cwd" 2>/dev/null; }
-# True if the process on <port> is cwd'd inside <dir> (i.e. it's ours, not a foreign squatter).
+# True if the process on <port> is cwd'd inside <dir> (i.e. it's ours, not a foreign squatter). One-shot.
 port_owned_by() {  # <port> <dir>
   local c; c=$(pid_cwd "$(port_pid "$1")"); [ -n "$c" ] && case "$c" in "$2"|"$2"/*) return 0;; esac; return 1;
+}
+# port_owner <port> <dir> → prints `ours` (0) · `reloading` (0: the port went quiet and a nodemon of <dir> is alive —
+# it is restarting the app, e.g. after be-sync's pull) · `foreign` (1: a pid whose cwd is outside <dir>) ·
+# `unreadable` (1: still listening after ~5 s with no pid we may read — another user's process, e.g. a root
+# docker-proxy) · `transient` (1: the port went quiet and no nodemon). port_listening and fuser are two probes
+# some ms apart: mid-reload the old listener dies between them and the one-shot check printed «FOREIGN (pid ,
+# cwd )» (ISTL-7787).
+port_owner() {  # <port> <dir>
+  local i pid cwd
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    pid="$(port_pid "$1")"
+    if [ -n "$pid" ]; then
+      cwd="$(pid_cwd "$pid")"
+      case "$cwd" in "$2"|"$2"/*) echo ours; return 0 ;; esac
+      [ -n "$cwd" ] && { echo foreign; return 1; }   # an empty cwd = the pid died under us: probe again
+    fi
+    port_listening "$1" || break                     # nothing listens any more — nothing to own
+    sleep 0.5
+  done
+  port_listening "$1" && { echo unreadable; return 1; }
+  [ -z "$(be_nodemon_pids 2>/dev/null)" ] || { echo reloading; return 0; }
+  echo transient; return 1
+}
+# wait_healthy <port> <path> [<seconds>=20] → 0 once backend_healthy answers, 1 after the wait
+wait_healthy() { local i; for i in $(seq 1 "${3:-20}"); do backend_healthy "$1" "$2" && return 0; sleep 1; done; return 1; }
+
+# ── Remote dev — the DEFAULT backend of every serve (2026-10-19) ─────────────────────────────────────
+# A worktree serves `local-dev` (environment.local-dev.ts → the deployed dev API) unless the ticket needs
+# something only a local backend gives (a BE change not deployed on dev, BE logs, a BE debug session):
+# then `worktree-serve.sh <KEY> --local` + `be-serve.sh --for <KEY>`. The host is read from the FE's
+# env file at runtime (CLAUDE.md § Constraint), ISTL_REMOTE_API overrides. The remote sits behind
+# Cloudflare Access: without the VPN every call is a 302 to the Access login — named `vpn`, not `down`.
+remote_api() {
+  [ -n "${ISTL_REMOTE_API:-}" ] && { printf '%s\n' "$ISTL_REMOTE_API"; return 0; }
+  local fe f; fe="$(fe_repo 2>/dev/null)" || return 1
+  f="$fe/src/environments/environment.local-dev.ts"
+  grep -oE "baseUrl:[[:space:]]*'[^']+'" "$f" 2>/dev/null | head -1 | sed -E "s/^baseUrl:[[:space:]]*'//; s/'$//; s#/api/?\$##"
+}
+remote_state() {  # → up | vpn (Cloudflare Access wants a login: VPN off) | down
+  local base out code loc
+  base="$(remote_api)" || { echo down; return; }
+  [ -n "$base" ] && command -v curl >/dev/null 2>&1 || { echo down; return; }
+  out="$(curl -s -o /dev/null -m 4 -w '%{http_code} %{redirect_url}' "$base$BE_HEALTH_PATH" 2>/dev/null)" || true
+  code="${out%% *}"; loc="${out#* }"
+  case "$code" in
+    2??|401) echo up ;;
+    3??) case "$loc" in *cloudflareaccess*) echo vpn ;; *) echo down ;; esac ;;
+    *) echo down ;;
+  esac
+}
+# The backend a ticket's serve talks to: worktree-serve.sh writes .worktrees/.serves/<KEY>.backend.
+# No file = a serve started before the switch, when local was the only default.
+serve_backend() {  # <KEY> → remote | local
+  local b; b="$(cat "$ROOT/.worktrees/.serves/$1.backend" 2>/dev/null)"
+  case "$b" in remote|local) echo "$b" ;; *) echo local ;; esac
+}
+
+# ── Monorepo service selection — only what the ticket needs, never the whole project ───────────────────
+# `npm start` (dev/start.js) brings up EVERY service enabled in the person's dev/services.config.json —
+# 20+ containers for a ticket that touches one. be-serve.sh starts a SELECTION instead: the infra from that
+# config (swagger excluded), the core every login needs, the services named by --svc / --for, and
+# search-service whenever the legacy BE runs (it calls :3002 for every lead search). The selection is
+# recorded in $MONO_SEL, so the status tally judges what was asked for, not every container on disk.
+MONO_SEL="$BE_STATE/mono-services"
+MONO_CORE="api-gateway auth-service user-service setting-service"
+mono_services_enabled() {  # the services start.js would start (mode ≠ false) and the infra minus swagger
+  python3 -I - "$MONO_DIR/dev/services.config.json" <<'PY' 2>/dev/null
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(" ".join([i for i in c.get("infra", []) if i != "swagger"] + [k for k, v in c.get("services", {}).items() if v]))
+PY
+}
+mono_infra() {
+  python3 -I -c 'import json,sys; print(" ".join(i for i in json.load(open(sys.argv[1])).get("infra", []) if i != "swagger"))' \
+    "$MONO_DIR/dev/services.config.json" 2>/dev/null
+}
+# A name, a short name or a gateway path prefix → the compose service (`lead` · `lead-service` ·
+# `orders` → order-service). Prints nothing for a token no app answers to.
+mono_svc_name() {  # <token>
+  local t="${1%/}" s
+  case "$t" in orders) t=order ;; esac
+  for s in "$t" "$t-service"; do [ -d "$MONO_DIR/apps/$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
+# The v2 services a ticket's FE diff calls: `/api/v2/<prefix>`, `baseUrlV2 + '/<prefix>'`,
+# `${…baseUrlV2}/<prefix>` and `v2/<prefix>` in the lines the ticket added, plus plan.md — mapped through
+# the gateway's own prefixes. A guess to start from: --svc adds what it misses.
+mono_services_for() {  # <KEY>
+  local wt="$ROOT/.worktrees/$1" plan="$ROOT/.claude/work/$1/plan.md" p s
+  local base; base="$(git -C "$wt" merge-base origin/main HEAD 2>/dev/null)"
+  { [ -n "$base" ] && git -C "$wt" diff "$base" -- 'src/*.ts' 2>/dev/null | grep -E '^\+' ; [ -f "$plan" ] && cat "$plan"; } \
+    | grep -oE "(baseUrlV2[^/]{0,6}|api/v2|v2)/[a-z][a-z-]+" | sed -E 's#.*/##' | sort -u \
+    | while read -r p; do s="$(mono_svc_name "$p")" && echo "$s"; done | sort -u | tr '\n' ' '
 }
 
 # Swagger container present at all? (running or exited). Lets a caller distinguish "opt-in, never
@@ -176,19 +273,28 @@ container_last_line() {  # <container>
 }
 
 # One summary row, then one indented 🟠 row per non-serving container (+ its last safe log line).
-# Returns 1 when anything is down; silent + 0 when docker is unreachable or the project has no containers.
+# Returns 1 when anything is down; silent + 0 when docker is unreachable or the project has no containers;
+# one 🟤 line + 0 when none of them runs (a stopped stack is the resting state, not a list of failures).
+# With a recorded selection only ITS containers count: a service nobody asked for is not "down".
 mono_container_report() {
-  local rows name svc state status total=0 bad=() last b svcs=()
+  local rows name svc state status total=0 bad=() last b svcs=() sel=""
+  [ -f "$MONO_SEL" ] && sel=" $(cat "$MONO_SEL" 2>/dev/null) "
   rows="$(docker ps -a --filter "label=com.docker.compose.project=$MONO_PROJECT" \
             --format '{{.Names}}|{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Status}}' 2>/dev/null)" || return 0
   [ -n "$rows" ] || return 0
   while IFS='|' read -r name svc state status; do
     [ -n "$name" ] && [ "$name" != "swagger" ] && [ "$svc" != "swagger" ] || continue
+    [ -z "$sel" ] || [[ "$sel" == *" ${svc:-$name} "* ]] || continue
     total=$((total + 1))
     case "$state:$status" in
       running:*"(unhealthy)"*|exited:*|dead:*|restarting:*|created:*) bad+=("$name|${svc:-$name}|$status") ;;
     esac
   done <<<"$rows"
+  (( total > 0 )) || return 0
+  # Nothing running = a stopped stack, not 37 crashes: one quiet line (the 0/37 svc of 2026-10-19).
+  if (( ${#bad[@]} == total )); then
+    echo "🟤 monorepo containers — stopped ($total left on disk; be-stop.sh --mono removes them)"; return 0
+  fi
   if (( ${#bad[@]} == 0 )); then
     echo "🟢 monorepo containers — $total/$total running ($MONO_PROJECT)"; return 0
   fi
@@ -199,6 +305,6 @@ mono_container_report() {
     echo "   🟠 $name — $status${last:+ · $last}"
   done
   echo "     report only (a crash on its own config recurs) — fix the cause, then recreate it:"
-  echo "     (cd \"$MONO_DIR\" && docker compose up -d ${svcs[*]})"
+  echo "     (cd \"$MONO_DIR\" && docker compose up -d $(printf '%s\n' "${svcs[@]}" | awk '!seen[$0]++' | tr '\n' ' '))"
   return 1
 }

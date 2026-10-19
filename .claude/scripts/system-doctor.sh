@@ -37,7 +37,7 @@ def cfg_files():
 FILES=cfg_files()
 
 skills={os.path.basename(os.path.dirname(p)) for p in glob.glob('.claude/skills/*/SKILL.md')}
-# a mod (a plugin folder under skills/, e.g. dev-hud) registers its own /<name> command
+# a mod (a plugin folder under skills/) registers its own /<name> command
 mods={p.split('/')[2] for p in glob.glob('.claude/skills/*/.claude-plugin/plugin.json')}
 # every script, nested ones too (jira/, perf/, lib/); a `source …/lib/x.sh` names its basename, so it counts
 scripts={p for p in glob.glob('.claude/scripts/**/*',recursive=True)
@@ -105,8 +105,8 @@ for a in sorted(agents):
     add('🟤',f'.claude/agents/{a}.md',0,"agent exists but nothing references it")
 
 # ── 4. load-bearing invariants (CLAUDE.md calls these the four rules) ──────
-PHASES=['dev-research','dev-workspace','dev-plan','dev-specs','dev-implement','dev-e2e','dev-review','dev-push','dev-impact','dev-merge']
-PROACTIVE=['dev-be-serve','dev-serve','dev-figma']
+PHASES=['dev-research','dev-plan','dev-implement','dev-review','dev-push','dev-merge']   # the six steps (2026-10-17)
+PROACTIVE=['dev-serve','dev-figma']   # dev-be-serve: the person's call only (2026-10-19)
 # Since 2026-09-08 a phase is launched from the user's pick in the ▸ Next selector (Skill tool), so the
 # flag that used to be the permission would make that pick a dead end; the permission is now
 # hooks/phase-launch-guard.sh (PreToolUse Skill) — and it must be WIRED, or every phase is model-chainable.
@@ -116,7 +116,7 @@ for s in PHASES+['dev-spec-sync','dev-retro']:
     t=read(p); fm=t.split('---')[1] if t.startswith('---') else ''
     if 'disable-model-invocation: true' in fm:
         add('🔴',p,0,"phase command carries `disable-model-invocation: true` — the ▸ Next selector launches phases via the Skill tool since 2026-09-08, so this flag turns the user's «Далі» pick into a dead end (the permission is hooks/phase-launch-guard.sh now)")
-    if '▸ Next' not in t and 'Далі' not in t and '§ The selector' not in t:
+    if '▸ Next' not in t and 'Далі' not in t and '§ The selector' not in t and 'AskUserQuestion' not in t:
         add('🟠',p,0,"phase command never mentions the closing selector (§ The selector · `Далі`) — it will end as a bare STOP and the user has to type the next command")
 try:
     _pre=json.load(open('.claude/settings.local.json')).get('hooks',{}).get('PreToolUse',[])
@@ -124,7 +124,7 @@ try:
 except Exception: _wired=False
 if not _wired:
     add('🔴','.claude/settings.local.json',0,"hooks/phase-launch-guard.sh is not wired as a PreToolUse `Skill` hook — with the phase commands model-invocable, nothing stops an agent from chaining phases without a human pick")
-GATED=['dev-research','dev-plan','dev-specs','dev-implement','dev-e2e','dev-review','dev-push','dev-impact','dev-merge','dev-spec-sync','dev-retro']
+GATED=['dev-research','dev-plan','dev-implement','dev-review','dev-push','dev-merge','dev-spec-sync','dev-retro']
 for s in GATED:
     p=f'.claude/skills/{s}/SKILL.md'
     if os.path.exists(p) and 'AskUserQuestion' not in read(p):

@@ -30,11 +30,13 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
    the person's decision is `AC<n> · user — <gate>` — a sub-criterion, never the `★`. The map is a tree per criterion, in the ticket's order:
    one `★` headline test per criterion of the round, and under it the sub-criteria, each a test
    (`rules/verify-design.md` § One headline test per criterion).
-2. **TDD red — the certification (Specs phase, step 4, `/dev-specs` → spec-author).** Write the specs from the scenarios
+2. **TDD red — the certification (`/dev-implement`, the workflow's Red stage → spec-author).** Write the specs from the scenarios
    and run them. Each MUST **fail for the right reason** — an assertion or a missing implementation,
-   **not** a compile/import/setup error. A spec that errors on setup certifies nothing. Output the
+   **not** a compile/import/setup error. A spec that errors on setup certifies nothing; a symbol that does
+   not exist yet gets a compile-only stub (signature, body throws) — the build type-checks every spec, so
+   one that does not compile breaks every criterion's run. Output the
    red run as proof (`specs.red.md`) and freeze the specs themselves (`spec-tamper.sh <KEY> snapshot`
-   → `specs.red/`): steps 5 and 7 diff against that copy, not against prose. No feature code is
+   → `specs.red/`): `spec-tamper.sh check` and the review diff against that copy, not against prose. No feature code is
    written in this phase.
 3. **Feature — green then refactor (Implement phase, implementer).** Write the **minimum** code to
    turn the red specs green, then refactor with the specs green.
@@ -45,24 +47,24 @@ not file by file, not "everything green at the end":
 - **Plan:** `### Steps` are grouped `#### Foundation` (what several criteria share) and then `#### AC1`,
   `#### AC2` … in the ticket's order (`agents/planner.md`); the spec map already says which unit specs
   and which e2e tests stand under each criterion.
-- **Implement:** the implementer takes the groups in that order. A criterion is done when ONE
+- **Implement:** `workflows/implement-flow.js` gives each group to a fresh implementer, in that order. A criterion is done when ONE
   `fe-check.sh <KEY> ac <n>` is green: the script resolves the unit specs under AC<n> from the spec map
   (`scripts/lib/ac-specs.ts`), judges them on the warm runner (~5 s) and records the verdict in
   `work/<KEY>/ac-runs.md` (fe-check is its only writer). Green → a **refactor checkpoint** on the code the
-  ticket wrote so far (duplication, names, leftovers, the binding rules — `agents/implementer.md` step 2b),
-  then `ac <n>` once more; the loop budget never fixes style later, so this is where it gets fixed. It iterates inside a criterion as TDD needs, but
-  runs no full suite, tsc, lint or build at all — `gate` runs once per round, at step 7 (`/dev-check`,
-  after Review), and its `suite` stamps every criterion. The same call names a spec of an already-green criterion that went red (`AC<k> regressed`), and
+  ticket wrote so far (duplication, names, leftovers, the binding rules — `agents/implementer.md` Role 1 step 3),
+  then `ac <n>` once more; review never opens a round for style, so this is where it gets fixed. It iterates inside a criterion as TDD needs, but
+  runs no full suite, tsc, lint or build at all — `gate` runs once per round, in the workflow's Check stage
+  after every criterion is green, and its `suite` stamps every criterion. The same call names a spec of an already-green criterion that went red (`AC<k> regressed`), and
   holds a criterion red for a unit row no test names (`scenario without a test`) — a row added at a gate or in
   a fix round whose RED spec nobody wrote; it finds a scenario's test by its `describe('Scenario: <title>')`
   block (`agents/spec-author.md`), in files that use that form.
-- **Verify:** `ac-ledger.sh` drives the runtime rows in the same order; a `verify·e2e` row is authored and
-  run ONCE right after its criterion passed by hand, before the next criterion is driven
-  (`skills/dev-e2e/SKILL.md` step 6). One run per test is the norm; the 3-cycle budget is the ceiling.
+- **Verify:** `ac-ledger.sh` drives the runtime rows in the same order — leg 1 drives them by hand (a row whose test
+  already exists waits for it, `e2e-wait`) and authors nothing; leg 2 authors each proven `verify·e2e` row's test, criterion by criterion, and runs them
+  together in one call (`agents/verify.md`). One run per test is the norm; the 3-cycle budget is the ceiling.
 - **Fix rounds:** every `fix-list.md` item is prefixed with its criterion (`AC<n> · …`; `own · …` for a
   regression guard under none), in the ticket's order; the implementer closes each criterion's items with
   `ac <n>`.
-- **The board** (`ac-status.sh`, the HUD) ticks a criterion's unit rows from `ac-runs.md`: ✓ green on the
+- **The board** (`ac-status.sh`) ticks a criterion's unit rows from `ac-runs.md`: ✓ green on the
   current files · ≈ a file the row depends on moved since the run · ✗ red · — no run yet. A ticket
   without the file keeps the old rule, green once an implement round ended.
 
@@ -79,7 +81,7 @@ spec-author, and reviewer. Format + registry: `.claude/specs/README.md`.
   any change to existing behavior an **explicit** MODIFIED/REMOVED the human signs off, never silent
   drift. New capability (no spec yet) → the whole contract is a fresh all-`ADDED` seed. The
   ADDED/MODIFIED/REMOVED grouping is orthogonal to the `unit`/`verify` routing — every delta scenario
-  still gets a route and (if `unit`) a RED spec at step 4 (Specs).
+  still gets a route and (if `unit`) a RED spec in Implement's Red stage.
 - **Merge-back happens only after ship (`/dev-spec-sync`).** The living spec records *deployed*
   truth, so a ticket's delta is folded in **only after its PR merges** — never at Plan/Ship. The
   merge is deterministic: ADDED appended, MODIFIED replaced by requirement-name, REMOVED deleted by
@@ -88,7 +90,7 @@ spec-author, and reviewer. Format + registry: `.claude/specs/README.md`.
 
 ## Durable e2e tests — in the company e2e repo (since 2026-10-12)
 The living spec (above) is deployed truth in prose; its executable proof is a Playwright test in the
-company e2e repo `iSpeedToLead/e2e-tests`, written by THAT repo's rules against the ticket's local stack.
+company e2e repo `iSpeedToLead/e2e-tests`, written by THAT repo's rules against the ticket's serve.
 Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the delivery loop:
 - **Linked by test id, not by name.** A `verify·e2e` scenario becomes a test whose title starts with its
   id (`UI-LEADFEED-FLOW-06 …`); `/dev-spec-sync` stamps that id into the scenario's Provenance.
@@ -100,11 +102,11 @@ Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the
   2026-10-15); their CI owns full runs on stage.
 - **A red e2e is never "fixed" by editing the test.** Diagnose first (`REGRESSION` vs `STALE`), and only a
   STALE verdict may change a locator or an expectation the feature legitimately changed — in this ticket's
-  e2e branch, shown at the verify gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
-- **A test arranges its own data.** Through the local backend the suite writes to `stl-dev`; a test writes
+  e2e branch, shown at the review gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
+- **A test arranges its own data.** Remote dev and the local backend both write to `stl-dev`; a test writes
   only records it created and cleans them up, and never asserts or mutates shared data
   (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual` (`rules/verify-design.md` § Shared dev data).
-- **The ticket's tests run next to the hand-driven pass** at step 8 (`/dev-e2e` step 4) — a row that has a
+- **The ticket's tests run next to the hand-driven pass** at Review (`/dev-review` step 2b) — a row that has a
   test waits for its result (`e2e-wait`) instead of being driven; a `verify·e2e` row is authored on its
   first PASS and from then on carried by its test, not re-driven. An unchanged tree is not run twice
   (`e2e.sh`'s run cache).
@@ -153,24 +155,24 @@ browser-mode `getComputedStyle` is too brittle for design intent. **Never fake a
 it look like the design"** — that's the hollow shell this rule bans.
 
 So each scenario is routed independently (the planner's spec map does this):
-- **`unit` → RED spec (this loop, step 4).** Behavior: computed values, state toggles, validation, **which
+- **`unit` → RED spec (this loop, Implement's Red stage).** Behavior: computed values, state toggles, validation, **which
   template branch renders** (`@if (isMobile())`), emitted outputs. Most "design" tickets still have a
   testable seam here — per the no-logic-in-templates rule, extract the decision into a
   `computed()`/selector and certify *that* (the DfT matrix in `philosophy.md`), rather than giving up
   to verify.
-- **`verify` → runtime/visual proof (step 8, `/dev-e2e`).** Pixel/layout fidelity, animation,
+- **`verify` → runtime/visual proof (Review's browser verify, `/dev-review`).** Pixel/layout fidelity, animation,
   responsive breakpoints (drive the real app, compare against the Figma mockup, check a11y + console).
   This IS the certification for visual work — just not a unit one. Each `verify` row is further marked
   **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
   dev data — `rules/verify-design.md` § Shared dev data). See "Durable e2e tests" above.
-- **`check` → a deterministic command at step 8.** What no browser can observe — a build, the dist, a
+- **`check` → a deterministic command at Review's verify.** What no browser can observe — a build, the dist, a
   file size, a grep: the Target names the command, Assert via the expected output; the verify agent runs
   it and records the output as the evidence. No judgment, so it is a test, unlike `manual`.
 
-A **mixed** design ticket splits: its behavioral scenarios go RED at step 4 (Specs); its visual scenarios
+A **mixed** design ticket splits: its behavioral scenarios go RED in Implement's Red stage; its visual scenarios
 prove out in verify. Only when a ticket has **zero** `unit`-routed scenarios (pure SCSS/copy/config)
-is the Specs step skipped wholesale (`🟤 skipped`, reason recorded) and everything proven in verify.
+does Implement write no RED specs (its Red stage is skipped) and everything is proven in verify.
 
 ## Designing verify scenarios
 Planner-only technique (bucket by diff, paired negatives, caps per shape, money split, no-verdict

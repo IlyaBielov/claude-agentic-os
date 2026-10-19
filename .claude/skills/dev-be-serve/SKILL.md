@@ -1,20 +1,35 @@
 ---
 name: dev-be-serve
-description: Start the SHARED local backend (legacy BE :3000 v1 + NestJS monorepo :3001 v2, against stl-dev) that the FE worktrees serve against in the local env. Thin wrapper over scripts/be-serve.sh — idempotent, HTTP-health-probed, flock-guarded, safe to re-run. Use PROACTIVELY when the work needs the local backend up and it is down; bring it up instead of blocking on the user. ⛔ NEVER substitute --remote-dev for a down local backend — that flag is strict user opt-in, never an agent fallback.
-argument-hint: "[--be] [--mono] [--swagger] [--sync]"
+description: Start the SHARED local backend — legacy BE :3000 v1 + only the NestJS monorepo services a ticket needs (:3001 v2, against stl-dev) — for a worktree the PERSON served --local. Agents never run it on their own (user rule 2026-10-19 — the BE runs on remote dev, its code is only read locally, to save memory). Thin wrapper over scripts/be-serve.sh — idempotent, HTTP-health-probed, flock-guarded, safe to re-run. Invoke only when the person asks for the local backend.
+disable-model-invocation: true
+argument-hint: "[--for <KEY>] [--svc a,b] [--be] [--mono] [--all-svc] [--swagger] [--sync]"
 ---
 
 # /dev-be-serve — bring up the shared local backend
 
-Runs in MAIN context. Starts the **one** local backend pair that stands behind **every** FE worktree
-when it serves the `local` env (the `/dev-serve` default): legacy BE on `:3000` (v1 `/api`) + the
-NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** Mongo. These are
-**shared singletons, not per-worktree** — start them once and all worktrees use them.
+Runs in MAIN context. **Only on the person's word (user rule 2026-10-19):** worktrees serve the remote dev
+API; BE code is READ in the local checkouts (grep, the WebStorm MCP), never run, to save memory. A BE change
+not on dev yet is mocked with `page.route`. When the person asks for a local backend anyway (`/dev-serve
+<KEY> --local`), this starts it: legacy BE on `:3000` (v1 `/api`)
++ the NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** Mongo — **shared
+singletons, not per-worktree**.
+
+**Only what the ticket needs.** The monorepo never starts whole (20+ containers): the selection is the
+infra from its `dev/services.config.json` (rabbitmq, redis — swagger excluded) + the core every login needs
+(`api-gateway auth-service user-service setting-service`) + `search-service` with the legacy BE (v1 lead
+search calls `:3002`) + what `--for` / `--svc` add. It is recorded in `.worktrees/.be/mono-services`, and the
+status tally judges that selection, not every container on disk. A running selection is extended, never
+shrunk. A service set `false` in the person's `services.config.json` is reported `🟤`, never enabled by us.
 
 ## Flags
-- **(none)** — start BOTH (idempotent: a service already listening is left running).
-- **`--be`** — start only the legacy BE (`:3000`).
-- **`--mono`** — start only the monorepo (`:3001`, docker compose).
+- **`--for <KEY>`** — the usual call: adds the v2 services the ticket's diff and `plan.md` call
+  (`/api/v2/<prefix>`, `baseUrlV2 + '/<prefix>'`, mapped through the gateway's prefixes). A guess to start
+  from — a page that 502s on a v2 call names the missing one; add it with `--svc`.
+- **`--svc a,b`** — add services by name, short name or gateway prefix (`lead`, `orders`, `auto-connect`);
+  implies `--mono`.
+- **(none)** — legacy BE + the monorepo's core selection (idempotent: a service already up is left running).
+- **`--be`** — only the legacy BE (`:3000`). **`--mono`** — only the monorepo (`:3001`).
+- **`--all-svc`** — every enabled service (the old `npm start` stack) — only when the person asks.
 - **`--swagger`** — bring up the swagger-ui docs container (`:8080`, `http://localhost:8080/swagger`).
   **Opt-in and additive** (2026-08-27): the docs UI isn't driven during FE work, so it was removed from
   the monorepo's `dev/services.config.json` → `infra` list and the default run no longer starts it. Pass
@@ -28,7 +43,7 @@ NestJS monorepo on `:3001` (v2 `/api/v2`), both against the shared **stl-dev** M
   prints a `🟠 … behind origin/dev — /dev-be-serve --sync` hint; pulling is the user's call.
 
 ## Steps
-1. **Start in the BACKGROUND** — `bash .claude/scripts/be-serve.sh [flags]` with
+1. **Start in the BACKGROUND** — `bash .claude/scripts/be-serve.sh --for <KEY> [flags]` with
    `run_in_background: true`. The monorepo's first docker build can take minutes; never block on it.
    The script is idempotent and detaches each service with `setsid` (own session, logfile under `.worktrees/.be/`, lock fd closed), so ending the background task does not take the backend down.
 2. **Report** each service per `CLAUDE.md § Output style` (ports in `code`, `🟢` up · `🟠` still

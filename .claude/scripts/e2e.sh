@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# e2e.sh — the deterministic half of /dev-e2e over the COMPANY e2e repo (iSpeedToLead/e2e-tests).
+# e2e.sh — the deterministic half of /dev-review's browser verify over the COMPANY e2e repo (iSpeedToLead/e2e-tests).
 #
 # Since 2026-10-12 a ticket's browser tests are written in the company Playwright repo, by ITS rules
 # (its PROJECT_MANIFEST.md Gates, Page Objects, test-id grammar, Subsystem Maps), against the ticket's
-# LOCAL stack: its worktree serve + the shared local backend. rules/e2e-repo.md is the why.
+# stack: its worktree serve + the backend it talks to (remote dev, or the local one for a --local ticket).
+# rules/e2e-repo.md is the why.
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
@@ -13,10 +14,10 @@
 #                                                       #   left out via --grep-invert instead of re-run every round
 #                                                       # own:      specs the ticket's e2e branch adds/changes +
 #                                                       #           specs using a Page Object it changed
-#                                                       # planned:  the specs plan.md names under `### e2e to check`
+#                                                       # planned:  the specs the Spec map (scenarios.md, or plan.md) names under `### e2e to check`
 #                                                       #           (the planner proposes them from `e2e.sh affected`,
 #                                                       #           the person approves them at the Plan gate)
-#                                                       # ticket:   own ∪ planned — the Verify run (Commit & PR runs no e2e)
+#                                                       # ticket:   own ∪ planned — the Review round's run (Push runs no e2e)
 #                                                       # affected: specs the FE diff CAN break (e2e-affected.py) —
 #                                                       #           a by-hand run only; no phase runs it (2026-10-15)
 #   e2e.sh affected <KEY>                               # the CANDIDATE list (own ∪ what the FE diff can break) with
@@ -44,7 +45,9 @@
 #
 # Isolation between tickets (user, 2026-10-12: "testing one ticket must not disturb another"):
 #   - code: one e2e worktree per ticket, its own branch;
-#   - app: BASE_URL is that ticket's serve port; API_URL is the stateless local gateway;
+#   - app: BASE_URL is that ticket's serve port; API_URL follows the backend that serve talks to
+#     (be-lib serve_backend): remote dev by default (one host for /api and /api/v2, VPN on), the stateless
+#     local gateway for a ticket served --local;
 #   - data: the suite's fixtures register a fresh user / seed their own lead and delete them after
 #     (rules/e2e-repo.md § Data) — two tickets never share a record they write;
 #   - runs: one lock per serve origin, artifacts per KEY; computed scopes run UI specs only (their API
@@ -63,7 +66,7 @@
 #   <ws>/e2e-tests/                       the main checkout — read, never worked in
 #   <ws>/e2e-tests/.worktrees/<KEY>/      the ticket's e2e worktree (their gitignored worktree root);
 #                                         node_modules + env/.env.local are symlinks to the main checkout
-#   .claude/browser/.artifacts/runs/<KEY>/    run.log (`# e2e` header, `# exit` footer — dev-hud reads it live),
+#   .claude/browser/.artifacts/runs/<KEY>/    run.log (`# e2e` header, `# exit` footer),
 #                                         html/, results/, cache
 #
 # Exit codes: 0 pass · 1 test failure · 2 usage · 3 environment not ready.
@@ -105,8 +108,19 @@ need_key() { [[ -n "$1" ]] && return 0
   die "this command needs --key <KEY> (or the KEY as its argument)" 2; }
 
 branch_for() {          # $1 = KEY → the FE worktree's branch name (their lane format `feature/ISTL-NNNN-<slug>`)
-  local b=""
+  local b="" raw heads n
   [[ -d "$(fe_tree "$1")" ]] && b="$(git -C "$(fe_tree "$1")" branch --show-current 2>/dev/null || true)"
+  if [[ -z "$b" ]]; then
+    # the FE worktree is gone (spec-sync tore it down) — the pushed e2e branch is the remote's truth; a bare
+    # `feature/<KEY>` here would cut a SECOND branch from origin/main and PR fixes would land beside the open PR
+    raw="$(git -C "$E2E_REPO" ls-remote --heads origin "*$1*" 2>/dev/null)" \
+      || die "ERROR: git ls-remote origin failed in $E2E_REPO (offline? auth?) — the e2e branch of $1 cannot be resolved without the FE worktree" 3
+    heads="$(sed 's#^[0-9a-f]*[[:space:]]*refs/heads/##' <<<"$raw" | grep -E "(^|/)$1(-|\$)" | sort -u || true)"
+    n="$(grep -c . <<<"$heads" || true)"
+    if (( n == 1 )); then b="$heads"
+    elif (( n > 1 )); then die "NEEDS-DECISION (branch): origin has $n e2e branches of $1 — pass the branch by hand: $(tr '\n' ' ' <<<"$heads")" 2
+    fi
+  fi
   printf '%s' "${b:-feature/$1}"
 }
 
@@ -252,11 +266,25 @@ cmd_affected() {        # $1 = KEY
 
 # ---------------------------------------------------------------- environment
 
-check_backend() {       # v1, v2, search-service READY and the monorepo's rabbit accepting TCP (be-lib constants)
+backend_of() {          # $1 = KEY → remote | local — the backend that ticket's serve talks to; no KEY → remote
+  [[ -n "${1:-}" ]] || { echo remote; return 0; }
+  ( . "$ROOT/.claude/scripts/be-lib.sh" >/dev/null 2>&1 && serve_backend "$1" ) || echo local
+}
+check_backend() {       # $1 = KEY · remote: the dev API answers (VPN on) · local: v1, v2, search-service READY + rabbit
   [[ "${E2E_IGNORE_BE:-0}" == "1" ]] && return 0
+  local b; b="$(backend_of "${1:-}")"
   ( . "$ROOT/.claude/scripts/be-lib.sh" >/dev/null 2>&1 || exit 1
+    if [[ "$b" == remote ]]; then [[ "$(remote_state)" == up ]]; exit; fi
     backend_healthy "$BE_PORT" "$BE_HEALTH_PATH" && backend_healthy "$MONO_PORT" "$MONO_HEALTH_PATH" \
       && backend_healthy "$SEARCH_PORT" "$SEARCH_HEALTH_PATH" && port_listening "$RABBIT_PORT" )
+}
+backend_hint() {        # $1 = KEY (may be empty) → what to do about a backend check_backend refused
+  if [[ "$(backend_of "${1:-}")" == remote ]]; then echo "remote dev not answering — VPN on? (be-status.sh)"
+  else echo "local backend down/degraded — /dev-be-serve --for $1"; fi
+}
+api_url() {             # $1 = KEY → API_URL for their client: the remote host, or the local gateway
+  if [[ "$(backend_of "$1")" == remote ]]; then ( . "$ROOT/.claude/scripts/be-lib.sh" >/dev/null 2>&1 && remote_api )
+  else echo "http://127.0.0.1:$GW_PORT"; fi
 }
 
 ensure_gateway() {      # the /api ↔ /api/v2 splitter; stateless, shared by every ticket, started once
@@ -290,12 +318,19 @@ known_red_regex() {     # $1 = file → one --grep-invert regex over the ids (ti
 
 # ---------------------------------------------------------------- run
 
-tree_id() {             # $1 = worktree → a tree sha of its current files, untracked included (nothing is committed before step 9)
+tree_id() {             # $1 = worktree → a tree sha of its current files, untracked included (nothing is committed before Push)
   local idx t
   idx="$(mktemp)"
   cp "$(git -C "$1" rev-parse --path-format=absolute --git-path index)" "$idx" 2>/dev/null || { rm -f "$idx"; return 1; }
   t="$(GIT_INDEX_FILE="$idx" git -C "$1" add -A 2>/dev/null && GIT_INDEX_FILE="$idx" git -C "$1" write-tree 2>/dev/null)" || t=""
   rm -f "$idx"; printf '%s' "$t"
+}
+
+# the e2e TEST CODE that ran, for the ledger: the worktree's files minus Documentation/** and *.md (the map's
+# `last_touched`, reconciled at commit time, is no change to what a test does). lib/ac-status.ts hashes the same way.
+e2e_code_id() {
+  local t; t="$(tree_id "$1")" || return 1; [[ -n "$t" ]] || return 1
+  git -C "$1" ls-tree -r "$t" | grep -vE $'\t(Documentation/|[^\t]*\\.md$)' | sha1sum | cut -c1-40
 }
 
 cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = explicit spec files
@@ -380,14 +415,17 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
       # the verdict line carries CACHED too: a caller that greps for `^PASS|passed` saw the replayed
       # «4 passed (1.1m)» without the header and read it as a fresh run (ISTL-7711 /dev-push, 2026-10-16)
       sed '$d' "$art/cache.log"; printf '%s  %sCACHED — no browser ran%s\n' "$(tail -n 1 "$art/cache.log")" "$c_yel" "$c_rst"
+      # the cached run's report stands for this very FE tree (it is in the key): its ledger lines are re-stamped
+      [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$(tree_id "$(fe_tree "$key")")" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$(e2e_code_id "$wt")"
       return "$ccode"
     fi
   fi
 
-  check_backend || die "refusing to run against a down/degraded local backend — /dev-be-serve first (E2E_IGNORE_BE=1 overrides)" 3
+  check_backend "$key" || die "refusing to run: $(backend_hint "$key") (E2E_IGNORE_BE=1 overrides)" 3
   [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
   [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
-  ensure_gateway
+  local api; api="$(api_url "$key")"
+  [[ "$api" == "http://127.0.0.1:$GW_PORT" ]] && ensure_gateway
   # the machine-wide heavy lock, outermost (lib/heavy.sh) — taken after ensure_gateway so the gateway
   # daemon it may start never inherits the lock fd; a no-op under res-guard.sh heavy (ISTL_HEAVY_HELD)
   heavy_enter "e2e $key $scope" "$E2E_LOCK_WAIT" || die "timed out waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))" 3
@@ -407,7 +445,10 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
 
   # a trace for every red: their config records one only on a retry and runs none, so a local failure
   # had a screenshot and nothing to replay (2026-10-13) — the HTML report opens it in the trace viewer
-  local args=(test --reporter=list,html --output "$art/results" --trace retain-on-failure)
+  # json: the per-test ledger (lib/e2e-results.py → work/<KEY>/e2e-runs.tsv) — the only proof ac-status --ship takes for an e2e ★
+  local args=(test --reporter=list,html,json --output "$art/results" --trace retain-on-failure)
+  # a run that dies midway must not leave the old cache standing next to no report (a CACHED PASS with no ledger)
+  local fetree e2etree; fetree="$(tree_id "$(fe_tree "$key")")"; e2etree="$(e2e_code_id "$wt")"; rm -f "$art/results.json" "$art/cache"
   # explicit files decide their own project (an API spec runs in API, a UI spec in Desktop Chrome);
   # a computed scope is UI work, so it runs in the one desktop project their UI suite targets
   [[ "$scope" != "files" ]] && args+=("--project=$UI_PROJECT")   # = form: --project is variadic and would swallow the spec files
@@ -416,24 +457,26 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   [[ -n "$kre" ]] && args+=(--grep-invert "$kre")
   args+=("${files[@]}")
 
-  say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} http://127.0.0.1:$GW_PORT ${c_dim}· ${#files[@]} file(s) in $wt${c_rst}"
+  say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} $api ${c_dim}· ${#files[@]} file(s) in $wt${c_rst}"
   printf '%s\n' "${files[@]}" | sed "s/^/  ${c_dim}·${c_rst} /"
   printf '# e2e %s key=%s started=%s\n' "$scope" "$key" "$(date +%s)" >"$run_log"
   ln -sfn "runs/$key/run.log" "$ART_ROOT/run.log"
   # CF_ACCESS_* are blanked, not unset: dotenv fills only ABSENT keys, so an empty value keeps the
   # env file's service token out of the run — their helper warms up CF hosts whenever one is set.
-  ( cd "$wt" && env -u CI BASE_URL="$base" API_URL="http://127.0.0.1:$GW_PORT" ENV_NAME=local \
+  ( cd "$wt" && env -u CI BASE_URL="$base" API_URL="$api" ENV_NAME=local \
       CF_ACCESS_CLIENT_ID= CF_ACCESS_CLIENT_SECRET= \
       SLACK_WEBHOOK_URL="http://127.0.0.1:9/local-run-never-posts" \
       PLAYWRIGHT_HTML_OUTPUT_DIR="$art/html" PLAYWRIGHT_HTML_OPEN=never \
+      PLAYWRIGHT_JSON_OUTPUT_FILE="$art/results.json" PLAYWRIGHT_JSON_OUTPUT_NAME="$art/results.json" \
       "${HEAVY_NICE[@]}" "$E2E_REPO/node_modules/.bin/playwright" "${args[@]}" 6>&- ) 2>&1 | tee -a "$run_log" || code=$?
   heavy_leave
   printf '# exit %s\n' "$code" >>"$run_log"
+  [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$fetree" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$e2etree"
 
   local result
   if [[ $code -eq 0 ]]; then result="${c_grn}PASS${c_rst}  $scope"
   else result="${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: bash .claude/scripts/e2e.sh report --key $key)${c_rst}
-${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose before touching it (/dev-e2e heal)${c_rst}"; fi
+${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose REGRESSION vs STALE before touching it (rules/e2e-repo.md)${c_rst}"; fi
   say "$result"
   if [[ -n "$fp" && ( $code -eq 0 || $code -eq 1 ) ]] && grep -qE '^  [0-9]+ (passed|failed)' "$run_log"; then
     { awk '/^  [0-9]+ (failed|flaky|passed|skipped|did not run|interrupted)/{on=1} /^To open last HTML report/{on=0} on && !/^# exit /' "$run_log"
@@ -528,7 +571,7 @@ cmd_pr() {              # $1 = KEY, $2 = title, $3 = body file
 
 cmd_doctor() {          # $1 = KEY ("" = none)
   local ok=0 v
-  say "${c_bld}/dev-e2e doctor${c_rst}  ${c_dim}($E2E_REPO)${c_rst}"
+  say "${c_bld}e2e.sh doctor${c_rst}  ${c_dim}($E2E_REPO)${c_rst}"
   if [[ -f "$E2E_REPO/playwright.config.ts" ]]; then say "  ${c_grn}✓${c_rst} repo        $(git -C "$E2E_REPO" log -1 --format='%h %s' | cut -c1-70)"
   else say "  ${c_red}✗${c_rst} repo        git clone git@github.com:$E2E_REMOTE_SLUG.git $E2E_REPO"; ok=1; fi
   # against the last fetch (doctor stays offline); setup fetches and fast-forwards
@@ -549,8 +592,8 @@ cmd_doctor() {          # $1 = KEY ("" = none)
   else say "  ${c_red}✗${c_rst} git hooks   the user runs once: git -C $E2E_REPO config core.hooksPath .githooks"; ok=1; fi
   if port_listening "$GW_PORT"; then say "  ${c_grn}✓${c_rst} gateway     :$GW_PORT up"
   else say "  ${c_dim}·${c_rst} gateway     :$GW_PORT down — a run starts it"; fi
-  if check_backend; then say "  ${c_grn}✓${c_rst} backend     local BE answering"
-  else say "  ${c_red}✗${c_rst} backend     local BE down/degraded — /dev-be-serve"; ok=1; fi
+  if check_backend "$1"; then say "  ${c_grn}✓${c_rst} backend     $(backend_of "$1") answering"
+  else say "  ${c_red}✗${c_rst} backend     $(backend_hint "$1")"; ok=1; fi
   if [[ -n "$1" ]]; then
     local port; port="$(port_of "$1")"
     if [[ -n "$port" ]] && port_listening "$port"; then say "  ${c_grn}✓${c_rst} serve       http://localhost:$port"
@@ -595,7 +638,7 @@ cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filte
   # for hours, and holding the lock would stall the ticket's own runs. The Desktop Chrome project only:
   # their API specs write stl-dev state every developer shares (rules/e2e-repo.md § Which tests run).
   # One per ticket, on 9400 + the serve's offset (:4202 → :9402), so tickets never take each other's.
-  # `ui.pid` (`<pid> <port>`) is how dev-hud tells an open one: its `e2e UI` link, else the `u` key that runs this.
+  # `ui.pid` (`<pid> <port>`) is how a second call tells an open one: it reports the URL instead of starting another.
   local key="$1" port="$2"; shift 2
   local wt base art log pid
   need_key "$key"; need_repo; need_deps
@@ -605,14 +648,15 @@ cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filte
   if read -r pid _ <"$art/ui.pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null && port_listening "$port"; then
     say "READY: http://127.0.0.1:$port  ${c_dim}(already open · stop: kill $pid)${c_rst}"; return 0
   fi
-  check_backend || die "refusing to open UI mode against a down/degraded local backend — /dev-be-serve first (E2E_IGNORE_BE=1 overrides)" 3
+  check_backend "$key" || die "refusing to open UI mode: $(backend_hint "$key") (E2E_IGNORE_BE=1 overrides)" 3
   [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
   [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
   port_listening "$port" && die "port $port is taken — an open UI mode? stop it: fuser -k $port/tcp, or --port N" 3
-  ensure_gateway
+  local api; api="$(api_url "$key")"
+  [[ "$api" == "http://127.0.0.1:$GW_PORT" ]] && ensure_gateway
   rm -f "$art/ui.pid"
   # CF_ACCESS_* blanked and the Slack webhook pinned dead, exactly as in cmd_run
-  ( cd "$wt" && exec env -u CI BASE_URL="$base" API_URL="http://127.0.0.1:$GW_PORT" ENV_NAME=local \
+  ( cd "$wt" && exec env -u CI BASE_URL="$base" API_URL="$api" ENV_NAME=local \
       CF_ACCESS_CLIENT_ID= CF_ACCESS_CLIENT_SECRET= \
       SLACK_WEBHOOK_URL="http://127.0.0.1:9/local-run-never-posts" \
       PLAYWRIGHT_HTML_OUTPUT_DIR="$art/ui-html" PLAYWRIGHT_HTML_OPEN=never \
@@ -622,7 +666,7 @@ cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filte
   local i; for i in $(seq 1 60); do port_listening "$port" && break; sleep 0.5; done
   port_listening "$port" || die "UI mode did not start (log: $log)" 3
   printf '%s %s\n' "$pid" "$port" >"$art/ui.pid"
-  say "${c_bld}e2e ui${c_rst} $key ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} http://127.0.0.1:$GW_PORT ${c_dim}· $wt${c_rst}"
+  say "${c_bld}e2e ui${c_rst} $key ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} $api ${c_dim}· $wt${c_rst}"
   say "READY: http://127.0.0.1:$port  ${c_dim}(stop: kill $pid)${c_rst}"
 }
 

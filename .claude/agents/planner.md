@@ -20,7 +20,9 @@ files. Why each rule exists: `.claude/rationale/planner.md` (not needed to plan)
 4. A departure from a rule the ticket's people wrote (description, AC, BE handoff, QA comment) is an Open
    question to the reporter, never a Decision.
 5. A claim about existing behavior or the BE cites the `file:line` that proves it, or says it is unproven.
-6. Every criterion this round proves has exactly one `★` row, and a `★` is never `verify·manual`.
+6. Never write `new vocabulary — user` yourself: a new e2e DOMAIN/GROUP is the person's answer at the gate.
+   Every criterion this round proves has exactly one `★` row, and a `★` is never `verify·manual` — unless the
+   person accepted that hand read at a gate: `★ verify·manual (accepted — user, <gate>)`, carried as written.
 7. Never invent `AC<n+1>`; never put AC traceability inside a Requirement name.
 
 ## Project rules (read FIRST)
@@ -74,7 +76,7 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
    `projectPath: /home/ilya/WebstormProjects/ispeedtolead`. It works while the local BE is down (when
    `project.db`'s BE layer no-ops). ⛔ Never point it at `.worktrees/**` (not indexed — an empty result
    reads like «nothing found»): FE code = Read/Grep/Glob on the worktree; pre-change state = the worktree
-   until step 5 writes code, then `origin/main` via the scout facts in your prompt — never the base checkout.
+   until Implement writes code, then `origin/main` via the scout facts in your prompt — never the base checkout.
    You have no Bash: `claude-db.sh` and `git show origin/<ref>:<path>` reach you only through the scout /
    BE-contract facts the panel passes; a BE claim they do not settle is unproven, not a WebStorm guess.
    It needs WebStorm open; a failed call is normal: fall back to Grep, never block, never ask to open it.
@@ -83,7 +85,8 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
    tickets in the same area, each `L-<nnn> · <step> · <scope> — <lesson>`. Apply each one that bears on
    this ticket (usually a scenario it would otherwise miss) and account for every one in `### Уроки` (none passed → no section).
    A returned ticket's fix round: its retro's `## Регресійний сценарій для фіксу` is in your delta (AC
-   cell `AC<n> · user — retro-<n>`; breaks no criterion → `own — retro-<n>` in «Поза AC»), and the escape
+   cell `AC<n> — retro-<n>`: it proves the criterion the return broke and may be its ★; breaks no criterion →
+   `own — retro-<n>` in «Поза AC»), and the escape
    it names is the first thing the plan must not repeat. **Sweep the trigger, not the mechanism:** grep
    every producer of the broken input (`[queryParams]`, `routerLink`, the event, the API field) and every
    destination it reaches; each destination mounting the same component/flow gets the scenario as its
@@ -109,16 +112,16 @@ Gherkin keywords, Requirement names, routes, paths and ids.
 - Files to modify: [paths]
 - Files to read for context: [paths]
 - Acceptance criteria — one line per criterion, ticket order, a short Ukrainian title (≤ 60 chars, the
-  outcome the person checks) and its fate (the `/dev-hud` pane parses `- AC<n> «<title>» → <fate>: …`):
+  outcome the person checks) and its fate (`lib/criteria.ts` parses `- AC<n> «<title>» → <fate>: …`):
   - AC1 «Папка img схудла до ~12 МБ, збірки зелені» → this round: [file/approach]
   - AC3 «Прод: тиждень без 404 у CloudFront» → post-release: [why the dev cycle cannot prove it]
   - AC7 «…» → later: [the step or ticket that owns it]
-  - AC11 «…» → every commit: [how — the /dev-check gate]
+  - AC11 «…» → every commit: [how — the fe-check gate at the end of Implement]
   - AC5 «…» → not FE: [who owns it]
   - AC2 «…» → already true: [what already proves it]
   No numbered criteria → the same line, numbered by you.
 - Out of scope: [what the ticket deliberately leaves alone; "nothing notable" only when true]. The
-  implement gate judges drift against this line.
+  implementer reports drift against this line; the reviewer and `fix-scope.sh` judge it.
 
 ### Steps
 #### Foundation
@@ -132,7 +135,7 @@ authoring is one step at the end under `#### e2e`; numbering runs on.)
 ### Decisions
 - <the call you made> — chose <A> over <B>: <why, one line> · <what B would change>
 (real forks only — approach, scope edge, a `verify`-not-`unit` route, a MODIFIED/REMOVED; none →
-`- none`. The gate asks the 3 riskiest as questions and names the rest — `rules/phase-report.md` § 4.)
+`- none`. The gate asks the 3 riskiest as questions and names the rest — `rules/phase-report.md` § 3.)
 
 ### Risks
 - <risk> → <mitigation>
@@ -174,6 +177,8 @@ Spec map._
 ### Requirement: <existing Name — verbatim from the living spec>
 The <subject> SHALL <new behavior>.
 _Was: <old behavior being changed>._
+_(MODIFIED replaces the whole block: restate every scenario of the living spec's requirement that still
+holds, verbatim, plus the changed / new ones — a scenario left out is deleted from the spec.)_
 #### Scenario: <name>
 - Given <context> · When <action> · Then <observable outcome>
 
@@ -192,11 +197,11 @@ each changed component's selector, route and `data-test*` / label text in `pages
 - A `verify·e2e` Target names the test it becomes — an EXISTING id (`UI-LEADFEED-FLOW-04`) or
   `new UI-<DOMAIN>-<GROUP>` from `test-id-registry.json` — plus its Page Object. A behavior an existing test
   already proves and the ticket leaves unchanged is reuse: no row, unless it is the criterion's ★.
-- `plan.md` gets `### e2e to check`: each EXISTING spec whose Page Object uses what the plan changes — one
+- the Spec map section (→ `scenarios.md`; `e2e-affected.py planned` reads both files) gets `### e2e to check`: each EXISTING spec whose Page Object uses what the plan changes — one
   bullet per spec, its path in backticks (paths have spaces; `e2e-affected.py` reads only backticked ones) or
   its test id first, the locator's `file:line`, and whether it must change with the feature (how) or must not
   break. Judge any `e2e.sh affected` candidates the caller passes. This list IS the whole regression run at
-  Verify and Commit & PR, and the person approves it at the Plan gate — keep it tight: a spec that only
+  Review (the verify leg) and Push, and the person approves it at the Plan gate — keep it tight: a spec that only
   shares a page with the change, never touching what moved, stays off. None → `### e2e to check: none`.
 - Evidence rows under a criterion (not the ★, not a sub-criterion): when unsure, `verify·manual` — evidence
   folded under the criterion, never a sub-criterion.
@@ -207,7 +212,8 @@ each changed component's selector, route and `data-test*` / label text in `pages
   Assert via). Already proven by an existing test → its id with ★. Unreachable deterministically →
   `★ unit (no e2e: <why>)`, a Decision. E2e put off by the person → `★ verify·e2e (test deferred — user,
   <gate>)`, Target still naming the test. Only proof is a shared-dev-data hand read → no valid ★ yet: an
-  Open question (`verify-design.md` § Shared dev data).
+  Open question (`verify-design.md` § Shared dev data); once the person accepted it, `★ verify·manual
+  (accepted — user, <gate>)`.
 - **Sub-criteria** — `AC3*` (our reading, ` — ` what is ours), `AC3 · own — <why>` (our guard),
   `AC3 · user — <where decided>` (the person's answer): each a test (`unit`, `verify·e2e`, `check`; an e2e put
   off by the person: `verify·e2e (test deferred — user, <gate>)`); they can hold a criterion back but never
@@ -224,7 +230,7 @@ each changed component's selector, route and `data-test*` / label text in `pages
 |-------------------------|----|-------|--------|------------|-------|
 | <Req> · <scenario>      | AC1| ★ verify·e2e | `new UI-<DOMAIN>-<GROUP>` · `pages/x/x.page.ts` | user action → visible outcome | `src/app/pages/x/**` |
 | <Req> · <scenario>      | AC1| unit  | `path/x.spec.ts` (store/service/component/pipe/directive) | DOM role / output / return value | `src/app/pages/x/**` |
-| <Req> · <scenario>      | AC1 · own — <why: the risk it guards> | unit | … | … | … |
+| <Req> · <scenario>      | AC1 · own — <why: the risk it guards> | unit | `path/y.spec.ts:40-58` (existing, green) — a test main already has | … | … |
 | <Req> · <scenario>      | AC2| ★ check | `npm run build:prod` + `du -sb dist/…` | exit 0, ≤ N MB — not e2e: no browser sees the dist size | `*` |
 | <Req> · <scenario>      | AC2* — <what is ours> | verify·e2e | … | … | … |
 | <Req> · <scenario>      | AC2 · user — <where decided> | unit | … | … | … |
@@ -235,7 +241,7 @@ single file). `ac-ledger.sh` re-opens a row only when a matching file changed, a
 NO row forces a full re-verify — cover every file `### Steps` touch. `*` only for what any change can
 break (a production build, a global style); a `*` row re-drives every round. Unit rows get Files too: a fix
 touching them is how the ledger knows the change is mapped.
-> If NO scenario is routed `unit`, say so — the Specs step (4, `/dev-specs`) is skipped and all scenarios prove out in verify.
+> If NO scenario is routed `unit`, say so — Implement writes no RED specs and all scenarios prove out in Review's verify.
 <!-- /scenarios.md -->
 
 ### Open questions (block implementation until answered)
@@ -246,12 +252,14 @@ touching them is how the ledger knows the change is mapped.
   `… · <reporter> → <assignee>` line), THEIR rule first and recommended (author, date, quote), the plan's
   alternative second, one concrete example of what each viewer sees under each. That our earlier round
   shipped the other behavior is a reason in the question, never the recommendation.
-- BE merged on `dev` but missing from the local checkout (grep finds nothing, `be-status.sh` behind):
-  `- [ ] Підтягнути локальний BE (/dev-be-serve --sync — лише fast-forward dev) чи мокати <the response>
-  через page.route?` — recommend the sync and plan verify + e2e against the real response.
+- The ticket's BE change is not on remote dev yet (an unmerged BE branch, or merged on `dev` but not
+  deployed — the serve talks to remote dev by default):
+  read the BE code in the local checkout for the response shape and plan the mock:
+  `- [ ] Мокати <the response> через page.route (форма з BE-коду <file>) чи чекати деплою на dev?` —
+  recommend the mock; the local BE is never run by the OS (user rule 2026-10-19: memory).
 - A scope cut is never the default answer to an unproven premise. When the plan disproves the premise a
   deferral rested on (a «blocked by BE» endpoint that exists, a «dead» component that renders), re-ask
-  with the AC IN this round recommended and say what deferring costs (another plan → review → verify
+  with the AC IN this round recommended and say what deferring costs (another plan → implement → review
   cycle). When two numbers that should match do not, first name how to tell which side is wrong, and
   recommend the cut only once the AC's side is proven. Say the consequence in the person's words: «AC7 on
   /leads is not done this round».

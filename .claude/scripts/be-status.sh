@@ -19,6 +19,9 @@
 # origin/<branch> from LOCAL refs (the BE sat 71 commits behind origin/dev, unseen); (2) the containers
 # block — an `Exited (1)` monorepo service behind a healthy gateway, with its last log line (filtered:
 # a line that could carry a credential or an env assignment is never printed).
+#
+# 2026-10-19: remote dev is the default backend — its row comes first (up · VPN off · down) with the
+# tickets served --local; an all-off local backend is ONE 🟤 line, its resting state, not a fault.
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/be-lib.sh"
 
@@ -44,7 +47,26 @@ optin_row() {  # <label> <port> <how-to-start>
   else echo "🟤 $1 :$2 (off — opt-in: $3)"; fi
 }
 
+# Remote dev first: it is what every serve talks to unless the ticket was served --local (2026-10-19).
+case "$(remote_state)" in
+  up)  echo "🟢 remote dev API $(remote_api) (answering) — the default backend" ;;
+  vpn) echo "🟠 remote dev API $(remote_api) — Cloudflare Access login: VPN off?" ;;
+  *)   echo "🔴 remote dev API $(remote_api) — not answering" ;;
+esac
+for f in "$ROOT"/.worktrees/.serves/*.backend; do
+  [ -f "$f" ] && [ "$(cat "$f" 2>/dev/null)" = local ] && LOCAL_KEYS="${LOCAL_KEYS:+$LOCAL_KEYS }$(basename "$f" .backend)"
+done
+echo "   served --local: ${LOCAL_KEYS:-none}"
+
+# Down is the resting state of the local backend now: one line, unless something of it runs.
+if ! port_listening "$BE_PORT" && ! port_listening "$MONO_PORT" && ! port_listening "$RABBIT_PORT" \
+   && [ -z "$(be_nodemon_pids)" ]; then
+  echo "🟤 local backend — off (on demand: /dev-be-serve --for <KEY>)"
+  exit 0
+fi
+
 MONGO_ERR="$(be_log_mongo_error)"
+[ -f "$MONO_SEL" ] && echo "monorepo selection: $(cat "$MONO_SEL")"
 echo "Local backend (shared singletons → stl-dev):"
 http_row "legacy BE   v1  /api        " "$BE_PORT"     "$V1_OK"   "$BE_ALIVE_PATH" \
   "Mongo doesn't — $BE_HEALTH_PATH timed out${MONGO_ERR:+; be.log: $MONGO_ERR}"
@@ -65,14 +87,19 @@ fi
 if [ "$V1_OK" = 1 ] && [ "$SRCH_OK" = 0 ]; then
   echo "   ⚠ v1 is answering but search-service :$SEARCH_PORT is NOT ready — /leads and every lead-search"
   echo "     path will 500. This is NOT a healthy backend; start the monorepo"
-  echo "     containers (/dev-be-serve --mono) or check that one container (plain 'docker ps', active context)."
+  echo "     containers (/dev-be-serve --svc search) or check that one container (plain 'docker ps', active context)."
 fi
 
 # BE pid note: distinguish "up via us" from a foreign process squatting on :3000, and name the
 # nodemon-survived-a-crash state (watcher alive, app dead, port free) instead of calling it "down".
 if be_pid_alive; then echo "   legacy BE pid $(cat "$BE_PID" 2>/dev/null) (ours) · log $BE_LOG"
-elif port_listening "$BE_PORT" && ! port_owned_by "$BE_PORT" "$BE_DIR"; then
-  pp="$(port_pid "$BE_PORT")"; echo "   ⚠ :$BE_PORT is held by a non-BE process (pid $pp, cwd $(pid_cwd "$pp"))"
+elif port_listening "$BE_PORT"; then
+  case "$(port_owner "$BE_PORT" "$BE_DIR")" in
+    ours) ;;
+    reloading) echo "   🔵 legacy BE is reloading on :$BE_PORT (nodemon) — probe again in a moment" ;;
+    foreign|unreadable) pp="$(port_pid "$BE_PORT")"; echo "   ⚠ :$BE_PORT is held by a non-BE process (pid ${pp:-unreadable, another user?}, cwd $(pid_cwd "$pp"))" ;;
+    *) echo "   ⚠ :$BE_PORT was listening but no process owned it for ~5 s — a listener dying?" ;;
+  esac
 fi
 if ! port_listening "$BE_PORT"; then
   nm="$(be_nodemon_pids | tr '\n' ' ')"

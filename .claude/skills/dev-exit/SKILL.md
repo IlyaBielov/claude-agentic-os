@@ -42,7 +42,7 @@ the session review + writes the session note — that's the case the mechanical 
    - unpushed: if an upstream exists, `git -C .worktrees/<KEY> rev-list --count '@{u}..HEAD'`;
    - **serve** — port from `.worktrees/.ports`, listening? `(exec 3<>/dev/tcp/127.0.0.1/<port>)`;
    - **unapproved gate work** — `bash .claude/scripts/state-log.sh <KEY> status`: every gated token
-     (plan · certify · implement · review · verify · ship · report-back · merge; research only when its
+     (plan · review · ship · report-back · merge; research only when its
      conditional gate was presented) that is
      `pending` (reported, no gate) → note it, resume will re-present that gate (don't try to "approve" it
      here); a `held` ship/merge gate = the user OK'd a push/merge that has not reported `done` (failed or
@@ -61,9 +61,9 @@ the session review + writes the session note — that's the case the mechanical 
      decision like serves, don't silently ignore them.
 
    - **leaked browser sessions** — `playwright-cli list` (the verify agent runs per-ticket named
-     sessions and should close its own; a crash mid-verify leaks one). A leftover session is an
-     orphaned Chrome eating RAM: close it per name (`playwright-cli -s=<KEY> close`), never
-     `kill-all` blindly.
+     sessions and should close its own; a crash mid-verify leaks one). A session of a KEY THIS session
+     worked on is a step-3 decision (close per name, `playwright-cli -s=<KEY> close`); any other KEY's may be
+     a parallel session's verify mid-run — name it, never close it. Never `kill-all`.
 
 3. **Flag & decide — GATE (never auto-act).** Present a compact table (KEY · uncommitted · unpushed ·
    serve · loose ends) and for each risk ask the user; act only on their answer:
@@ -77,7 +77,8 @@ the session review + writes the session note — that's the case the mechanical 
      is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`, the runner restarts
      itself on the next `fe-check.sh <KEY> test`);
    - **shared local backend up** → `bash .claude/scripts/be-stop.sh` to free RAM (docker + nodemon), or **leave warm**
-     (default *leave* — a `/dev-be-serve` restart is cheap); either way, make it a reported choice;
+     (default *stop* when no serve is `--local` any more — `be-status.sh` names them; the local backend is
+     on demand since 2026-10-19 — else *leave*); either way, make it a reported choice;
    - **ephemeral mutations** → confirm each is restored or deliberately left; restore now if asked
      (e.g. put a flipped test-account field back to its original value).
    Uncommitted work and unapproved gates are the user's call — I report and recommend, I do not
@@ -88,7 +89,7 @@ the session review + writes the session note — that's the case the mechanical 
      `bash .claude/scripts/state-log.sh <KEY> line "note: <status> · NEXT: <command>"` (its only writer) —
      ALWAYS this `note:` form, never a phase-looking line (`state-log.sh` refuses `NEXT` outside a note, and
      a fake `<token> done` would move the status line). E.g.
-     `note: implement gate open (scope) · NEXT: /dev-review <KEY>` or
+     `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped) or
      `note: merged, manual verify owed · NEXT: /dev-spec-sync <KEY> after it passes`. The SessionEnd hook
      shows the newest such note when it is newer than the last phase line, so a good note = a good
      resume line.
