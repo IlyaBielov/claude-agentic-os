@@ -65,7 +65,9 @@ Ticket flow only.
    panel; over either → the panel, and `🔵 S-lane переросла поріг — панель` in the launch question.
    Otherwise:
    - **Non-trivial diff (multiple files / real logic) → the review PANEL** (default). Call it by
-     script path — `Workflow({ scriptPath: '.claude/workflows/review-panel.js', args: { bundle: '<the BUNDLE= line from step 1b>', worktree: '<abs repo path>', base: '<base ref>', extensions: '<the EXTS= line>', hasSpecsRed: <true iff it listed specsRed>, hasSpecTamper: <true iff it listed specTamper>, hasScenarios: <true iff it listed scenarios>, capabilitySpec: '<ABS .claude/specs/<capability>/spec.md from the scenarios.md Capability line — pass even if the file does not exist yet>', scope: '<one-line what-changed>' } })`.
+     script path — `Workflow({ scriptPath: '.claude/workflows/review-panel.js', args: { bundle: '<the BUNDLE= line from step 1b>', worktree: '<abs repo path>', base: '<base ref>', extensions: '<the EXTS= line>', hasSpecsRed: <true iff it listed specsRed>, hasSpecTamper: <true iff it listed specTamper>, hasScenarios: <true iff it listed scenarios>, capabilitySpec: '<ABS .claude/specs/<capability>/spec.md from the scenarios.md Capability line — pass even if the file does not exist yet>', scope: '<one-line what-changed>', key: '<KEY>' } })`.
+     With `key` (a ticket's full round) CodeRabbit is one more finder inside it: its critical / major go to the same
+     refuter, a defect both raised is ONE finding tagged `[<dimension>, coderabbit]`, a SKIP / ERROR / INCOMPLETE is a coverage gap.
      `bundle` is REQUIRED and the workflow throws without it — that is deliberate: the pre-compute is
      the optimization, so a caller that skips it must be told, not silently charged. Every path arg is
      embedded into a headless agent prompt, so all of them must be ABSOLUTE.
@@ -80,8 +82,8 @@ Ticket flow only.
      Invoking it here is the explicit opt-in (this skill instructs the call). It runs headless — you
      present its result; there is no gate INSIDE the workflow.
    - **Trivial diff (a file or two, no real logic) → a single `reviewer`** invocation (cheaper): repo path, base ref, diff scope, and — if `work/<KEY>/` exists — pointers to `ticket.md`/`research.md`/`plan.md` for intent AND to `specs.red.md` + `scenarios.md` so it runs the spec-tamper + delta-conformance checks (`rules/tdd-bdd.md`) itself. When `EVIDENCE=` lists `hexAudit`, hand it `<BUNDLE>/evidence/hexAudit.md` too: a new hex literal that duplicates an existing CSS token is a 🟡 finding (`rules/figma.md` § Tokens). Findings with severity 🔴/🟠/🟡 + file:line + concrete fix.
-   - **Ticket flow, a full round (never a fix round — reviews are rate-limited; never `--staged` / `--range`)
-     → CodeRabbit too**, beside the panel or the reviewer: ONE Bash call with `run_in_background: true`:
+   - **Ticket flow, a full round on the single reviewer (never a fix round — reviews are rate-limited; never
+     `--staged` / `--range`) → CodeRabbit too**, beside it (the panel runs it itself): ONE Bash call with `run_in_background: true`:
      `bash <abs ws>/.claude/scripts/coderabbit.sh <KEY>` (2–15 min; writes `work/<KEY>/coderabbit.md`).
      `SKIP:` = not reviewed (one `🟤` line at the gate, never «clean»); `· ORG …` = the free limits applied (one `🟠` line).
 2b. **Freshness — after the panel returns, before you present anything.**
@@ -90,7 +92,7 @@ Ticket flow only.
    on 2026-09-01 a real `console.log` finding was fixed 55 seconds INTO a run, and the panel still
    reported it as live. `STALE` means the worktree moved under the review — say so in the report,
    and re-bundle + re-run before any finding is treated as actionable.
-   A CodeRabbit run of this round still going → wait for its notification (its last line, READY / SKIP /
+   A single-reviewer round's CodeRabbit run still going → wait for its notification (its last line, READY / SKIP /
    ERROR) before presenting: a gate shown without it could approve a `critical` it never offered.
    `INCOMPLETE` / `SKIP` / `ERROR` → one `🟠` / `🟤` line, never «clean».
 3. Save the report (the panel's `markdown`, or the reviewer's output) to `work/<KEY>/review.md` when the work dir exists — append a `## round N · <ISO> · tree <the TREE= id, all 40 chars> · <engine>` header, keeping history through review rounds (`fix-scope.sh` compares a fix round from review with that tree); otherwise just present it.
@@ -154,8 +156,8 @@ Ticket flow only.
    findings one line each IN the question, `review.md` by path). BEFORE that
    `AskUserQuestion` call write `bash .claude/scripts/state-log.sh <KEY> line "review done: <ISO> · agents:<n>"`
    (the status line shows the 🔒 while the user reads). A blocking finding the refuter disputed, a non-blocking
-   correctness finding with a user-reachable failing input, a dead finder, or a CodeRabbit `critical` / `major`
-   the panel did not raise at the same `file:line` (unrefuted: `Справжній` → a fix-list item `— CodeRabbit:
+   correctness finding with a user-reachable failing input, a dead finder, or — on a single-reviewer round — a CodeRabbit
+   `critical` / `major` the reviewer did not raise at the same `file:line` (unrefuted: `Справжній` → a fix-list item `— CodeRabbit:
    <title> … (user: Справжній)` · `Відкинути`; it never fails the round by itself) is a § 4 dispute question
    first; every other non-blocking finding (style, typing, comments, spec hygiene) is only counted in the
    launch question and recorded in `review.md`. 🟣 pre-existing
