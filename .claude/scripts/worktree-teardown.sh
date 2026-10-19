@@ -109,7 +109,7 @@ if [ "$KEEP_BRANCH" = 0 ]; then
     else
       tip="$(git -C "$FE" rev-parse --verify --quiet "$BR" 2>/dev/null)"
       merged_sha=""; [ -n "$MERGED_HEAD" ] && merged_sha="$(git -C "$FE" rev-parse --verify --quiet "$MERGED_HEAD^{commit}" 2>/dev/null || echo "$MERGED_HEAD")"
-      git -C "$FE" fetch origin dev --quiet 2>/dev/null || true
+      git_fetch "$FE" origin dev --quiet 2>/dev/null || true
       if { [ -n "$merged_sha" ] && [ "$tip" = "$merged_sha" ]; } || git -C "$FE" merge-base --is-ancestor "$BR" origin/dev 2>/dev/null; then
         git -C "$FE" branch -D "$BR" >/dev/null 2>&1 && done_lines+=("branch: $BR deleted (-D — tip is the merged PR head / in origin/dev)")
       else

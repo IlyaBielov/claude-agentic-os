@@ -21,11 +21,10 @@ FE="$(fe_repo 2>/dev/null)" || FE=""
 sync_one() {   # <repo> <checkout:0|1>
   local repo="$1"
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  # two sessions fetching one repo collide on its ref locks: retry once (as freshness.sh does);
-  # a repo with no dev on origin (e2e-tests) fails the pair — main alone then
-  GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch origin main dev --quiet 2>/dev/null \
-    || { sleep 2; GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch origin main dev --quiet 2>/dev/null; } \
-    || GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch origin main --quiet 2>/dev/null \
+  # git_fetch queues behind any other fetch of the repo (a /dev-research started a second later waits for
+  # this one, never fails on a ref lock); a repo with no dev on origin (e2e-tests) fails the pair — main alone then
+  git_fetch "$repo" origin main dev --quiet 2>/dev/null \
+    || git_fetch "$repo" origin main --quiet 2>/dev/null \
     || { echo "🟠 ${repo##*/}: fetch failed (offline / VPN / access) — local refs left as they were"; return 0; }
   FF_REFS_CHECKOUT="$2" FF_REFS_VERBOSE=1 ff_local_refs "$repo" main dev
 }

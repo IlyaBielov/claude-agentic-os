@@ -1,5 +1,6 @@
 # lib/ff-refs.sh — keep the LOCAL base branches (main, dev) at their origin refs. Source it; defines functions only.
 #
+#   git_fetch <repo> <fetch args>…   → `git fetch <args>` under a per-repo lock, one retry; the OS's only way to fetch
 #   ff_local_refs <repo> <branch>…  → after a fetch: every local <branch> that is behind origin/<branch> moves to it
 #
 # Why: the scripts compare against origin/<b>, but people and tools do not — `git diff dev`, an IDE's
@@ -14,6 +15,25 @@
 #     own if one would be overwritten); else a 🟠 line. The BE checkouts are be-sync.sh's, never this;
 #   - a local branch with commits origin lacks → a 🟠 line, untouched.
 # Prints only 🟠 lines (FF_REFS_VERBOSE=1 adds a 🟢 line per moved branch). No network. Always returns 0.
+#
+# git_fetch: two fetches of one repo at once fail on its ref locks ("cannot lock ref") — the startup
+# sync-refs.sh against a /dev-research a second later was exactly that. One flock per repo (keyed by its
+# common git dir, so a worktree and its main checkout share it) queues them instead: the second waits
+# (≤ FETCH_LOCK_WAIT s, default 120) and fetches after. The retry stays for a fetch outside the OS (the IDE).
+# Returns the fetch's status; GIT_TERMINAL_PROMPT=0 so a credential prompt fails fast instead of hanging.
+
+git_fetch() {
+  local repo="$1" common key; shift
+  common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  key="$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
+  mkdir -p "${XDG_RUNTIME_DIR:-/tmp}/istl-locks" 2>/dev/null
+  (
+    exec {lk}>"${XDG_RUNTIME_DIR:-/tmp}/istl-locks/fetch-$key.lock" || exit 1
+    flock -w "${FETCH_LOCK_WAIT:-120}" "$lk" || exit 1
+    GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch "$@" && exit 0
+    sleep 2; GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch "$@"
+  )
+}
 
 ff_local_refs() {
   local repo="$1" b old new wt name; shift

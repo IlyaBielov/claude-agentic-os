@@ -231,8 +231,8 @@ if [[ "$ARG" =~ ^[A-Z]+-[0-9]+$ ]]; then
   HEADS_RAW="$(key_heads "$REPO" "$KEY")" || die "cannot reach origin — cannot resolve $KEY's feature branch without remote truth (check network / VPN / access, then re-run)"
   HEADS=(); [ -z "$HEADS_RAW" ] || mapfile -t HEADS <<<"$HEADS_RAW"
   REFSPECS=(); for b in ${HEADS[@]+"${HEADS[@]}"}; do REFSPECS+=("+refs/heads/$b:refs/remotes/origin/$b"); done
-  git -C "$REPO" fetch origin "$DEV" "$MAIN" ${REFSPECS[@]+"${REFSPECS[@]}"} --quiet 2>/dev/null \
-    || git -C "$REPO" fetch origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  git_fetch "$REPO" origin "$DEV" "$MAIN" ${REFSPECS[@]+"${REFSPECS[@]}"} --quiet 2>/dev/null \
+    || git_fetch "$REPO" origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
   ff_local_refs "$REPO" "$MAIN" "$DEV" >/dev/null
   # a branch whose work is already in main is finished (same rule as worktree-setup.sh) — not a candidate
   CANDS=(); RELEASED=()
@@ -247,10 +247,10 @@ if [[ "$ARG" =~ ^[A-Z]+-[0-9]+$ ]]; then
   [ "${#CANDS[@]}" -eq 1 ] || { printf '🟠 NEEDS-DECISION: multiple feature branches for %s — pick one and pass it explicitly:\n' "$KEY" >&2; printf '     %s\n' "${CANDS[@]}" >&2; exit 3; }
   FEATURE="${CANDS[0]}"
 else
-  git -C "$REPO" fetch origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  git_fetch "$REPO" origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
   ff_local_refs "$REPO" "$DEV" >/dev/null
   FEATURE="$ARG"
-  git -C "$REPO" fetch origin "$FEATURE" --quiet 2>/dev/null || true
+  git_fetch "$REPO" origin "$FEATURE" --quiet 2>/dev/null || true
   git -C "$REPO" show-ref --verify --quiet "refs/remotes/origin/$FEATURE" || stop "no origin/$FEATURE — push the feature branch first, or check the name."
 fi
 [ "$FEATURE" != "$DEV" ] || stop "source and target are both '$DEV' — nothing to do."

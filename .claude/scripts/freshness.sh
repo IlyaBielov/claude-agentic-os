@@ -15,7 +15,7 @@
 #
 # --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel, then the local
 #          main / dev fast-forwarded to them (lib/ff-refs.sh, its 🟠 lines become rows); a ref-lock
-#          collision with another session is retried once. Without it: the refs as last fetched.
+#          collision with another session cannot happen: git_fetch queues them. Without it: the refs as last fetched.
 # hot      print instead the dev-only drift — files origin/dev changed since its merge-base with origin/main
 #          that still differ from origin/main — one per line (the planner's «гарячі файли»).
 #
@@ -46,11 +46,10 @@ DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/d
 DEF="${DEF:-main}"
 DEV="${WORKTREE_DEV_BRANCH:-dev}"; DEV="${DEV#origin/}"
 
-fetch_repo() {   # <dir> <ref>… — two sessions fetching one repo collide on its ref locks: retry once
+fetch_repo() {   # <dir> <ref>… — git_fetch queues it behind any other fetch of that repo (lib/ff-refs.sh)
   local d="$1"; shift
   git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  git -C "$d" fetch origin "$@" --quiet 2>/dev/null && return 0
-  sleep 2; git -C "$d" fetch origin "$@" --quiet 2>/dev/null
+  git_fetch "$d" origin "$@" --quiet 2>/dev/null
 }
 
 FETCH_FAIL=""; FF_ROWS=""

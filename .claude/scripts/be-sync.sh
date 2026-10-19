@@ -31,8 +31,8 @@ sync_repo() {  # <name> <dir> <restart hint for after `npm ci`>
   if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     echo "🟠 $name: uncommitted changes — skipped (won't touch your work)"; return
   fi
-  # GIT_TERMINAL_PROMPT=0 → fail fast instead of hanging on a credential prompt.
-  GIT_TERMINAL_PROMPT=0 git -C "$dir" fetch --quiet origin 2>/dev/null || { echo "🟠 $name: fetch failed (offline / auth) — skipped"; return; }
+  # git_fetch: queued behind any other fetch of the repo; GIT_TERMINAL_PROMPT=0 → fails fast, never a prompt.
+  git_fetch "$dir" --quiet origin 2>/dev/null || { echo "🟠 $name: fetch failed (offline / auth) — skipped"; return; }
   up="origin/$SYNC_BRANCH"
   git -C "$dir" rev-parse -q --verify "refs/remotes/$up" >/dev/null 2>&1 \
     || { echo "🟡 $name: no $up after fetch — skipped"; return; }

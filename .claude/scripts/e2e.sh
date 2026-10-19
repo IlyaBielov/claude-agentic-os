@@ -75,6 +75,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 . "$ROOT/.claude/scripts/lib/ws.sh"
 . "$ROOT/.claude/scripts/lib/heavy.sh"
+. "$ROOT/.claude/scripts/lib/ff-refs.sh"   # git_fetch — every fetch queued per repo
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 E2E_REMOTE_SLUG="iSpeedToLead/e2e-tests"
 E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/e2e-repo.md § Merge into main)
@@ -126,9 +127,8 @@ branch_for() {          # $1 = KEY → the FE worktree's branch name (their lane
 
 # ---------------------------------------------------------------- setup / teardown
 
-fetch_origin() {        # two sessions fetching the one repo at once collide on its ref locks — retry once
-  git -C "$E2E_REPO" fetch origin --prune --quiet 2>/dev/null && return 0
-  sleep 2; git -C "$E2E_REPO" fetch origin --prune --quiet
+fetch_origin() {        # git_fetch queues it behind any other fetch of the repo (lib/ff-refs.sh)
+  git_fetch "$E2E_REPO" origin --prune --quiet 2>/dev/null
 }
 
 refresh_main() {        # fast-forward the main checkout (the planner and lane-less runs read it) to origin/main
@@ -213,7 +213,7 @@ cmd_teardown() {        # $1 = KEY, $2 = force(0|1)
     say "$dirty" | head -10
     say "REFUSED: $key's e2e worktree has uncommitted changes — commit them at /dev-push, or --force to drop them"; return 3
   fi
-  git -C "$E2E_REPO" fetch origin --quiet 2>/dev/null || true
+  git_fetch "$E2E_REPO" origin --quiet 2>/dev/null || true
   if git -C "$E2E_REPO" show-ref --verify --quiet "refs/remotes/origin/$br"; then
     ahead="$(git -C "$wt" rev-list --count "origin/$br..HEAD")"
   else
@@ -547,7 +547,7 @@ cmd_pr() {              # $1 = KEY, $2 = title, $3 = body file
   [[ "$(git -C "$wt" rev-list --count origin/main..HEAD)" != "0" ]] || { say "REFUSED: $br has no commits — nothing to review"; return 3; }
   # the order the user set: the feature is on dev FIRST, then the tests go to review
   if [[ -d "$fe" ]]; then
-    git -C "$fe" fetch origin dev --quiet 2>/dev/null || true
+    git_fetch "$fe" origin dev --quiet 2>/dev/null || true
     git -C "$fe" merge-base --is-ancestor HEAD origin/dev \
       || { say "REFUSED: $key's FE branch is not in origin/dev yet — the review PR opens after /dev-merge"; return 3; }
   else
