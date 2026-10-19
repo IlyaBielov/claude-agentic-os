@@ -58,6 +58,43 @@ a prediction, not an AC — the AC is what the ticket says.
 - `/dev-push`'s FE-Impact carries the compare table to Jira (facts, not the dev-serve absolute numbers).
 - Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. A smaller delta is not a
   result, and a worse number inside the noise is not a regression — say "в межах шуму".
+- A role route that lands on `/auth/*` measured the login page: `perf.sh` fails the run (`✗ login rejected`)
+  and `compare.md` marks the row `🔴 недійсне` — re-save the login, re-run; such a row is never reported
+  (ISTL-7706 r4: the saved admin and wholesaler logins had died — a Log Out ends one — and «3p JS −76 %»
+  compared `/leads` before with the signup page after).
+
+## Diagnosis — WHY a number is bad (the `chrome-devtools` MCP)
+Shelves: `perf.sh` = the numbers (the only proof) · `playwright-cli` = driving and proving behavior ·
+`chrome-devtools` MCP = explanations only (local scope, `chrome-devtools-mcp@1.11.0`, headless, isolated,
+usage statistics and CrUX off, network headers redacted). Its own Chrome shares nothing with playwright-cli.
+**When:** a perf ticket whose cause is unknown, before planning (the plan should fix the cause, not a guess) ·
+a `compare.md` row that got worse · a leak · a Lighthouse a11y row at verify. Never «just in case».
+1. `bash .claude/scripts/perf/cdt-prep.sh <KEY> <role|guest>` → `READY:` (it refuses a busy machine, a dead
+   serve, an expired token, and prints the emulate arguments + the output dir).
+2. `new_page {url: <origin>/favicon.ico, isolatedContext: "<KEY>"}` → role: `evaluate_script {sourcePath: <js>,
+   format: "script"}` → `emulate` with the printed arguments (the conditions `vitals` measured) →
+   `navigate_page {url: <route>}` → `evaluate_script` `location.pathname` must be where `vitals` landed (its
+   `finalPath`; `/` → `/homepage` is normal) — `/auth/*` for a role means the login is dead: STOP, re-save it
+   with playwright-cli; never diagnose the page you were bounced to. A call that times out on an «Open dialog»
+   → `handle_dialog`.
+3. **Why slow:** `performance_start_trace {reload: true, autoStop: false, ignoreCache: true}` → `evaluate_script`
+   `() => new Promise(r => setTimeout(r, 13000))` (vitals' settle; `autoStop` ends before a late LCP and
+   reports none) → `performance_stop_trace {filePath: <abs>}` — its `URL:` line must be that page — then
+   `performance_analyze_insight` on the insights it lists.
+   **Valid on `ng serve`:** what runs on the main thread and whose it is (LCP element and the phase that
+   dominates, long tasks and their scripts, `ForcedReflow`, `CLSCulprits`, `ThirdParties` by main-thread time).
+   **Not valid** (an unoptimized Vite build): bytes, `LegacyJavaScript`, `DuplicatedJavaScript`, `Cache`,
+   `DocumentLatency`, `ModernHTTP`, `RenderBlocking`, `NetworkDependencyTree` — those need `perf.sh` `bundle`
+   (a production build). Milliseconds under a trace run high (guest `/`: LCP 10.4 s traced, 3.9–4.7 s in
+   vitals): quote causes, never CDT numbers.
+4. **Leak:** `take_heapsnapshot` → the action ×5 (input tools; `handle_dialog` for a dialog) → snapshot →
+   `compare_heapsnapshots` → `get_heapsnapshot_retaining_paths` of what grew → `close_heapsnapshot`.
+5. **Lighthouse** (`lighthouse_audit {mode: "snapshot"}`): accessibility · SEO only, after the landing check.
+   A failing audit counts only when its nodes are in what the diff changed; the rest is «було до тікета», a
+   note. `agentic-browsing` is ignored.
+6. **Output:** `work/<KEY>/perf/diag/diag.md` — route, conditions, ≤ 3 causes, each with its evidence (insight,
+   script, node). Delete the `.heapsnapshot` files (~120 MB each) once it is written; `close_page` your page.
+   CDT numbers never go into `verify.md`, `compare.md`, FE-Impact, Jira or a PR.
 
 ⛔ Never hand-build a measurement harness under `work/<KEY>/` again (ISTL-7696 and ISTL-7698 each
 did: different methods, incomparable numbers, a copied login). Missing a metric → extend

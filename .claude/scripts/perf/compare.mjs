@@ -13,6 +13,13 @@ const d = (a, b, unit = '') => {
   return `${diff > 0 ? '+' : ''}${diff}${unit}${a ? ` (${pct > 0 ? '+' : ''}${pct}%)` : ''}`;
 };
 const L = [];
+// a row is comparable only when both runs measured the same page: a role bounced to /auth/* (dead saved login)
+// or a different landing path makes the delta a comparison of two different pages
+const lost = x => x.loginLost ?? (x.role !== 'guest' && (x.finalPath || '').startsWith('/auth/'));
+const pageOf = x => (x.finalPath || '').split('?')[0];
+const invalid = (r, a) => (lost(r) || lost(a) || pageOf(r) !== pageOf(a))
+  ? `🔴 різні сторінки: до → ${r.finalPath}, після → ${a.finalPath} — порівняння недійсне` : null;
+let bad = 0;
 
 if (flag === '--summary') {
   const m = meta(LABEL);
@@ -22,7 +29,7 @@ if (flag === '--summary') {
     '| найбільші initial | KB | gzip |', '|---|---|---|', ...b.topInitial.map(f => `| ${f.file} | ${f.rawKB} | ${f.gzipKB} |`), '');
   const v = load(LABEL, 'vitals');
   if (v) L.push('## Mobile (Pixel 7, CPU ×4, медіана)', '', '| роль · маршрут | FCP ms | LCP ms | TBT ms | long tasks | 3p JS KB | 3p KB |', '|---|---|---|---|---|---|---|',
-    ...v.map(r => `| ${r.role} ${r.path} | ${r.median.fcpMs ?? '—'} | ${r.median.lcpMs} | ${r.median.tbtMs} | ${r.median.longTasks} | ${r.median.thirdPartyJsKB} | ${r.median.thirdPartyKB} |`), '');
+    ...v.map(r => `| ${r.role} ${r.path}${lost(r) ? ` 🔴 → ${r.finalPath}` : ''} | ${r.median.fcpMs ?? '—'} | ${r.median.lcpMs} | ${r.median.tbtMs} | ${r.median.longTasks} | ${r.median.thirdPartyJsKB} | ${r.median.thirdPartyKB} |`), '');
   const n = load(LABEL, 'net');
   if (n) for (const r of n) {
     L.push(`## Сторонні запити — ${r.role} ${r.path} (→ ${r.finalPath}): ${r.total.req} · ${r.total.kb} KB`, '', '| host | req | KB | перший, с |', '|---|---|---|---|',
@@ -45,6 +52,7 @@ if (vb && va) {
   L.push('## Mobile (медіана)', '', '| роль · маршрут | FCP ms | LCP ms | TBT ms | 3p JS KB | 3p KB |', '|---|---|---|---|---|---|');
   for (const r of vb) {
     const a = va.find(x => x.role === r.role && x.path === r.path); if (!a) continue;
+    const why = invalid(r, a); if (why) { bad++; L.push(`| ${r.role} ${r.path} | ${why} | | | | |`); continue; }
     const c = k => `${r.median[k]} → ${a.median[k]} (${d(r.median[k], a.median[k])})`;
     L.push(`| ${r.role} ${r.path} | ${c('fcpMs')} | ${c('lcpMs')} | ${c('tbtMs')} | ${c('thirdPartyJsKB')} | ${c('thirdPartyKB')} |`);
   }
@@ -55,10 +63,12 @@ if (nb && na) {
   L.push('## Сторонні запити', '', '| роль · маршрут | запитів | KB | зникли хости | нові хости | console errors |', '|---|---|---|---|---|---|');
   for (const r of nb) {
     const a = na.find(x => x.role === r.role && x.path === r.path); if (!a) continue;
+    const why = invalid(r, a); if (why) { bad++; L.push(`| ${r.role} ${r.path} | ${why} | | | | |`); continue; }
     const gone = Object.keys(r.hosts).filter(h => !a.hosts[h]), added = Object.keys(a.hosts).filter(h => !r.hosts[h]);
     L.push(`| ${r.role} ${r.path} | ${r.total.req} → ${a.total.req} | ${r.total.kb} → ${a.total.kb} (${d(r.total.kb, a.total.kb)}) | ${gone.join(', ') || '—'} | ${added.join(', ') || '—'} | ${r.errors.length} → ${a.errors.length} |`);
   }
   L.push('');
 }
+if (bad) L.push(`🔴 ${bad} рядк(и) недійсні: маршрут відкрив іншу сторінку (здебільшого — мертвий збережений логін ролі). Перезбережи логін (playwright-cli → state-save) і повтори той замір; ці рядки — не доказ.`, '');
 L.push('▲ vitals/net — dev serve, не prod: доказ — різниця на однаковому стенді. TBT/LCP коливаються ±10–15% між прогонами; менша різниця — шум.');
 console.log(L.join('\n'));

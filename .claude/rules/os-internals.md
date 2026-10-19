@@ -187,7 +187,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   job at a time machine-wide (the cold suite, `ng build`, an e2e run, a proof run), the holder named while
   others wait, never inherited by a daemon. Caps for a NEW warm runner (2) / serve (3) and ≥ 6 GB free →
   `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
-- **`perf/perf.sh` · `design-tokens.sh` · `scenarios-lint.sh` · `ac-status.sh` · `spec-coverage.sh` ·
+- **`perf/perf.sh` · `perf/cdt-prep.sh` · `design-tokens.sh` · `scenarios-lint.sh` · `ac-status.sh` · `spec-coverage.sh` ·
   `claude-db.sh` · `gb.sh` · `dev-impact.sh` · `session-trace.sh` · `lib/deps-store.sh`** — see their headers;
   the skill or rule that runs each one owns its usage.
 

@@ -50,7 +50,9 @@ for (const { role, path } of routes) {
     const v = runs.map(r => r[k]).filter(x => x !== null).sort((a, b) => a - b);
     return [k, v.length ? v[Math.floor((v.length - 1) / 2)] : null];
   }));
-  out.push({ role, path, finalPath: runs[0].finalPath, median, runs });
+  // a role that lands on /auth/* measured the login page, not the route: its saved state is dead (a Log Out ends it)
+  const loginLost = role !== 'guest' && runs.some(r => r.finalPath.startsWith('/auth/'));
+  out.push({ role, path, finalPath: runs[0].finalPath, loginLost, median, runs });
   console.error(`  ${role} ${path}: FCP ${median.fcpMs} ms · LCP ${median.lcpMs} ms · TBT ${median.tbtMs} ms · 3p JS ${median.thirdPartyJsKB} KB`);
 }
 await browser.close();

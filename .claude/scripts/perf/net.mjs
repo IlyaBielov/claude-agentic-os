@@ -38,7 +38,8 @@ for (const { role, path } of routes) {
   }
   for (const x of Object.values(hosts)) x.kb = +x.kb.toFixed(1);
   const total = Object.values(hosts).reduce((a, x) => ({ req: a.req + x.req, kb: +(a.kb + x.kb).toFixed(1) }), { req: 0, kb: 0 });
-  out.push({ role, path, finalPath: page.url().replace(BASE, ''), total, hosts, errors: [...errors].slice(0, 10) });
+  const finalPath = page.url().replace(BASE, '');
+  out.push({ role, path, finalPath, loginLost: role !== 'guest' && finalPath.startsWith('/auth/'), total, hosts, errors: [...errors].slice(0, 10) });
   console.error(`  ${role} ${path}: ${total.req} 3p req · ${total.kb} KB · ${errors.size} console error(s)`);
   await ctx.close();
 }

@@ -119,6 +119,12 @@ if [[ "$ONLY" == *net* ]]; then
   echo "→ net: 3rd-party requests per route…"
   node "$SDIR/net.mjs" "$BASE" "$ROUTES" "$E2E/.state/localhost-$PORT" > "$D/.net.tmp" && mv "$D/.net.tmp" "$D/net.json" && echo "  ✓ net" || { rm -f "$D/.net.tmp"; rc=1; }
 fi
+# a role route that landed on /auth/* measured the login page — the numbers are real but of the wrong page
+for m in vitals net; do
+  [[ -f "$D/$m.json" ]] || continue
+  lost="$(jq -r '[.[] | select(.loginLost) | "\(.role) \(.path) → \(.finalPath)"] | join("; ")' "$D/$m.json")"
+  [[ -z "$lost" ]] || { echo "  ✗ $m: login rejected — $lost (the saved state is dead: log in with playwright-cli, state-save, re-run)"; rc=1; }
+done
 printf '{"key":"%s","label":"%s","at":"%s","head":"%s","dirty_src":%s,"base":"%s","modules":"%s","runs":%s}\n' \
   "$KEY" "$LABEL" "$(date -Is)" "$HEAD" "$DIRTY" "$BASE" "$(cd "$D" && ls bundle.json vitals.json net.json 2>/dev/null | sed "s/.json//" | paste -sd, -)" "$RUNS" > "$D/meta.json"
 node "$SDIR/compare.mjs" "$OUT" --summary "$LABEL" > "$OUT/$LABEL.md"

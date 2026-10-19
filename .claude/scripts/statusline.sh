@@ -13,7 +13,8 @@
 #   attention   — ▲ only what the rows cannot say: hidden merged/synced tickets, BE down while serving,
 #                 stale worktrees.
 #   MCP row     — every MCP server this session has (config + the transcript's tool-availability
-#                 attachments): green = used, dim = idle, 🔴 failed, 🟠 connecting, ▶ srv·tool in flight.
+#                 attachments): green = used, dim = idle, 🔴 failed or its last call timed out, 🟠 connecting,
+#                 ↻ configured but not loaded in this session (added mid-session), ▶ srv·tool in flight.
 #
 # Design (the rationale lives here, once):
 #   - The 1 Hz render never blocks. Everything slow — gh PR states, git status, docker tally, port/HTTP
@@ -164,7 +165,8 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "▲ 2 hidden → /dev-spec-sync" "ONLY what the rows cannot say: tickets the MAX_WORKTREES cap hid, a"
   _c "backend down while something serves, stale worktrees."
   _r "🔌 mongodb · docker 🔴" "MCP servers this session has.  green = used this session · dim = idle"
-  _r "     ↳ 🔴 / 🟠" "failed to connect / still connecting  (healthy servers get no dot)"
+  _r "     ↳ 🔴 / 🟠" "failed to connect or its last call timed out / still connecting  (healthy: no dot)"
+  _r "     ↳ devtools ↻" "configured, but this session started before it — loads after a restart"
   _r "     ↳ ▶ figma·get_design…" "an MCP call running RIGHT NOW"
   _r "     ↳ +6 idle" "idle servers folded away because the row would not fit"
   printf '\n'
@@ -459,7 +461,7 @@ fi
 # Edit/Write into `work/<KEY>/`. The same rule session-handoff-end.sh follows: WORK on a
 # ticket claims it, LOOKING never does — a session that only reads another ticket's files (an audit, a
 # cross-check, a `git -C .worktrees/<KEY> log`) is not that ticket's session (2026-10-06).
-_mused=" "; _mlive=""; _mfail=" "; _mpend=" "; _minflight=""; STKEY=""
+_mused=" "; _mlive=""; _mfail=" "; _mpend=" "; _mdown=" "; _minflight=""; STKEY=""
 if (( MCP_SEG || SESSION_TICKET )) && [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]]; then
   IFS= read -r -d '' MCP_AWK <<'AWK' || :
 function svcnames(str,   out, v) {                       # names out of a [{"name":"x",…},…] array slice
@@ -475,6 +477,7 @@ FILENAME == memo {                                       # restore the previous 
   if ($1 == "USED")            for (i = 2; i <= NF; i++) { used[$i] = 1; uorder[++un] = $i }
   else if ($1 == "LIVE")       for (i = 2; i <= NF; i++) { split($i, a, ":"); live[a[1]] = 1; lorder[++ln] = a[1]; ntools[a[1]] = a[2] }
   else if ($1 == "TSEEN")      for (i = 2; i <= NF; i++) tseen[$i] = 1
+  else if ($1 == "DOWN")       for (i = 2; i <= NF; i++) down[$i] = 1
   else if ($1 == "FAILED")     { fail_s = $0; sub(/^FAILED ?/, "", fail_s) }
   else if ($1 == "PENDING")    { pend_s = $0; sub(/^PENDING ?/, "", pend_s) }
   else if ($1 == "UNRES")      { use_nm[$2] = $3; use_nr[$2] = $4 }
@@ -490,8 +493,14 @@ FILENAME == memo {                                       # restore the previous 
   if (index($0, "\"tool_use_id\":\"toolu_")) {           # tool_results resolve in-flight ids
     s = $0
     while (match(s, /"tool_use_id":"toolu_[^"]+"/)) {
-      res[substr(s, RSTART + 15, RLENGTH - 16)] = 1
+      id = substr(s, RSTART + 15, RLENGTH - 16); res[id] = 1
       s = substr(s, RSTART + RLENGTH)
+      if (id in use_nm) {                                # an MCP call: did its server answer? (last call wins)
+        seg = s; k = index(seg, "\"tool_use_id\":\""); if (k) seg = substr(seg, 1, k - 1)
+        split(use_nm[id], q, "__")
+        # a timeout / dropped connection is the server's health; a tool's own error (bad path, no dialog) is not
+        down[q[1]] = (seg ~ /"text":"(Timeout|Request timed out|MCP error -32001|Connection closed|Not connected)/) ? 1 : 0
+      }
     }
   } else lastnonres = N
   if (index($0, "\"name\":\"mcp__")) {
@@ -554,13 +563,15 @@ FILENAME == memo {                                       # restore the previous 
   }
 }
 END {
-  print "SIG3", sz, mt, off + c, base + n
+  print "SIG4", sz, mt, off + c, base + n
   u = ""; for (i = 1; i <= un; i++) u = u (u == "" ? "" : " ") uorder[i]
   l = ""; for (i = 1; i <= ln; i++) l = l (l == "" ? "" : " ") lorder[i] ":" ntools[lorder[i]]
   ts = ""; for (v in tseen) ts = ts " " v
+  dn = ""; for (v in down) if (down[v]) dn = dn " " v
   print "USED " u
   print "LIVE " l                                        # stable attachment order — no per-render jitter
   print "TSEEN" ts
+  print "DOWN" dn
   print "FAILED " fail_s
   print "PENDING " pend_s
   print "LASTNONRES " lastnonres + 0
@@ -578,9 +589,9 @@ AWK
   _tn=${TRANSCRIPT##*/}; TMEMO="$SLCACHE/tscan.${_tn%.jsonl}"
   _sig="" _msz="" _mmt="" _off=0 _nr=0
   [[ -f "$TMEMO" ]] && read -r _sig _msz _mmt _off _nr < "$TMEMO"
-  if [[ "$_sig" != SIG3 || "$_msz" != "$_tsz" || "$_mmt" != "$_tmt" ]]; then
+  if [[ "$_sig" != SIG4 || "$_msz" != "$_tsz" || "$_mmt" != "$_tmt" ]]; then
     _prev="$TMEMO"
-    if [[ "$_sig" != SIG3 ]] || (( _tsz < _off )); then _prev=/dev/null; _off=0; _nr=0; fi   # first scan / new rules (SIG) / rewritten file
+    if [[ "$_sig" != SIG4 ]] || (( _tsz < _off )); then _prev=/dev/null; _off=0; _nr=0; fi   # first scan / new rules (SIG) / rewritten file
     tail -c +$(( _off + 1 )) "$TRANSCRIPT" 2>/dev/null \
       | awk -v memo="$_prev" -v chunk=$(( _tsz - _off )) -v off="$_off" -v base="$_nr" -v sz="$_tsz" -v mt="$_tmt" \
             "$MCP_AWK" "$_prev" - > "$TMEMO.tmp.$$" 2>/dev/null \
@@ -594,6 +605,7 @@ AWK
         LIVE)     _mlive="$_v"   ;;
         FAILED)   _mfail=" $_v " ;;
         PENDING)  _mpend=" $_v " ;;
+        DOWN)     _mdown=" $_v " ;;
         INFLIGHT) _minflight="$_v" ;;
         TICKET)   STKEY="$_v"    ;;
       esac
@@ -1082,20 +1094,22 @@ if (( MCP_SEG )); then
     done
   fi
   for _s in $_mused $_mfail $_mpend; do _mcp_add "$_s"; done   # never hide a server that ran or broke
+  _mlnames=" "; for _e in $_mlive; do _mlnames+="${_e%%:*} "; done
   if (( ${#_mnames[@]} > 0 )); then
     _ment=(); _mlen=(); _mpin=()
     for _s in "${_mnames[@]}"; do
-      _lbl=${_s#claude_ai_}; _n=${#_lbl}; _p=1
-      if   [[ "$_mfail" == *" $_s "* ]]; then _c="${GREY}${_lbl}${RESET} 🔴"; _n=$(( _n + 3 ))
+      _lbl=${_s#claude_ai_}; [[ $_lbl == chrome-devtools ]] && _lbl=devtools; _n=${#_lbl}; _p=1   # short label, the row is tight
+      if   [[ "$_mfail" == *" $_s "* || "$_mdown" == *" $_s "* ]]; then _c="${GREY}${_lbl}${RESET} 🔴"; _n=$(( _n + 3 ))
       elif [[ "$_mpend" == *" $_s "* ]]; then _c="${GREY}${_lbl}${RESET} 🟠"; _n=$(( _n + 3 ))
       elif [[ "$_mused" == *" $_s "* ]]; then _c="${C_LIVE}${_lbl}${RESET}"
+      elif [[ -n "$_mlive" && "$_mlnames" != *" $_s "* ]]; then _c="${DIM}${GREY}${_lbl} ↻${RESET}"; _n=$(( _n + 2 )); _p=0   # configured, not loaded here
       else                                    _c="${DIM}${GREY}${_lbl}${RESET}"; _p=0
       fi
       _ment+=("$_c"); _mlen+=("$_n"); _mpin+=("$_p")
     done
     _mfly=""   # the in-flight label's width is reserved in the fit loop below
     if [[ -n "$_minflight" ]]; then
-      _fsrv=${_minflight%%·*}; _fsrv=${_fsrv#claude_ai_}
+      _fsrv=${_minflight%%·*}; _fsrv=${_fsrv#claude_ai_}; [[ $_fsrv == chrome-devtools ]] && _fsrv=devtools
       _ftool=${_minflight#*·}
       (( ${#_ftool} > 20 )) && _ftool="${_ftool:0:19}…"
       _mfly="${_fsrv}·${_ftool}"

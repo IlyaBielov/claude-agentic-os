@@ -131,7 +131,9 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 - Code questions: `bash .claude/scripts/claude-db.sh {find|uses|route|component|…}` (indexes
   `origin/main`, never the ticket's diff); the backend via the WebStorm MCP
   (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed).
-- Browser: `playwright-cli -s=<KEY>`, never `close-all`, run from the workspace root.
+- Browser: `playwright-cli -s=<KEY>`, never `close-all`, run from the workspace root — it drives and proves.
+  Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
+  after `perf/cdt-prep.sh` (`rules/measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
   only through `/dev-spec-sync`. Unfamiliar Angular APIs are resolved from the codebase.
