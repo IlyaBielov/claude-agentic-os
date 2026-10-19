@@ -48,6 +48,12 @@ python3 -I "$S/e2e-affected.py" planned "$T/p0.md" "$E" --paths >/dev/null 2>&1;
 printf '### e2e to check\n- `tests/UI/Guest Buy/guest.spec.ts` — smoke\n- UI-HOME-02 — its id\n- ISTL-7689 is a ticket\n### Risks\n- UI-NOPE-9\n' >"$T/p1.md"
 out="$(python3 -I "$S/e2e-affected.py" planned "$T/p1.md" "$E" --paths 2>/dev/null | paste -sd'|' -)"
 check "planned: backticked path with spaces + an id, nothing past the section" "$out" "tests/UI/Guest Buy/guest.spec.ts|tests/UI/Home/home.spec.ts"
+printf '### e2e to check: none\n### Risks\n- UI-HOME-02\n' >"$T/p2.md"
+out="$(python3 -I "$S/e2e-affected.py" planned "$T/p2.md" "$E" --paths 2>/dev/null | paste -sd'|' -)"; rc=$?
+check 'planned: "### e2e to check: none" (colon form) → an empty list, exit 0' "$rc:$out" "0:"
+printf '### e2e to check: `tests/UI/Home/home.spec.ts`\n' >"$T/p3.md"
+out="$(python3 -I "$S/e2e-affected.py" planned "$T/p3.md" "$E" --paths 2>/dev/null | paste -sd'|' -)"
+check "planned: a spec named on the heading line counts" "$out" "tests/UI/Home/home.spec.ts"
 
 echo "limits selftest: $pass passed · $fail failed"
 [ "$fail" -eq 0 ]

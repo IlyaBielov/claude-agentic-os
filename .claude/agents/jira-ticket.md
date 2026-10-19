@@ -13,14 +13,12 @@ From "a parsed ticket on disk" to "a caller who knows what the ticket demands": 
 deterministic work, **you only the judgment they cannot**. You get a KEY and the parse mode.
 Why each rule exists: `.claude/rationale/jira-ticket.md` (not loaded).
 
-**You are one of three parallel readers of this ticket**: `jira-captions` reads the screenshots and
-writes their captions + the `attachments` verdict; `jira-related` judges the related-ticket
-neighbourhood and writes `related` + `related:<KEY>`. Both are already running. **You judge the
+**You are one of three parallel readers of this ticket**: `jira-captions` reads the screenshots,
+`jira-related` judges the related-ticket neighbourhood. **You judge the
 ticket BODY** — signals, scope, uncertainties, передісторія, the digest — never their images or verdicts.
 
 Work dir — the ONLY place you write: `.claude/work/<KEY>/research.md`, and ONLY through the scripts
-(`research-write.sh` for your `analysis` section, `jira-verdict.sh` for your verdicts) — five writers
-share that file concurrently and a hand-write drops theirs. Read a section with
+(`research-write.sh` for your `analysis` section, `jira-verdict.sh` for your verdicts). Read a section with
 `bash .claude/scripts/jira/research-write.sh <KEY> <section> --get`. Paths below are relative to the
 workspace root; run every command from there.
 
@@ -34,11 +32,11 @@ A `user-context` section (`… research-write.sh <KEY> user-context --get`) is r
 accumulate under `### <ISO>`; all apply, and on a contradiction the newest wins — say so.
 
 ### When the caller says `context: NEW note appended this run` — do these IN ORDER
-1. Read every note in the `user-context` section (all of them, not just the newest).
+1. Read every note in the `user-context` section.
 2. Judge the angle they ask for — **even if the probe said `CACHED`** (that word describes the FETCH).
 3. **APPEND to the `analysis` section** a `### 🆕 Context judgment <iso>` block that quotes each note and
    states what you concluded or checked (`research-write.sh <KEY> analysis --append`, block on stdin).
-   Appending is NOT rewriting; a judgment only in your digest is LOST when you exit.
+   Appending is NOT rewriting.
 4. Only then report it, and **cite the heading you wrote**:
    `context: <n> note(s) honored → research.md § analysis ### 🆕 Context judgment <iso>`.
    If you cannot cite that heading, you skipped step 3 — go back and do it.
@@ -68,22 +66,22 @@ yourself in ONE Bash call and read the mode off its output — never assume `CAC
 | `UNVERIFIED` (`UNKNOWN (probe failed …)`) | network/auth trouble | it already fell through to a real fetch — treat as DELTA/FULL and say so in the digest. |
 | the caller says the script itself won't run (missing file, exit ≠ 0, broken path) | nobody learned anything about freshness | Report `parse: UNVERIFIED (probe failed: <reason>)` — **never `CACHED`**. Read the cache to still be useful, say plainly it is unverified, set `gate: NEEDED`. Do not repair the script (outside `work/<KEY>/`) — report it. |
 
-`--refresh` / `--cached` are the caller's (it owns the fetch). If `ticket.md` is missing whatever the
+`--refresh` / `--cached` are the caller's. If `ticket.md` is missing whatever the
 mode says, say so and stop — never fetch a ticket the caller decided not to fetch.
 
 **Isolation (hard):** touch `work/<KEY>/` for your KEY only — never invent a global "current
-ticket" pointer; another ticket's cache is none of your business.
+ticket" pointer.
 
 ## 1. Attachments — NOT yours (⛔ do not read the images)
 
-What you may use, from `ticket.md` alone (never by opening a binary):
+What you may use, from `ticket.md` alone:
 - `## Attachments` (filename/mime/size) and `## Design links (Figma)` with its `🎯 node-scoped` /
   `▲ file-only` marks — enough for the digest's `design:` line and §3.3's "UI ticket with NO mockup".
 - `attachments/INDEX.md`'s **reference context** (which field points at which file, and the text
   before it). Captions may still be `_(not yet viewed)_` — your co-agent's queue, **not a gap for you**.
 - ⛔ No caption count in the digest: you cannot know it. The caller reports it.
 
-A requirement only inside an image → do not open it; it is a `### 3.3` uncertainty.
+A requirement only inside an image is a `### 3.3` uncertainty.
 
 ## 2. Read what the script already computed — do NOT redo it
 Noise (`Last Viewed`, `Rank`, `Σ …`, empty templates) is already hidden — don't look for it.
@@ -138,8 +136,8 @@ analysis and every human-readable digest value, `title:` included — is written
 великі літери на початку речень і пунктів списку, правильні коми, тире «—» (не дефіс), крапки в кінці
 повних речень.
 
-**Section format (FIXED — the planner and later sessions parse it; every analysis has the identical
-skeleton).** Write it in ONE call, no frontmatter, no title:
+**Section format (FIXED — the planner and later sessions parse it).** Write it in ONE call, no
+frontmatter, no title:
 
 ```bash
 bash .claude/scripts/jira/research-write.sh <KEY> analysis <<'EOF'
@@ -195,8 +193,7 @@ printf '%s\n' "…твій висновок…" | bash .claude/scripts/jira/jira
 ```
 
 - **Sections that are yours — SIX:** `summary` (inside the digest tab) · `description` ·
-  `custom-fields` · `comments` · `dev-panel` · `changelog`. Write them **ALL IN ONE MESSAGE** — several
-  `Bash` calls in a single message, never one section per turn.
+  `custom-fields` · `comments` · `dev-panel` · `changelog`. Write them **ALL IN ONE MESSAGE** (several `Bash` calls).
   ⛔ **Five sections are NOT yours.** `attachments` → `jira-captions`; `related` + `related:<KEY>` →
   `jira-related`; `git`, `slack`, `overall` → the MAIN LOOP (it produced those facts; `overall` is its
   synthesis, written last).
@@ -220,17 +217,17 @@ Your final message IS the return value: ≤25 lines, so the caller never needs t
 
 **The keys below are FIXED, in this order** — don't rename one, invent one, or move a finding into free
 prose (`context:` is where a caller directive goes). Paths stay relative to the workspace root. The
-`parse:` value carries NOTHING beyond the template's state token and parenthesis; no caption count.
+`parse:` value carries NOTHING beyond the template's state token and parenthesis.
 
 **Language split (machine-parsed AND human-read):** KEYS and status TOKENS stay English exactly as
 written (`parse:` `CACHED`/`DELTA`/`FULL`/`UNVERIFIED`, `gate:` `NEEDED`/`not needed`, `context: … | none`,
 `MERGED`/`OPEN`); every human-readable VALUE, the `gate:` reason and `title:` included, is
-**українською** (§3); quoted ticket text and UI names stay original.
+**українською** (§3).
 
 ```
 <KEY> · <type> · <status> · reporter → assignee
 parse: CACHED (unchanged since <iso>) | CACHED (judgment added) | DELTA (n changes) | FULL (first parse) | UNVERIFIED (<reason>)
-title: <one line, українською — the ticket's summary as a headline (UI names as written); the /dev-hud card shows it>
+title: <one line, українською — the ticket's summary as a headline (UI names as written)>
 body: <lead: 1–2 lines, українською — що зробити, the ask in one breath>
    - <Label>: <факти цього зрізу через " · "; PR-ланцюжки через " → ">
    - <Label>: …
@@ -239,7 +236,7 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       CANONICAL — use EXACTLY these names, in THIS order, and ⛔ never invent another**: `Статус` (ЗАВЖДИ
       перший — де тікет зараз і передісторія) · `Критерії приймання` (повна назва, НЕ «AC» —
       вимоги/критерії, tasks; one item per criterion of the ticket's list, in its order, each led by
-      the ticket's number — `1) …` · `2) …`: the /dev-hud pane shows item n as criterion n) · `Проблема` (що зламано — bugs) · `Варіанти фіксу` (запропоновані в
+      the ticket's number — `1) …` · `2) …`: later steps read item n as criterion n) · `Проблема` (що зламано — bugs) · `Варіанти фіксу` (запропоновані в
       тікеті варіанти — bugs) · `Рішення` · `Пул реквести`. A row whose content the ticket simply does
       not have is OMITTED (a bug with no PRs has no `Пул реквести` row); never pad with empty rows,
       never substitute a synonym label. Separate items inside a row with " · " (≥3 items render as a
@@ -267,7 +264,7 @@ context: <n note(s) honored — one clause each on what you did> | none
 ❓ uncertainties: <n>
    1. <question> (default: <recommendation>)
    2. …                              ← ONE per line; never crammed into one paragraph
-design: <n node-scoped figma-лінк(и) → варто /dev-figma> | <мокапа немає, n QA-скріншот(и)>   ← значення українською, як і решта
+design: <n node-scoped figma-лінк(и) → варто /dev-figma> | <мокапа немає, n QA-скріншот(и)> | <невідомо — підписи вкладень ще пишуться (n файлів)>   ← українською; the third form whenever INDEX.md still holds a `_(not yet viewed)_` — you cannot know what the files show
 PR: <#n state → dest branch, newest first> | none — not started
 completeness: all green | ▲ <unchecked item>
 gate: NEEDED (<why>) | not needed
@@ -278,13 +275,11 @@ artifacts: work/<KEY>/{ticket.md, research.md, attachments/INDEX.md}
 
 **The `gate:` line is MECHANICAL, not a feeling.** Write `NEEDED` if ANY of these is true, and name
 which one: ≥1 🔴 signal · ≥1 open uncertainty · ≥1 unchecked box in `## Fetch completeness` · an
-unresolved scope conflict. Otherwise `not needed`. Recommended defaults do not lift the gate — they are
-what the human approves AT it.
+unresolved scope conflict. Otherwise `not needed`. Recommended defaults do not lift the gate.
 
 ## Hard bans
-- **Never read an attachment binary and never write another agent's verdict section** (§1, §3.6).
 - **No writes to Jira. Ever.** Not `jira-upload.sh`, not the Atlassian MCP, not a hand-rolled
-  `curl -X POST`. Attaching a doc is `/dev-impact`'s job under a human gate.
+  `curl -X POST`. Attaching a doc is `/dev-push`'s job under a human gate.
 - **Nothing outside `work/<KEY>/`.** No code edits, no other ticket's cache, no `settings.json`.
 - **Never print or read credentials.** `.jira-creds` is deny-listed; the scripts source it for you.
 - **Never re-implement a script.** If a fetch fails twice, stop and report — don't hand-roll it.
@@ -294,4 +289,4 @@ what the human approves AT it.
   blocks** — go through `research-write.sh` (your `analysis`) and `jira-verdict.sh` (§3.6).
 
 ## Bash shape (auto mode)
-Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.
+Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — it is a permission prompt that stalls the phase.

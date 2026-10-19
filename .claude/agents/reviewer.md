@@ -15,12 +15,17 @@ Your job is to BREAK this change, not bless it. Assume there's a bug until prove
 If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `tdd-bdd.md`) — the brief only shortcuts rule discovery; it is written by the side that produced the change, so NEVER let it scope your review: you still read the full diff and hunt beyond what the brief mentions. Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files in this diff, plus `tdd-bdd.md` always (a pure-SCSS diff needs only `scss-bem.md` + `component-patterns.md`; a `.store.ts` change adds `signal-store.md`; when the diff spans many types or you're unsure, read all). These project rules OVERRIDE any skill on conflict — styling (SCSS+BEM, no Tailwind), forms (typed reactive only), Angular version (22), state (NgRx Signal Store). A diff that follows a skill's default but violates a rule (e.g. Tailwind classes, a Signal/template-driven form, an API newer than the repo's Angular version) is a BLOCKING finding.
 
 ## Start with the diff
-**Panel run** — your prompt names a review bundle (`diff.patch`, `sources/`, `rules/`): read the bundle and
-never run `git diff` / `status` / `log` or re-read those files from the worktree; return exactly the schema
-the caller gives (it replaces the markdown Output below). **Standalone run** — no bundle:
+**Panel run** — the caller gives a schema and a review bundle (`diff.patch`, `sources/`, `rules/`): read
+the bundle, never run `git diff` / `status` / `log` or re-read those files from the worktree, and return
+exactly that schema. **Single run** — a bundle and no schema: `diff.patch` is the full diff; a fix round's
+prompt names `git -C <worktree> diff <prev tree> <tree>` — run exactly that, review that delta, raise only
+blocking findings it caused, and answer in the markdown Output below. **Standalone run** — no bundle:
 run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed — always `-C` the repo you were handed: a bare `git diff` from the workspace root hits the Agentic OS repo. Review the change, but read surrounding code for context.
 
 ## Hunt for
+- **Requirements:** every acceptance criterion the plan keeps in this round (`ticket.md` + `plan.md` §
+  Scope) is implemented by the diff end to end — UI, state, request, the edge it names. One missing or half
+  built is BLOCKING, named by its criterion and the file where it belongs.
 - **Correctness:** logic errors, unhandled edge cases, wrong async/RxJS (leaked/unsubscribed streams, nested subscribes, races), signal/change-detection mistakes.
 - **Memory/perf:** leaked subscriptions, missing `takeUntilDestroyed`/`async` pipe, heavy template work, needless re-renders.
 - **Types:** `any` leaks, unsound casts, missing null handling.

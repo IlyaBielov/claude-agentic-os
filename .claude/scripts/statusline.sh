@@ -910,7 +910,7 @@ for K in "${KEYS[@]}"; do
   ROW="$K"$'\037'"$PLABEL"$'\037'"${W_G[$K]:-active}"$'\037'"$PORT"$'\037'"$SVC"$'\037'"${WF_PR[$K]:-}"$'\037'"$TITLE"$'\037'"$AGE"$'\037'"${W_D[$K]:-0}"$'\037'"${W_A[$K]:-0}"$'\037'"${W_B[$K]:-0}"$'\037'"${W_H[$K]:-0}"$'\037'"$PN"$'\037'"${W_BR[$K]:-}"
   ROWS+=("$ROW")
   (( ${#K} > MAXK )) && MAXK=${#K}
-  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 4 + ${#PN}))  # " k/6"
+  _lw=${#PLABEL}; (( PN > 0 )) && _lw=$((_lw + 3 + ${#PN}))  # " k/6"
   (( _lw > MAXP )) && MAXP=$_lw
   (( ${#TITLE} > MAXT )) && MAXT=${#TITLE}
   (( ${#AGE} > MAXAGE )) && MAXAGE=${#AGE}
@@ -936,7 +936,7 @@ ATT_STALE=0; R_HEAD=(); R_PRW=(); R_PR=(); R_NEXT=()
 for ROW in "${ROWS[@]}"; do
   IFS=$'\037' read -r K PLABEL GST PORT SVC PRNUM TITLE AGE DIRTY AHEAD BEHIND HASGIT PN BRANCH <<< "$ROW"
   printf -v KPAD '%*s' "$(( MAXK - ${#K} ))" ''
-  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/6${RESET}"; _lw=$((_lw + 4 + ${#PN})); fi
+  PGX=""; _lw=${#PLABEL}; if (( PN > 0 )); then PGX=" ${DIM}${GREY}${PN}/6${RESET}"; _lw=$((_lw + 3 + ${#PN})); fi
   printf -v PPAD '%*s' "$(( MAXP - _lw ))" ''
   printf -v AGEPAD '%*s' "$(( MAXAGE - ${#AGE} ))" ''
   AGEC=$GREY

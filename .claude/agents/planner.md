@@ -177,8 +177,6 @@ Spec map._
 ### Requirement: <existing Name — verbatim from the living spec>
 The <subject> SHALL <new behavior>.
 _Was: <old behavior being changed>._
-_(MODIFIED replaces the whole block: restate every scenario of the living spec's requirement that still
-holds, verbatim, plus the changed / new ones — a scenario left out is deleted from the spec.)_
 #### Scenario: <name>
 - Given <context> · When <action> · Then <observable outcome>
 

@@ -567,24 +567,24 @@ _Was: options sourced from the `lead_params` enums / existing constants — Sour
 _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, chip groups · ISTL-7684 · `UI-LEADFEED-FILTER-01` · e2e
 
 ### Requirement: Range sections with two-way inputs and slider
-The five range sections (Lead price, Square footage, Lot size, Years of ownership, Year built) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max. A bucket scale MAY be open at its start as well as at its end: an open-start bucket is captioned `<floor` and included by any typed value at or below the floor, exactly as the open-end bucket is captioned `ceiling+` and included by any typed value at or above the ceiling.
+The five range sections (Lead price, Square footage, Lot size, Years of ownership, Year built) SHALL each render min/max number inputs and a dual-handle slider that stay in sync in both directions, with bound labels per design; inputs SHALL accept only numbers, clamp out-of-range values to the section bounds, and swap min/max on blur when min exceeds max. A bucket scale MAY be open at its start as well as at its end: an open-start bucket is captioned `<floor` and included by any typed value at or below the floor, exactly as the open-end bucket is captioned `ceiling+` and included by any typed value at or above the ceiling; a side parked on an open edge shows an empty field.
 
-_Was: four range sections; bucket scales open only at the end._
+_Was: the clamped Year built fields showed `1900` and `2010` (pre-#918)._
 
-#### Scenario: Input drives handle and back
+#### Scenario: Поле веде ручку і навпаки
 - Given the Square footage section · When the user types 1000 into Min · Then the lower slider handle moves to 1000; when the user drags the upper handle to 3000, the Max input reads 3000
 
-#### Scenario: Swap on blur
+#### Scenario: Обмін на blur
 - Given Min 4000 and Max 1000 typed · When the Max input blurs · Then the values swap to Min 1000 / Max 4000
 
-#### Scenario: Clamp to bounds
+#### Scenario: Обрізання до меж
 - Given Years of ownership (bounds 0…50+) · When the user types 99 into Max and blurs · Then the value clamps to the upper bound
 
-#### Scenario: Empty range is no filter
+#### Scenario: Порожній діапазон не фільтрує
 - Given a range section with both inputs cleared · When the form emits · Then no range param is present in the store filters and no selected-filter chip renders for it
 
-#### Scenario: Year built clamps to its own stops
-- Given Year built (scale `<1900…2010+`) · When the user types 1850 into Min and 2030 into Max and blurs · Then the fields show `1900` and `2010`, both handles sit on the outer stops and the filter is empty (every bucket covered means nothing narrowed)
+#### Scenario: Year built обрізається до своїх стопів
+- Given Year built (scale `<1900…2010+`) · When the user types 1850 into Min and 2030 into Max and blurs · Then both fields are empty, the handles sit on the outer stops (`aria-valuenow` 0 and 8) and the control emits `null` (every bucket covered means nothing narrowed)
 
 _Provenance:_ ISTL-7405 · verify · running app `/leads` More Filters, range sections · ISTL-7787 · `filters-range.component.spec.ts` · unit
 
@@ -1678,7 +1678,9 @@ Below 1200px (outside a webview) the fixed mobile header SHALL slide out of view
 _Provenance:_ ISTL-7767 · `hide-on-scroll.service.spec.ts` · unit
 
 ### Requirement: Elements pinned to the bars ride with them
-While the bars are hidden, the pinned compact filters bar SHALL be translated up by exactly the header's fixed height so its top sits at the viewport top with no gap and no overlap, and at ≤767px the floating Sort/Filter pill SHALL be translated down until it fully leaves the viewport together with the bottom nav; both SHALL return with the bars. Keyboard focus landing on a bar or on a riding control SHALL bring the bars back; pointer focus SHALL NOT.
+While the bars are hidden, the pinned compact filters bar SHALL be translated up by exactly the header's fixed height so its top sits at the viewport top with no gap and no overlap, and at ≤767px the floating Sort/Filter pill SHALL be translated down until it fully leaves the viewport together with the bottom nav; both SHALL return with the bars. Keyboard focus landing on a bar or on a riding control (the bars, `app-filters-floating`, `app-feedback-call-popup`, `istl-table-bulk-bar`, `.homepage-phone-button`, `.new-leads-button`) SHALL bring the bars back; pointer focus SHALL NOT; `app-micro-survey-widget` is no longer a riding control because the component no longer exists.
+
+_Was: the riding set included `app-micro-survey-widget`._
 
 #### Scenario: Compact bar rides with the header without a gap
 - Given `/leads` at 375×812 scrolled until the compact bar is pinned · When the user scrolls 120px further down · Then the header's bounding bottom is ≤0 and `.search-filters__compact`'s bounding top is 0 (±1px); when the user scrolls 40px up the header's bottom is back at 60px and the bar's top at 60px (±1px)
@@ -1692,7 +1694,10 @@ While the bars are hidden, the pinned compact filters bar SHALL be translated up
 #### Scenario: Pointer focus on a bar control does not reveal
 - Given the bars hidden · When a bottom-nav link receives focus without `:focus-visible` (a tap) · Then `body.bars-hidden` stays set; and while a bar control is keyboard-focused a further scroll down does not hide the bars
 
-_Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e · `hide-on-scroll.service.spec.ts` · unit (pointer focus)
+#### Scenario: Keyboard focus inside a removed widget leaves the bars hidden
+- Given the bars hidden and a stray `<app-micro-survey-widget>` element with a button inside · When that button receives keyboard focus · Then `body.bars-hidden` stays set; and a button inside `<app-feedback-call-popup>` focused the same way still removes it
+
+_Provenance:_ ISTL-7767 · `ISTL-7767.spec.ts` · e2e · `hide-on-scroll.service.spec.ts` · unit (pointer focus) · ISTL-7711 · `hide-on-scroll.service.spec.ts` · unit
 
 ### Requirement: The bars ignore direction changes shorter than their hide and show distances
 The hide-on-scroll service SHALL hide the bars only once the page has moved at least 40px down from the lowest position seen since they were last shown, and SHALL show them only once it has moved at least 16px up from the highest position seen since they were last hidden, so a back-and-forth inside those distances never toggles them, while a slow continuous scroll still accumulates to the distance.
@@ -2157,21 +2162,23 @@ _Provenance:_ ISTL-7691 · `search-filters.component.spec.ts`, `issues-filters.u
 _Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts` · unit · ISTL-7691 · `ISTL-7691-2.spec.ts` · e2e
 
 ### Requirement: Year built filter section
-The LeadFeed More Filters modal SHALL render a Year built section as the right column's item directly after Years of ownership and before Occupancy, built from the `year` lead param once the backend exposes it as a filter (`filter: true` — the BE-ask of this ticket; today it is `filter: false`), with the same section title/icon markup and the same `app-filters-range` bucket slider (placeholders `Min year` / `Max year`), writing the `lead_details[year]` form control; the orders (MyCRM) modal SHALL keep its chip-group Year built unchanged.
+The LeadFeed More Filters modal SHALL render a Year built section as the right column's item directly after Years of ownership and before Occupancy, built from the `year` lead param that the backend exposes as a filter (`filter: true`, `utils/leadParams.js:97` on dev), with the same section title/icon markup and the same `app-filters-range` bucket slider (placeholders `Min year` / `Max year`), writing the `lead_details[year]` form control; the section SHALL stay absent when the enums cache carries no `year` param or one with `filter: false`; the orders (MyCRM) modal SHALL keep its chip-group Year built unchanged.
 
-#### Scenario: Section renders once the year param is a filter
+_Was: «once the backend exposes it as a filter (`filter: true` — the BE-ask of this ticket; today it is `filter: false`)»._
+
+#### Scenario: Секція рендериться, коли year є фільтром
 - Given the enums cache holds `owned_years` (`filter: true`) and `year` (`filter: true`, the 8-bucket enum) · When the leads modal renders · Then `filters-field-year` is present, it is the next `filters-more__section` sibling after `filters-field-owned_years`, its slider receives `mode="bucket"`, `fieldLabel="Year built"`, `groupKey="range:year"`, placeholders `Min year` / `Max year`, and `form.controls['lead_details[year]']` exists
 
-#### Scenario: Absent while the backend keeps year filter false
-- Given an enums cache whose `year` param is `filter: false` (today's backend), or with no `year` param at all · When the leads modal renders · Then no `filters-field-year` section exists and no `lead_details[year]` control is registered
+#### Scenario: Відсутня без year-фільтра в enums-кеші
+- Given an enums cache whose `year` param is `filter: false`, or with no `year` param at all · When the leads modal renders · Then no `filters-field-year` section exists and no `lead_details[year]` control is registered, while Years of ownership still renders
 
-#### Scenario: Orders modal is unchanged
+#### Scenario: Модалка замовлень без змін
 - Given the store configured for entity `orders` · When the modal renders · Then `filters-field-year_built` (chip group) renders as today and no `filters-field-year` range section exists
 
-#### Scenario: Year built sits under Years of ownership, styled the same
-- Given `/leads` at 1440px with More Filters open · When the right column renders · Then the Year built section follows Years of ownership with the same title row (icon + 12px title), the same 44px Min/Max fields with `to` separator, the same red dual-handle track, and the only visible difference is the labeled ticks of the mockup
+#### Scenario: Під Years of ownership у тому ж стилі
+- Given `/leads` at 1440px with More Filters open on the real enums · When the right column renders · Then the Year built section follows Years of ownership with the same title row (icon + 12px title), the same 44px Min/Max fields with `to` separator, the same red dual-handle track, and the only visible difference is the labeled ticks of the mockup
 
-_Provenance:_ ISTL-7787 · `filters-more.component.spec.ts` · unit · ISTL-7787 · verify · mockup 34081, running app `/leads` More Filters 1440px + 375px
+_Provenance:_ ISTL-7787 · `filters-more.component.spec.ts` · unit · ISTL-7787 · verify · mockup 34081, running app `/leads` More Filters 1440px + 375px · ISTL-7787 · verify · running app `http://localhost:4205/leads` @ mockup 34081, 1440px
 
 ### Requirement: Year built scale stops
 The Year built slider SHALL expose nine stops `<1900 · 1900 · 1950 · 1970 · 1980 · 1990 · 2000 · 2010 · 2010+` — the eight backend buckets read with an open-start first bucket and an open-end last bucket — captioned `<1900` and `2010+` at the ends, with the seven interior boundaries labeled under their tick marks and no thousands separators anywhere, while the other range sections SHALL show no tick labels.
@@ -2191,50 +2198,69 @@ The Year built slider SHALL expose nine stops `<1900 · 1900 · 1950 · 1970 · 
 _Provenance:_ ISTL-7787 · `filters-range.utils.spec.ts` · unit · ISTL-7787 · `filters-range.component.spec.ts` · unit · ISTL-7787 · verify · mockup 34081
 
 ### Requirement: Year built behaves like Years of ownership
-The Year built inputs and handles SHALL follow the bucket slider's deployed rules — handles walk the boundary axis, typed values snap to bucket edges and clamp to the scale, min/max swap on blur, a side parked on its edge is no constraint and shows an empty field (the bound after the user's own clamp) — with the open-start edge mirroring the open-end edge: a handle released on an interior boundary excludes the edge bucket, while a typed value at or beyond the floor/ceiling includes it.
+The Year built inputs and handles SHALL follow the bucket slider's deployed rules: handles walk the boundary axis and a handle released on an interior boundary excludes the edge bucket; typing is key by key and every keystroke is kept as typed; on blur a typed value snaps to the outer edge of the bucket it falls in, so a year inside an edge bucket narrows the filter (Min `1920` → from `1900-1950`, Max `2005` → up to `2000-2010`); a typed Min at or below the floor, or a typed Max at or above the ceiling, parks that side (no constraint, open bucket included, field cleared); a typed Min at or above the ceiling clamps to the ceiling and selects the last bucket alone (`2010-2025`, field `2010`), and a typed Max at or below the floor clamps to the floor and selects the first bucket alone (`1800-1900`, field `1900`); clearing one field parks only that side and keeps the other side's committed boundary; a handle on an open edge leaves its field empty while an interior stop shows its number; a typed commit keeps the side the user did not edit on its committed boundary; min/max swap on blur.
 
-#### Scenario: Interior boundary excludes the edge bucket
+_Was: typed values «snap and clamp», a typed value at or beyond the floor/ceiling includes the open bucket, the parked Min field showed `1900`, no key-by-key rule, no rule for the opposite overshoot or for clearing one field, and the unedited side was re-derived (re-including an excluded open bucket) — fix #918 (`267fd697f`) changed all of these; the living spec was synced before it._
+
+#### Scenario: Внутрішня межа виключає крайнє відро
 - Given the year slider with nothing selected · When the max handle is released on boundary 7 · Then the control emits the seven buckets `1800-1900 … 2000-2010` (no `2010-2025`), each tagged `groupKey range:year`, and the Max field reads `2010`; and when the min handle is released on boundary 1 the emission starts at `1900-1950` and the Min field reads `1900`
 
-#### Scenario: Typed values snap and clamp to the year stops
-- Given the year slider · When the user types Min `1960` and Max `1995` and blurs · Then the fields read `1950` and `2000` and the emission is `1950-1970;1970-1980;1980-1990;1990-2000`; and when the user types Max `2030` the field is corrected to `2010` and the emission reaches `2010-2025`
+#### Scenario: Набрані значення прилипають до стопів
+- Given the year slider · When the user types Min `1960` and Max `1995` and blurs · Then the fields read `1950` and `2000` and the emission is `1950-1970;1970-1980;1980-1990;1990-2000`
 
-#### Scenario: Typed edge value includes the open bucket, like Years of ownership
-- Given the year slider · When the user types Min `1900` and Max `1980` and blurs · Then the min side is parked (field shows `1900`, handle at the far left) and the emission starts at `1800-1900` — the same rule by which a typed Max `50` on Years of ownership includes `50+`; and when only Min `1900` is typed with no Max, every bucket is covered and the control emits `null` (no filter), exactly as a typed Min `0` on Years of ownership today (user — certify gate: «Як Years of ownership»)
+#### Scenario: Набір по одній цифрі
+- Given the year slider · When the user types `1920` into Min one key at a time and blurs · Then the field showed `1`, `19`, `192`, `1920` after each key and the emission is from `1900-1950` up, without `1800-1900`; typing `1980` into Max the same way shows `1980` and emits up to `1970-1980`
 
-#### Scenario: Swap on blur
-- Given Min `2005` and Max `1975` typed · When the second field blurs · Then the values swap to Min `1970` / Max `2010` after snapping
+#### Scenario: Рік усередині крайнього відра звужує фільтр
+- Given the year slider · When Min `1920` alone is typed · Then the emission starts at `1900-1950`; Min `1920` + Max `1980` emits `1900-1950;1950-1970;1970-1980`; Max `2005` alone emits up to `2000-2010` without `2010-2025`; and Min `1950` + Max `2010` still emits through `2010-2025` (a typed value on the ceiling is no limit)
+
+#### Scenario: Мін на стелі і макс на підлозі
+- Given the year slider with nothing selected · When the user types Min `2024` alone and blurs · Then the Min field reads `2010` (clamped in place, not cleared), the min handle sits on boundary 7, the emission is exactly `2010-2025` and the chip reads `Year built: 2010+`; and when, on a fresh slider, Max `1850` alone is typed and blurred, the Max field reads `1900`, the max handle sits on boundary 1, the emission is exactly `1800-1900` and the chip reads `Year built: <1900`
+
+#### Scenario: Очищення одного поля паркує лише його сторону
+- Given Min `1950` + Max `1980` typed and blurred (emission `1950-1970;1970-1980`) · When the user clears the Min field (empty string) and blurs · Then the Min field is empty, the min handle sits on boundary 0, the Max field still reads `1980`, the emission is `1800-1900;1900-1950;1950-1970;1970-1980` (the open start bucket included, the max boundary kept) and the chip reads `Year built: <1900 - 1980`
+
+#### Scenario: Незавершене 19 паркує Min на відкритому краї
+- Given the year slider · When the user leaves Min on `19` and blurs · Then the Min field is empty and the control emits `null`
+
+#### Scenario: Набране крайнє значення включає відкрите відро
+- Given the year slider · When the user types Min `1900` and Max `1980` and blurs · Then the emission starts at `1800-1900`, the same rule by which a typed Max `50` on Years of ownership includes `50+`; and Min `1900` typed alone emits `null` (user — r1 certify gate: «Як Years of ownership»)
+
+#### Scenario: Набране значення не чіпає нередаговану сторону
+- Given the min handle on boundary 1 · When Max `1990` is typed and blurred · Then the emission is `1900-1950;1950-1970;1970-1980;1980-1990` and the Min field still reads `1900`; given the max handle on boundary 7, typing Min `1950` keeps `2010-2025` excluded; on Years of ownership with the max handle one stop left of `50+`, typing Min `2` keeps `50+` excluded
+
+#### Scenario: Ручка на відкритому краї лишає поле порожнім
+- Given the year slider · When the min handle is released on boundary 1 and then 0 · Then the Min field reads `1900` and then is empty; the max handle on boundary 7 reads `2010`, on 8 it is empty; Years of ownership Max is empty on `50+` and Min reads `0` on its closed edge
+
+#### Scenario: Обмін місцями на blur
+- Given Min `2005` and Max `1975` typed · When the second field blurs · Then the fields read Min `1970` / Max `2010` and the emission is `1970-1980;1980-1990;1990-2000;2000-2010`
+
+#### Scenario: Текст для скрінрідера на краях
+- Given the year slider · When a handle sits on boundary 0 or 8 · Then its `aria-valuetext` reads `<1900` or `2010+`, never the raw backend span
 
 _Provenance:_ ISTL-7787 · `filters-range.component.spec.ts` · unit · ISTL-7787 · `filters-range.utils.spec.ts` · unit
 
 ### Requirement: Year built request payload and chip
-A Year built selection SHALL reach the leads request as `lead_details[year]` holding the covered backend bucket values semicolon-joined, SHALL count as one active filter, SHALL render as ONE chip `Year built: <range>` whose text is identical whether built by the slider or from a raw saved-filter/deep-link string (`<1900 - 1950`, `1950 - 2010`, `2000 - 2010+`, `<1900`, `2010+`, no thousands separators), SHALL be removable as a whole, and SHALL round-trip through the URL and a saved filter.
+A Year built selection SHALL reach the leads request as `lead_details[year]` holding the covered backend bucket values semicolon-joined, SHALL count as one active filter, SHALL render as ONE chip `Year built: <range>` whose text is identical whether built by the slider or from a raw saved-filter/deep-link string (`<1900 - 1950`, `1950 - 2010`, `2000 - 2010+`, `<1900`, `2010+`, no thousands separators), SHALL be removable as a whole, SHALL round-trip through the URL and a saved filter, and SHALL be flagged premium in the `filter_applied` analytics event.
 
-#### Scenario: Payload keeps backend values
+_Was: the same contract plus «Live count reacts on dev», a shared-data read on a locally patched BE; the backend side now has its own requirement above and the e2e proof moves from the removed `.claude/e2e/…ISTL-7787.pending.spec.ts` to the company repo._
+
+#### Scenario: Payload тримає значення бекенду
 - Given a draft `lead_details[year]` holding the options for `1900-1950` and `1950-1970` · When `filtersToAPI` runs · Then it carries `lead_details[year] = '1900-1950;1950-1970'`
 
-#### Scenario: Raw string renders the same chip as the slider
+#### Scenario: Сирий рядок дає той самий чіп, що й слайдер
 - Given filters `lead_details[year] = '1800-1900;1900-1950'` as a raw string · When the chips build · Then exactly one chip reads `Year built: <1900 - 1950` with `_id` `range:year`; a raw `'2010-2025'` reads `Year built: 2010+`; a raw `'1800-1900'` reads `Year built: <1900`; a raw `'2000-2010;2010-2025'` reads `Year built: 2000 - 2010+`
 
-#### Scenario: Removing the chip clears the key
+#### Scenario: Зняття чіпа очищає ключ
 - Given filters holding `lead_details[year]` (array or raw string) · When `removeFilter` runs for the `range:year` chip · Then `lead_details[year]` is `null` and no other key changes
 
-#### Scenario: Deep link and saved filter survive the door
+#### Scenario: Глибоке посилання і збережений фільтр проходять двері
 - Given the query `{ 'lead_details[year]': '1950-1970;1970-1980' }` · When `handleFiltersFromApi` runs · Then the key is kept verbatim as a string and `countActiveFilters` counts it as 1
 
-#### Scenario: URL round trip restores the selection
-- Given `/leads` with More Filters open · When the user drags the Year built max handle to `2010` and presses Show results · Then the URL carries `lead_details[year]=…;2000-2010`, the chip `Year built: <1900 - 2010` renders above the list, and after a reload the chip is back and reopening the modal shows the handle on the same stop
-
-#### Scenario: Leads request carries the key
-- Given a Year built selection applied · When the `POST /leads/all` body is captured · Then it contains `lead_details[year]` with the semicolon-joined buckets and no other new key
-
-#### Scenario: Live count reacts on dev
-- Given More Filters open on `/leads` with the premium `ilya-wholesaler@` account · When only `<1900` is selected (max handle on boundary 1) · Then the footer count drops well below the unfiltered total and the list after Show results shows only pre-1900 leads (DB: 36 of the 2000 newest visible leads)
-
-#### Scenario: Analytics flags the key premium
+#### Scenario: Аналітика позначає ключ преміальним
 - Given a Year built selection applied · When the `filter_applied` dataLayer event is built · Then `lead_details[year]` appears in `filter_name` with `is_premium` true
 
-_Provenance:_ ISTL-7787 · `search-filters.utils.spec.ts` · unit · ISTL-7787 · `ISTL-7787.spec.ts` · e2e · ISTL-7787 · verify · running app `/leads` live count + `filter_applied` dataLayer
+_Provenance:_ ISTL-7787 · `search-filters.utils.spec.ts` · unit · ISTL-7787 · `ISTL-7787.spec.ts` · e2e · ISTL-7787 · verify · running app `/leads` live count + `filter_applied` dataLayer · ISTL-7787 · `filters-range.utils.spec.ts` · unit · ISTL-7787 · `UI-LEADFEED-FILTER-04` · e2e
 
 ### Requirement: Lead source lists are derived from the enums cache
 `SettingsService` SHALL expose the active lead sources from the cached `GET /api/settings/enums` → `lead_sources` in two shapes — `getLeadSourceLabels()`: the distinct `source` labels in backend order; `getLeadSourceOptions()`: one `ILeadSource` per distinct `slug` in backend order, whose `source` is the label, suffixed with ` (<slug>)` only when another slug carries the same label — and SHALL return empty arrays while the cache is cold. The service SHALL NOT expose a `/settings/sources` request.
@@ -2272,3 +2298,26 @@ The More Filters Source section SHALL offer exactly the distinct labels of `enum
 - Given a lead the test seeded with `source: 'SMS'` · When the user ticks `SMS` and applies · Then the `POST /leads/all` body carries `source` holding `SMS` verbatim (not `sms`, not `SMS Marketing`) and the seeded lead is listed; ticking `Facebook` instead does not list it
 
 _Provenance:_ ISTL-7684 · `filters-more.component.spec.ts` · unit · ISTL-7684 · `UI-LEADFEED-FILTER-01` · e2e · ISTL-7684 · `UI-LEADFEED-FILTER-02` · e2e · ISTL-7684 · `UI-MYCRM-FILTER-01` · e2e · ISTL-7684 · e2e-todo · running app `/leads` Source filter request body (exact label)
+
+### Requirement: Year built filter on the deployed backend
+With the backend exposing `year` as a filter (`filter: true`, ispeedtolead-be #920 and istl-monorepo #101 on dev since 2026-10-15/16), the LeadFeed SHALL show the Year built section from the live enums cache without any client-side patch, and the feed SHALL honour `lead_details[year]`: a premium user's selection returns only leads whose stored `year` bucket is in the selection, keyed by the exact backend strings `1800-1900 … 2010-2025`.
+
+#### Scenario: Секція рендериться з реального enums-кешу під Years of ownership
+- Given the local BE on dev (`GET /api/settings/enums` → `lead_params[field=year].filter === true`) and a logged-in premium user on `/leads` · When All filters opens · Then `filters-field-year` is the next section after `filters-field-owned_years`, titled `Year built`, with `Min year` / `Max year` fields and the same title row and field box as Years of ownership (tick-label row the only difference)
+
+#### Scenario: Дев'ять стопів читаються з реального enum
+- Given the same modal · When the Year built slider renders · Then the captions read `<1900` and `2010+` and `filters-range-tick-labels` holds exactly `1900 1950 1970 1980 1990 2000 2010`
+
+#### Scenario: URL, запит і чіп переживають перезавантаження на реальному фіді
+- Given the Year built max handle focused · When it moves to boundary 1 (ArrowLeft ×7) and Show results is pressed · Then `POST /leads/all` carries `lead_details[year]=1800-1900` and no other new key, the URL carries the same value, the chip reads `Year built: <1900`, and after a reload the chip is back and the reopened modal shows the max handle on boundary 1 (`aria-valuenow` 1)
+
+#### Scenario: Засіяний лід знаходиться за своїм відром і зникає за протилежним краєм
+- Given a lead the test seeded with `form_year = 1800-1900` in WY · When only `<1900` is applied · Then the seeded lead's card is visible in the feed; and when only `2010+` is applied (min handle on boundary 7, payload `2010-2025`) the seeded lead's card is not in the feed
+
+#### Scenario: Рік набирається по одній цифрі і фільтр починається з 1900-1950
+- Given the Year built Min field · When the user presses `1`, `9`, `2`, `0` in sequence, blurs and presses Show results · Then the field reads `1920` after the last key, the request's `lead_details[year]` starts at `1900-1950` and does not contain `1800-1900`, and the chip reads `Year built: 1900 - 2010+`
+
+#### Scenario: Відро 2010+ після міграції, на моку
+- Given the feed's search response mocked in the browser (`page.route`) as after `migrateLegacyYearBucket.js --apply`: a lead whose `year` is `2010-2025` · When only `2010+` is applied · Then the request carries `lead_details[year]=2010-2025` and the mocked lead's card is shown; no read or write of shared dev data (the dev `--apply` itself is asked of Vladimir after the ticket is done)
+
+_Provenance:_ ISTL-7787 · `UI-LEADFEED-FILTER-04` · e2e · ISTL-7787 · `UI-LEADFEED-FILTER-05` · e2e · ISTL-7787 · `UI-LEADFEED-FILTER-06` · e2e · ISTL-7787 · verify · running app `/leads`, FE mock: `page.route` on the leads search request returns one lead with `year` `2010-2025`

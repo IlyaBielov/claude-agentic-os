@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ac-ledger.sh — the verify round's checklist, decided from files: which runtime scenarios it drives,
-# which it carries, which stay 🟤. Replaces the hand mapping of /dev-e2e step 3b (changed file → plan
+# which it carries, which stay 🟤. Replaces the hand mapping of the verify round (/dev-review step 1) (changed file → plan
 # step → AC → row), which cost a judgment every round and named rows loosely (`A1`, `B gaps`).
 #
 # A scenario is re-opened when it has no verify row, was not PASS / 🟤 last time, or a file in its spec-map

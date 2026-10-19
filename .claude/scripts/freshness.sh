@@ -5,7 +5,7 @@
 #   гілка        the ticket branch vs origin/main. ONE-BRANCH rule (worktree-setup.sh): a branch whose commits
 #                are already in dev is NOT stale by being behind main — it gets fix commits on top, never a rebase.
 #   конфлікти    the tree as it stands (uncommitted work included) merged into origin/dev in a THROWAWAY index
-#                (the dev-hud probe): the worktree's own index and files are never touched.
+#                (a read-only probe): the worktree's own index and files are never touched.
 #   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
 #   NEEDS-DECISION (stale-branch|dev-conflicts, …) — the ticket branch is behind origin/main and not shipped,
@@ -106,7 +106,7 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
   STATUS_HASH="$(git -C "$WT" status --porcelain=v1 -z --untracked-files=all 2>/dev/null | sha1sum | cut -c1-40)"
 
-  # ── conflict forecast vs origin/dev — the dev-hud probe: a throwaway index, nothing in the tree moves ──
+  # ── conflict forecast vs origin/dev — a read-only probe: a throwaway index, nothing in the tree moves ──
   if [ -n "$DEV_SHA" ]; then
     out="$(sh -c 'set -e
 idx=$(mktemp); trap "rm -f \"$idx\"" EXIT

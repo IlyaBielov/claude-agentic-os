@@ -27,7 +27,7 @@ KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-criti
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
 CLASSES = ["research", "plan", "specs", "implement", "review", "verify", "merge", "env", "not-ours"]
-# A session retro (step 11) classifies FRICTION — what cost time or accuracy while we worked — not escapes.
+# A session retro (/dev-retro after the merge) classifies FRICTION — what cost time or accuracy while we worked — not escapes.
 FRICTION = ["system", "tech", "business", "decision"]
 LESSON_STATUS = ["proposed", "applied", "rejected", "retired"]
 # why a system friction / an escape happened (agents/retro.md § Cause type): no rule · a rule that did not
@@ -113,7 +113,7 @@ def round_facts(wd: Path, key: str):
         title = m.group(1).strip()
     branch = (re.search(r"^branch:\s*(\S+)", read(wd / "git.md"), re.M) or [None, ""])[1]
     caps = sorted(set(re.findall(r"\*\*Capability:\s*([a-z0-9-]+)\*\*", read(wd / "scenarios.md"))))
-    verify = [l for l in lines if l.startswith("verify done")]
+    verify = [l for l in lines if l.startswith("verify done") or l.startswith("review done (")]   # six-step flow: verify runs inside review
     notes = [l[len("note: "):] for l in lines if re.match(r"note: \S+ gate: ", l)]
     return {
         "origin": origin, "ships": len(ships), "pr": prs[-1] if prs else "", "merged": merged,
@@ -229,6 +229,7 @@ def returns_of(key):
         r["link"] = (re.search(r"^- link: (\S+)", b, re.M) or [None, ""])[1]
         r["text"] = (re.search(r"^- text: (.+)$", b, re.M) or [None, ""])[1]
         r["round"] = (re.search(r"^- round: (\S+)", b, re.M) or [None, "—"])[1]
+        r["at"] = (re.search(r"^- at: (\S+)", b, re.M) or [None, r["date"]])[1]   # the full timestamp: a same-day merge needs the hour
     return out
 
 
@@ -357,7 +358,7 @@ def as_int(v):
 
 
 def show_json(key, caps, rounds, rets, retros):
-    """`show --json`: the same ledger for a machine reader (the dev-hud pane), plus the applied
+    """`show --json`: the same ledger for a machine reader, plus the applied
     `brief` lessons for the ticket's capabilities — given by --cap, else the live scenarios.md's,
     else the latest round's. No capability known → only the `*` lessons."""
     heads = [fm(read(r / "round.md")) for r in rounds]
@@ -373,7 +374,7 @@ def show_json(key, caps, rounds, rets, retros):
         "capabilities": caps,
         "rounds": [{
             "name": h.get("round", r.name), "origin": h.get("origin", ""), "pr": nil(h.get("pr")),
-            "merged": nil(h.get("merged")),
+            "merged": nil(h.get("merged")), "at": nil(h.get("at") or h.get("merged")),
             "capabilities": [c.strip() for c in h.get("capabilities", "").split(",") if c.strip() not in ("", "—")],
             "implementRounds": as_int(h.get("implement_rounds")), "verifyRuns": as_int(h.get("verify_runs")),
             "verifyFails": as_int(h.get("verify_fails")), "reviewRounds": as_int(h.get("review_rounds")),
@@ -401,7 +402,7 @@ def cmd_show(args):
     live = (WORK / key / "state.md").is_file() and "ship done:" in read(WORK / key / "state.md")
     if brief:
         if not (rounds or rets or retros):
-            print(f"history: none{' (shipped from a live work dir, not archived yet)' if live else ''}")
+            print("history: live-shipped (shipped from a live work dir, not archived yet)" if live else "history: none")
             return
         last = fm(read(rounds[-1] / "round.md")) if rounds else {}
         opn = sum(r["status"] == "open" for r in rets)
@@ -418,11 +419,11 @@ def cmd_show(args):
     print(f"{key} — історія")
     for r in rounds:
         h = fm(read(r / "round.md"))
-        print(f"  {r.name} · {h.get('origin', '')[:10]} · PR #{h.get('pr')} · merged {h.get('merged', '—')[:10]} · "
+        print(f"  {r.name} · {h.get('origin', '')[:10]} · PR #{h.get('pr')} · merged {h.get('merged', '—')} · "
               f"{h.get('capabilities')} · implement×{h.get('implement_rounds')} verify FAIL {h.get('verify_fails')}/"
               f"{h.get('verify_runs')} review×{h.get('review_rounds')} · гейт-нотаток {h.get('gate_notes')}")
     for r in rets:
-        print(f"  {r['id']} · {r['date']} · {r['source']} · {r['by']} · {r['status']} — {r['text'][:140]}")
+        print(f"  {r['id']} · {r['at']} · {r['source']} · {r['by']} · {r['status']} · names {r['round']} — {r['text'][:140]}")
     for t in retros:
         if t["fm"].get("kind") == "session":
             fr = "; ".join(f"{f['cls']} {f['area']}: {f['text'][:70]}" for f in t["frictions"]) or "без тертя"

@@ -171,6 +171,7 @@ bash_case 0 "tracked script through \${VAR}"               "S=$WS/.claude/script
 bash_case 2 "bare env dumps secrets"                       'env'
 bash_case 2 "bare printenv dumps secrets"                  'printenv | head'
 bash_case 2 "printenv of a token"                          'printenv JIRA_API_TOKEN'
+bash_case 2 "env dumped through a command substitution"     'echo "$(env)" > /tmp/claude-1000/x'
 # pgrep -f wait loops — the real hung shapes (2026-09-17 … 10-14)
 bash_case 2 "until ! pgrep -f ng test"                     'until ! pgrep -f "ng test" >/dev/null; do sleep 5; done; cat /x/out'
 bash_case 2 "while pgrep -f, verify shape"                 'while pgrep -f "ISTL-7707-g run-code" >/dev/null; do sleep 3; done'
@@ -247,6 +248,7 @@ bash_case 0 "tracked script under .claude/scripts"         'bash .claude/scripts
 bash_case 0 "tracked lib sourced"                          '. .claude/scripts/lib/ws.sh; fe_repo'
 bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/e2e.sh status'
 bash_case 0 "printenv HOME"                                'printenv HOME'
+bash_case 0 "(env) as a word inside a python heredoc"     $'python3 - <<EOF\nprint("the dev server (env) is local")\nEOF'
 bash_case 0 "gh pr create --base dev (REQUIRED PR target)" 'gh pr create --base dev --title x'
 bash_case 0 "git fetch origin dev"                         'git fetch origin dev'
 bash_case 0 "git log origin/dev"                           'git log origin/dev --oneline'
@@ -494,45 +496,56 @@ guard_case(){
   if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
   else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT $exp :: $desc"; echo "       ${out:0:120}"; fi
 }
-E2E='{"skill":"dev-e2e","args":"ISTL-7398"}'
+E2E='{"skill":"dev-review","args":"ISTL-7398"}'   # the phase command the generic cases launch
 { t_prompt "/dev-implement ISTL-7398"; }                                                    > "$_GT/no-answer"
 { t_prompt "/dev-implement ISTL-7398"; t_answer "Зупинитись тут"; }                          > "$_GT/declined"
-{ t_prompt "/dev-implement ISTL-7398"; t_answer "Далі → /dev-review ISTL-7398"; }           > "$_GT/other-cmd"
-{ t_prompt "/dev-implement ISTL-7388"; t_answer "Далі → /dev-e2e ISTL-7388"; }              > "$_GT/other-key"
-{ t_prompt "x"; t_answer "Далі → /dev-e2e ISTL-7398"; t_launch tA dev-e2e ISTL-7398; t_bash; } > "$_GT/spent"
-{ t_prompt "x"; t_answer "Далі → /dev-e2e ISTL-7398"; t_prompt "щось інше"; }              > "$_GT/stale-turn"
-{ t_prompt "x"; t_answer "Далі → /dev-e2e ISTL-7398"; }                                     > "$_GT/picked"
-{ t_prompt "x"; t_answer "Далі → /dev-e2e ISTL-7398"; t_bash; t_bash; }                     > "$_GT/picked-then-bash"
-{ t_prompt "x"; t_answer "/dev-e2e ISTL-7398"; }                                            > "$_GT/picked-other-freetext"
-{ t_prompt "x"; t_answer "Далі → /dev-e2e ISTL-7398"; t_launch tCUR dev-e2e ISTL-7398; }    > "$_GT/picked-self-written"
-{ t_prompt "x"; t_answer2 "Scope збігається з plan.md" "Далі → /dev-e2e ISTL-7398"; }        > "$_GT/two-questions"
+{ t_prompt "/dev-implement ISTL-7398"; t_answer "Далі → /dev-push ISTL-7398"; }             > "$_GT/other-cmd"
+{ t_prompt "/dev-implement ISTL-7388"; t_answer "Далі → /dev-review ISTL-7388"; }              > "$_GT/other-key"
+{ t_prompt "x"; t_answer "Далі → /dev-review ISTL-7398"; t_launch tA dev-review ISTL-7398; t_bash; } > "$_GT/spent"
+{ t_prompt "x"; t_answer "Далі → /dev-review ISTL-7398"; t_prompt "щось інше"; }              > "$_GT/stale-turn"
+{ t_prompt "x"; t_answer "Далі → /dev-review ISTL-7398"; }                                     > "$_GT/picked"
+{ t_prompt "x"; t_answer "Далі → /dev-review ISTL-7398"; t_bash; t_bash; }                     > "$_GT/picked-then-bash"
+{ t_prompt "x"; t_answer "/dev-review ISTL-7398"; }                                            > "$_GT/picked-other-freetext"
+{ t_prompt "x"; t_answer "Далі → /dev-review ISTL-7398"; t_launch tCUR dev-review ISTL-7398; }    > "$_GT/picked-self-written"
+{ t_prompt "x"; t_answer2 "Scope збігається з plan.md" "Далі → /dev-review ISTL-7398"; }        > "$_GT/two-questions"
 { t_prompt "x"; t_answer2 "Blocking → /dev-implement" "Зупинитись тут"; }                     > "$_GT/q1-names-cmd-q2-stop"
 { t_prompt "x"; t_answer2 "Назад до /dev-implement" "Далі → /dev-review ISTL-7398"; }         > "$_GT/q1-implement-q2-review"
 { t_prompt "x"; t_answer "Далі → /dev-push ISTL-7398"; }                                    > "$_GT/push-bare"
-UNI="Scope збігається → /dev-e2e ISTL-7398"
+UNI="Scope збігається → /dev-review ISTL-7398"
 { t_prompt "x"; t_ask "$UNI" "Дріфт — прийняти, оновити plan.md" "Зупинитись (гейт 🔒)"; t_answer "$UNI"; } > "$_GT/unified-pick"
-{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "Не запускай /dev-e2e ISTL-7398, спершу diff"; } > "$_GT/freetext-names-cmd"
-{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "Пізніше → /dev-e2e ISTL-7398"; } > "$_GT/freetext-arrow"
-{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-e2e ISTL-7398"; }          > "$_GT/freetext-bare-known"
-{ t_prompt "x"; t_answer "не треба /dev-e2e ISTL-7398"; }                                      > "$_GT/freetext-unknown"
-{ t_prompt "x"; t_ask "Усе за планом → /dev-e2e" "Поки що зупинитися"; t_answer "Усе за планом → /dev-e2e"; } > "$_GT/label-no-key"
-{ t_prompt "x"; t_ask "Усе за планом → /dev-e2e" "Поки що зупинитися"; t_answer "Поки що зупинитися"; } > "$_GT/label-no-key-stop"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "Не запускай /dev-review ISTL-7398, спершу diff"; } > "$_GT/freetext-names-cmd"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "Пізніше → /dev-review ISTL-7398"; } > "$_GT/freetext-arrow"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-review ISTL-7398"; }          > "$_GT/freetext-bare-known"
+{ t_prompt "x"; t_answer "не треба /dev-review ISTL-7398"; }                                      > "$_GT/freetext-unknown"
+{ t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Усе за планом → /dev-review"; } > "$_GT/label-no-key"
+{ t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Поки що зупинитися"; } > "$_GT/label-no-key-stop"
+# a KEY-less label (rules/phase-report.md § 1) whose launch question opens with `KEY · …`: the question names whose
+t_askk(){ printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tq","name":"AskUserQuestion","input":{"questions":[{"question":"ISTL-7398 · План готовий","header":"План","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Поки що зупинитися","description":"d"}]}]}}]}}\n' "$1"; }
+t_answerk(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"ok"}]},"toolUseResult":{"questions":[],"answers":{"ISTL-7398 · План готовий":"%s"},"annotations":{}}}\n' "$1"; }
+{ t_prompt "x"; t_askk "Затвердити → /dev-review"; t_answerk "Затвердити → /dev-review"; } > "$_GT/label-no-key-q-key"
+# only the head `KEY · …` counts: a linked ticket in the body names nothing
+t_askq(){ printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tq","name":"AskUserQuestion","input":{"questions":[{"question":"%s","header":"План","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Поки що зупинитися","description":"d"}]}]}}]}}\n' "$1" "$2"; }
+t_answerq(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"ok"}]},"toolUseResult":{"questions":[],"answers":{"%s":"%s"},"annotations":{}}}\n' "$1" "$2"; }
+QL="ISTL-7398 · Готово — див. https://x.atlassian.net/browse/ISTL-7399"
+{ t_prompt "x"; t_askq "$QL" "Далі → /dev-review"; t_answerq "$QL" "Далі → /dev-review"; } > "$_GT/q-head-key-body-link"
+QN="Готово — тест UI-LEADS-FEED-03 зелений"
+{ t_prompt "x"; t_askq "$QN" "Далі → /dev-review"; t_answerq "$QN" "Далі → /dev-review"; } > "$_GT/q-no-head-key"
 { t_prompt "x"; t_answer2 "Прийняти findings як resolved" "Далі → /dev-push ISTL-7398 --push"; } > "$_GT/push-flag"
 # the call itself with TWO questions (dispute Q1 naming a command, launch Q2); only Q1 answered = stop
 t_ask2(){ printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tq","name":"AskUserQuestion","input":{"questions":[{"question":"Q1","header":"Finding","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Лишити","description":"d"}]},{"question":"Q2","header":"Рев'"'"'ю","multiSelect":false,"options":[{"label":"%s","description":"d"},{"label":"Поки що зупинитися","description":"d"}]}]}}]}}\n' "$1" "$2"; }
 t_answerQ1(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[],"answers":{"Q1":"%s"},"annotations":{}}}\n' "$1" "$1"; }
 t_textQ1(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]}}\n' "$1"; }
 FIXQ="Виправити → /dev-implement ISTL-7398"
-{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-e2e ISTL-7398"; t_answerQ1 "$FIXQ"; } > "$_GT/last-unanswered"
-{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-e2e ISTL-7398"; t_textQ1 "$FIXQ"; } > "$_GT/last-unanswered-text"
-{ t_prompt "x"; t_ask2 "Лишити" "Прийняти → /dev-e2e ISTL-7398"; t_answer2 "Лишити" "Прийняти → /dev-e2e ISTL-7398"; } > "$_GT/ask2-both"
+{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-review ISTL-7398"; t_answerQ1 "$FIXQ"; } > "$_GT/last-unanswered"
+{ t_prompt "x"; t_ask2 "$FIXQ" "Прийняти → /dev-review ISTL-7398"; t_textQ1 "$FIXQ"; } > "$_GT/last-unanswered-text"
+{ t_prompt "x"; t_ask2 "Лишити" "Прийняти → /dev-review ISTL-7398"; t_answer2 "Лишити" "Прийняти → /dev-review ISTL-7398"; } > "$_GT/ask2-both"
 # the call NOT in the transcript, only its result (toolUseResult.questions echoes Q1 + Q2): before
 # 2026-10-16 the guard fell back to the last ANSWER — Q1's dispute label — and launched /dev-implement
-t_answerQ1echo(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[{"question":"Q1","options":[{"label":"%s"},{"label":"Лишити"}]},{"question":"Q2","options":[{"label":"Прийняти → /dev-e2e ISTL-7398"},{"label":"Поки що зупинитися"}]}],"answers":{"Q1":"%s"},"annotations":{}}}\n' "$1" "$1" "$1"; }
+t_answerQ1echo(){ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tq","content":"Your questions have been answered: \\"Q1\\"=\\"%s\\"."}]},"toolUseResult":{"questions":[{"question":"Q1","options":[{"label":"%s"},{"label":"Лишити"}]},{"question":"Q2","options":[{"label":"Прийняти → /dev-review ISTL-7398"},{"label":"Поки що зупинитися"}]}],"answers":{"Q1":"%s"},"annotations":{}}}\n' "$1" "$1" "$1"; }
 { t_prompt "x"; t_answerQ1echo "$FIXQ"; } > "$_GT/last-unanswered-echo"
 guard_case 2 "no selector answer in the turn"                      no-answer   "$E2E"
 guard_case 2 "user picked «Зупинитись тут»"                        declined    "$E2E"
-guard_case 2 "answer names /dev-review, call is dev-e2e"           other-cmd   "$E2E"
+guard_case 2 "answer names /dev-push, call is dev-review"          other-cmd   "$E2E"
 guard_case 2 "answer names ISTL-7388, call passes ISTL-7398"       other-key   "$E2E"
 guard_case 2 "pick already spent on a launch (one pick, one launch)" spent     "$E2E" tB
 guard_case 2 "answer belongs to an EARLIER turn (typed prompt since)" stale-turn "$E2E"
@@ -543,7 +556,7 @@ guard_case 2 "/dev-retro is guarded too (it edits the system's own rules)" no-an
 guard_case 2 "gate label names /dev-implement, Далі says stop → only the LAST label counts" q1-names-cmd-q2-stop '{"skill":"dev-implement","args":"ISTL-7398"}'
 guard_case 2 "gate label names /dev-implement, Далі names /dev-review → implement refused" q1-implement-q2-review '{"skill":"dev-implement","args":"ISTL-7398"}'
 guard_case 2 "bare /dev-push pick, call adds --push (flag not in label)" push-bare '{"skill":"dev-push","args":"ISTL-7398 --push"}'
-guard_case 2 "free text naming the command («Не запускай /dev-e2e …») is an instruction" freetext-names-cmd "$E2E"
+guard_case 2 "free text naming the command («Не запускай /dev-review …») is an instruction" freetext-names-cmd "$E2E"
 guard_case 2 "free text shaped like a label but not offered"       freetext-arrow "$E2E"
 guard_case 2 "free text naming the command, options unknown"       freetext-unknown "$E2E"
 guard_case 2 "KEY-less labels: user picked «Поки що зупинитися»"   label-no-key-stop "$E2E"
@@ -553,10 +566,14 @@ guard_case 2 "same, call absent — result echoes the questions"     last-unansw
 say "phase-launch-guard — MUST NOT BLOCK (exit 0)"
 guard_case 0 "picked «Далі → /dev-push ISTL-7398 --push», call carries --push" push-flag '{"skill":"dev-push","args":"ISTL-7398 --push"}'
 guard_case 0 "picked label with --push, call passes fewer flags"   push-flag   '{"skill":"dev-push","args":"ISTL-7398"}'
-guard_case 0 "picked «Далі → /dev-e2e ISTL-7398»"                  picked      "$E2E"
-guard_case 0 "unified gate: picked «Scope збігається → /dev-e2e …»" unified-pick "$E2E"
+guard_case 0 "picked «Далі → /dev-review ISTL-7398»"                  picked      "$E2E"
+guard_case 0 "unified gate: picked «Scope збігається → /dev-review …»" unified-pick "$E2E"
 guard_case 0 "free text that is ONLY the bare command (= typing it)" freetext-bare-known "$E2E"
-guard_case 0 "launch label without a KEY («Усе за планом → /dev-e2e»)" label-no-key "$E2E"
+guard_case 0 "launch label without a KEY («Усе за планом → /dev-review»)" label-no-key "$E2E"
+guard_case 0 "KEY-less label, the question's KEY = the call's"      label-no-key-q-key "$E2E"
+guard_case 2 "KEY-less label, the question names ANOTHER ticket"    label-no-key-q-key '{"skill":"dev-review","args":"ISTL-7399"}'
+guard_case 2 "a KEY linked in the question body licenses nothing"  q-head-key-body-link '{"skill":"dev-review","args":"ISTL-7399"}'
+guard_case 0 "no head KEY, an e2e id in the body: no KEY check"    q-no-head-key "$E2E"
 guard_case 0 "picked, then state-log/Bash calls in between"        picked-then-bash "$E2E"
 guard_case 0 "free-text Other answer naming the command"           picked-other-freetext "$E2E"
 guard_case 0 "harness already wrote THIS call (tool_use_id match)" picked-self-written "$E2E" tCUR
@@ -569,96 +586,48 @@ out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash "$PLG" 
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) non-Skill tool passes through"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: non-Skill tool passes through"; fi
 out=$(printf '{"tool_name":"Skill","tool_input":' | bash "$PLG" 2>&1); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell it is a phase)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: malformed JSON fails open"; fi
-say "phase-launch-guard — the one chain: /dev-specs → /dev-implement on a clean certify"
-mkdir -p "$_GT/work/ISTL-7398" "$_GT/work/ISTL-7399" "$_GT/work/ISTL-7397"
+say "phase-launch-guard — the one automatic link (2026-10-17): /dev-implement → /dev-review"
+mkdir -p "$_GT/work/ISTL-7401" "$_GT/work/ISTL-7402" "$_GT/work/ISTL-7403" "$_GT/work/ISTL-7410"
 _SF=state.md
-printf 'plan gate: approved 2026-10-15T10:00:00+03:00\ncertify started: 2026-10-15T10:01:00+03:00\ncertify done (clean): 2026-10-15T10:09:00+03:00 · agents:1\nnote: x\n' > "$_GT/work/ISTL-7398/$_SF"
-printf 'plan gate: approved 2026-10-15T10:00:00+03:00\ncertify done: 2026-10-15T10:09:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7399/$_SF"
-printf 'certify done (clean): 2026-10-15T10:09:00+03:00 · agents:1\nimplement started: 2026-10-15T10:10:00+03:00\n' > "$_GT/work/ISTL-7397/$_SF"
-SP="Затвердити → /dev-specs"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7398; t_bash; } > "$_GT/chain"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7399; t_bash; } > "$_GT/chain-dirty"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7397; t_bash; } > "$_GT/chain-implement-begun"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7398; t_launch tI dev-implement ISTL-7398; t_bash; } > "$_GT/chain-twice"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_bash; } > "$_GT/chain-no-specs"
-{ t_prompt "x"; t_ask "Затвердити → /dev-implement" "Поки що зупинитися"; t_answer "Поки що зупинитися"; t_launch tS dev-specs ISTL-7398; } > "$_GT/chain-stop"
-{ t_prompt "<command-name>/dev-specs</command-name> ISTL-7398"; t_meta "skill body"; t_bash; } > "$_GT/chain-typed"
-{ t_prompt "<command-name>/dev-plan</command-name> ISTL-7398"; t_meta "skill body"; t_bash; } > "$_GT/chain-typed-plan"
-{ t_prompt "<command-name>/dev-specs</command-name> ISTL-7398"; t_meta "skill body"; t_bash; t_prompt "продовжуй"; t_bash; } > "$_GT/chain-typed-then-free"
-IMPL='{"skill":"dev-implement","args":"ISTL-7398"}'
-export PLG_WORK_DIR="$_GT/work"
-guard_case 0 "picked /dev-specs, specs ran clean → /dev-implement chains"          chain       "$IMPL"
-guard_case 0 "typed /dev-specs, specs ran clean → /dev-implement chains"           chain-typed "$IMPL"
-guard_case 2 "specs NOT clean (plain certify done) → the certify selector"         chain-dirty '{"skill":"dev-implement","args":"ISTL-7399"}'
-guard_case 2 "implement already begun after the clean certify"                     chain-implement-begun '{"skill":"dev-implement","args":"ISTL-7397"}'
-guard_case 2 "the chain is spent (implement already launched once)"                chain-twice "$IMPL" tJ
-guard_case 2 "picked /dev-specs but specs never launched"                          chain-no-specs "$IMPL"
-guard_case 2 "the pick was the stop option"                                        chain-stop  "$IMPL"
-guard_case 2 "typed /dev-plan is no /dev-specs pick"                               chain-typed-plan "$IMPL"
-guard_case 2 "typed /dev-specs, then a free-text prompt — the chain is spent"         chain-typed-then-free "$IMPL"
-guard_case 2 "the chain names another KEY"                                         chain       '{"skill":"dev-implement","args":"ISTL-7399"}'
-guard_case 2 "a clean certify licenses only /dev-implement — /dev-e2e is refused"  chain       '{"skill":"dev-e2e","args":"ISTL-7398"}'
-say "phase-launch-guard — the clean chain on to push (2026-10-16): implement → review → check → verify → push"
-mkdir -p "$_GT/work/ISTL-7401" "$_GT/work/ISTL-7402" "$_GT/work/ISTL-7403" "$_GT/work/ISTL-7404" "$_GT/work/ISTL-7405" "$_GT/work/ISTL-7406" "$_GT/work/ISTL-7407" "$_GT/work/ISTL-7408"
-printf 'certify done (clean): 2026-10-16T10:09:00+03:00 · agents:1\ncertify gate: approved 2026-10-16T10:10:00+03:00 · clean-chain\nimplement started: 2026-10-16T10:10:00+03:00\nimplement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7401/$_SF"
-printf 'implement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\nreview done (clean): 2026-10-16T10:50:00+03:00 · agents:6\n' > "$_GT/work/ISTL-7402/$_SF"
-printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (PASS, 4/4 runtime, clean): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7403/$_SF"
-printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (PASS, 4/4 runtime): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7404/$_SF"
-printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\nverify done (FAIL, 3/4 runtime, clean): 2026-10-16T11:20:00+03:00 · agents:1\n' > "$_GT/work/ISTL-7405/$_SF"
-printf 'implement done (clean): 2026-10-16T10:40:00+03:00 · agents:1\nreview done: 2026-10-16T10:50:00+03:00 · agents:6\n' > "$_GT/work/ISTL-7406/$_SF"
-printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\ncheck started: 2026-10-16T10:51:00+03:00\ncheck done (clean): 2026-10-16T10:54:00+03:00 · agents:0\n' > "$_GT/work/ISTL-7407/$_SF"
-printf 'review done (clean): 2026-10-16T10:50:00+03:00 · agents:6\ncheck done (FAIL, lint): 2026-10-16T10:54:00+03:00 · agents:0\n' > "$_GT/work/ISTL-7408/$_SF"
+printf 'plan gate: approved 2026-10-17T10:00:00+03:00\nimplement started: 2026-10-17T10:01:00+03:00\nimplement done (clean): 2026-10-17T10:40:00+03:00 · agents:4\nnote: implement — 2 AC\n' > "$_GT/work/ISTL-7401/$_SF"
+printf 'plan gate: approved 2026-10-17T10:00:00+03:00\nimplement started: 2026-10-17T10:01:00+03:00\n' > "$_GT/work/ISTL-7402/$_SF"
+printf 'implement done (clean): 2026-10-17T10:40:00+03:00 · agents:4\nreview started: 2026-10-17T10:41:00+03:00\n' > "$_GT/work/ISTL-7403/$_SF"
+printf 'implement done (clean): 2026-10-17T10:40:00+03:00 · agents:4\n' > "$_GT/work/ISTL-7410/$_SF"
+for _r in 1 2 3 4 5 6 7; do printf '## round %s — from review · 2026-10-17T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done > "$_GT/work/ISTL-7410/fix-list.md"
+# a background workflow / agent finishing is a `user` entry with origin.kind task-notification — not a person
+t_notify(){ printf '{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification><task-id>w1</task-id><status>completed</status></task-notification>"}}\n'; }
 SI="Затвердити → /dev-implement"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7401; t_bash; t_launch tI dev-implement ISTL-7401; t_bash; } > "$_GT/c-review"
-{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_bash; } > "$_GT/c-review-from-impl"
-{ t_prompt "<command-name>/dev-implement</command-name> ISTL-7401"; t_meta "skill body"; t_bash; } > "$_GT/c-review-typed"
-{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tS dev-specs ISTL-7401; t_bash; } > "$_GT/c-review-skip"
-{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_bash; t_launch tR dev-review ISTL-7402; t_bash; } > "$_GT/c-check"
-{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_bash; t_ask "Зупинити :4202" "Поки що зупинитися"; t_answer "Зупинити :4202"; t_launch tR dev-review ISTL-7402; t_bash; } > "$_GT/c-check-midq"
-for _k in 7407 7408; do
-  { t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-$_k; t_bash; t_launch tR dev-review ISTL-$_k; t_bash; t_launch tC dev-check ISTL-$_k; t_bash; } > "$_GT/c-e2e-$_k"
-done
-{ t_prompt "<command-name>/dev-check</command-name> ISTL-7407"; t_meta "skill body"; t_bash; } > "$_GT/c-e2e-typed"
-for _k in 7403 7404 7405; do
-  { t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-$_k; t_bash; t_launch tR dev-review ISTL-$_k; t_bash; t_launch tC dev-check ISTL-$_k; t_bash; t_launch tE dev-e2e ISTL-$_k; t_bash; } > "$_GT/c-push-$_k"
-done
-{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7406; t_bash; t_launch tR dev-review ISTL-7406; t_bash; } > "$_GT/c-check-dirty"
-export PLG_WORK_DIR="$_GT/work"
-guard_case 0 "picked /dev-specs, specs + implement clean → /dev-review chains"     c-review           '{"skill":"dev-review","args":"ISTL-7401"}'
-guard_case 0 "picked /dev-implement, implement clean → /dev-review chains"         c-review-from-impl '{"skill":"dev-review","args":"ISTL-7401"}'
-guard_case 0 "typed /dev-implement, implement clean → /dev-review chains"          c-review-typed     '{"skill":"dev-review","args":"ISTL-7401"}'
-guard_case 2 "implement clean but it never launched from this pick (a skipped link)" c-review-skip    '{"skill":"dev-review","args":"ISTL-7401"}'
-guard_case 0 "review clean → /dev-check chains"                                    c-check            '{"skill":"dev-check","args":"ISTL-7402"}'
-guard_case 2 "review clean licenses /dev-check, not a skip to /dev-e2e"            c-check            '{"skill":"dev-e2e","args":"ISTL-7402"}'
-guard_case 2 "a question answered mid-chain spends the chain"                      c-check-midq       '{"skill":"dev-check","args":"ISTL-7402"}'
-guard_case 2 "review NOT clean → the review selector"                              c-check-dirty      '{"skill":"dev-check","args":"ISTL-7406"}'
-guard_case 0 "check clean → /dev-e2e chains"                                       c-e2e-7407         '{"skill":"dev-e2e","args":"ISTL-7407"}'
-guard_case 0 "typed /dev-check, check clean → /dev-e2e chains"                     c-e2e-typed        '{"skill":"dev-e2e","args":"ISTL-7407"}'
-guard_case 2 "a check FAIL → the check selector"                                   c-e2e-7408         '{"skill":"dev-e2e","args":"ISTL-7408"}'
-guard_case 0 "verify PASS clean → /dev-push --push chains (its push question stays)" c-push-7403      '{"skill":"dev-push","args":"ISTL-7403 --push"}'
-guard_case 0 "verify PASS clean → bare /dev-push chains"                           c-push-7403        '{"skill":"dev-push","args":"ISTL-7403"}'
-guard_case 2 "the chain carries no other flag into /dev-push"                      c-push-7403        '{"skill":"dev-push","args":"ISTL-7403 --push --force"}'
-guard_case 2 "verify PASS but NOT clean → the verify selector"                     c-push-7404        '{"skill":"dev-push","args":"ISTL-7404 --push"}'
-guard_case 2 "a FAIL is never clean, whatever the line says"                       c-push-7405        '{"skill":"dev-push","args":"ISTL-7405 --push"}'
-guard_case 2 "/dev-impact is outside the chain"                                    c-push-7403        '{"skill":"dev-impact","args":"ISTL-7403"}'
-{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7403; t_bash; t_launch tR dev-review ISTL-7403; t_bash; t_launch tC dev-check ISTL-7403; t_bash; t_launch tE dev-e2e ISTL-7403; t_bash; t_launch tP dev-push ISTL-7403; t_bash; } > "$_GT/c-push-twice"
-guard_case 2 "the chain is spent once /dev-push launched"                          c-push-twice       '{"skill":"dev-push","args":"ISTL-7403"}' tP2
-say "phase-launch-guard — hard stop after fix round 5 (2026-10-16)"
-mkdir -p "$_GT/work/ISTL-7410" "$_GT/work/ISTL-7411"
-for _r in 1 2 3 4 5 6; do printf '## round %s — from review · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done > "$_GT/work/ISTL-7410/fix-list.md"
-for _r in 1 2 3 4 5; do printf '## round %s — from verify · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done > "$_GT/work/ISTL-7411/fix-list.md"
 SF="Виправити → /dev-implement"
-{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_bash; } > "$_GT/cap-label"
-{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "/dev-implement ISTL-7410"; t_bash; } > "$_GT/cap-bare"
-guard_case 2 "6th fix round picked from a label → refused"                         cap-label '{"skill":"dev-implement","args":"ISTL-7410"}'
-guard_case 0 "6th fix round from the user's bare command → allowed"                cap-bare  '{"skill":"dev-implement","args":"ISTL-7410"}'
-guard_case 0 "5th fix round picked from a label → allowed"                          cap-label '{"skill":"dev-implement","args":"ISTL-7411"}'
-{ t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Усе за планом → /dev-review"; t_bash; } > "$_GT/cap-review"
-guard_case 0 "the cap touches only /dev-implement"                                  cap-review '{"skill":"dev-review","args":"ISTL-7410"}' 
-mkdir -p "$_GT/work/ISTL-7412"
-{ for _r in 1 2 3 4 5; do printf '## round %s — from verify · 2026-10-16T10:0%s:00+03:00\n- x\n' "$_r" "$_r"; done
-  printf '## round 6 — amendment from ship (user: «convert all») · 2026-10-16T11:00:00+03:00\n- y\n'; } > "$_GT/work/ISTL-7412/fix-list.md"
-guard_case 0 "an amendment round does not count toward the cap"                     cap-label '{"skill":"dev-implement","args":"ISTL-7412"}' 
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_bash; } > "$_GT/c-review"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_bash; t_notify; t_bash; t_notify; t_bash; } > "$_GT/c-review-bg"
+{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_launch tI dev-implement ISTL-7401; t_notify; t_bash; } > "$_GT/c-review-fix"
+{ t_prompt "<command-name>/dev-implement</command-name> ISTL-7401"; t_meta "skill body"; t_bash; t_notify; t_bash; } > "$_GT/c-review-typed"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_notify; t_prompt "а що там?"; t_bash; } > "$_GT/c-review-human"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_bash; } > "$_GT/c-review-noimpl"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_bash; t_launch tR dev-review ISTL-7401; t_bash; } > "$_GT/c-review-twice"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_bash; } > "$_GT/c-review-7402"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7403; t_bash; } > "$_GT/c-review-7403"
+{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_bash; } > "$_GT/fix-pick"
+{ t_prompt "x"; t_notify; t_bash; } > "$_GT/notify-only"
+export PLG_WORK_DIR="$_GT/work"
+REV='{"skill":"dev-review","args":"ISTL-7401"}'
+guard_case 0 "picked /dev-implement, implement done (clean) → /dev-review"              c-review       "$REV"
+guard_case 0 "same, after background task notifications (no person spoke)"             c-review-bg    "$REV"
+guard_case 0 "a fix round picked at the review gate → /dev-review again"                c-review-fix   "$REV"
+guard_case 0 "typed /dev-implement, a notification, implement clean → /dev-review"       c-review-typed "$REV"
+guard_case 0 "the person typed while implement ran — the link still holds"             c-review-human "$REV"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7401; t_notify; t_prompt "<command-name>/dev-plan</command-name> ISTL-7401"; t_bash; } > "$_GT/c-review-other-phase"
+{ t_prompt "x"; t_ask "$SI" "Поки що зупинитися"; t_answer "$SI"; t_launch tI dev-implement ISTL-7402; t_notify; t_prompt "далі"; t_bash; } > "$_GT/c-review-otherkey"
+guard_case 2 "a later phase command for the KEY spends the link"                       c-review-other-phase "$REV"
+guard_case 2 "the implement launch was for another KEY"                                 c-review-otherkey "$REV"
+guard_case 2 "implement never launched from this pick"                                   c-review-noimpl "$REV"
+guard_case 2 "one pick, one review (already launched)"                                  c-review-twice "$REV" tR2
+guard_case 2 "implement still running (no done line) → no review"                       c-review-7402  '{"skill":"dev-review","args":"ISTL-7402"}'
+guard_case 2 "review already begun after the implement done"                            c-review-7403  '{"skill":"dev-review","args":"ISTL-7403"}'
+guard_case 2 "the link names another KEY"                                               c-review       '{"skill":"dev-review","args":"ISTL-7402"}'
+guard_case 2 "implement licenses only /dev-review — /dev-push is refused"               c-review       '{"skill":"dev-push","args":"ISTL-7401"}'
+guard_case 2 "a notification alone is no pick"                                          notify-only    "$REV"
+guard_case 0 "no fix-round cap any more: an 8th round picked from a label is allowed"   fix-pick       '{"skill":"dev-implement","args":"ISTL-7410"}'
 unset PLG_WORK_DIR
 
 say ""
@@ -689,6 +658,10 @@ pg_case 2 "Bash cat heredoc into state.md"          Bash  $'{"command":"cat > .c
 pg_case 2 "Bash cp over state.md"                   Bash  '{"command":"cp /tmp/s.md /x/.claude/work/ISTL-1/state.md"}'
 pg_case 2 "Bash tee -a state.md after a pipe"       Bash  '{"command":"echo x | tee -a .claude/work/ISTL-1/state.md"}'
 pg_case 2 "Bash write on line 2"                    Bash  $'{"command":"ls\\necho x >> .claude/work/ISTL-1/state.md"}'
+pg_case 2 "Write ac-runs.md (a verdict nobody ran)" Write '{"file_path":"/x/.claude/work/ISTL-1/ac-runs.md","content":"AC1 unit: PASS"}'
+pg_case 2 "Bash echo >> ac-runs.md"                 Bash  '{"command":"echo \"AC1 unit: PASS\" >> .claude/work/ISTL-1/ac-runs.md"}'
+pg_case 2 "Bash printf > check.md"                  Bash  '{"command":"printf x > /x/.claude/work/ISTL-1/check.md"}'
+pg_case 2 "Edit e2e-runs.tsv"                       Edit  '{"file_path":"/x/.claude/work/ISTL-1/e2e-runs.tsv","old_string":"failed","new_string":"passed"}'
 pg_case 2 "Write spec.md, no transcript"            Write "{\"file_path\":\"$SP\",\"content\":\"x\"}"
 pg_case 2 "Edit spec.md while /dev-implement runs"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-implement
 pg_case 2 "Edit spec.md after sync, then research"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-sync-then-other
@@ -704,6 +677,9 @@ pg_case 2 "spec-sync apply with \$K"                Bash  '{"command":"K=ISTL-1;
 pg_case 2 "spec_sync.py apply via python3 -I -u"    Bash  '{"command":"python3 -I -u /x/.claude/scripts/spec_sync.py ISTL-1 apply"}' pg-implement
 # MUST ALLOW (exit 0)
 pg_case 0 "Bash cat state.md (read)"                Bash  '{"command":"cat .claude/work/ISTL-1/state.md"}'
+pg_case 0 "Bash tail ac-runs.md (read)"             Bash  '{"command":"tail -3 /x/.claude/work/ISTL-1/ac-runs.md"}'
+pg_case 0 "Bash fe-check (the ledgers' writer)"     Bash  '{"command":"bash .claude/scripts/fe-check.sh ISTL-1 ac 1"}'
+pg_case 0 "Write verify.md (the agent's report)"    Write '{"file_path":"/x/.claude/work/ISTL-1/verify.md","content":"x"}'
 pg_case 0 "Bash grep state.md (read)"               Bash  "{\"command\":\"grep -c done $ST\"}"
 pg_case 0 "Bash sed -n state.md | head (read)"      Bash  '{"command":"sed -n 1,5p .claude/work/ISTL-1/state.md | head"}'
 pg_case 0 "Bash state-log.sh (the sanctioned writer)" Bash '{"command":"bash .claude/scripts/state-log.sh ISTL-1 approve implement"}'

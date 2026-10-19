@@ -60,7 +60,7 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 
 ## Verify = the certification for visual fidelity (see `tdd-bdd.md`)
 A unit spec cannot certify Figma match (jsdom doesn't evaluate CSS). Visual/`verify`-routed scenarios
-prove out at step 8 (Verify): `/dev-e2e` hands the **verify** agent the cached frames from
+prove out at Review's browser verify: `/dev-review` hands the **verify** agent the cached frames from
 `work/<KEY>/design.md` (PNG path + breakpoint + size + token table); the agent sets the viewport to the
 frame's width, screenshots the running app, `Read`s both images and compares — spacing, color, type,
 layout — reporting deviations as FAILED criteria, not asides. A breakpoint with no frame is judged

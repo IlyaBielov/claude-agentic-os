@@ -26,6 +26,7 @@ Self-test: lib/fe-warm-selftest.py (synthetic logs, no worktree) — run it afte
 """
 import json
 import os
+import signal
 import re
 import sys
 import time
@@ -198,6 +199,19 @@ def rel(wt, path):
     return os.path.relpath(path, wt) if path.startswith(wt + os.sep) else path
 
 
+def resume_runner(pidfile):
+    """SIGCONT this ticket's runner group. Another session's cold ng test freezes every live runner
+    (fe-check.sh warm_pause) and may hold it for minutes; a reader that resumed only once, at its start,
+    timed out waiting on a frozen watcher — so the wait loop resumes its own runner on every poll."""
+    if not pidfile:
+        return
+    try:
+        with open(pidfile) as f:
+            os.killpg(int(f.read().strip()), signal.SIGCONT)
+    except (OSError, ValueError):
+        pass
+
+
 def runner_alive(pidfile):
     if not pidfile:
         return True
@@ -228,6 +242,7 @@ def cmd_test(logs, wt, timeout_s, expect, only, pidfile=''):
     note = ''
     gone_since = 0
     while True:
+        resume_runner(pidfile)
         lines = read_log(log_path)
         idx, ts, kind = last_event(lines)
         latest = latest_edit_ms(wt)
@@ -292,7 +307,7 @@ def cmd_test(logs, wt, timeout_s, expect, only, pidfile=''):
             print(' FAIL  %s' % rel(wt, p))
             if v['message'] and not v['failed']:
                 print('       ' + v['message'].splitlines()[0][:200])
-            for t in v['failed'][:8]:
+            for t in v['failed'][:60]:   # red-proof.sh reads every failed scenario from these lines
                 print('   × %s' % t['name'])
                 for line in [x for x in t['message'].splitlines() if x.strip()][:3]:
                     print('       ' + line[:200])

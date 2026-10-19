@@ -241,6 +241,19 @@ def segments_for(key, rows, shipped, warn, req):
                 for name in sorted(set(legacy)):
                     segs.add(("e2e", f"{key} · `{name}.spec.ts` · e2e"))
                 continue
+            fams = sorted(set(re.findall(r"new\s+((?:UI|API|INT)-[A-Z0-9_]+-[A-Z0-9_]+)\b(?!-\d)", target)))
+            if not ids and fams:
+                # the planner names a NEW test by its family (`new UI-LEADFEED-FILTER`); verify picks the number
+                for fam in fams:
+                    hits = sorted(i for i in (shipped or ()) if i.startswith(fam + "-"))
+                    if hits and not deferred:
+                        for i in hits:
+                            segs.add(("e2e", f"{key} · `{i}` · e2e"))
+                    else:
+                        segs.add(("e2e-todo", f"{key} · e2e-todo · `{fam}-NN` (planned)"))
+                        if not deferred:
+                            warn.append(f"{req}: new e2e family `{fam}` — no shipped test id starts with it")
+                continue
             if not ids:
                 if re.search(r"living spec|unchanged|already (true|covered)|inherited|existing", target, re.I):
                     continue  # a row pointing at behaviour another requirement already proves — no new proof
@@ -427,7 +440,13 @@ def fold(key, cap, current, rows, shipped, warn, resync):
         segs = segments_for(key, rows_of(cap["name"], name, rows), shipped, warn, name)
         if old_block is not None:
             prov = [l for l in old_block if l.strip().startswith("_Provenance:_")]
-            kept = [s for s in (split_provenance(prov[0]) if prov else []) if not s.startswith(key + " · ")]
+            # a re-sync of this round regenerates the ticket's own segments; a returning ticket's NEW round keeps
+            # its earlier ones (round 1's unit spec and e2e id still prove the scenarios it restated)
+            kept = [s for s in (split_provenance(prov[0]) if prov else []) if not (resync and s.startswith(key + " · "))]
+            was = sum(1 for l in old_block if l.startswith("#### Scenario:"))
+            now = sum(1 for l in body if l.startswith("#### Scenario:"))
+            if now < was:
+                warn.append(f"{name}: MODIFIED keeps {now} of the living spec's {was} scenario(s) — a scenario left out is deleted; restate the ones that still hold")
             segs = kept + [s for s in segs if s not in kept]
         if not segs:
             warn.append(f"{name}: no spec-map row — the requirement gets no provenance line")

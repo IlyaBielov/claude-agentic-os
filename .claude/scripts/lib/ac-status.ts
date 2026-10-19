@@ -1,11 +1,13 @@
-// ac-status.ts — the ticket's acceptance criteria as the /dev-hud pane computes them, for a gate.
+// ac-status.ts — the ticket's acceptance criteria as lib/criteria.ts computes them, for a gate.
 // Imports the pane's own parser, so the verify / plan gate and the pane can never disagree.
 // Called by ac-status.sh; argv: <work dir> [--json | --ship].
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { acLint, acRuns, criteria, globRe, lastVerdict, matchHow, signOf, verifyRows } from '../../skills/dev-hud/hooks/criteria.ts'
+import { createHash } from 'node:crypto'
+import { ticketFiles } from './ticket-files.ts'
+import { acLint, acRuns, criteria, globRe, lastVerdict, matchHow, signOf, verifyRows } from './criteria.ts'
 
 const [dir = '', flag = ''] = process.argv.slice(2)
 const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
@@ -47,8 +49,14 @@ const pending = all.filter(f => f.pending)
 // shipped — the tick above may rest on a word match, a round verdict, a unit run on an older tree or a
 // carried row; none of those is proof of the code in the commit. Nothing is printed but the gaps.
 if (flag === '--ship') {
+  const planAt = [...(docs.state ?? '').matchAll(/^plan done: (\S+)/gm)].pop()?.[1] ?? ''
   // a map written before headline tests holds nobody to them (acLint's own rule)
-  if (!computed.parsed.map.some(r => r.headline)) { console.log('SKIP: the spec map marks no ★ — nothing to tie to the shipped tree'); process.exit(0) }
+  if (!computed.parsed.map.some(r => r.headline)) {
+    // only a plan written before the ★ rule (2026-10-15) may ship without one; a newer plan that lost them proves nothing
+    if (planAt !== '' && planAt < '2026-10-15') { console.log('SKIP: the spec map marks no ★ (a plan before the ★ rule) — nothing to tie to the shipped tree'); process.exit(0) }
+    console.log('🔴 unproven-headline: the spec map marks no ★ — no criterion has a headline test to prove it')
+    console.log('UNPROVEN=1'); process.exit(1)
+  }
   const gaps: string[] = []
   const short = (t: string) => (t.length <= 70 ? t : `${t.slice(0, 69)}…`)
   if (treeNow === null) gaps.push('worktree tree unknown — nothing can be tied to the shipped code')
@@ -74,6 +82,11 @@ if (flag === '--ship') {
     if (base === '' || Number.isNaN(t0) || !ticketCommits.some(([at, ct]) => at < t0 && ct > t0)) return false
     try { return git('log', '-1', '--format=%H', `--since=${Math.floor(firstAuthored)}`, base, '--', f).trim() !== '' } catch { return false }
   }
+  // a file whose text in `tree` is one main's own history had (main moved under the run — a fast-forward, a rebase)
+  // is main's; any other text there was the ticket's edit (a later revert to main's text still moved it)
+  // and a file whose only change since the run is main's own diff (main and the ticket both edit it) is main's too
+  const tf = ticketFiles(git, base)
+  const allRes = computed.parsed.map.flatMap(r => r.files).map(globRe)
   // null = the ★ ran on this code · else why it did not. `globs` (an e2e / check row's Files cell) narrows
   // the moved files exactly as ac-ledger does: runtime files only (no spec, no note), the row's globs, or any
   // runtime file when the cell is empty
@@ -84,20 +97,40 @@ if (flag === '--ship') {
     catch { return `ran on tree ${tree.slice(0, 9)}, which this worktree no longer has` }
     if (globs !== undefined) {
       changed = changed.filter(f => !/\.spec\.ts$|\.md$/.test(f))
-      if (globs.length > 0) { const res = globs.map(globRe); changed = changed.filter(f => res.some(re => re.test(f))) }
+      // a moved file in NO row's Files counts against every row (ac-ledger's rule: the map does not know what it touches)
+      if (globs.length > 0) { const res = globs.map(globRe); changed = changed.filter(f => res.some(re => re.test(f)) || !allRes.some(re => re.test(f))) }
     }
-    const own = ownFiles === null ? changed : changed.filter(f => ownFiles.has(f))
+    // the ticket's file now OR when the ★ ran: a fix that reverts a file to main's text drops it from today's diff
+    const then = (() => { try { return base === '' ? null : new Set(git('diff-tree', '-r', '--name-only', base, tree).split('\n').filter(Boolean)) } catch { return null } })()
+    const own = ownFiles === null ? changed : changed.filter(f => (ownFiles.has(f) || ((then?.has(f) ?? false) && !tf.mainText(tree, f))) && !(base !== '' && treeNow !== null && tf.mainOnly(tree, treeNow, f)))
     if (own.length === 0) { foreign = Math.max(foreign, changed.length); return null }
     const shared = own.filter(f => viaRebase(f, since))
     return `${own.length} ticket file(s) changed since it ran on ${tree.slice(0, 9)}: ${own.slice(0, 3).join(', ')}${own.length > 3 ? ', …' : ''}${shared.length > 0 ? ` (${shared.length} shared with a rebase — origin/main changed ${shared.length === own.length ? 'each' : 'some'} too)` : ''}`
   }
   // the ids e2e.sh skips (first token per line, `#` comments) — a skipped test proves nothing. An id in the
   // map may name a family (`new UI-LEADFEED-PERF`) whose tests are `…-PERF-01`: a prefix match counts
+  const ledger = read('e2e-runs.tsv').split('\n').filter(l => l.trim() !== '').map(l => { const [id = '', st = '', tree = '', , , e2e = ''] = l.split('\t'); return { id, st, tree, e2e } })
+  // the e2e worktree's tree now: a line whose test code differs (the test rewritten after its run) proves nothing
+  const e2eNow = ((): string | null => {
+    const ewt = join(dir, '..', '..', '..', 'e2e-tests', '.worktrees', basename(dir))
+    if (!existsSync(join(ewt, '.git'))) return null
+    const tmp = mkdtempSync(join(tmpdir(), 'ac-status-e2e-'))
+    try {
+      const env = { ...process.env, GIT_INDEX_FILE: join(tmp, 'index') }
+      const run = (...args: string[]) => execFileSync('git', ['-C', ewt, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] })
+      run('read-tree', 'HEAD'); run('add', '-A')
+      // the test code only — e2e.sh's e2e_code_id: Documentation/** and *.md are no change to what a test does
+      const lines = run('ls-tree', '-r', run('write-tree').trim()).split('\n').filter(l => l !== '' && !/\t(Documentation\/|[^\t]*\.md$)/.test(l))
+      return createHash('sha1').update(lines.length > 0 ? `${lines.join('\n')}\n` : '').digest('hex')
+    } catch { return null } finally { rmSync(tmp, { recursive: true, force: true }) }
+  })()
   const knownRed = read('e2e-known-red.txt').split('\n').map(l => l.trim()).filter(l => l !== '' && !l.startsWith('#')).map(l => l.split(/\s+/)[0] ?? '')
-  const ID = /\bUI-[A-Z0-9_]+(?:-[A-Z0-9_]+)*/g
+  const ID = /\b(?:UI|API|INT)-[A-Z0-9_]+(?:-[A-Z0-9_]+)*/g
   const redOf = (text: string) => [...text.matchAll(ID)].map(m => m[0]).find(id => knownRed.some(k => k === id || k.startsWith(`${id}-`)))
   // the row's own line in round i: the LAST line naming it (a round lists `⏳ name` first, its verdict below)
-  const rowLine = (i: number | undefined, name: string) => (vRounds[i ?? -1] ?? '').split('\n').filter(l => l.includes(name)).pop() ?? ''
+  // — the name itself, then its verdict or the line's end: «Works» never borrows «Works offline»'s line
+  const namesRow = (l: string, name: string) => { const i = l.indexOf(name); return i !== -1 && /^\s*(?:—|–|:|\(|$)/.test(l.slice(i + name.length)) }
+  const rowLine = (i: number | undefined, name: string) => (vRounds[i ?? -1] ?? '').split('\n').filter(l => namesRow(l, name)).pop() ?? ''
   // a carried row stands on the round it was carried from: follow `carried from round k` back to the row
   // that was actually driven (a forced carry — `by the caller` — proves nothing about this tree)
   const origin = (i: number | undefined, name: string): { line: string; forced: boolean } => {
@@ -137,8 +170,42 @@ if (flag === '--ship') {
     const src = origin(how.row.round, how.row.name)
     if (src.forced) { gaps.push(`${label}: carried by the caller (--carry), never re-driven`); continue }
     if (head.route !== 'e2e') continue
-    if (/\bby hand\b|вручну/i.test(src.line) && head.isTestDeferred !== true) { gaps.push(`${label}: PASS by hand — the e2e test never ran`); continue }
-    const red = redOf(`${mapRow?.targetCell ?? ''} ${src.line}`)
+    // plans from 2026-10-18 on: positive proof — the row names the test (`PASS (e2e: <id>)`) and e2e.sh's own ledger
+    // has that id green on this code. An older plan keeps its rule: any PASS row not driven by hand.
+    const strict = planAt >= '2026-10-18'
+    if (!strict) {
+      if (/\bby hand\b|вручну/i.test(src.line) && head.isTestDeferred !== true) { gaps.push(`${label}: PASS by hand — the e2e test never ran`); continue }
+    } else if (!/\(e2e:\s*(?:UI|API|INT)-[A-Z0-9_-]+/.test(src.line) && head.isTestDeferred !== true) { gaps.push(`${label}: no \`PASS (e2e: <test id>)\` — no e2e run is recorded for it`); continue }
+    if (strict && head.isTestDeferred !== true) {
+      const cited = [...src.line.matchAll(/\(e2e:\s*([^)]*)\)/g)].flatMap(m => m[1]?.match(ID) ?? [])
+      // the cited test must be the ★'s own: when the Target cell names ids, a cited id matches one of them (a prefix: a family)
+      const targetIds = (mapRow?.targetCell ?? '').match(ID) ?? []
+      const own = targetIds.length === 0 ? cited : cited.filter(c => targetIds.some(t => c === t || c.startsWith(`${t}-`) || t.startsWith(`${c}-`)))
+      if (own.length === 0) { gaps.push(`${label}: the row cites ${cited.join(', ') || 'no id'}, not the ★'s test (${targetIds.join(', ')})`); continue }
+      // per test id, its NEWEST line on code the ★'s files have not moved from decides — a later red run outranks an earlier green
+      // a cited family coarser than the Target (`UI-LEADFEED` for `UI-LEADFEED-FILTER-04`) never widens it: the ledger
+      // ids must sit under the Target's ids too
+      const under = (id: string, xs: string[]) => xs.some(x => id === x || id.startsWith(`${x}-`))
+      // a FAMILY Target (no trailing -NN: the ticket's new tests) is judged whole — every member that ran; a member in
+      // e2e-known-red.txt is skipped by every run and never judged
+      const family = targetIds.filter(t => !/-\d+[a-z]?$/.test(t))
+      // the family's members THIS ticket wrote or ran as its own — named in verify.md (authored / changed / cited);
+      // a GROUP is shared across tickets, and another ticket's red member is not this ★'s verdict
+      const mine = new Set(docs.verify.match(ID) ?? [])
+      const ids = [...new Set(ledger.filter(l => (under(l.id, own) || (under(l.id, family) && mine.has(l.id))) && (targetIds.length === 0 || under(l.id, targetIds)) && !knownRed.includes(l.id)).map(l => l.id))]
+      // every line is judged on the ★'s Files; a failed line is set aside only when its OWN code is gone (some runtime
+      // file moved since — the red-proof broke a file on purpose) AND the id ran green on exactly this code
+      const e2eOk = (l: { e2e: string }) => l.e2e === '' || e2eNow === null || l.e2e === e2eNow
+      const exactGreen = (id: string) => ledger.some(l => l.id === id && (l.st === 'passed' || l.st === 'flaky') && e2eOk(l) && drift(l.tree, []) === null)
+      const brokeOnPurpose = (l: { id: string, st: string, tree: string }) => l.st === 'failed' && drift(l.tree, []) !== null && exactGreen(l.id)
+      const verdicts = ids.map(id => ledger.filter(l => l.id === id && e2eOk(l) && drift(l.tree, mapRow?.files ?? []) === null && !brokeOnPurpose(l)).pop()?.st ?? '')
+      const green = verdicts.length > 0 && verdicts.some(s => s === 'passed' || s === 'flaky') && !verdicts.some(s => s === 'failed')
+      if (!green) { gaps.push(`${label}: e2e-runs.tsv records no green run of ${own.join(', ')} on this code${verdicts.includes('failed') ? ' (its newest run failed)' : ''}`); continue }
+    }
+    // known-red is judged on the test(s) the row cites, exactly — a red SIBLING of the family (…-02) never blocks
+    // a green -01; a row citing nothing falls back to the Target cell
+    const citedNow = [...src.line.matchAll(/\(e2e:\s*([^)]*)\)/g)].flatMap(m => m[1]?.match(ID) ?? [])
+    const red = citedNow.length > 0 ? citedNow.find(id => knownRed.includes(id)) : redOf(`${mapRow?.targetCell ?? ''} ${src.line}`)
     if (red !== undefined) gaps.push(`${label}: its test ${red} is in e2e-known-red.txt — skipped, not run`)
   }
   for (const g of gaps) console.log(`🔴 unproven-headline: ${g}`)

@@ -11,9 +11,10 @@
 // rows itself, under the scenario's own name — the hand-built checklist named rows `A1`, `B gaps`
 // (ISTL-7707 rounds 4–5) and 35 criteria lost their verdict.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { ticketFiles } from './ticket-files.ts'
 import { execFileSync } from 'node:child_process'
-import { matchHow, specMap, verifyRows } from '../../skills/dev-hud/hooks/criteria.ts'
-import type { VerifyRow } from '../../skills/dev-hud/hooks/criteria.ts'
+import { matchHow, specMap, verifyRows } from './criteria.ts'
+import type { VerifyRow } from './criteria.ts'
 
 const [dir = '', wt = '', tree = '', mode = 'plan', ...opts] = process.argv.slice(2)
 const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
@@ -83,8 +84,15 @@ const changedSince = (from: string): string[] | null => {
     try {
       git('cat-file', '-e', `${from}^{tree}`)
       const mine = ownFiles()
+      // a ticket file then counts too (a fix that reverts it to main's text drops it from today's diff, yet moves
+      // it) unless its text then was main's; a file whose only change since is main's own diff is main's (lib/ticket-files.ts)
+      let then: Set<string> | null = null
+      let mb = ''
+      try { mb = git('merge-base', 'origin/main', 'HEAD').trim(); then = new Set(git('diff-tree', '-r', '--name-only', mb, from).split('\n').filter(f => f !== '')) } catch { then = null }
+      const tf = ticketFiles(git, mb)
       diffCache.set(from, git('diff-tree', '-r', '--name-only', from, tree).split('\n')
-        .filter(f => f !== '' && !/\.spec\.ts$|\.md$/.test(f) && (mine === null || mine.has(f))))
+        .filter(f => f !== '' && !/\.spec\.ts$|\.md$/.test(f)
+          && (mine === null || ((mine.has(f) || ((then?.has(f) ?? false) && !tf.mainText(from, f))) && !(mb !== '' && tf.mainOnly(from, tree, f))))))
     } catch { diffCache.set(from, null) }
   }
   return diffCache.get(from) ?? null

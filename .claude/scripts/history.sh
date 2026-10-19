@@ -12,7 +12,7 @@
 #                                         shipped run (a `ship done:` line) unless --any. Re-archiving the
 #                                         same run replaces its round; a run that shipped again → a new round.
 #   history.sh show <KEY> [--brief]       rounds · returns · retros (--brief: one `history:` line)
-#   history.sh show <KEY> --json [--cap c]…  the same as one JSON object for a machine reader (the dev-hud
+#   history.sh show <KEY> --json [--cap c]…  the same as one JSON object for a machine reader (no live reader
 #                                         pane): rounds · returns · retros · the applied `brief` lessons of the
 #                                         ticket's capabilities (--cap, else work/<KEY>/scenarios.md, else the
 #                                         latest round's; none known → only `*` lessons)

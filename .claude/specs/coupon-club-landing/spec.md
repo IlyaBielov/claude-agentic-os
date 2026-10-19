@@ -304,35 +304,6 @@ The popup SHALL keep its full existing contract (presence, dismissal, CTA, pinne
 
 _Provenance:_ ISTL-7537 · `coupon-club-landing.spec.ts` · e2e
 
-### Requirement: Micro-survey widget (survey-box variant of the side card)
-The micro-survey widget SHALL remain a mockup that is **entirely unreferenced**: no route, flag, landing or template mounts it any more — the `?widget=survey` override that was its only entry point is gone, and the side-card vocabulary that briefly could have assigned it does not exist. The component and its specs stay on disk, carrying a comment that says so, awaiting a product decision on how it should be reached. Its behaviour when it IS mounted by hand is unchanged: a dark card with a `COUPON CLUB` brand label and a close control, a question with five emoji reactions and a `Skip survey` link; tapping a reaction SHALL switch the card to a follow-up state (selected reaction highlighted, `Thanks! Want to tell us more?`, a free-text comment field and a `Submit` button). It remains a mockup — submit and dismiss both hide it for the browser session and the answer is emitted as an output, not sent anywhere.
-
-#### Scenario: Question state renders the survey
-- Given the survey widget mounts with no dismissal in the session · When it renders · Then it shows the brand label `COUPON CLUB`, the question `How's your Coupon Club experience so far?`, the subtext `Tap a reaction to share your quick feedback.`, five reaction buttons (angry · sad · neutral · happy · love) with accessible names, the `Skip survey` link and the close button; no comment field and no `Submit`
-
-#### Scenario: Tapping a reaction opens the follow-up state
-- Given the question state · When the user activates the `neutral` reaction · Then the five reactions stay visible with `neutral` marked pressed, the copy becomes `Thanks! Want to tell us more?` + `Your feedback helps us improve Coupon Club.`, a comment field with placeholder `Share your thoughts...` and a `Submit` button appear, and the `Skip survey` link is gone
-
-#### Scenario: Changing the reaction re-highlights
-- Given the follow-up state with `neutral` pressed · When the user activates `love` · Then only `love` is pressed and the follow-up state stays
-
-#### Scenario: Submit emits the answer and closes the card
-- Given the follow-up state with `happy` pressed and `Great deals` typed in the comment field · When the user activates `Submit` · Then the component emits `submitted` with `{ reaction: 'happy', comment: 'Great deals' }`, the card is removed and the dismissal is written to session storage under `stl-cc-micro-survey-dismissed`
-
-#### Scenario: Skip and close dismiss for the session
-- Given the question state · When the user activates `Skip survey` (or the close button) · Then the card is removed, nothing is emitted, and the dismissal is written to session storage under `stl-cc-micro-survey-dismissed`
-
-#### Scenario: Pre-dismissed session renders nothing
-- Given session storage already carries `stl-cc-micro-survey-dismissed` · When the widget initializes · Then it renders nothing
-
-#### Scenario: Survey widget accessibility
-- Given the rendered widget · When inspected · Then the root is a labelled `aside`, every reaction is a native button with an `aria-label` and `aria-pressed`, the close button has an `aria-label`, and focus is handed to the host on dismiss
-
-#### Scenario: Survey widget matches the mockups
-- Given the widget in both states at desktop width, mounted by hand (nothing in the app reaches it any more) · When compared against Figma `60073:28498` (question) and `60116:14204` (follow-up) · Then card geometry, colours, type, emoji buttons, selected highlight, input and Submit match
-
-_Provenance:_ ISTL-7537 · `micro-survey-widget.component.spec.ts` · unit
-
 ### Requirement: Calculator motion
 The savings calculator SHALL animate with restrained, purposeful motion: the section's header, input cards and results card reveal once (fade + 16px rise, staggered) when they first enter the viewport; every money figure (row totals, both totals, the savings amount) tweens from its previous value to the new one instead of jumping; a row whose amount changed is briefly highlighted; the savings amount and badge give a subtle pop; rows entering/leaving on a lead-type toggle fade and slide; the stepper buttons give press feedback. Under `prefers-reduced-motion: reduce` every effect is disabled and figures update instantly.
 

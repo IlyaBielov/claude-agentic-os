@@ -50,3 +50,9 @@ had supplied recommended defaults. The defaults are what the human approves AT t
 ## No `git:` line
 The caller prints the branch decision straight from `git.md`'s frontmatter; a paraphrased second copy
 could only drift from it.
+
+## One file, five writers
+`research.md` is written concurrently by five writers (this agent, `jira-captions`, `jira-related`, the
+main loop's slack and git sweeps); a hand-write of the whole file drops what another writer landed in
+between. `research-write.sh` and `jira-verdict.sh` upsert one section under a flock, so every write goes
+through them.

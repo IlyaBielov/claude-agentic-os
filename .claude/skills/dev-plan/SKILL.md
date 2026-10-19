@@ -1,23 +1,31 @@
 ---
 name: dev-plan
-description: Step 3 of 12 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Runs workflows/plan-panel.js (scout ∥ blind CoV questions ∥ BE contract → planner → Chain-of-Verification critic → one revise), read-only. Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 2 of 6 — turn the researched ticket into a file-level implementation plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability spec), append the Brief section to plan.md, and hold the plan gate. Runs workflows/plan-panel.js (scout ∥ blind CoV questions ∥ BE contract → planner → Chain-of-Verification critic → one revise), read-only. Invoke explicitly as /dev-plan <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-plan — step 3 of 12  🔒 GATE
+# /dev-plan — step 2 of 6  🔒 GATE
 
 Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
-**First action** (`rules/phase-report.md § Who writes gate: approved`, `rules/state-machine.md § Run-start / Phase-start`):
-1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> approve workspace --if-pending` — running this command IS the approval of the previous gate when its round is still `pending` (appends nothing otherwise);
-3. `bash .claude/scripts/state-log.sh <KEY> begin plan`.
-
-Workspace is ungated, so step 2 is a no-op there (`SKIP`); the line stays for the uniform shape. (The
-research gate, when one was presented, is cleared by `/dev-workspace`.)
+**Gate re-entry** (checked first, before `begin` opens a new round): the last line of `state.md` that is neither a
+`note:` nor `run start:` is
+`plan done: …` and `state-log.sh <KEY> status plan` is `pending` (a resumed session, the gate never answered),
+and `plan.md` / `scenarios.md` are unchanged since → run `scenarios-lint.sh` + `ac-status.sh` again and present
+the plan gate again from the files — no panel, nothing re-planned.
+**Unsynced shipped round** (checked before `begin`, too): the last `merge done` of `state.md` has neither a
+`spec-sync done` nor a `plan done` after it (a returned ticket whose shipped round never reached the living spec)
+→ refuse, writing nothing: a `Далі` selector `Спершу спек → /dev-spec-sync <KEY>` · `Поки що зупинитися` — a new
+scenarios.md would overwrite that round's delta. (An older-flow ticket re-planned on the same work dir already has
+its `plan done` after the merge: no refusal.)
+**First action:** `state-log.sh <KEY> start` (first phase command for the KEY in this session) ·
+`state-log.sh <KEY> approve research --if-pending` (a no-gate research round answers `SKIP`) ·
+`state-log.sh <KEY> begin plan`.
 
 KEY = `$0` or parsed from the branch. Needs `work/<KEY>/research.md` with its `digest` + `analysis` sections (step 1). The
-worktree need NOT be installed yet — the planner is read-only.
+worktree must exist — the panel's scouts and critics read the FE code there: `.worktrees/<KEY>` missing
+(research ran `--cached` / offline) → `bash .claude/scripts/worktree-setup.sh <KEY> <slug>`
+(`skills/dev-research/worktree.md`) first; `NEEDS-DECISION` / `REFUSED` / `ERROR:` → STOP and ask.
 
 ## 1 — Inputs for the panel (scripts only, 0 tokens)
 
@@ -29,18 +37,18 @@ First `bash .claude/scripts/claude-reseed.sh` — a no-op when the index is curr
   parallel with the other readers (it used to run here, serially, before the planner).
 - **Lessons:** `bash .claude/scripts/history.sh lessons brief --cap <c>…` for the capabilities research
   points at (unknown yet → no `--cap`: every applied `brief` lesson), and `bash .claude/scripts/history.sh
-  show <KEY>` — a retro of THIS ticket means a fix round; its newest `retro-<n>.md` path goes to the planner.
+  show <KEY>` — a return retro of THIS ticket (frontmatter without `kind: session`) means a fix round; the
+  newest such `retro-<n>.md` path goes to the planner. Only session retros → not a fix round.
 - **Dev drift:** `bash .claude/scripts/freshness.sh <KEY> hot` — files `origin/dev` changed that main lacks;
   the planner intersects them with its file list (the `hot` arg; empty → omit).
 - A fix round / re-plan with a diff in the worktree: the `SPEC … ← reason` lines of
   `bash .claude/scripts/e2e.sh affected <KEY>` — candidates for `### e2e to check`, inline in the prompt.
 
-`state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "analyze done: <ISO> · agents:0"` — the
-discovery now happens inside the panel and is counted at step 2.
 
 ## 2 — The plan panel (`workflows/plan-panel.js`, via the Workflow tool)
 
-Run `Workflow({ scriptPath: "<ws>/.claude/workflows/plan-panel.js", args: {…} })` — this skill is the
+Run `Workflow({ scriptPath: "<ws>/.claude/workflows/plan-panel.js", args: {…} })` (`<ws>` = the absolute
+workspace root, the directory holding `.claude/`; every path handed to a workflow is absolute) — this skill is the
 user's opt-in to the workflow. It runs in the background; wait for its notification (never poll), then
 continue here. What it does: **Facts** — blind Chain-of-Verification questions per criterion written from
 the ticket alone (`agents/plan-critic.md`, mode `questions`) ∥ the BE contract on `origin/dev` (scout) ∥
@@ -69,7 +77,7 @@ reuse candidates and asset list are your source of design truth over hand-readin
 exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Durable
 browser tests live in the company e2e repo (`e2e-tests/`, read-only for you): read `rules/e2e-repo.md`
 and map the screens the plan touches to its Page Objects and UI specs — `verify·e2e` Targets and
-`### e2e to check` (planner.md § Spec map) — the ONLY existing tests Verify and Commit & PR will run,
+`### e2e to check` (planner.md § Spec map) — the ONLY existing tests Review's verify will run,
 so the Plan gate shows it and the person approves it. <e2e.sh affected candidates, when step 1 had them.>
 Lessons from returned tickets (`planner.md` § Do 8 — account for each in `### Уроки`): <the `lessons brief`
 lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its regression scenario is in
@@ -80,7 +88,7 @@ against the living capability spec) + spec map** (per `rules/tdd-bdd.md`)."
 no Figma link, no measurement trigger (`rules/measurement.md`), no BE change the ticket waits on, not a
 returned ticket's fix round → pass `lane: "S"`: the panel runs its Facts and ONE planner (its usual
 model — no critic checks it, so no downgrade) and skips the blind questions, the Critique and the Revise.
-Record `note: lane S — <n> files · <m> AC` in `state.md` (`/dev-review` reads it) and say
+Record `note: lane S — <n> files · <m> AC` in `state.md` and say
 `🔵 S-lane — план без критика` in the launch question. A plan that comes back with > 3 files or an open
 architectural question → run the full panel once before the gate (once, never twice) and record
 `note: lane S dropped — <why>`.
@@ -88,7 +96,7 @@ architectural question → run the full panel once before the gate (once, never 
 **The panel's result** (`plan` · `disputes` ≤ 3 · `disputesNamed` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
 `markdown` · `coverageGaps` · `unanswered`):
 - `plan` → `plan.md` (below). `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence,
-  and what step 6's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
+  and what Review's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
   Brief's `### Тести поруч` (step 3).
 - `disputes` → each becomes its own § 4 dispute at the gate (step 4), with its `question` as the text
   and the gap's `evidence` in the `preview`; `disputesNamed` are named in the launch question.
@@ -99,7 +107,7 @@ architectural question → run the full panel once before the gate (once, never 
 
 Save to `plan.md`, then **MOVE** (cut, not copy) the region **between the `<!-- scenarios.md -->` and
 `<!-- /scenarios.md -->` delimiters** verbatim into `scenarios.md` (the Capability line + the delta in
-living-spec block shape + the Spec map — the contract step 4 certifies AND the delta `/dev-spec-sync`
+living-spec block shape + the Spec map — the contract Implement certifies AND the delta `/dev-spec-sync`
 merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE line,
 `Сценарії і spec map → work/<KEY>/scenarios.md` — the contract lives in one place, so a gate edit can
 never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`, and
@@ -147,8 +155,8 @@ questions → resolve with the user first.
 `Заміри до/після: потрібні — index.html і стартові скрипти (bundle + net, 3 маршрути)` or
 `Заміри: не потрібні — логіка одного lazy-компонента`. Approving the plan approves that choice; a
 user who disagrees answers `Змінити — …` and the block is edited before the gate closes. On `needed`,
-write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}, …]`) right after
-approval, so `/dev-implement` can take `before` without re-reading the plan.
+write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}, …]`) on the approval,
+BEFORE calling `Skill(dev-implement)`, so it can take `before` without re-reading the plan.
 
 Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` and
 `bash .claude/scripts/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
@@ -157,24 +165,23 @@ citing an AC the ticket lacks, an AC this round owes with no scenario, and the t
 § One headline test per criterion): a criterion of the round without a `★` (`no-headline`) or with two, a `★`
 that does not count (`bad-headline` — ours, a hand check, under a criterion this round does not prove), a
 deferral in the wrong form (`bad-deferral`), a decision of the person's under no criterion (`no-ac`), a
-sub-criterion of ours that is no test (`no-test`) — the `/dev-hud` pane shows the same findings. A finding the
+sub-criterion of ours that is no test (`no-test`). A finding the
 planner can fix goes back to it; one only the person can settle — no browser can reach the criterion
 (`★ unit (no e2e: …)`), the person put e2e off, a criterion left without a `★` — is a § 4 dispute at this
-gate, never a re-plan loop. `scenarios-lint.sh` makes three checks: a malformed delta heading (dropped SILENTLY at spec-sync),
-a phantom MODIFIED/REMOVED (names a requirement the living spec does not have — spec-sync STOPs), and a
-scenario-less requirement (nothing to certify or prove). Findings → send the planner back to fix
-`scenarios.md` before the gate, not after it.
+gate, never a re-plan loop. `scenarios-lint.sh` checks, among others: a malformed delta heading (dropped SILENTLY at spec-sync), a phantom
+MODIFIED/REMOVED (spec-sync STOPs), a scenario-less requirement. Findings → send the planner back to fix
+`scenarios.md` before the gate — except a new e2e DOMAIN/GROUP missing from the e2e registry (5c): a § 4
+dispute at this gate (`Нова група тестів <D>-<G>` · `Взяти наявну <…>`), and only that answer writes
+` (new vocabulary — user, plan gate)` right after the id in the row.
 
 Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, shape
-and answer handling per `rules/phase-report.md § The selector`; options, recommended first: `Затвердити → /dev-specs`
-(0 unit scenarios: `→ /dev-implement`) · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
+and answer handling per `rules/phase-report.md § 1`; options, recommended first: `Затвердити → /dev-implement` · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
 MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item, every
-`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question; so is a MODIFIED/REMOVED of existing living-spec behavior, a scenario routed `verify` that could be `unit`, `measure:`, and a criterion left without a `★`, a `★ check` chosen over e2e or a `★ unit (no e2e: …)`. Every Open question is asked, never only named (they block implementation); the other disputes are ≤ 3, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question. More than 4 questions in all → split the gate: a questions-only call first, then the gate call (`rules/phase-report.md` § 4 Спірне). The launch option
-`Затвердити → /dev-specs` (0 unit scenarios: `→ /dev-implement`) records the approval and launches in one pick; its description says that a clean red run goes on into Implement without a stop (`skills/dev-specs/SKILL.md` § 2). The `plan gate: approved <ISO>`
+`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question; so is a MODIFIED/REMOVED of existing living-spec behavior, a scenario routed `verify` that could be `unit`, `measure:`, and a criterion left without a `★`, a `★ check` chosen over e2e or a `★ unit (no e2e: …)`. Every Open question is asked, never only named (they block implementation); the other disputes are ≤ 3, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question. More than 4 questions in all → split the gate: a questions-only call first, then the gate call (`rules/phase-report.md` § 3). The launch option
+`Затвердити → /dev-implement` records the approval and launches in one pick; its description says that
+Implement writes the RED specs, the code criterion by criterion and the checks, then goes on into Review
+without a stop. The `plan gate: approved <ISO>`
 line is appended when the answer arrives (`bash .claude/scripts/state-log.sh <KEY> approve plan`) — or,
 if the user just runs the next command, by its first action (`approve plan --if-pending`); never a raw
-echo (`rules/phase-report.md`, "Who writes `gate: approved`").
-The launch option names `/dev-specs` — or `/dev-implement` if the spec map has ZERO `unit` scenarios: the
-Specs step is then skipped and `/dev-implement`'s first action records it
-(`certify skipped (0 unit scenarios): <ISO>`, right after the plan approval) — this command writes no
-`certify` line itself, so a plan the user rejects never leaves a phantom skip behind.
+echo (`rules/phase-report.md` § 2, Recording).
+

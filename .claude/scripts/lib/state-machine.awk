@@ -34,7 +34,8 @@ function sm_init(   n, i, o) {
   SM_INIT = 1
   n = split("research analyze workspace plan certify implement review check verify ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_RANK[o[i]] = i
-  n = split("research plan certify implement review check verify ship report-back merge retro", o, " ")
+  # the gated steps of the six-step flow (2026-10-17); certify / implement / check / verify are legacy or ungated
+  n = split("research plan review ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_GATED[o[i]] = 1
   n = split("plan certify implement review check verify ship report-back merge retro", o, " ")
   for (i = 1; i <= n; i++) SM_BOARD[o[i]] = 1

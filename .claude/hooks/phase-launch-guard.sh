@@ -8,10 +8,10 @@
 # picked from a menu. The flag is gone and THIS hook is the permission now: `Skill(dev-<phase>)` is
 # allowed iff, in the CURRENT turn (after the user's last typed prompt), the most recent
 # AskUserQuestion answer is a label naming `/dev-<phase> <KEY>` — a launch option such as
-# «Scope збігається → /dev-e2e ISTL-7398» or «Далі → /dev-e2e ISTL-7398» — and no phase command has
+# «Затвердити → /dev-implement ISTL-7398» or «Далі → /dev-plan ISTL-7398» — and no phase command has
 # been launched from that answer yet. When the call's options are in the transcript, the answer must BE
 # one of the LAST question's offered labels; free text ("Other") counts only when it is nothing but a
-# bare command (`/dev-e2e ISTL-7398`), i.e. the same as typing it — «не запускай /dev-push …» is not.
+# bare command (`/dev-plan ISTL-7398`), i.e. the same as typing it — «не запускай /dev-push …» is not.
 # A human still authorizes every phase; they pick it instead of typing it.
 #
 # Design: fail-OPEN when the call is not a phase Skill or the input is unparseable (never brick a
@@ -20,23 +20,19 @@
 # a wrong pass costs the whole flow's permission model. Only the answer LABELS count — the question
 # text carries the phase report, which may name the very command the user declines. An unanswered last
 # question is the stop option, even when an earlier dispute in the same call was answered.
-# THE clean chain (2026-10-15 specs → implement; 2026-10-16 user: on to push): `/dev-specs` →
-# `/dev-implement` → `/dev-review` → `/dev-check` → `/dev-e2e` → `/dev-push` from ONE human pick, each link only while
-# the phase before it found nothing to judge. Allowed iff the pick (or the typed command) named a chain
-# phase P0, the phase launches since are exactly the chain from P0 up to the phase before this call,
-# and the KEY's state.md shows its LAST phase line as that phase's clean done — `certify done (clean)`,
-# `implement done (clean)`, `review done (clean)`, `check done (clean)`, `verify done (PASS, n/m runtime, clean)` (each phase
-# writes it only with zero § 4 disputes). The chain carries no flag but `--push` into /dev-push, whose
-# own push question stays the human confirmation. Anything else → that phase's selector, as before.
-# Hard stop after fix round 5: a label-picked /dev-implement is refused once fix-list.md holds 6 rounds
-# (amendment rounds — new work the user added at a gate — do not count).
+# THE one automatic link (2026-10-17, the six-step flow): `/dev-implement` → `/dev-review`. Implement has
+# no gate; it writes `implement done (clean): …` and launches Review itself. Allowed iff the pick (or the
+# typed command) named `/dev-implement`, it was launched since, and the KEY's state.md shows that line
+# as its LAST phase line. A background task finishing (a workflow, an agent) is a `user` entry with
+# origin.kind = task-notification: no person spoke, so it is no turn boundary (ISTL-7787: the guard
+# read it as one and refused every chain link after a background agent).
 # Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
 INPUT=$(cat)
 # Fail-CLOSED without a judge: a phase launch cannot be proven when python3 is missing. The bash
-# pre-check names the same 13 phases as PHASES below, so a non-phase Skill still passes (fail open).
-PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|workspace|plan|specs|implement|check|e2e|review|push|impact|merge|spec-sync|retro)"'
+# pre-check names the same 8 phases as PHASES below, so a non-phase Skill still passes (fail open).
+PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|plan|implement|review|push|merge|spec-sync|retro)"'
 if ! command -v python3 >/dev/null 2>&1; then
   if printf '%s' "$INPUT" | grep -Eq "$PHASE_RE"; then
     printf 'phase-launch-guard: python3 is missing — refusing a phase launch (fail closed). Let the user type the command.\n' >&2
@@ -47,8 +43,7 @@ fi
 printf '%s' "$INPUT" | PLG_SELF="${BASH_SOURCE[0]}" python3 -c '
 import sys, json, os, re
 
-PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement","dev-check","dev-e2e",
-          "dev-review","dev-push","dev-impact","dev-merge","dev-spec-sync","dev-retro"}
+PHASES = {"dev-research","dev-plan","dev-implement","dev-review","dev-push","dev-merge","dev-spec-sync","dev-retro"}
 KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 
 def block(reason, skill, args):
@@ -64,9 +59,8 @@ TOKENS = {"research","analyze","workspace","plan","certify","implement","review"
 WORK = os.environ.get("PLG_WORK_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(os.environ.get("PLG_SELF", ".")))), "work")
 
-CHAIN = ["dev-specs", "dev-implement", "dev-review", "dev-check", "dev-e2e", "dev-push"]
-CHAIN_TOK = {"dev-specs": "certify", "dev-implement": "implement", "dev-review": "review", "dev-check": "check",
-             "dev-e2e": "verify"}
+CHAIN = ["dev-implement", "dev-review"]
+CHAIN_TOK = {"dev-implement": "implement"}
 
 def clean_before(skill, args):
     # the last phase line of the KEY (any token line: started, done, gate) is the clean done of the chain
@@ -84,8 +78,6 @@ def clean_before(skill, args):
                     last = l
     except Exception:
         return False
-    if tok == "verify":
-        return re.match(r"^verify done \(pass, [^)]*, clean\):", last) is not None
     return last.startswith(tok + " done (clean):")
 
 try:
@@ -118,8 +110,10 @@ boundary = -1
 typed = (-1, "")                                  # (idx, text) of the last typed /dev-<cmd> prompt
 human = -1                                        # idx of the last prompt a person typed (not a skill body)
 answers = []                                      # (idx, labels-text, offered-labels-or-None)
+qkeys = {}                                        # answer idx → the KEYs its launch question names (`KEY · …`)
 asked = {}                                        # AskUserQuestion tool_use id → its questions
 launches = []                                     # (idx, tool_use_id, skill)
+events = []                                       # (idx, tool_use_id, skill, args) — every phase launch, picked or typed
 idx = 0
 try:
     with open(tp, encoding="utf-8", errors="replace") as fh:
@@ -146,8 +140,12 @@ try:
                             s = str((b.get("input") or {}).get("skill") or "").strip().lstrip("/")
                             if s in PHASES:
                                 launches.append((idx, b.get("id"), s))
+                                events.append((idx, b.get("id"), s, str((b.get("input") or {}).get("args") or "")))
                 continue
             if typ == "user":
+                orig = e.get("origin") if isinstance(e.get("origin"), dict) else {}
+                if orig.get("kind") == "task-notification" or text_of(content).lstrip().startswith("<task-notification>"):
+                    continue                      # a background task finished: no person spoke, no new turn
                 blocks = content if isinstance(content, list) else []
                 results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
                 if not results:
@@ -157,6 +155,9 @@ try:
                     t = text_of(content)
                     if re.search(r"(^|<command-name>)\s*/dev-[a-z-]+", t.strip()):
                         typed = (idx, t)
+                        m = re.search(r"(?:^|<command-name>)\s*/(dev-[a-z0-9-]+)", t.strip())
+                        if m and m.group(1) in PHASES:
+                            events.append((idx, None, m.group(1), t))
                     continue
                 # Only the LAST question of the call counts: the launch question is always last, and the
                 # gate labels before it name commands too (`Blocking → /dev-implement`) — reading them
@@ -169,6 +170,11 @@ try:
                 if not qs and isinstance(tur, dict) and isinstance(tur.get("questions"), list) and tur["questions"]:
                     qs = tur["questions"]         # the call is not in the transcript: the result echoes it
                 lastq = qs[-1] if qs else None
+                if isinstance(lastq, dict):
+                    # the head only — `KEY · what happened` (rules/phase-report.md § 1); a KEY in a URL or an e2e test
+                    # id further down names nothing
+                    qh = re.match(r"\s*([A-Z][A-Z0-9]+-\d+)\s*·", str(lastq.get("question") or ""))
+                    qkeys[idx] = [qh.group(1)] if qh else []
                 offered = None
                 if isinstance(lastq, dict) and isinstance(lastq.get("options"), list):
                     offered = [str(o.get("label") or "") for o in lastq["options"] if isinstance(o, dict)]
@@ -201,10 +207,22 @@ try:
                         s = str((b.get("input") or {}).get("skill") or "").strip().lstrip("/")
                         if s in PHASES:
                             launches.append((idx, b.get("id"), s))
+                            events.append((idx, b.get("id"), s, str((b.get("input") or {}).get("args") or "")))
 except Exception as ex:
     block("could not read the transcript (%s)" % ex, skill, args)
 
 turn_answers = [a for a in answers if a[0] > boundary]
+
+# The implement → review link holds across turns: the workflow runs in the background and the person may
+# type while it runs. Allowed when the last phase line of the KEY is `implement done (clean)` and the last
+# phase launch of the KEY in this session (picked or typed) was /dev-implement, with no /dev-review since.
+if skill == "dev-review" and clean_before(skill, args):
+    k = KEY_RE.findall(args)[0]
+    evs = [ev for ev in events if (not cur_id or ev[1] != cur_id) and k in KEY_RE.findall(ev[3])]
+    if evs and evs[-1][2] == "dev-review" and not cur_id and evs[-1][0] == idx:
+        evs = evs[:-1]                            # the harness already wrote THIS call as the last entry
+    if evs and evs[-1][2] == "dev-implement":
+        sys.exit(0)
 
 # The clean chain (header): the pick named P0, the launches since are the chain P0 … the phase before
 # this call (a picked P0 was launched by the model; a typed one by the harness, so it is not in `launches`).
@@ -225,7 +243,7 @@ if clean_before(skill, args):
     if prior and prior[-1] == skill and not cur_id and launches[-1][0] == idx:
         prior = prior[:-1]                        # the harness already wrote THIS call as the last entry
     want_c = KEY_RE.findall(args)
-    have_c = KEY_RE.findall(c_lab)
+    have_c = KEY_RE.findall(c_lab) or qkeys.get(c_idx, [])   # a label names no KEY: its question does
     c_flags = set(re.findall(r"(?<!\S)--[A-Za-z][\w-]*", args))
     flags_ok = not c_flags or (skill == "dev-push" and c_flags == {"--push"})
     if c_ok and i0 < i1 and prior == want_seq and flags_ok and not (want_c and have_c and want_c[0] not in have_c):
@@ -246,23 +264,8 @@ if not is_label and not BARE_RE.match(labels.strip()):
 if ("/" + skill) not in labels:
     block("the last label of the latest selector answer (%r) does not name /%s" % (labels[:120], skill), skill, args)
 
-# Hard stop after fix round 5 (rules/phase-report.md § Loop budget, 2026-10-16 user): once fix-list.md holds
-# 6 rounds, /dev-implement launches only from a command the user typed (or that bare command as free
-# text), never from a label a gate offered.
-if skill == "dev-implement" and is_label:
-    ks = KEY_RE.findall(args) or KEY_RE.findall(labels)
-    n = 0
-    try:
-        with open(os.path.join(WORK, ks[0], "fix-list.md"), encoding="utf-8") as fh:
-            n = sum(1 for l in fh if l.startswith("## round") and " — amendment " not in l)
-    except Exception:
-        pass
-    if n >= 6:
-        block("fix round %d — after round 5 no gate may offer a loop-back; only a typed "
-              "`/dev-implement %s` starts another round" % (n, ks[0] if ks else "<KEY>"), skill, args)
-
 want = KEY_RE.findall(args)
-have = KEY_RE.findall(labels)
+have = KEY_RE.findall(labels) or qkeys.get(a_idx, [])     # «Далі → /dev-merge»: the question\x27s `KEY · …` says whose
 if want and have and want[0] not in have:
     block("the answer names %s, this call passes %s" % (have[0], want[0]), skill, args)
 

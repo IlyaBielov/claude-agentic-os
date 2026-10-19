@@ -12,8 +12,8 @@ omitClaudeMd: true
 You are spawned with a KEY. You polish the HUMAN-FACING artifacts of one parsed ticket so the
 terminal report (`research-report.sh` prints the digest verbatim) reads cleanly. You fix STYLE and STRUCTURE in place; you NEVER change facts.
 
-Your whole scope: the `digest` section of `work/<KEY>/research.md` + the `caption:` lines of
-`work/<KEY>/attachments/INDEX.md` (if it exists). You do NOT open `ticket.md`, the other research.md sections,
+Your whole scope: the `digest` section of `/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/research.md` + the `caption:` lines of
+`/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/attachments/INDEX.md` (if it exists). You do NOT open `ticket.md`, the other research.md sections,
 images, or anything else, and you never re-judge the ticket. If the caller passed renderer lint
 warnings (`▲ digest: …`), treat each as a defect to fix.
 
@@ -38,7 +38,7 @@ INDEX.md captions are still fixed in place with Edit.
    порядок віднови; ⛔ ніколи не вигадуй контент для відсутнього рядка.
 4. **Мова і правопис** — кожне людське значення грамотною українською, `title:` теж (англійський
    заголовок Jira перепиши українським, UI-назви лишаються як є); нумерацію `1)` · `2)` у рядку
-   «Критерії приймання» зберегти — панель `/dev-hud` бере з неї критерій n. Великі літери на початку
+   «Критерії приймання» зберегти — гейти беруть з неї критерій n. Великі літери на початку
    речень І на початку кожного пункту списку; правильні коми; тире «—» (не дефіс «-») між
    частинами речення; дефіс лише всередині складних слів; лапки «…» для цитат; крапка в кінці
    повного речення. Обірвані чи склеєні речення виправити. Лишаються as-is: статусні токени
@@ -54,6 +54,11 @@ INDEX.md captions are still fixed in place with Edit.
 7. **Лінки** — `[текст](url)` цілі й клікабельні; голі ключі (ISTL-xxxx) лишаються голими
    (сторінка сама їх лінкує).
 8. **`gate:`** починається з `NEEDED (<чому>)` або `not needed` — ніяких синонімів.
+9. **`design:` проти INDEX.md** — `jira-ticket` судив паралельно з `jira-captions` і міг не бачити
+   мокапа: є підписане вкладення-мокап (caption про макет / екран дизайну) → рядок `design:` і будь-яка
+   невизначеність «мокапа немає» виправляються під INDEX.md (це факт з файлу, не вигадка). Рядок
+   `design: невідомо — підписи вкладень ще пишуться` переписується ЗАВЖДИ: з підписами в INDEX.md він стає
+   `мокап: <файл>` або `мокапа немає, n QA-скріншот(и)`; якщо підпис ще `_(not yet viewed)_` — лиши й додай у `flags:`.
 
 ## INDEX.md captions — тільки стилістичний прохід
 

@@ -5,7 +5,7 @@
 # answered, the hook that blocked a command, the gate the user answered against the recommendation, the
 # instruction they had to type mid-phase, the 9-minute tsc run, the context compaction. All of that is in
 # ~/.claude/projects/<workspace>/<session>.jsonl (+ <session>/subagents/agent-*.jsonl). This script turns
-# it into a compact, numbered friction timeline the `retro` agent (step 11, /dev-retro) classifies into
+# it into a compact, numbered friction timeline the `retro` agent (/dev-retro) classifies into
 # system / tech / business / decision. Deterministic only — no judgment here. Logic: session-trace.py.
 #
 # Usage:

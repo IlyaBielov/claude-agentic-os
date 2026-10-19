@@ -1,12 +1,12 @@
 ---
 name: dev-retro
-description: Step 12 of 12 (Retro) — the Agentic OS learning from its own work. `/dev-retro <KEY>` after the merge analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
+description: After the merge (Retro, outside the six steps) — the Agentic OS learning from its own work. `/dev-retro <KEY>` after the merge analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<KEY> | <KEY> <slack link | jira link | text> | <KEY> --return | <slack link | text> | --scan [--days N] | --stats"
 ---
 
-# /dev-retro — step 12 of 12 (Retro): how did we work, why did it come back, what does the system learn  🔒 GATE
+# /dev-retro — after the merge (Retro): how did we work, why did it come back, what does the system learn  🔒 GATE
 
-Step 12 follows `/dev-merge`; `/dev-spec-sync` (outside the 12) follows it and tears the caches down —
+Retro follows `/dev-merge`; `/dev-spec-sync` follows it and tears the caches down —
 so the retro runs while `work/<KEY>/` and the session transcripts are still fresh. Runs in the MAIN loop:
 it reads Slack (the MCP does not reach subagents), spawns `retro` and holds the gate. Follow
 `.claude/rules/phase-report.md` (resident): one selector per end, no report text outside it.
@@ -16,11 +16,11 @@ The ledger is `.claude/history/` (format: its `README.md`; the only writer is `s
 scenarios, verify/review evidence and every gate decision of a shipped round survive the teardown.
 
 **Why the gate.** A lesson becomes a rule every later ticket pays for, and the system must never
-rewrite its own rules unasked (CLAUDE.md § Gates belong to the user). The agent proposes; the human
+rewrite its own rules unasked (CLAUDE.md § Four load-bearing rules 1 — gates belong to the person). The agent proposes; the human
 approves each lesson; only then does the main loop edit a system file.
 
 ## Modes
-- **`<KEY>`** — step 12, the SESSION retro (§ Session). In the flow it is launched from `/dev-merge`'s
+- **`<KEY>`** — the SESSION retro (§ Session). In the flow it is launched from `/dev-merge`'s
   closing selector; ad hoc it runs on any ticket with transcripts — mid-flow after a painful phase, or on
   an archived round (`work/<KEY>/` gone → `history/<KEY>/r<N>/`).
 - **`<KEY> <input>`** — a RETURN. `input` is what came back: a Slack permalink, a Jira comment link, or
@@ -33,18 +33,18 @@ approves each lesson; only then does the main loop edit a system file.
   § Output style): returns, escapes by step, session frictions by class and **«Де болить Agentic OS»** —
   the system files session retros named, costliest first, with their tickets. No gate.
 
-## Session — `/dev-retro <KEY>` (step 12)
+## Session — `/dev-retro <KEY>`
 
 What the user gets: the ticket's run as it really went — where time and accuracy were lost, why, and
 which of it is the Agentic OS's own fault, by file. What the system gets: at most one approved lesson
 per friction.
 
-**S0 — First action** (`rules/phase-report.md § Who writes gate: approved`), only when `work/<KEY>/state.md`
+**S0 — First action** (`rules/phase-report.md § 2`), only when `work/<KEY>/state.md`
 exists: `state-log.sh <KEY> start` (first phase command for this KEY in the session) ·
 `state-log.sh <KEY> approve merge --if-pending` · `state-log.sh <KEY> begin retro`. No work dir (already
 synced) → the round is the latest `history/<KEY>/r<N>/`, nothing is written to a state.md. Mid-flow
 (no `merge done:` line yet) the retro is ad hoc: no `begin` / `done` / `approve` — the board must stay on
-the phase in flight, not jump to 11 — only `note: retro gate: …` lines, as a return retro writes.
+the phase in flight, not jump to Retro — only `note: retro gate: …` lines, as a return retro writes.
 
 **S1 — The trace**, one Bash call:
 ```bash
@@ -68,7 +68,7 @@ your ≤12-line summary."
 Read back only the summary — the file is the artifact. Then `state-log.sh <KEY> line "retro done: <ISO> · agents:1"`
 (live work dir after the merge only), BEFORE the selector.
 
-**S3 — 🔒 GATE** (one `AskUserQuestion` call, `rules/phase-report.md § The selector`):
+**S3 — 🔒 GATE** (one `AskUserQuestion` call, `rules/phase-report.md § 1`):
 - **One question per proposed lesson** (≤3, costliest first; a recurring area outranks a one-off;
   the rest named in the launch question), `header: "Урок"`. `question`: what happened and what it cost,
   the class and the OS file, the lesson — ≤400 characters, plain text. `preview`: the exact change (a
@@ -77,6 +77,10 @@ Read back only the summary — the file is the artifact. Then `state-log.sh <KEY
   edits a file with a prose line) · `Без уроку` · `Обговорити`. The question names the cause type
   (`gap` / `adherence` / `bug`): an `adherence` lesson that ADDS a paragraph is not offered — the retro
   agent re-proposes it as a salience move, a check or a `consolidate` (`agents/retro.md` § Lesson hygiene).
+  **No net growth** (2026-10-17, user — the OS was rebuilt because retros only ever added rules): a
+  lesson that adds instruction text to an agent, skill or rule carries, in the same `preview`, the lines
+  it removes from that file or another — at least as many bytes as it adds. A lesson that cannot name
+  what it replaces is offered only as a script check or a `consolidate`.
 - **The launch question, last**, `header: "Ретро"`, ≤900 characters: `<KEY> · Ретро сесії` · Готово
   (робота · чекання · втрачено ~n хв; тертя за класом: system a · tech b · business c · decision d; the
   top OS file) · Зверни увагу (a recurring area and its KEYs; a `hook` lesson — hooks change only on the
@@ -90,7 +94,7 @@ class: `system tech business decision`); a `hook` lesson is added `--status prop
 say in the closing line that the user's typed «онови хук <name> …» applies it. Then
 `state-log.sh <KEY> approve retro` on `Записати …` (live work dir after the merge only; mid-flow a `note:`), § 4.4, and launch per the pick.
 
-**Skipping step 12** is a decision, never a silence: `/dev-merge`'s `Без ретро → /dev-spec-sync` writes
+**Skipping the retro** is a decision, never a silence: `/dev-merge`'s `Без ретро → /dev-spec-sync` writes
 `state-log.sh <KEY> line "retro skipped (declined): <ISO>"` before it launches.
 
 ## 0 — No KEY: whose ticket is this?
@@ -132,7 +136,7 @@ retro file and return your ≤12-line summary."
 Read back only its summary — the file is the artifact. A summary without a `would-catch: yes` on an
 escape means no lesson for that escape.
 
-## 3 — 🔒 GATE (one `AskUserQuestion` call, `rules/phase-report.md § The selector`)
+## 3 — 🔒 GATE (one `AskUserQuestion` call, `rules/phase-report.md § 1`)
 - **One question per proposed lesson** (≤3; more → the 3 with the cheapest change kind, the rest named
   in the launch question), `header: "Урок"`. `question`: what slipped and at which step, the evidence in
   one line, the lesson — ≤400 characters, plain text. `preview`: the exact change (a `diff` fence of the
@@ -143,9 +147,12 @@ escape means no lesson for that escape.
 - **The launch question, last**, `header: "Ретро"`, ≤900 characters: `<KEY> · Ретро <n>` · Готово
   (verdict ours / not ours / mixed · escapes by step · the regression scenario the fix must add) · Зверни
   увагу (an escape with no lesson and why; low confidence) · the question. Options:
-  - `Записати → /dev-<next> <KEY>` — next = the fix round's next phase from `work/<KEY>/state.md`
-    (no work dir or nothing after the archive → `/dev-research`; research done → `/dev-workspace`;
-    workspace done → `/dev-plan`). A `not-ours` verdict with nothing to fix → `Записати й зупинитися` first.
+  - `Записати → /dev-<next> <KEY>` — next, checked IN THIS ORDER: (1) a live work dir where the last
+    `merge done` of `state.md` has neither a `spec-sync done` nor a `plan done` after it → `/dev-spec-sync`:
+    the shipped round's delta is synced and archived first — a fix-round plan would overwrite its
+    `scenarios.md` (dev-plan refuses that pick anyway); (2) else no work dir, or nothing after the archive →
+    `/dev-research`; (3) else `research done` → `/dev-plan`. A `not-ours` verdict with nothing to fix →
+    `Записати й зупинитися` first.
   - `Записати й зупинитися` · `Поки що зупинитися` (records nothing, the returns stay `open`).
 
 ## 4 — After the answer, in the SAME turn
@@ -166,7 +173,7 @@ escape means no lesson for that escape.
    so `/dev-plan` puts it in the delta. No work dir yet → `/dev-research` picks the retro up from history.
 4. A system file edited → `bash .claude/scripts/system-doctor.sh` once (a clean run is `findings: 0`);
    a 🔴 or 🟠 it reports is fixed before the launch — a lesson that changed one copy of a fact must change
-   its owner and every copy (§ 10). A hook or `settings.local.json` edited → also
+   its owner and every copy (`rules/os-internals.md` § 10, system-doctor). A hook or `settings.local.json` edited → also
    `bash .claude/scripts/hooks-contract-test.sh`, all passed.
 5. Launch per the pick (`phase-launch-guard.sh`), or STOP with one line.
 
@@ -177,9 +184,10 @@ escape means no lesson for that escape.
    `sort: "timestamp"`. Bots dropped, my own messages dropped.
 2. Match each hit to a candidate (KEY / PR / feature words, as in § 0); unmatched bug-word hits are
    not ours and are dropped silently.
-3. ONE selector, `multiSelect: true`, one question per ticket with hits (≤4 tickets; more → the rest
-   named in the last question): options = the hits (`<who> · <date>`, gist). Then the launch question:
-   `Розібрати <KEY> → /dev-retro <KEY>` for the ticket with the most picked hits · `Тільки записати` ·
+3. ONE selector, `multiSelect: true`, one question per ticket with hits (≤3 tickets — a call holds at most
+   4 questions and the launch question is the last; more → the rest named in the launch question): options =
+   the hits (`<who> · <date>`, gist). Then the launch question:
+   `Розібрати <KEY> → /dev-retro <KEY> --return` for the ticket with the most picked hits · `Тільки записати` ·
    `Поки що зупинитися`. File every picked hit (`history.sh return`) before launching.
 
 ## Reliability rules

@@ -1,7 +1,7 @@
 export const meta = {
   name: 'plan-panel',
   description: 'Plan a ticket: blind CoV questions and the BE contract first, ONE planner with them inline, the Chain-of-Verification critic over its output, one revise pass - returns the plan and the disputes for the Plan gate',
-  whenToUse: 'Step 3 (Plan) of the /dev-* flow. The main loop saves the plan and holds the gate.',
+  whenToUse: 'Step 2 (Plan) of the /dev-* flow. The main loop saves the plan and holds the gate.',
   phases: [
     { title: 'Facts', detail: 'вимоги з тікета ∥ blind CoV questions (awaited only by the Critique) ∥ the BE contract on origin/dev ∥ the code map (unless the caller passes one) → living spec ∥ unit-test map ∥ e2e-test map (each with how the feature works today)' },
     { title: 'Plan', detail: 'ONE planner with the facts inline' },
@@ -267,6 +267,7 @@ async function critique(questions, planRef) {
       ac: 'plan', kind: 'false-premise', severity: 'blocking',
       owner: /risk|decision|open|scope|out of/i.test(p.section) ? 'person' : 'planner',
       summary: `Refuted premise: ${p.claim}`, evidence: p.evidence, by: 'premises:refuted',
+      question: `План спирається на «${p.claim}», а код каже інше (${p.evidence}). Що робимо?`,
     })
   }
 
@@ -359,7 +360,7 @@ phase('Facts')
 // ~40 s and the blind questions ~3 min, so the test scouts finish inside the questions' shadow and cost
 // no wall time. Measured on the ISTL-7793 backtest: the planner spent 8.7 of its 13.4 min in 132 tool
 // calls of discovery — 30 of them in e2e-tests, the rest locating FE code and specs. What the scouts
-// hand over is also what spec-author (step 4) and verify (step 7) would otherwise hunt for again: the
+// hand over is also what spec-author (Implement) and verify (Review) would otherwise hunt for again: the
 // Brief carries it (/dev-plan step 3).
 const mapAndTests = async () => {
   const map = A.map || await agent(

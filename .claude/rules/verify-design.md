@@ -58,7 +58,8 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
   (`rules/e2e-repo.md` § Data). That row is never a `★` (a `★` on a hand check does not count). When it
   is a criterion's only proof, the criterion has no valid `★` yet: the plan lists it under
   `### Open questions` (how the person wants it proven — a fixture, an FE mock, or accepting the manual
-  read), so the gate asks it; it is never parked in Risks. This rule owns the case; `tdd-bdd.md` points here.
+  read), so the gate asks it; it is never parked in Risks. Accepting the read makes that row the headline:
+  `★ verify·manual (accepted — user, plan gate)` — at push it needs a PASS row on the tree being shipped. This rule owns the case; `tdd-bdd.md` points here.
 - **Blocked precondition ≠ failure.** When a scenario needs something only the user may authorize
   (a global setting, a cron trigger, a DB fixture), the plan names it up front; at verify an unmet
   precondition is `🟤 SKIPPED (<gate>)`, never FAILED.

@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-panel',
   description: 'Fan out Angular FE review into parallel dimensions over a pre-computed diff bundle, adversarially refute the blocking findings, return ranked findings for a human gate',
-  whenToUse: 'Step 6 (Review) of the /dev-* flow, or /dev-review standalone, on a non-trivial diff — replaces the single-reviewer pass with a panel + adversarial verification. The main loop still holds the gate.',
+  whenToUse: 'Step 4 (Review) of the /dev-* flow, or /dev-review standalone, on a non-trivial diff — replaces the single-reviewer pass with a panel + adversarial verification. The main loop still holds the gate.',
   phases: [
     { title: 'Review', detail: 'one adversarial finder per dimension, in parallel, over the shared bundle — plus CodeRabbit on the ticket\'s live diff' },
     { title: 'Refute', detail: 'ONE clean-prior refuter judges the blocking + security findings, CodeRabbit\'s critical / major among them; everything else is surfaced as unrefuted, never dropped' },
@@ -26,7 +26,9 @@ const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 if (!A.bundle) {
   throw new Error(
     'review-panel: `bundle` arg is required. Run first (costs ~0 tokens, prints 5 short lines):\n' +
-    '  bash .claude/scripts/review-bundle.sh <worktree> <base> <outdir> [verify=<path> specsRed=<path> scenarios=<path>]\n' +
+    '  bash .claude/scripts/review-bundle.sh <worktree> <base> <outdir> [specsRed=<path> scenarios=<path>]\n' +
+    '  (verify=<path> only on a standalone re-review AFTER a verify round — /dev-review runs verify in parallel, so the\n' +
+    '  panel normally has no runtime evidence yet)\n' +
     'then pass BUNDLE=… as `bundle` and EXTS=… as `extensions`.',
   )
 }
@@ -78,7 +80,7 @@ const FINDER_CONTEXT =
       `from the diff, and flag anything the diff implies that the runtime report contradicts. It is ` +
       `evidence of what DID happen on the paths that were driven — never treat it as proof that an ` +
       `undriven path is correct, and never downgrade a finding merely because verify passed.`
-    : `\n\nNO RUNTIME EVIDENCE: Verify (step 7) runs after this review. A claim about what renders, what ` +
+    : `\n\nNO RUNTIME EVIDENCE: the browser verify runs in parallel with this review. A claim about what renders, what ` +
       `the network call sends or what the console shows is yours to prove from the code — cite the ` +
       `lines; never assume a runtime result either way.`)
 
@@ -94,13 +96,13 @@ const DIMENSIONS = [
   { key: 'ui-parity', model: 'sonnet', prompt: 'Per rules/component-patterns.md: for every template branch rendering alternate states of one slot (@if/@else, @switch value-vs-empty/error), mentally render BOTH — mismatched effective box heights, or elements that should read as one group but are separate flex children, are findings.' },
   { key: 'spec-quality', model: 'sonnet', prompt: 'Per rules/tdd-bdd.md and the angular-unit-testing skill — for CHANGED *.spec.ts files ONLY (if none changed, return no findings): (1) Regression contract — each spec would FAIL if the behavior under test were deleted; a spec that only asserts values you stubbed in (certifying the fake, not the unit) or a toBeTruthy()/"should work" shell is a finding. (2) Faking discipline — fakes are TYPED SUBSETS of the real dep (Mocked<T>/Pick/satisfies Partial), never `as any`; over-broad fakes that re-implement the dependency logic, and untyped fakes that can silently drift, are findings; a spec should assert BOTH the produced result AND the collaborator call (toHaveBeenCalledWith). (3) An expect() INSIDE a subscribe/callback (vacuous pass if the stream never emits) is a finding — results are captured then asserted OUTSIDE. (4) Every error-capable stream needs its unhappy-path spec, not just the happy one. (5) Coverage integrity — a /* v8 ignore */ or /* istanbul ignore */ comment that masks REAL logic, or filler tests added only to lift the number, is a BLOCKING finding (gaming the denominator); an ignore is legitimate ONLY for a genuinely undriveable framework artifact, each justified in-line.' },
 ]
-// specTamper.md exists even when the Specs step was skipped: it then guards main's existing specs.
+// specTamper.md exists even when Implement wrote no RED specs: it then guards main's existing specs.
 if (A.hasSpecsRed || A.hasSpecTamper) {
   DIMENSIONS.push({
     key: 'spec-tamper',
     model: 'sonnet',
     effort: 'low',   // a literal two-text comparison — reasoning depth buys nothing here
-    prompt: `Per agents/reviewer.md (conformance checks — spec-tamper): if ${BUNDLE}/evidence/specTamper.md exists, it is the DETERMINISTIC diff of every changed spec against its reference — the frozen RED copy, else its origin/main version (spec-tamper.sh); a change the human already accepted at the implement gate was re-frozen and no longer appears. Start from it: judge each TAMPERED? and CHANGED hunk (a real weakening — moved inputs, a looser fixture, a dropped each-row — or a fix the contract needed?) and do not re-derive what it already lists. Otherwise read the RED report at ${BUNDLE}/evidence/specsRed.md (the spec-author's account of the red run), then compare it against the CURRENT spec files (in diff.patch and sources/). Any assertion that was WEAKENED, REMOVED, or .skip/.only-ped since the red run is a BLOCKING finding — the implementer moved the goalposts. Also flag any acceptance-criterion scenario with NO covering spec.`,
+    prompt: `Per agents/reviewer.md (conformance checks — spec-tamper): if ${BUNDLE}/evidence/specTamper.md exists, it is the DETERMINISTIC diff of every changed spec against its reference — the frozen RED copy, else its origin/main version (spec-tamper.sh); a change the human accepted at the review gate was re-frozen and no longer appears. Start from it: judge each TAMPERED? and CHANGED hunk (a real weakening — moved inputs, a looser fixture, a dropped each-row — or a fix the contract needed?) and do not re-derive what it already lists. Otherwise read the RED report at ${BUNDLE}/evidence/specsRed.md (the spec-author's account of the red run), then compare it against the CURRENT spec files (in diff.patch and sources/). Any assertion that was WEAKENED, REMOVED, or .skip/.only-ped since the red run is a BLOCKING finding — the implementer moved the goalposts. Also flag any acceptance-criterion scenario with NO covering spec.`,
   })
 }
 if (A.hasScenarios) {
@@ -108,6 +110,21 @@ if (A.hasScenarios) {
     key: 'spec-delta',
     model: 'sonnet',
     prompt: `Per agents/reviewer.md (conformance checks — delta-conformance): the contract at ${BUNDLE}/evidence/scenarios.md is a DELTA — "## ADDED / ## MODIFIED / ## REMOVED Requirements" — against the living capability spec${CAPABILITY_SPEC ? ` at ${CAPABILITY_SPEC} IF that file exists (if it is absent, this is a fresh all-ADDED seed for a new capability)` : ' (no capability spec path was provided — treat as a fresh all-ADDED seed)'}. Read both when the living spec exists. BLOCKING findings: (1) any MODIFIED/REMOVED requirement whose name is NOT present in the living spec (a phantom edit — the merge-back would STOP); (2) the diff SILENTLY REGRESSES an existing living-spec requirement that the delta did not declare as MODIFIED/REMOVED. Non-blocking: an ADDED requirement that DUPLICATES behavior the living spec already covers (reuse). If the living spec file is absent, the phantom-edit and regression checks are moot — still flag duplicated intent if scenarios repeat each other, and verify every delta section uses the "## ADDED/MODIFIED/REMOVED Requirements" + "### Requirement:" block shape the merge-back needs.`,
+  })
+}
+
+// The ticket itself (args.ticket / args.plan, absolute): does the diff do what the ticket asks? The other finders
+// judge HOW the code is written; without this one a criterion the plan dropped or the code half-built is nobody's.
+if (A.ticket) {
+  DIMENSIONS.push({
+    key: 'requirements',
+    prompt: `Read the ticket at ${A.ticket} (its acceptance criteria — numbered or bulleted — and the description)` +
+      `${A.plan ? ` and the plan at ${A.plan} (§ Scope: each criterion's fate — this round · later · not FE · already true)` : ''}. ` +
+      'For EVERY criterion the plan keeps in this round: is it implemented by the diff, end to end (UI, state, request, ' +
+      'the edge the criterion names), and does a spec or a scenario cover it? A criterion with no implementation, or ' +
+      'implemented only in part, is a BLOCKING finding naming the criterion and what is missing, with the file where it ' +
+      'belongs. A criterion the plan defers or drops without a stated reason is a non-blocking finding. Never invent a ' +
+      'requirement the ticket does not state.',
   })
 }
 
@@ -391,7 +408,10 @@ if (!survivors.length && !coverageGaps.length && !preExisting.length) {
     sec('🔴 Blocking (must fix — confirmed by an independent refuter)', confirmed.filter(f => f.severity === 'blocking')) +
     sec('🟠 Security / confirmed non-blocking', confirmed.filter(f => f.severity !== 'blocking')) +
     sec('🟡 Non-blocking (optional — recorded, fixed only if the gate picks it; NOT adversarially refuted)', unrefuted) +
-    sec('⚠ Unverified (the refuter did not return a verdict — human check)', unchecked) +
+    // split by severity: an unverified BLOCKER is open until fixed or rejected at the gate — its heading says
+    // «blocking», so fix-scope.sh holds it like a confirmed one (DROPPED unless fixed or `resolved at gate`)
+    sec('⚠ Unverified blocking (the refuter did not return a verdict — fix it or the person rejects it)', unchecked.filter(f => f.severity === 'blocking')) +
+    sec('⚠ Unverified security (the refuter did not return a verdict — human check)', unchecked.filter(f => f.severity !== 'blocking')) +
     sec('🟣 Pre-existing (not caused by this diff — fix in this ticket or drop)', preExisting) +
     sec('⚠ Coverage gaps (UNREVIEWED — the finder crashed, this is NOT "clean")', coverageGaps, d => `- **${d}** — did not complete; nothing was reviewed for this dimension.`) +
     sec('Refuted and dropped (listed so you can disagree)', refuted, f =>

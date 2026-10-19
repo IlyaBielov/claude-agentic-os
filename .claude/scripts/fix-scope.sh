@@ -2,7 +2,7 @@
 # fix-scope.sh <KEY> [--from <tree-sha>] [--to <tree-sha>] [--work <dir>] — did a fix round stay inside its fix list,
 # and does it still carry every confirmed failing input? Decided from files.
 #
-# WHY: the implement gate asks one thing — scope. On a fix round the scope is the open round of
+# WHY: the review gate asks about scope too. On a fix round the scope is the open round of
 # work/<KEY>/fix-list.md, so the question has a mechanical answer: which files moved since the round
 # the phase that wrote the round judged (review or verify), and are they the files the fix-list items cite? Answered here for 0
 # tokens, the gate on a clean fix round is the launch question alone (rules/phase-report.md § 4:
@@ -10,7 +10,7 @@
 # one-file fixes.
 #
 # Inputs:  the LAST `## round N` of fix-list.md (its `- ` items; every `src/…` path in them, with or without
-#          backticks and `:line`), the tree id of the code the round's source judged — `from review` → the last
+#          backticks and `:line`), the tree id of the code the round's source judged — `from review` / `from push` → the last
 #          `## round N · … · tree <sha>` of review.md, `from check` → check.md, `from verify` → verify.md, any other source → the
 #          newer of the two — and the worktree's tree id now (lib/ws.sh tree_id — tracked edits + untracked).
 #          --from / --to override the two trees (a replay of an archived round, a test).
@@ -23,7 +23,7 @@
 #          `<file:line>``. Every finding the round fixes that names a `**failing input:**` (any case, colon in or out of
 #          the bold; 🔴 or not) must be carried VERBATIM as `  - failing-input `<file:line>`: <input>` (the older
 #          `  - repro `…`: …` is still read; whitespace, backticks, `*`, quotes ignored) — REPRO-DROPPED — unless the
-#          implement gate waived it: `  - failing-input-waived `<file:line>` (user: <answer>)`. A `still failing` line
+#          review gate waived it: `  - failing-input-waived `<file:line>` (user: <answer>)`. A `still failing` line
 #          of `### Repro re-check` with no Blocking twin is DROPPED. A fix direction other than the reviewer's is
 #          `  - departs (user: <gate answer>): <how>`; a `departs` without `(user:` was never asked. ISTL-7787 shipped
 #          a bug review r1 had named («type 1920»): the fix-list narrowed the fix and dropped that input.
@@ -76,6 +76,11 @@ for l in sec:
         else: kind='other'
         continue
     if l.startswith('## ') and not l.startswith('## round'): kind=None; continue
+    # a `**failing input:**` written as an indented sub-bullet belongs to the finding above it
+    if kind in ('block','other') and items and items[-1]['inp'] is None and re.match(r'\s+-\s*\*\*\s*failing[ -]input',l,re.I):
+        fm=FI.search(l)
+        if fm and fm.group(1).strip(): items[-1]['inp']=fm.group(1).strip()
+        continue
     if not l.startswith('- ') or kind is None: continue
     m=ANCH.match(l); a=(m.group(1) or m.group(2)).strip() if m else None
     if kind=='recheck':
@@ -115,10 +120,11 @@ for i in items:
     present=has(a)
     if i['block'] and not present: print(f'DROPPED\t{a}\tthe 🔴 finding is not in the open fix-list round'); continue
     if not present: continue                       # a non-blocking finding this round does not fix
+    if i['block']: print(f'OK-BLOCK\t{a}\ta Blocking finding of review.md, whatever its dot')
     if not i['inp']:
         if i['block']: print(f'OK\t{a}\tno failing input named')
         continue
-    if a in waived: print(f'OK\t{a}\tfailing input waived at the implement gate'); continue
+    if a in waived: print(f'OK\t{a}\tfailing input waived at the review gate'); continue
     want=norm(i['inp'])
     if any(want in r for r in reps.get(a,[])): print(f'OK\t{a}\tfailing input carried')
     else: print(f'REPRO-DROPPED\t{a}\t{i["inp"][:140]}')
@@ -149,7 +155,9 @@ if grep -q 'from review' <<<"$HEADER" && [ -f "$WORK/review.md" ]; then
   for r in "${REPRO_LINES[@]}"; do case "$r" in OK*) ;; *) REPRO_PROBLEMS+=("$r") ;; esac; done
   # a round of non-blocking items only, none of them picked by the user
   _items=$(grep -E '^- ' <<<"$RAW" || true)
-  if [ -n "$_items" ] && ! grep -qiE '🔴|blocking|\(user:|user pick' <<<"$_items"; then
+  # a reviewer's 🟠 under «### Blocking» is blocking too: review.md's section decides, not the item's dot
+  if [ -n "$_items" ] && ! grep -qiE '🔴|blocking|\(user:|user pick' <<<"$_items" \
+     && ! printf '%s\n' "${REPRO_LINES[@]}" | grep -q '^OK-BLOCK'; then
     _n=$(grep -c '' <<<"$_items")
     REPRO_LINES+=("NITS-ONLY"$'\t'"round"$'\t'"$_n non-blocking item(s), none blocking and none marked (user: …)")
     REPRO_PROBLEMS+=("NITS-ONLY")
@@ -172,17 +180,19 @@ finish() {   # <scope verdict line>
   [ $n_nit -gt 0 ] && why+=" · a round of non-blocking items nobody picked"
   why=${why# · }
   if [ -z "$why" ] || [[ "$v" == ERROR:* ]]; then echo "$v"
-  elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the implement gate)} · $why — each is a dispute at the implement gate)"
-  else echo "NEEDS-DECISION ($why — each is a dispute at the implement gate; scope: ${v})"; fi
+  elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the review gate)} · $why — each is a dispute at the review gate)"
+  else echo "NEEDS-DECISION ($why — each is a dispute at the review gate; scope: ${v})"; fi
   exit 0
 }
 
 EXT='(spec\.ts|ts|html|scss|json|svg|png|webp|jpg|jpeg|mjs|js)'
 # full paths (`src/app/x/y.component.ts:12`, `src/assets/img/**`) and bare file names (`y.component.scss:86-95`) —
 # review findings and verify rows cite both forms
-mapfile -t CITED < <({ grep -oE "src/[A-Za-z0-9_./@+-]+\.$EXT" <<<"$RAW"
-                       grep -oE 'src/[A-Za-z0-9_./@+-]+/\*{1,2}' <<<"$RAW" | sed -E 's#/\*{1,2}$##'; } | sort -u)
-mapfile -t NAMES < <(grep -oE "[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.$EXT" <<<"$RAW" | sed -E 's#^.*/##' | sort -u)
+# a `resolved at gate` / `*-waived` line cites the file of a finding the person REJECTED — it widens no scope
+SCOPED=$(grep -vE '^[[:space:]]*-[[:space:]]*(resolved at gate|failing-input-waived|repro-waived)\b' <<<"$RAW" || true)
+mapfile -t CITED < <({ grep -oE "src/[A-Za-z0-9_./@+-]+\.$EXT" <<<"$SCOPED"
+                       grep -oE 'src/[A-Za-z0-9_./@+-]+/\*{1,2}' <<<"$SCOPED" | sed -E 's#/\*{1,2}$##'; } | sort -u)
+mapfile -t NAMES < <(grep -oE "[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.$EXT" <<<"$SCOPED" | sed -E 's#^.*/##' | sort -u)
 [ ${#CITED[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || finish "SKIP: the open round cites no file — nothing mechanical to compare ($HEADER)"
 stem() { local n=${1##*/}; n=${n%.spec.ts}; n=${n%.ts}; n=${n%.html}; n=${n%.scss}; printf '%s' "$n"; }   # x.component.scss → x.component
 
@@ -192,11 +202,12 @@ last_tree() {   # <file> → the tree id of its last `## round N … tree <sha>`
   [ -f "$1" ] || return 0
   grep -oE '^## round [0-9]+ .*\btree [0-9a-f]{40}' "$1" | tail -1 | grep -oE '[0-9a-f]{40}$' || true
 }
-SRC=$(grep -oE 'from (review|check|verify|scope)' <<<"$HEADER" | head -1 | cut -d' ' -f2)
+SRC=$(grep -oE 'from (review|check|verify|scope|push)' <<<"$HEADER" | head -1 | cut -d' ' -f2)
+[ "$SRC" = push ] && SRC=review  # a push-side failure: every gate run since appended check.md, so the tree Review judged is the «before»
 if [ -z "$FROM" ]; then
   case "$SRC" in
     review) FROM=$(last_tree "$WORK/review.md"); SRCF=review.md ;;
-    check)  FROM=$(last_tree "$WORK/check.md"); SRCF=check.md ;;   # fe-check.sh gate's round (step 7)
+    check)  FROM=$(last_tree "$WORK/check.md"); SRCF=check.md ;;   # fe-check.sh gate's round (the Check stage of /dev-implement)
     verify) FROM=$(last_tree "$WORK/verify.md"); SRCF=verify.md ;;
     *)      # the later header of the two files wins
             if [ "$WORK/review.md" -nt "$WORK/verify.md" ]; then FROM=$(last_tree "$WORK/review.md"); SRCF=review.md
@@ -236,4 +247,4 @@ echo "IN-SCOPE ${#IN[@]}"; for f in "${IN[@]}"; do echo "- $f"; done
 echo "DRIFT ${#DRIFT[@]}"; for f in "${DRIFT[@]}"; do echo "- $f"; done
 if [ ${#CHANGED[@]} -eq 0 ]; then finish "READY: no file changed since the last ${SRCF:-given} round (${FROM:0:9})"
 elif [ ${#DRIFT[@]} -eq 0 ]; then finish "READY: no drift — every changed file is cited by the open fix-list round"
-else finish "NEEDS-DECISION (${#DRIFT[@]} file(s) outside the fix list — each is a dispute at the implement gate)"; fi
+else finish "NEEDS-DECISION (${#DRIFT[@]} file(s) outside the fix list — each is a dispute at the review gate)"; fi

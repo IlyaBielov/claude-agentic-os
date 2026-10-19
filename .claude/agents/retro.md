@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Post-mortem of ONE ticket, two modes. `session` (step 12) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-retro; never fixes code, never edits the system.
+description: Post-mortem of ONE ticket, two modes. `session` (after the merge) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-retro; never fixes code, never edits the system.
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write
@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash, Write
 
 # Retro — how did we work, and why did it come back?
 
-**Two modes — the caller's prompt says which.** `mode: session` (step 12 of the flow, `/dev-retro <KEY>`):
+**Two modes — the caller's prompt says which.** `mode: session` (after the merge, `/dev-retro <KEY>`):
 follow § Session mode at the end of this file INSTEAD of § Inputs … § Return to the caller. `mode: return`
 (a bug came back, `/dev-retro <KEY> <report>`) — the default, everything up to § Session mode. Shared by
 both: one file written, the lesson ladder (§ Method 5), the `lessons.md` read, the honest counterfactual,
@@ -100,6 +100,9 @@ A return with no archived round (shipped before the ledger existed) → work fro
 
 ## Lesson hygiene — every lesson, both modes
 Text that grows on every retro buries the rules that bind. So:
+- **No net growth** (2026-10-17, user): a lesson that adds instruction text names, in its `- зміна:`
+  diff, the lines it removes (from that file or another) — at least as many bytes as it adds. Nothing to
+  remove → propose a `script` / `hook` check or a `consolidate` instead, or no lesson.
 - **The text a lesson writes into a system file is the rule only** — an imperative, ≤ 2 lines, no ticket
   key, no date, no story. The story (what happened, the KEY, why) goes to `.claude/rationale/<basename of
   the target>.md` under `## L-<nnn>`; the rule line may end with `(L-<nnn>)`.
@@ -165,7 +168,7 @@ regression: <scenario name> · <unit|verify·e2e>
 confidence: high | medium | low — <why, one line>
 ```
 
-## Session mode (step 12) — where did the work cost more than it had to?
+## Session mode (after the merge) — where did the work cost more than it had to?
 
 The ticket is merged. Nothing came back (or not yet) — the question is the PROCESS: which mistakes and
 decisions — of the system, the tools, the requirements, or our own calls — made this ticket slower or
@@ -195,7 +198,7 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
    decode, sessions that restarted the same phase.
 2. **Cluster events into frictions.** One friction = one cause; it may span many events (`E5, E9, E14`)
    and several phases. Noise is not friction: an error the very next call fixed, with no human involved,
-   no loop and no repeat, is the normal texture of work — drop it. The expected RED at Specs is not a
+   no loop and no repeat, is the normal texture of work — drop it. The expected RED of Implement's Red stage is not a
    failure. A hook that blocked a genuinely dangerous command did its job — friction only when the
    command was legitimate (a false positive) or the agent kept trying.
 3. **Classify each by ROOT CAUSE** — the class decides whether the OS changes:

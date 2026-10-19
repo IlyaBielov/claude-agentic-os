@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # worktree-setup.sh <TICKET-KEY> [slug] — deterministic per-ticket worktree bootstrap.
-# Contract (per /dev-workspace): main checkout stays on main, untouched; each ticket gets
+# Contract (per /dev-research's worktree step): main checkout stays on main, untouched; each ticket gets
 #   <workspace>/.worktrees/<KEY>  on branch  feature/<KEY>-<slug>  cut from origin/<default>,
 #   with node_modules installed so lint/tests/serve work out of the box.
 # Idempotent: safe to re-run — reuses existing worktree/branch, installs deps only if missing
@@ -224,7 +224,7 @@ fi
 # pre-existing worktree dir. SAFE cases auto-resolve; CRITICAL cases only report —
 # the caller/user decides (never auto-merge/rebase). A just-created worktree is at
 # origin/$DEF so BEHIND=0 and this is a no-op line.
-# A DIRTY tree is still fast-forwarded: nothing is committed before step 8, so refusing on any
+# A DIRTY tree is still fast-forwarded: nothing is committed before Push (/dev-push), so refusing on any
 # uncommitted change stopped every /dev-push pre-flight. `merge --ff-only` is itself the safety check —
 # git refuses, and changes nothing (HEAD, index, files), when an incoming commit touches a locally
 # modified/staged file or would overwrite an untracked one; unrelated local changes are carried over.
@@ -309,7 +309,7 @@ if [ -n "$WANT" ] && [ -n "$HAVE" ]; then
 fi
 
 # Install deps only if missing/stale (marker: node_modules/.istl-deps vs the lock). BLOCKING on purpose:
-# the serve /dev-workspace starts right after this, and every later step, needs node_modules.
+# the serve /dev-research starts right after this, and every later step, needs node_modules.
 # `npm ci --force` is the project's install command (its CI uses it: @lithiumjs/angular's peer range
 # conflicts with the pinned Angular major, so a plain `npm ci` always hits ERESOLVE). No fallback to
 # `npm install --legacy-peer-deps`: that rewrites package-lock.json and drops peers — a failure here is

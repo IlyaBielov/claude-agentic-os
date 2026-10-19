@@ -7,8 +7,8 @@
 # deterministically (frozen token, a round to approve, no duplicate in the same round).
 #
 # Usage:
-#   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round] [--clean-chain]
-#                                                                       → "<token> gate: approved <ISO>[ · clean-chain]"
+#   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round]
+#                                                                       → "<token> gate: approved <ISO>"
 #   state-log.sh <KEY|path> start                                       → "run start: <ISO>"
 #   state-log.sh <KEY|path> begin <token>                               → "<token> started: <ISO>"
 #   state-log.sh <KEY|path> line "<one line of state grammar>"          → verbatim, grammar-checked
@@ -26,20 +26,16 @@
 #     /dev-push and /dev-merge pass it, right after their selector answer — so an accidental duplicate
 #     approve can never silently pre-approve a future push/merge.
 #   - ungated (research reported `done (no gate)`: no signal, no gate shown) → NO-GATE, exit 0, nothing
-#     appended — so /dev-workspace's `approve research --if-pending` never records a gate nobody saw.
+#     appended — so /dev-plan's `approve research --if-pending` never records a gate nobody saw.
 #   - skipped → SKIPPED, exit 0, nothing appended (a skipped phase has no gate — e.g. dev-merge after a
 #     declined or skipped FE-Impact).
 #   - none / closed → ship/merge: appended (held for the coming done); others → REFUSED (no done yet,
 #     or a loop-back voided the round — the phase must report again).
 #   - `--if-pending` → append ONLY when pending, else `SKIP: <token> <status>` and exit 0. The "first
 #     action — clear the previous gate" of every phase uses it, so it never invents a gate.
-#   - `--clean-chain` (2026-10-16, user: chain past clean gates up to the push gate) → `--if-pending` that
-#     appends `… · clean-chain`, and REFUSES unless the open round's done reported clean — `certify|implement|
-#     review|check done (clean)`, `verify done (PASS, n/m runtime, clean)`. The chained phase's first action; the
-#     push gate lists these lines as «пройшли самі».
 #   - `--at <ISO>` records when the human actually answered (phase-times.sh counts that gap as USER WAIT);
 #     HH:MM without seconds is normalized to HH:MM:00.
-# begin — the phase command's first action: the board (status line, dev-hud pane) shows <token> as the
+# begin — the phase command's first action: the board (the status line) shows <token> as the
 #   step in flight until its done/skipped. No round effect (lib/state-machine.awk ignores it). A repeat
 #   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):
@@ -74,7 +70,7 @@ fi
 DIR="${STATE%/*}"
 
 TOKENS="research analyze workspace plan certify implement review check verify ship report-back merge retro"
-GATED="research plan certify implement review check verify ship report-back merge retro"
+GATED="research plan review ship report-back merge retro"   # the six-step flow (2026-10-17); certify / implement / check / verify are ungated
 TOK_RE="(${TOKENS// /|})"
 now() { date +%Y-%m-%dT%H:%M:%S%:z; }
 ISO_P='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)'
@@ -96,25 +92,24 @@ sm() { local prog; prog="$(cat "$SM_LIB")"$'\n'"{ sm_feed(\"\", \$0) }"$'\n'"$1"
 
 case "$CMD" in
   approve)
-    TOKEN=${1:-}; [ -n "$TOKEN" ] || { echo "usage: state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] [--clean-chain]"; exit 1; }
+    TOKEN=${1:-}; [ -n "$TOKEN" ] || { echo "usage: state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round]"; exit 1; }
     shift
-    AT="" IFP=0 NXT=0 CC=0
+    AT="" IFP=0 NXT=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --at) [ $# -ge 2 ] && [ -n "$2" ] || { echo "REFUSED: --at needs an ISO-8601 value like $(now)"; exit 2; }
               AT=$2; shift 2;;
         --if-pending) IFP=1; shift;;
         --next-round) NXT=1; shift;;
-        --clean-chain) CC=1; IFP=1; shift;;
         *) echo "REFUSED: unknown option '$1'"; exit 2;;
       esac
     done
     case " $GATED " in
       *" $TOKEN "*) ;;
       *) case "$TOKEN" in
-           # /dev-plan's first action approves its predecessor uniformly; workspace has no gate → no-op
-           analyze|workspace) (( IFP )) && { echo "SKIP: '$TOKEN' has no gate — nothing to approve"; exit 0; }
-                              echo "REFUSED: '$TOKEN' has no gate (rules/phase-report.md § STOP vs 🔒 GATE)";;
+           # an ungated token (Implement, and the legacy ones) has nothing to approve: --if-pending is a no-op
+           analyze|workspace|certify|implement|check|verify) (( IFP )) && { echo "SKIP: '$TOKEN' has no gate — nothing to approve"; exit 0; }
+                              echo "REFUSED: '$TOKEN' has no gate (rules/phase-report.md § 2)";;
            *) echo "REFUSED: unknown token '$TOKEN' — tokens are frozen: $GATED";;
          esac; exit 2;;
     esac
@@ -127,19 +122,23 @@ case "$CMD" in
     lock
     read -r st ln < <(sm 'END { print sm_status("", t), sm_line("", t) }')
     if (( IFP )) && [ "$st" != pending ]; then echo "SKIP: $TOKEN $st — nothing appended (--if-pending)"; exit 0; fi
-    SUF=""
-    if (( CC )); then
-      dl=$(grep -E "^${TOKEN} done" "$STATE" | tail -n 1)
-      case "$TOKEN" in
-        certify|implement|review|check) [[ "$dl" == "$TOKEN done (clean): "* ]] && SUF=" · clean-chain";;
-        verify) [[ "$dl" =~ ^verify\ done\ \(PASS,\ [^\)]*,\ clean\):\  ]] && SUF=" · clean-chain";;
-      esac
-      [ -n "$SUF" ] || { echo "REFUSED: ${TOKEN}'s round did not report clean (${dl:-no done line}) — present its gate, the chain stops here"; exit 2; }
+    # a FAIL review round is never approved: it goes back to /dev-implement (rules/phase-report.md § 4)
+    if [ "$TOKEN" = review ] && [ "$st" = pending ] \
+       && grep -E '^review done \(' "$STATE" | tail -n 1 | grep -q '^review done (FAIL'; then
+      (( IFP )) && { echo "SKIP: review FAIL — a FAIL round is never approved, nothing appended"; exit 0; }
+      echo "REFUSED: the last review round is FAIL — it is never approved (Виправити → /dev-implement)"; exit 2
     fi
+    SUF=""
     pre=0; [[ "$TOKEN" == ship || "$TOKEN" == merge ]] && pre=1
     case "$st" in
       pending) ;;
-      held) echo "ALREADY: ${TOKEN} gate is held for the coming ${TOKEN} done — nothing appended"; sed -n "${ln}p" "$STATE"; exit 0;;
+      held)
+        # withdrawn: the newest `<t> gate` mention is a `note: <t> gate: …` (Стоп, an abandoned run, fixes folded in)
+        # — the person's NEW pick appends a fresh held gate; otherwise the held one stands
+        lastg=$(grep -E "^(${TOKEN} gate: approved|note: ${TOKEN} gate: (Стоп|abandoned|fixes folded))" "$STATE" | tail -n 1)
+        if ! (( pre && NXT )) || [[ "$lastg" != note:* ]]; then
+          echo "ALREADY: ${TOKEN} gate is held for the coming ${TOKEN} done — nothing appended"; sed -n "${ln}p" "$STATE"; exit 0
+        fi;;
       approved)
         if (( ! pre || ! NXT )); then echo "ALREADY: ${TOKEN} gate is approved for this round — nothing appended (a NEW push/merge round: --next-round)"; sed -n "${ln}p" "$STATE"; exit 0; fi;;
       skipped) echo "SKIPPED: ${TOKEN} was skipped this round — no gate to clear, nothing appended"; sed -n "${ln}p" "$STATE"; exit 0;;
@@ -194,7 +193,7 @@ case "$CMD" in
         echo "REFUSED: not a state.md line. Allowed (ISO = $(now), seconds required):"
         echo "  note: <free text — exit lines: note: <status> · NEXT: <command>>"
         echo "  run start: <ISO>  ·  spec-sync done: <ISO>"
-        echo "  <token> done: <ISO> · agents:<n>[ · …]   (verify: verify done (PASS|FAIL, n/m runtime[, clean]): <ISO> · agents:<n>)"
+        echo "  <token> done: <ISO> · agents:<n>[ · …]   (review: review done (PASS|FAIL, n/m runtime): <ISO> · agents:<n> · implement: implement done (clean): …)"
         echo "  research done (no gate): <ISO> · agents:<n>   (research with no signal — no gate shown)"
         echo "  <token> skipped (<reason>): <ISO>"
         echo "  tokens: $TOKENS"
@@ -208,5 +207,5 @@ case "$CMD" in
     tail -n "${1:-5}" "$STATE"
     ;;
   *)
-    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] [--clean-chain] | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
+    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
 esac

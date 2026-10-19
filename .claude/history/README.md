@@ -6,7 +6,7 @@ Agentic OS repo. The only writer is `scripts/history.sh` (the `retro` agent writ
 ## The loop
 
 ```
-ship → merge → /dev-retro <KEY> (step 11) → session-trace.sh → retro agent → retro-<n>.md (kind: session)
+ship → merge → /dev-retro <KEY> → session-trace.sh → retro agent → retro-<n>.md (kind: session)
                  │  frictions: system · tech · business · decision — the system ones name an OS file
                  │  🔒 the human approves each lesson ───────────────────────────────▶ lessons.md
                  ▼

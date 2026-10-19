@@ -63,6 +63,8 @@ PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement",
 # path shapes, absolute or relative, with or without the .claude/ prefix
 STATE = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/state\.md(\b|$)")
 SPEC  = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?specs/[A-Za-z0-9_.-]+/spec\.md(\b|$)")
+# the proof ledgers: a criterion is done by the script that ran it, never by a hand-written line
+PROOF = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/(ac-runs\.md|check\.md|e2e-runs\.tsv)(\b|$)")
 OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/hooks-contract-test\.sh)(\b|$)")
 WORKDIR = re.compile(r"(^|[\s\"\x27=])(?:[^\s\"\x27]*/)?\.claude/work/([A-Z][A-Z0-9]+-\d+)/?(?=[\s\"\x27;&|)]|$)")
 WRITE = re.compile(r"(\bsed\s+(-[a-zA-Z]*i|--in-place)|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b"
@@ -97,6 +99,9 @@ STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/state
 SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-spec-sync after its diff gate. "
              "Outside that phase it is read-only: put the change in work/<KEY>/scenarios.md as an ADDED/MODIFIED/REMOVED "
              "delta and let the sync fold it in — or STOP and ask the user.")
+PROOF_WHY = ("work/<KEY>/ac-runs.md and check.md are written ONLY by `fe-check.sh` (ac <n> · suite · gate), and "
+             "e2e-runs.tsv ONLY by `e2e.sh run` from Playwright\x27s report: a line written by hand is a verdict nobody ran. "
+             "Run the script; if it says FAIL, the code is not done — STOP and ask the user, never write the line.")
 RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/history.sh archive <KEY>` answered "
              "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "
              "then delete — or STOP and ask the user.")
@@ -231,6 +236,8 @@ if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
     for fp in cands:
         if STATE.search(fp):
             block("%s on %s" % (tool, raw), STATE_WHY)
+        if PROOF.search(fp):
+            block("%s on %s" % (tool, raw), PROOF_WHY)
         if SPEC.search(fp) and not spec_sync_running():
             block("%s on %s outside /dev-spec-sync" % (tool, raw), SPEC_WHY)
         if OSF.search(fp) and not consent_for(fp):
@@ -254,7 +261,7 @@ if tool == "Bash":
             cwd = os.path.normpath(t if os.path.isabs(t) else os.path.join(cwd, os.path.expanduser(t)))
         segs.append((seg, resolved(seg, cwd), nq))
     whole = " ".join(r for _, r, _ in segs)
-    for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "consent")):
+    for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (PROOF, "a proof ledger", PROOF_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "consent")):
         if not pat.search(whole):
             continue
         for seg, res, nq in segs:

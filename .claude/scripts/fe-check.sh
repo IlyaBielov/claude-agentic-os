@@ -34,7 +34,7 @@
 #               gets a FAIL line too (`regressed after AC<n>`) and the call fails. A unit row whose spec is not
 #               written yet is a FAIL (`spec missing`), never skipped. Only fe-check writes ac-runs.md.
 #   suite       the FULL unit suite explicitly (~1 min) — what CI runs; a PASS stamps every criterion in
-#               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-check runs it once per
+#               ac-runs.md (one line each, plus `own` for the unit rows under no criterion). /dev-implement's check runs it once per
 #               round, inside `gate`; a `test` run on the same tree already answers it.
 #               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
 #               Under the machine-wide heavy lock (res-guard.sh: one cold suite · ng build · e2e run at a time).
@@ -42,7 +42,7 @@
 #               default), output to the worktree's gitignored dist/. Under the machine-wide heavy lock.
 #   gate        the end-of-round check, ONE call: tsc → lint → suite → build, each answered from the
 #               cache when it passed on this tree; after a failure the heavy steps (suite, build) are skipped.
-#               Step 7 (/dev-check) runs it ONCE per round, after Review (user, 2026-10-16: Implement and Review
+#               /dev-implement's check runs it ONCE per round, at its end (user, 2026-10-16: Implement and Review
 #               ran it too, /dev-push a third time — «запускатися повинно один раз»). It appends the round to
 #               work/<KEY>/check.md — `## round N · <ISO> · tree <sha> · PASS|FAIL (<steps>)|TIMEOUT (<step>)`, one
 #               `- <step>: …` line each, `- fix rewrote: <files>` — and /dev-push only compares that tree with
@@ -144,18 +144,27 @@ changed_files() {
 tail_log() { grep -vE '^\s*$' "$LOGS/$1.log" | tail -n "${2:-15}" | sed 's/^/    /'; }
 
 step_tsc() {
-  local cfg ok=0 n=0
+  local cfg ok=0 n=0 unused="" own=()
   : >"$LOGS/tsc.log"
   for cfg in tsconfig.app.json tsconfig.spec.json; do
     [ -f "$WT/$cfg" ] || continue
     n=$((n + 1)); echo "== $cfg" >>"$LOGS/tsc.log"
-    run tsc "$BIN/tsc" -p "$cfg" --noEmit || { ok=$?; [ $ok -eq 124 ] && break; }
+    # the app pass also reports unused members (TS6133/6138) — advisory, split off the verdict below
+    run tsc "$BIN/tsc" -p "$cfg" --noEmit $([ "$cfg" = tsconfig.app.json ] && echo --noUnusedLocals) \
+      || { ok=$?; [ $ok -eq 124 ] && break; }
   done
   [ $n -gt 0 ] || { echo "🟤 tsc — no tsconfig.app.json / tsconfig.spec.json"; return 0; }
+  if [ $ok -ne 124 ]; then
+    grep 'error TS' "$LOGS/tsc.log" | grep -qvE 'error TS61(33|38)' && ok=1 || ok=0
+    mapfile -t own < <(changed_files | grep '\.ts$')
+    [ ${#own[@]} -eq 0 ] || unused=$(grep -E 'error TS61(33|38)' "$LOGS/tsc.log" | grep -F -f <(printf '%s\n' "${own[@]}") | head -8)
+    [ -z "$unused" ] || { echo "🟠 tsc — unused in changed files (advisory):"; sed 's/^/    /' <<<"$unused"; }
+  fi
   case $ok in
     0)   echo "🟢 tsc — clean ($n config)";;
     124) echo "🔴 tsc — TIMEOUT"; tail_log tsc 8;;
-    *)   echo "🔴 tsc — $(grep -c 'error TS' "$LOGS/tsc.log") error(s)"; grep 'error TS' "$LOGS/tsc.log" | head -15 | sed 's/^/    /';;
+    *)   echo "🔴 tsc — $(grep 'error TS' "$LOGS/tsc.log" | grep -cvE 'error TS61(33|38)') error(s)"
+         grep 'error TS' "$LOGS/tsc.log" | grep -vE 'error TS61(33|38)' | head -15 | sed 's/^/    /';;
   esac
   return $ok
 }
@@ -272,7 +281,8 @@ warm_stop() {
 # resumes it after; the runner also runs under nice 10 (lib/fe-warm.sh). Idempotent, and resume is also
 # the first thing a warm `test` does — a runner left frozen by a killed fe-check never blocks a reader.
 # Every ticket's runner is frozen, not only this one's: the CPU is shared. Another session's reader
-# resumes its own runner the moment it needs it (warm_test starts with warm_resume), so the freeze
+# resumes its own runner the moment it needs it (warm_test starts with warm_resume, and lib/fe-warm.py's
+# wait loop sends its runner SIGCONT on every poll), so the freeze
 # costs it at most that call's CPU share, never a wrong verdict. Only the runners frozen here are resumed.
 PAUSED=()
 warm_pause() {
@@ -397,15 +407,15 @@ ac_stamp_all() {
   local line key p keys=() k files
   [ -f "$WORK/scenarios.md" ] || return 0
   ac_resolve >/dev/null 2>&1 || return 0
-  for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [[ "$p" == !* ]] || { [[ " ${keys[*]} " == *" $key "* ]] || keys+=("$key"); }; done
+  for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p _ <<<"$line"; [[ " ${keys[*]} " == *" $key "* ]] || keys+=("$key"); done
   local held=0 gap
   for k in "${keys[@]}"; do
     files=(); gap=""
-    for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p why <<<"$line"; [ "$key" = "$k" ] || continue; case "$p" in !*) ;; \?*) files+=("${p#?}"); gap="${gap:-$why}" ;; *) files+=("$p") ;; esac; done
-    # a green suite proves the files, not a scenario no test names: that criterion is recorded as not green
-    if [ -n "$gap" ]; then ac_record "$k" FAIL "scenario without a test: $gap" "${files[@]}"; held=$((held + 1)); else ac_record "$k" "$1" "$2" "${files[@]}"; fi
+    for line in "${AC_LINES[@]}"; do IFS=$'\t' read -r key p why <<<"$line"; [ "$key" = "$k" ] || continue; case "$p" in !*) gap="${gap:-spec missing: ${p#!} — $why}" ;; \?*) files+=("${p#?}"); gap="${gap:-scenario without a test: $why}" ;; *) files+=("$p") ;; esac; done
+    # a green suite proves the files, not a row whose spec is missing or a scenario no test names: not green
+    if [ -n "$gap" ]; then ac_record "$k" FAIL "$gap" ${files[@]+"${files[@]}"}; held=$((held + 1)); else ac_record "$k" "$1" "$2" "${files[@]}"; fi
   done
-  echo "    ac-runs.md — $(( ${#keys[@]} - held )) criterion/criteria stamped $1 by the suite$([ "$held" -eq 0 ] || echo "; $held held back: a scenario without a test")"
+  echo "    ac-runs.md — $(( ${#keys[@]} - held )) criterion/criteria stamped $1 by the suite$([ "$held" -eq 0 ] || echo "; $held held back: a spec missing or a scenario without a test")"
 }
 step_ac() { # [cached] — cached: a green suite / ac on this tree already answered it; record, run nothing
   local line key p why mine=() missing=() unspecced=() others=() other_keys=() rc=0 red=() k kfiles kred out
@@ -435,7 +445,7 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
   if [ ${#unspecced[@]} -gt 0 ]; then
     echo "🔴 ac $AC_N — scenario without a test: ${#unspecced[@]} unit row(s) under AC$AC_N are not in specs.red.md and no describe/it names them"
     printf '    %s\n' "${unspecced[@]}"
-    echo "    a scenario added after the Specs step needs its RED spec first — describe('Scenario: <title>') makes it findable"
+    echo "    a scenario with no test needs its RED spec first (Implement's Red stage) — describe('Scenario: <title>') makes it findable"
     ac_record "AC$AC_N" FAIL "scenario without a test: ${unspecced[0]%% — *}" "${mine[@]}"
     return 1
   fi
@@ -469,13 +479,32 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
     ng_test ac "AC$AC_N: ${#mine[@]} spec file(s)" "${inc[@]}" >/dev/null; rc=$?
     [ $rc -ne 124 ] || { echo "🔴 ac $AC_N — TIMEOUT"; tail_log ac 8; return 124; }
     cp -f "$LOGS/ac.log" "$LOGS/ac.log" 2>/dev/null
-    [ $rc -eq 0 ] || red=("${mine[@]}")
+    # a compile error is no red spec: nothing ran (red-proof.sh must not count it as the RED proof)
+    if [ $rc -ne 0 ] && grep -qE '✘ \[ERROR\]|bundle generation failed' "$LOGS/ac.log" 2>/dev/null; then
+      echo "🔴 ac $AC_N — could not build the tree, no spec ran"; tail_log ac 12
+      ac_record "AC$AC_N" FAIL "could not build — compile error, no spec ran" "${mine[@]}"
+      return 1
+    fi
+    # no `Tests` summary = no test ran (a runner error): no verdict, nothing recorded — never a RED proof
+    if [ $rc -ne 0 ] && ! grep -qE '^\s*Tests\s' "$LOGS/ac.log" 2>/dev/null; then
+      echo "🔴 ac $AC_N — the test run gave no result (a runner error), nothing recorded"; tail_log ac 12; return 2
+    fi
+    if [ $rc -ne 0 ]; then
+      # cold vitest names its project first (` FAIL  |stl| src/…`): strip it before matching the file
+      for p in "${mine[@]}"; do
+        sed -nE 's/^ FAIL +(\|[^|]*\| +)?//p' "$LOGS/ac.log" | awk -v f="$p" 'index($0,f)==1 && (length($0)==length(f) || substr($0,length(f)+1,1)==" "){x=1} END{exit !x}' && red+=("$p")
+      done
+      [ ${#red[@]} -gt 0 ] || red=("${mine[@]}")   # the reporter named no file: every spec of the criterion stays red
+    fi
   fi
   if [ ${#red[@]} -gt 0 ]; then
     echo "🔴 ac $AC_N — ${#red[@]}/${#mine[@]} spec file(s) red: ${red[*]}"
     # this criterion's failures only: the block of each red file, up to the next file's block
-    for p in "${red[@]}"; do awk -v f=" FAIL  $p" 'index($0,f)==1{on=1; print; next} /^ (FAIL|PASS)  /{on=0} on' "$LOGS/ac.log" | head -16 | sed 's/^/   /'; done
-    ac_record "AC$AC_N" FAIL "${#red[@]} red: ${red[*]}" "${mine[@]}"
+    for p in "${red[@]}"; do sed -E 's/^ FAIL +\|[^|]*\| +/ FAIL  /' "$LOGS/ac.log" | awk -v f=" FAIL  $p" 'index($0,f)==1{on=1; print; next} /^ (FAIL|PASS)  /{on=0} on' | head -16 | sed 's/^/   /'; done
+    # which SCENARIOS went red (cold: ` FAIL  <file> > Scenario: <t> > <it>`; warm: `   × Scenario: <t> <it>`):
+    # red-proof.sh holds each criterion to its own scenarios, not to a red neighbour in the same file
+    local scen; scen="$(python3 -I "$HERE/lib/red-scenarios.py" extract "$LOGS/ac.log" "${mine[@]}" 2>/dev/null)"
+    ac_record "AC$AC_N" FAIL "${#red[@]} red: ${red[*]}${scen:+ · scenarios: $scen}" "${mine[@]}"
     return 1
   fi
   ac_record "AC$AC_N" PASS "" "${mine[@]}"
@@ -610,6 +639,14 @@ if [ -n "$TIMED_OUT" ]; then
   [ "$GATE" = 1 ] && echo "    gate: call it again in the foreground — every step that passed is cached, the next call starts at $TIMED_OUT"
   check_record "TIMEOUT ($TIMED_OUT)"
   echo "RESULT: TIMEOUT ($TIMED_OUT) after $SECONDS s — report it, do not poll or re-run it in the background"; exit 124
+fi
+# The tree at the end vs the tree the steps ran on: a file that moved under the run (ISTL-7787: a spec reverted
+# to HEAD mid-gate, cause never found) makes the verdict stale and, named here, attributable next time.
+TREE_END="$(tree_id "$WT" 2>/dev/null)" || TREE_END=""
+if [ -n "$TREE" ] && [ -n "$TREE_END" ] && [ "$TREE_END" != "$TREE" ]; then
+  MOVED=$(git -C "$WT" diff-tree -r --name-only "$TREE" "$TREE_END" 2>/dev/null | paste -sd' ')
+  echo "🟠 the tree moved under the run (${TREE:0:8} → ${TREE_END:0:8}): ${MOVED:-?} — the verdict is the start tree's; call it again"
+  CHECK_LOG+=("- tree moved under the run: ${MOVED:-?}")
 fi
 if [ ${#FAILED[@]} -gt 0 ]; then check_record "FAIL (${FAILED[*]})"; echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1; fi
 check_record PASS

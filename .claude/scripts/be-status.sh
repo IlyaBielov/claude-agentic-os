@@ -50,7 +50,7 @@ optin_row() {  # <label> <port> <how-to-start>
 # Remote dev first: it is what every serve talks to unless the ticket was served --local (2026-10-19).
 case "$(remote_state)" in
   up)  echo "🟢 remote dev API $(remote_api) (answering) — the default backend" ;;
-  vpn) echo "🟠 remote dev API $(remote_api) — Cloudflare Access login: VPN off?" ;;
+  vpn) echo "🟠 remote dev API $(remote_api) — Cloudflare Access login: WARP off? → warp-cli connect" ;;
   *)   echo "🔴 remote dev API $(remote_api) — not answering" ;;
 esac
 for f in "$ROOT"/.worktrees/.serves/*.backend; do

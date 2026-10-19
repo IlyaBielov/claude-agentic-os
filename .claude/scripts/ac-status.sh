@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# ac-status.sh — the ticket's acceptance criteria, ticked exactly as the /dev-hud pane ticks them,
+# ac-status.sh — the ticket's acceptance criteria, ticked by one parser (lib/criteria.ts),
 # plus every place plan.md, the spec map and verify.md disagree.
 #
-# One parser for the pane and the gates (skills/dev-hud/hooks/criteria.ts via lib/ac-status.ts):
+# One parser for every gate (lib/criteria.ts via lib/ac-status.ts):
 # a per-AC table built by hand at a gate drifted from the pane — verify rows named loosely
 # (`R7 prod build`, `R1, R2 — carried`) ticked nothing, criteria the plan called «already true» read
 # as gaps. Run it at the Plan gate (fates, map ↔ ticket) and after every verify round (row names).
@@ -15,7 +15,9 @@
 #   touches (specs, notes and origin/main's files moved by a rebase do not count — ac-ledger's rule), not
 #   «by hand» unless the person deferred its test — a carried row judged by the row it was carried from,
 #   a `--carry` forced one never counts — and no id it names (prefix: a family id) in e2e-known-red.txt.
-#   e2e.sh's own run cache records no tree or test ids, so a fresh `e2e.sh run` is not read here.
+#   Plans from 2026-10-18 on: an e2e ★ row must read `PASS (e2e: <id>)` naming the ★'s own test, and the newest
+#   line of that id in work/<KEY>/e2e-runs.tsv (e2e.sh writes it from Playwright's report) on undrifted FE code
+#   and the current e2e test code must be green.
 #   Prints only the gaps (`🔴 unproven-headline: …`), last line SHIP-READY (exit 0) · UNPROVEN=<n> (exit 1) ·
 #   SKIP: (no ★ in the map, exit 0).
 # Exit: 0 = CLEAN, 1 = FINDINGS=<n> (each one line, 🟠), 2 = REFUSED. A verify-side finding while a plan or

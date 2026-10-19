@@ -81,7 +81,7 @@ expected; no up-front reverse-engineering.
 | `signup-demo-booking` | 1 | ISTL-7356 | 2026-07-20 |
 | `orders-list-filters` | 21 | ISTL-7556 | 2026-09-03 |
 | `company-lead-refund` | 13 | ISTL-7689 | 2026-10-15 |
-| `coupon-club-landing` | 29 | ISTL-7789 | 2026-10-08 |
+| `coupon-club-landing` | 28 | ISTL-7711 | 2026-10-19 |
 | `get-leads` | 1 | ISTL-7354 | 2026-07-21 |
 | `ai-search` | 6 | ISTL-7455 | 2026-08-26 |
 | `game-mode-entry` | 11 | ISTL-7517 | 2026-09-04 |
@@ -92,7 +92,7 @@ expected; no up-front reverse-engineering.
 | `balance-burnout-warning` | 14 | ISTL-7565 | 2026-09-09 |
 | `next-purchase-banner` | 20 | ISTL-7451 | 2026-08-26 |
 | `next-purchase-coupon-settings` | 8 | ISTL-7451 | 2026-08-26 |
-| `search-filters` | 93 | ISTL-7684 | 2026-10-14 |
+| `search-filters` | 94 | ISTL-7711 | 2026-10-19 |
 | `automatch-list-filters` | 7 | ISTL-7691 | 2026-10-07 |
 | `issues-list-filters` | 5 | ISTL-7691 | 2026-10-05 |
 | `lead-hub-filters` | 8 | ISTL-7691 | 2026-10-12 |
@@ -115,3 +115,4 @@ expected; no up-front reverse-engineering.
 | `admin-categories` | 1 | ISTL-7684 | 2026-10-14 |
 | `admin-coupons` | 1 | ISTL-7684 | 2026-10-14 |
 | `lead-edit` | 1 | ISTL-7684 | 2026-10-14 |
+| `dependency-hygiene` | 5 | ISTL-7711 | 2026-10-19 |

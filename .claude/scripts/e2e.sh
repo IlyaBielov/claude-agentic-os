@@ -279,7 +279,7 @@ check_backend() {       # $1 = KEY · remote: the dev API answers (VPN on) · lo
       && backend_healthy "$SEARCH_PORT" "$SEARCH_HEALTH_PATH" && port_listening "$RABBIT_PORT" )
 }
 backend_hint() {        # $1 = KEY (may be empty) → what to do about a backend check_backend refused
-  if [[ "$(backend_of "${1:-}")" == remote ]]; then echo "remote dev not answering — VPN on? (be-status.sh)"
+  if [[ "$(backend_of "${1:-}")" == remote ]]; then echo "remote dev not answering — WARP off? warp-cli connect (be-status.sh)"
   else echo "local backend down/degraded — /dev-be-serve --for $1"; fi
 }
 api_url() {             # $1 = KEY → API_URL for their client: the remote host, or the local gateway

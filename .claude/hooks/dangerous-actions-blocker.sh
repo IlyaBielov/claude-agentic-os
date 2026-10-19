@@ -341,7 +341,9 @@ def main():
                     block("%s is not tracked by the Agentic OS repo — an untracked script never runs unprompted (git add it after review, or run it yourself)" % rel)
 
         # --- Dumping the whole environment leaks every token the shell holds (be-serve.sh's .env, gh, npm).
-        if has(CB + r"(printenv|env)\s*($|[;&|)])", NOQ, need=("env",)):
+        # «(env)» in prose (a python heredoc, a note) is no command: only a bare command or `$(env)` dumps it
+        if has(r"(^|[;&|])\s*(printenv|env)\s*($|[;&|])", NOQ, need=("env",)) or \
+           has(r"\$\(\s*(printenv|env)\s*\)", re.sub(r"'[^']*'", "", CMD), need=("env",)):   # "$(env)" runs inside double quotes
             block("a bare env/printenv dumps every secret in the environment — name the one variable you need")
         if has(CB + r"printenv\s+[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASS|API_KEY|CREDS)", NOQ, re.I, need=("printenv",)):
             block("printing a credential variable — ask the user for the value you need")

@@ -13,7 +13,7 @@ Governed by `.claude/rules/figma.md`.
 
 **Fetch once, read many.** Every later consumer — planner, implementer, the verify agent — reads the
 cache this skill writes, never Figma. The verify agent has no Figma MCP tools (only the read-only
-mongodb ones), so a design that is not cached here cannot be checked at step 8 (Verify); and re-fetching the same node is wasted calls against
+mongodb ones), so a design that is not cached here cannot be checked at Review's browser verify; and re-fetching the same node is wasted calls against
 whatever limit the plan has (`mcp__figma__whoami` names it).
 
 ## Preconditions
@@ -39,7 +39,7 @@ Assets / Responsive frames. This skill's own steps:
    `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>`; its table flags
    `⚠ value differs` and `no token`. `<worktree>` = `.worktrees/<KEY>` — never the main FE checkout
    (CLAUDE.md § Constraint). No worktree yet → cache the screenshot and digest now, write `### Tokens`
-   as `pending — /dev-workspace`, and fill it once the worktree exists (still before Plan).
+   as `pending — /dev-research`, and fill it once the worktree exists (still before Plan).
 4. **Breakpoint.** Classify the frame by `original_width` against the ladder in `rules/figma.md`.
 5. **Digest** — what `design.md` records for the planner, implementer and verify agent:
    - **Tokens** — the `design-tokens.sh` table as-is; a `no token` row is a question for the plan,

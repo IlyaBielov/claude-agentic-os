@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
+# ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
 #
 # WHY: /dev-push assembled this by hand on every run — ~33 commands per run over 36 runs (2026-10-06 …
 # 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, the same on the
@@ -18,20 +18,24 @@
 #   scan     ADDED lines only (diff vs the merge-base + whole untracked files), text sources only:
 #            secret · debug (console.log|debug|trace, debugger — under src/, tests/, pages/ only: a CLI script under
 #            scripts/ logs on purpose) · focus (fdescribe / fit / .only, spec files) ·
+#            stub (`throw new Error('not implemented')` under src/ — the spec-author's compile-only stub left behind) ·
 #            key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
 #   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
-#   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at /dev-check): PASS on the very tree
+#   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at the end of /dev-implement): PASS on the very tree
 #            being shipped, or a reason — never ran · last round not PASS · the tree moved since (files named). /dev-push
 #            runs no tsc / lint / suite / build / e2e of its own (user, 2026-10-16: «запускатися повинно один раз»);
-#            a moved tree goes back through /dev-check. Skipped like `ac` when nothing is uncommitted or unpushed.
+#            a moved tree is checked again by /dev-push (fe-check gate). Skipped like `ac` when nothing is uncommitted or unpushed.
 #   ac       ac-status.sh --ship: each criterion's ★ ran and passed on the tree being shipped (ticket files
 #            unchanged since); skipped without work/<KEY>/plan.md + scenarios.md, and when nothing is
 #            uncommitted or unpushed; judged by its LAST line (UNPROVEN=n · SHIP-READY · SKIP:) — anything else
 #            (a crash) is the reason «ac-status --ship gave no verdict»
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
 #            assignees, url (--pr-only prints just this section — the step-7 re-check after the push)
-# --scan-only prints just `## scan` and the verdict, no gh — /dev-check runs it before its gate, so a debug /
+# --pre-push: step 6's last check before `git push` — the worktree clean, the last review round not FAIL, HEAD's tree
+#   = check.md's last PASS round's tree. `READY:` / `REFUSED: <why>` (exit 1). A file left out of the commit was part
+#   of the tree the check and the review judged.
+# --scan-only prints just `## scan` and the verdict, no gh — /dev-implement's check runs it before its gate, so a debug /
 # focus / key-comment hit is removed BEFORE the one gate run, not after it (ISTL-7787: a key comment found at
 # /dev-push re-ran the gate and the e2e set).
 #
@@ -49,13 +53,14 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/git-branch.sh"
 
-KEY=""; PR_ONLY=0; USE_GH=1; SCAN_ONLY=0
+KEY=""; PR_ONLY=0; USE_GH=1; SCAN_ONLY=0; PRE_PUSH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr-only) PR_ONLY=1; shift ;;
+    --pre-push) PRE_PUSH=1; USE_GH=0; shift ;;
     --scan-only) SCAN_ONLY=1; USE_GH=0; shift ;;
     --no-gh) USE_GH=0; shift ;;
-    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh]"; exit 2 ;;
+    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh]"; exit 2 ;;
     *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
   esac
 done
@@ -65,6 +70,29 @@ WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"; EWT="${SHIP_PREFL
 g() { git -C "$WT" "$@"; }
 BR=$(g symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
 REASONS=()
+
+# the last `review done (…)` line of state.md says FAIL → that round never ships, whatever was approved
+review_failed() { grep -E '^review done \(' "$1/state.md" 2>/dev/null | tail -n 1 | grep -q '^review done (FAIL'; }
+
+# ── --pre-push: the one check between the commit and `git push` — HEAD is exactly the tree that was checked ──
+if [ "$PRE_PUSH" = "1" ]; then
+  PWD_="${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}"
+  DIRTY="$(g status --porcelain 2>/dev/null)"
+  if [ -n "$DIRTY" ]; then
+    head -8 <<<"$DIRTY" | sed 's/^/  /'
+    echo "REFUSED: $(grep -c . <<<"$DIRTY") uncommitted / untracked file(s) — the commit is not the tree the check and the review judged"; exit 1
+  fi
+  if [ -f "$PWD_/state.md" ]; then
+    review_failed "$PWD_" && { echo "REFUSED: the last review round is FAIL — it never ships (/dev-implement, then /dev-review)"; exit 1; }
+    CH="$(grep '^## round ' "$PWD_/check.md" 2>/dev/null | tail -n 1)"
+    CT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$CH" | tail -n 1 | cut -c6-)"
+    HT="$(g rev-parse 'HEAD^{tree}' 2>/dev/null)"
+    [ -n "$CH" ] || { echo "REFUSED: no check round in check.md — run fe-check.sh $KEY gate"; exit 1; }
+    [ "${CH##* · }" = PASS ] || { echo "REFUSED: check.md's last round is not PASS — ${CH#\#\# }"; exit 1; }
+    [ "$CT" = "$HT" ] || { echo "REFUSED: HEAD's tree ${HT:0:12} is not the checked tree ${CT:0:12} — run fe-check.sh $KEY gate on what is committed"; exit 1; }
+  fi
+  echo "READY: HEAD is the checked tree${BR:+ ($BR)} — push it"; exit 0
+fi
 
 # ── pr: started first, read last (gh pr list can take seconds) ─────────────────────────────────────
 PRTMP=""; PR_BG=""; SLUG=""
@@ -236,7 +264,7 @@ key = sys.argv[1]
 TEXT = re.compile(r"\.(ts|js|mjs|cjs|html|scss|css|json)$")
 SECRET = re.compile(r"""(-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.|(api[_-]?key|secret|passw(or)?d|token|auth)["\x27]?\s*[:=]\s*["\x27][^"\x27\s]{12,}["\x27])""", re.I)
 DEBUG = re.compile(r"(\bconsole\.(log|debug|trace|dir)\s*\(|^\s*debugger\s*;?\s*$|\bdebugger;)")
-FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")
+FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")   # test.fail is the e2e repo\x27s @known-bug convention: e2e-results.py records it red instead
 LOCAL = re.compile(r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?")
 KEYC = re.compile(r"((?<!:)//|/\*|^\s*\*|<!--).*\b" + re.escape(key) + r"\b") if key else None  # `https://…` is not a comment
 FAKE = re.compile(r"fake|mock|dummy|stub|test|example|placeholder|x{6,}", re.I)
@@ -259,6 +287,8 @@ for ln in sys.stdin:
         kind = "focus"
     elif DEBUG.search(t) and not s.startswith(("//", "*", "/*")) and f.startswith(("src/", "tests/", "pages/")):
         kind = "debug"
+    elif not spec and f.startswith("src/") and re.search(r"throw new Error\(\s*[\x27\x22`]not implemented", t, re.I):
+        kind = "stub"   # the spec-author\x27s compile-only stub, never replaced
     elif KEYC and KEYC.search(t):
         kind = "key-comment"
     elif LOCAL.search(t) and not spec and "environment" not in f.lower() and not f.endswith(".json"):
@@ -269,11 +299,15 @@ for ln in sys.stdin:
 }
 
 [ "$SCAN_ONLY" = 1 ] && { exec 1>&3 3>&-; REASONS=(); }
-HITS="$(scan_added "$WT" "$MB")"
+# a key-comment on a line already in origin/dev is shipped code: editing it only risks a dev conflict
+HITS="$(scan_added "$WT" "$MB" | while IFS=$'\t' read -r k loc txt; do
+  [ "$k" = key-comment ] && git -C "$WT" show "origin/dev:${loc%:*}" 2>/dev/null | grep -qF -- "$txt" && continue
+  printf '%s\t%s\t%s\n' "$k" "$loc" "$txt"
+done)"
 NHITS=$(grep -c . <<<"$HITS" || true)
 echo "## scan (added lines vs merge-base)"
 if [ "$NHITS" -eq 0 ]; then
-  echo "  clean — no secret · debug · focus · key-comment · localhost"
+  echo "  clean — no secret · debug · focus · stub · key-comment · localhost"
 else
   awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$HITS" | head -25
   [ "$NHITS" -gt 25 ] && echo "  … $((NHITS - 25)) more"
@@ -334,15 +368,15 @@ elif [ -f "$WD/plan.md" ] && [ -f "$WD/scenarios.md" ]; then
 else
   echo "  🔵 no work/$KEY plan + scenarios — no ★ to tie (ad-hoc push)"
 fi
-# ── check: the ONE gate run (/dev-check) judged exactly this tree ──────────────────────────────────
+# ── check: the ONE gate run (/dev-implement's check) judged exactly this tree ──────────────────────────────────
 echo "## check"
 if [ "$AC_NOTHING" -eq 1 ]; then
   echo "  🔵 nothing uncommitted or unpushed — no new code to check"
 elif [ ! -f "$WD/state.md" ]; then
-  echo "  🔵 no work/$KEY state — ad-hoc push, no /dev-check round to tie to"
+  echo "  🔵 no work/$KEY state — ad-hoc push, no check round to tie to"
 elif ! grep -q '^## round ' "$WD/check.md" 2>/dev/null; then
-  echo "  🟠 no /dev-check round in check.md — tsc · lint · suite · build never ran for this ticket"
-  REASONS+=("check: never ran — /dev-check")
+  echo "  🟠 no check round in check.md — tsc · lint · suite · build never ran for this ticket"
+  REASONS+=("check: never ran — fe-check gate")
 else
   CH="$(grep '^## round ' "$WD/check.md" | tail -n 1)"
   CT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$CH" | tail -n 1 | cut -c6-)"
@@ -350,28 +384,55 @@ else
   NOWT="$(tree_id "$WT" 2>/dev/null || true)"
   if [ "$CV" != PASS ]; then
     echo "  🔴 ${CH#\#\# } — the last gate run is not green"
-    REASONS+=("check: last round $CV — /dev-check")
+    REASONS+=("check: last round $CV — fe-check gate")
   elif [ -z "$CT" ] || [ -z "$NOWT" ]; then
     echo "  🟠 ${CH#\#\# } — no tree to compare (tree id missing)"
-    REASONS+=("check: tree unknown — /dev-check")
+    REASONS+=("check: tree unknown — fe-check gate")
   elif [ "$CT" = "$NOWT" ]; then
     echo "  🟢 ${CH#\#\# } — the tree being shipped"
   else
     MOVED="$(g diff-tree -r --name-only "$CT" "$NOWT" 2>/dev/null)"
     echo "  🟠 the tree moved since ${CH#\#\# }: $(grep -c . <<<"$MOVED" || true) file(s)"
     head -8 <<<"$MOVED" | sed 's/^/     /'
-    REASONS+=("check: tree moved since /dev-check ($(grep -c . <<<"$MOVED" || true) file(s))")
+    REASONS+=("check: tree moved since the check ($(grep -c . <<<"$MOVED" || true) file(s))")
   fi
 fi
-# a later phase's re-run (a review after verify) closes the verify round: the ★ rows above may be
-# carried, but no human judged THIS verify — `approve verify --if-pending` would only SKIP it
+# the review round (code review ∥ browser verify, /dev-review) must stand for this code: an implement
+# round after it closes it — the fix was never reviewed. pending = /dev-push's first action approves it.
 if [ "$AC_NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
-  VST="$(bash "$WS/.claude/scripts/state-log.sh" "$KEY" status verify 2>/dev/null | tail -n 1)"
+  VST="$(bash "$WS/.claude/scripts/state-log.sh" "$KEY" status review 2>/dev/null | tail -n 1)"
   case "$VST" in
-    approved|skipped|pending) echo "  verify round: ${VST}" ;;
-    *) echo "  🟠 verify round: ${VST:-none} — no approved verify stands for this code"
-       REASONS+=("verify ${VST:-none} — no approved verify round") ;;
+    approved|pending) echo "  review round: ${VST}" ;;
+    *) echo "  🟠 review round: ${VST:-none} — no review stands for this code"
+       REASONS+=("review ${VST:-none} — no review round for this code") ;;
   esac
+  # the browser verdict itself: a FAILED or PARTIAL round never ships, whatever was approved
+  VV="$(grep -E '^### Verdict( \(round [0-9]+\))?:' "$WD/verify.md" 2>/dev/null | tail -n 1 | sed -E 's/^### Verdict( \(round [0-9]+\))?:\s*//')"
+  case "$VV" in
+    PASS*|"") ;;
+    *) echo "  🔴 verify verdict: $VV"; REASONS+=("verify verdict ${VV%% *} — the last browser round did not pass") ;;
+  esac
+  if review_failed "$WD"; then
+    echo "  🔴 the last review round is FAIL"; REASONS+=("review FAIL — the last review round never ships")
+  fi
+  # the code review judged one tree (review.md's last `## round … · tree <sha>`): a runtime file that moved since
+  # was never reviewed — an edit asked for at the gate, a scan fix here. Specs and notes do not count.
+  RH="$(grep '^## round ' "$WD/review.md" 2>/dev/null | tail -n 1)"
+  RT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$RH" | tail -n 1 | cut -c6-)"
+  NOWR="$(tree_id "$WT" 2>/dev/null || true)"
+  if [ -n "$RT" ] && [ -n "$NOWR" ] && [ "$RT" != "$NOWR" ]; then
+    UNREV="$(g diff-tree -r --name-only "$RT" "$NOWR" 2>/dev/null | grep -vE '\.spec\.ts$|\.md$' || true)"
+    # not the review's concern: main's own hunks (a fast-forward at step 0(a) — lib/ticket-files.ts). A file the
+    # check's `fix` step reformatted stays in: a whole-file exemption would also hide an edit made before it
+    if [ -n "$UNREV" ]; then
+      UNREV="$(NODE_NO_WARNINGS=1 node "$WS/.claude/scripts/lib/ticket-files.ts" "$WT" "$RT" "$NOWR" $UNREV 2>/dev/null || printf '%s\n' "$UNREV")"
+    fi
+    if [ -n "$UNREV" ]; then
+      echo "  🟠 $(grep -c . <<<"$UNREV") runtime file(s) moved since the review round (${RH#\#\# }):"
+      head -6 <<<"$UNREV" | sed 's/^/     /'
+      REASONS+=("review: $(grep -c . <<<"$UNREV") runtime file(s) changed after the code review — /dev-review again or accept at the gate")
+    fi
+  fi
 fi
 
 # ── pr + verdict ───────────────────────────────────────────────────────────────────────────────────

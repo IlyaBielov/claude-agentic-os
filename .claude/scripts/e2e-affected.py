@@ -55,7 +55,7 @@ def base_of(tree: Path) -> str:
 
 
 def changed_files(tree: Path) -> list[str]:
-    """Tracked changes vs the merge-base (committed or not) + untracked files — nothing is committed before step 8."""
+    """Tracked changes vs the merge-base (committed or not) + untracked files — nothing is committed before Push (/dev-push)."""
     base = base_of(tree)
     names = set(git(tree, "diff", "--name-only", base).split())
     names |= set(git(tree, "ls-files", "--others", "--exclude-standard").split())
@@ -65,8 +65,8 @@ def changed_files(tree: Path) -> list[str]:
 # ------------------------------------------------------------------ the e2e repo's use graph
 
 SOURCE_DIRS = ("pages", "utils", "tests", "data", "data-providers", "generators", "dto", "config")
-EXPORT_RE = re.compile(
-    r"export\s+(?:default\s+)?(?:abstract\s+)?(?:class|const|function|interface|type|enum|let)\s+([A-Za-z_]\w*)"
+EXPORT_RE = re.compile(   # `export async function` too: the helpers under utils/ are mostly async (missed before 2026-10-18)
+    r"export\s+(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:class|const|function|interface|type|enum|let)\s+([A-Za-z_]\w*)"
 )
 
 
@@ -101,15 +101,108 @@ def specs_reaching(e2e: Path, touched: dict[Path, str]) -> dict[str, str]:
 
 # ------------------------------------------------------------------ own
 
+# A member-opening line: modifiers, then a name followed by `(` `<` `:` `=` — or a top-level function/class/const.
+DECL_RE = re.compile(
+    r"^\s*(?:(?:export|default|public|private|protected|static|readonly|async|abstract|override|declare)\s+)*"
+    r"(?:(?:get|set)\s+)?(?:(?:class|function|const|let|var|interface|type|enum)\s+)?([A-Za-z_$][\w$]*)\s*[(<:=]"
+)
+STMT_RE = re.compile(r"^\s*(?:(?:await|if|for|while|return|switch|try|catch|throw|else|new)\b|this\.|super\.|[\}\)\]])")
+EXTENDS_RE = re.compile(r"\bclass\s+\w+\s+extends\s+([A-Za-z_$][\w$]*)")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t").replace("\t", "    ")) if line.startswith("\t") else len(line) - len(line.lstrip(" "))
+
+
+def indent_unit(text: str) -> int:
+    """The file's own indent step (this repo: 4 spaces; two files use 2) — the smallest positive indent of a
+    non-comment line. Nothing indented → 4."""
+    steps = [_indent(l) for l in text.splitlines()
+             if l.strip() and not l.lstrip().startswith(("*", "//", "/*")) and _indent(l) > 0]
+    return min(steps) if steps else 4
+
+
+def parent_text(e2e: Path, text: str) -> str:
+    """The source of the class this file extends (searched in the repo's source dirs) — a new member that already
+    exists there is an OVERRIDE, and overriding changes what every importer gets."""
+    m = EXTENDS_RE.search(text)
+    if not m:
+        return ""
+    want = re.compile(r"\bclass\s+%s\b" % re.escape(m.group(1)))
+    for d in SOURCE_DIRS:
+        for f in ts_files(e2e, d):
+            t = f.read_text(errors="replace")
+            if want.search(t):
+                return t
+    return ""
+
+
+def additive_only(e2e: Path, rel: str) -> int | None:
+    """None = the edit can break an importer: a line changed or removed, something added inside an existing body,
+    a new member that overrides one of the parent class. Else the number of added lines: the file only GAINED
+    members — a new method on a Page Object, a new helper, a new export — which no existing spec calls yet, so
+    its importers cannot be broken by it (ISTL-7787: one appended method on `leads-feed.page.ts` pulled 21 specs
+    into `own`; the user stopped the run). A file nobody tracked before is additive by definition.
+
+    Shape, per hunk of `git diff -U0`: the first added code line must sit at the file's member depth (≤ one indent
+    unit) AND look like a declaration (DECL_RE, not a statement); every deeper line after it is that member's body.
+    A statement at member depth (`await …` inside a top-level function) or a body line with no member opened →
+    not additive. Heuristic, deliberately conservative: unsure → run the importers."""
+    base = base_of(e2e)
+    if not git(e2e, "ls-tree", "--name-only", base, "--", rel).strip():
+        return len((e2e / rel).read_text(errors="replace").splitlines())
+    text = (e2e / rel).read_text(errors="replace")
+    unit = indent_unit(text)
+    parent = parent_text(e2e, text)
+    diff = git(e2e, "diff", "-U0", base, "--", rel)
+    added, member_open, open_depth = 0, False, 0
+    for l in diff.splitlines():
+        if l.startswith("@@"):
+            member_open = False
+            continue
+        if l.startswith(("+++", "---", "diff ", "index ")):
+            continue
+        if l.startswith("-"):
+            return None
+        if not l.startswith("+"):
+            continue
+        body = l[1:]
+        added += 1
+        if not body.strip() or body.lstrip().startswith(("*", "//", "/*")):
+            continue
+        depth = _indent(body)
+        if re.fullmatch(r"[\s\}\)\];,]+", body):
+            continue                        # a closer (`}` / `});`) ends the member that opened above
+        if member_open and depth > open_depth:
+            continue                        # the body of the member that opened above
+        if depth > unit:
+            return None                     # deeper than a member's line and no member opened: inside an existing body
+        m = DECL_RE.match(body)
+        bare_call = m and not re.match(r"^\s*(?:export|public|private|protected|static|readonly|async|abstract|override|declare|class|function|const|let|var|interface|type|enum|get|set)\b", body) \
+            and re.match(r"^\s*[A-Za-z_$][\w$]*\s*\(.*\)\s*;\s*$", body)
+        if not m or bare_call or STMT_RE.match(body) or (depth > 0 and re.match(r"^\s*(?:const|let|var)\b", body)):
+            return None                     # a statement at member depth: inside an existing top-level body
+        name = m.group(1)
+        if parent and re.search(r"\b%s\s*[(<:=]" % re.escape(name), parent):
+            return None                     # overrides a parent member: every importer sees different behavior
+        member_open, open_depth = True, depth
+    return added
+
+
 def mode_own(e2e: Path) -> dict[str, str]:
     files = changed_files(e2e)
     out = {f: "added/changed in this ticket's e2e branch" for f in files if f.endswith(".spec.ts")}
-    touched = {
-        (e2e / f): f"imports {f}, changed in this ticket's e2e branch"
-        for f in files
-        if f.endswith(".ts") and not f.endswith(".spec.ts") and f.split("/")[0] in SOURCE_DIRS
-        and (e2e / f).exists()
-    }
+    touched: dict[Path, str] = {}
+    for f in files:
+        if not (f.endswith(".ts") and not f.endswith(".spec.ts") and f.split("/")[0] in SOURCE_DIRS and (e2e / f).exists()):
+            continue
+        n = additive_only(e2e, f)
+        if n is None:
+            touched[e2e / f] = f"imports {f}, changed in this ticket's e2e branch"
+        else:
+            importers = len(specs_reaching(e2e, {e2e / f: ""}))
+            print(f"▲ additive-only edit of {f} (+{n} lines, nothing changed or removed) — its {importers} importer spec(s) "
+                  f"not run: only the ticket's own specs call the new member", file=sys.stderr)
     for spec, why in specs_reaching(e2e, touched).items():
         out.setdefault(spec, why)
     return out
@@ -200,15 +293,22 @@ ID_TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+[a-z]?\b")
 
 
 def mode_planned(plan: Path, e2e: Path) -> dict[str, str] | None:
-    """None = plan.md has no `### e2e to check` section (the planner did not propose one)."""
-    try:
-        lines = plan.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    start = next((i for i, l in enumerate(lines) if PLANNED_HEAD.match(l)), None)
+    """None = neither plan.md nor the scenarios.md beside it has a `### e2e to check` section. The planner
+    writes it inside the scenarios block, which /dev-plan cuts into scenarios.md (ISTL-7787: plan.md had
+    none, so the approved list never ran) — both files are read."""
+    lines, start = [], None
+    for f in (plan, plan.with_name("scenarios.md")):
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        start = next((i for i, l in enumerate(lines) if PLANNED_HEAD.match(l)), None)
+        if start is not None:
+            break
     if start is None:
         return None
-    body = []
+    # a spec or id named ON the heading line (`### e2e to check: `a.spec.ts``) counts like a bullet below it
+    body = [lines[start].split(":", 1)[1]] if ":" in lines[start] else []
     for l in lines[start + 1:]:
         if re.match(r"^#{1,4}\s", l):
             break
@@ -253,7 +353,7 @@ def main(argv: list[str]) -> int:
             return 2
         planned = mode_planned(Path(argv[1]), Path(argv[2]))
         if planned is None:
-            print("no `### e2e to check` section in plan.md — nothing planned", file=sys.stderr)
+            print("no `### e2e to check` section in plan.md or scenarios.md — nothing planned", file=sys.stderr)
             return 4
         res = planned
     else:

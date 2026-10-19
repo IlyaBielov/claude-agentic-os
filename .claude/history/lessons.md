@@ -129,3 +129,39 @@
 - з: ISTL-7689 retro-1 · 2026-10-15
 - урок: Обговорити re-presents the same selector with the question rewritten as an example, consequences and who decides — never a prose answer
 - зміна: rule · .claude/rules/phase-report.md § After the answer step 2
+
+## L-026 · system · rule · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: An option that hands a question to a person carries the ready message in preview; picked → the text is shown to send that turn and note: wait is recorded
+- зміна: rule · rules/phase-report.md § 3 — Спитати <who> carries the message · −11 B
+- причина: gap
+
+## L-027 · system · skill · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: A repo the push gate did not ask about is not pushed: the e2e branch leaves only on an explicit e2e answer (push gate Q3 or the merge gate's PR тестів)
+- зміна: skill · skills/dev-push/SKILL.md § 4/§ 6 — Q3 e2e at the push gate, no backup push · −3 B
+- причина: gap
+
+## L-028 · system · script · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: A cosmetic scan hit (ticket-key comment) on a line already in origin/dev is not reported: editing shipped code only risks a dev conflict
+- зміна: script · scripts/ship-preflight.sh § scan — filter after scan_added
+- причина: gap
+
+## L-029 · tech · fe-check · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: tsc pass flags TS6133/6138 (declared, never read) in diff-modified files as 🟠, never a failure
+- зміна: script · .claude/scripts/fe-check.sh — --noUnusedLocals on the app pass, unused hits advisory
+- причина: gap
+
+## L-030 · system · merge · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: a *.component.html CONTENT conflict names every method the feature side calls that dev's .ts no longer has, before the gate (extends L-003)
+- зміна: script · .claude/scripts/merge-to-dev.sh — report_categories consequence line
+- причина: gap
+
+## L-031 · system · spec · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: scenarios-lint fails a MODIFIED block that neither restates a living scenario verbatim nor names it in _Was:_
+- зміна: script · .claude/scripts/scenarios-lint.sh — flush_req completeness check · consolidate planner.md · −201 B
+- причина: gap

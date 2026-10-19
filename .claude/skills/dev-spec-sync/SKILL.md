@@ -31,12 +31,18 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
 ## Mode B — Single ticket `<KEY>`
 
 1. **Locate + idempotency.** First `bash .claude/scripts/state-log.sh <KEY> approve retro --if-pending`
-   (running this command IS the approval of step 12's gate when its round is still `pending`; a skipped or
+   (running this command IS the approval of the retro's gate when its round is still `pending`; a skipped or
    never-run retro answers `SKIP` — spec-sync never waits for it). Read `.claude/work/<KEY>/scenarios.md`
    (the delta) and `.claude/work/<KEY>/state.md`.
-   - No `scenarios.md` → "nothing to sync (no contract)", stop.
-   - `state.md` already has `spec-sync done: <ISO>` → **already synced, no-op** — report and stop
-     (unless `--force` re-sync after a re-open; then continue and note the re-sync).
+   - No `scenarios.md` → «нема що синхронізувати — контракту немає», stop.
+   - `state.md` already has `spec-sync done: <ISO>` and NO `plan done:` after it → **already synced**: when a
+     `note: spec-sync: cleanup kept by user` follows it, go straight to step 8 (the cleanup the person put off);
+     when `note: spec-sync: cache kept — ticket goes on` follows it (or step 7's route rule says the ticket goes
+     on: a `research done` after the last `merge done`, an `open` / `retro-<n>` return naming this round) →
+     report «кеш лишено навмисно — тікет іде далі», NO teardown, stop; otherwise report and stop (unless `--force`
+     re-sync after a re-open; then continue and note the re-sync).
+     A `plan done:` after the last `spec-sync done:` is a NEW round's delta (a returned ticket's fix round on the
+     kept cache): sync it like any other — steps 2–8.
 
 2. **Safety gate — the delta must be DEPLOYED truth.** Unless `--force`:
    - PR merged, matched by HEAD BRANCH exactly as `/dev-ticket-close` Mode B step 2 does (its § Shell
@@ -49,7 +55,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    - The merged PR must be THIS round's: its `mergedAt` is later than the last `plan done:` in
      `state.md`. One branch per ticket means a follow-up round re-opens the same branch, so an earlier
      round's merged PR still matches by head (ISTL-7691: #886 merged, a new Plan in flight). Older →
-     **STOP**: "the merged PR is from an earlier round; this delta has not shipped".
+     **STOP**: «змержений PR — з попереднього раунду; ця дельта ще не в dev».
    - Sanity: `review.md` had no open blocking finding and (if it has ≥1 `verify`-routed scenario)
      `verify.md` shows a PASS. If either is missing/failing → warn and require `--force`.
    - `gh` unavailable/unauthed → say so, require `--force`.
@@ -74,7 +80,7 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      dispute in the step-5 call, never applied silently.
    - `REFUSED:` (a phantom MODIFIED / REMOVED, an ADDED already in the spec — already synced?) → **STOP**
      and report; the delta is wrong, never guess which requirement was meant.
-   - `SKIP:` (no `scenarios.md`) → "nothing to sync".
+   - `SKIP:` (no `scenarios.md`) → «нема що синхронізувати».
    A ref that reads wrong in the diff is fixed in `scenarios.md`'s Spec map and planned again — never
    hand-edited into `spec.md`.
 
@@ -83,7 +89,8 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
      open PR's url. The test ids: the `authored:` / `changed:` lines of `work/<KEY>/verify.md`, checked
      against the branch: `git -C <ws>/e2e-tests/.worktrees/<KEY> diff origin/main...HEAD | grep -oE '^\+.*\b(UI|API|INT)-[A-Z_]+-[A-Z_]+-[0-9]{2}\b' | grep -oE '(UI|API|INT)-[A-Z_]+-[A-Z_]+-[0-9]{2}' | sort -u`.
      A `verify·e2e` scenario with no id there is `e2e-todo`.
-   - Uncommitted files in the e2e worktree → STOP: they were never shipped (`/dev-push` first).
+   - Uncommitted files or unpushed commits in the e2e worktree → STOP before the gate: they were never
+     shipped (`/dev-push` first) — and step 8's e2e teardown would refuse them only after the work dir is gone.
    - Commits but no open PR (the merge gate said `Поки що не відкривати`) → the gate gets a `PR тестів`
      question (`Відкрити PR з тестами` · `Поки що не відкривати`), run as `/dev-merge` step 3b does.
    - Nothing on either side → the line `e2e: нічого` in the gate, move on.
@@ -94,13 +101,22 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    after explicit confirmation, with `bash .claude/scripts/spec-sync.sh <KEY> apply`: it writes exactly the
    planned specs + registry, refuses (`REFUSED: … changed since the plan`) when `scenarios.md`, a `spec.md`
    or `README.md` moved after the plan — plan again and re-show the diff — and `hooks/path-guard.sh`
-   refuses it outside this phase. The gate is the `spec-sync — diff` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`;
-   the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in `preview` when it fits).
-   The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
+   refuses it outside this phase. The gate is the `spec-sync — diff` selector (`AskUserQuestion`, `header: "Спек"`,
+   `rules/phase-report.md § 1`; the ADDED/MODIFIED/REMOVED counts and capability path in the question, the diff in
+   `preview` when it fits).
+   A call holds at most 4 questions: the warnings as disputes (≤ 2 with the `PR тестів` question, ≤ 3 without), the
+   rest in a questions-only call first. The same question carries step 4b in one or two lines (`e2e: 3 тести, PR <url> чекає stage` · `e2e: PR ще
    не відкрито`). On approval run `apply` (above).
-   The gate's three options, in this order: `Застосувати diff у spec.md` → steps 6–8 in
-   full · `Не застосовувати` → write nothing, STOP · `Застосувати, лишити work/ і worktree` → steps
-   6–7, then SKIP step 8 entirely (record `… line "note: spec-sync: cleanup kept by user"`; the next
+   **Decide the route before the gate** (step 7's rule: does the ticket go on?) — it orders the options
+   (labels ≤ 20 characters — the diff rides in `preview`):
+   - the ticket goes on → `Застосувати, лишити` FIRST (`Рекомендую: тікет іде далі — кеш і worktree лишаються,
+     повернення — це delta refetch на тому ж порту`, CLAUDE.md § Four load-bearing rules 2) → steps 6–7, SKIP
+     step 8 entirely · `Застосувати` → steps 6–8 in full (the person chose to restart the ticket from zero);
+   - not going on → `Застосувати` first → steps 6–8 in full · `Застосувати, лишити` (the work dir and the
+     worktree stay) → steps 6–7, SKIP step 8;
+   - always then `Не застосовувати` → write nothing, STOP · `Поки що зупинитися`.
+   Record the kept cache: going on → `… line "note: spec-sync: cache kept — ticket goes on"` (a later
+   `/dev-spec-sync <KEY>` leaves it alone); not going on → `… line "note: spec-sync: cleanup kept by user"` (the next
    `/dev-spec-sync <KEY>` or `/dev-ticket-close <KEY>` finds the `spec-sync done` marker and only tears down).
 
 6. **The registry is already updated:** `apply` wrote the bumped `<capability>` rows of
@@ -111,15 +127,25 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    `bash .claude/scripts/state-log.sh <KEY> line "spec-sync done: $(date -Iseconds)"` (records the sync
    before the cleanup in step 8 — if that removal is skipped/fails, this marker still makes step 1
    idempotent). Report per `CLAUDE.md § Output style`: what capability, how many requirements
-   ADDED/MODIFIED/REMOVED, the spec path — keys **bold**, paths in `code`, `🟢`/`🟠`/`🟤` dots.
+   ADDED/MODIFIED/REMOVED, the spec path. **The route** (decided in step 5, before the gate — step 8 removes
+   `state.md`): the ticket goes on when a return in `history.sh show <KEY>` with status `open` or `retro-<n>` names
+   THIS round (`names r<N>` — the round this work dir shipped: the one `archive` writes, or the one a return already
+   froze), or a `research` line follows this round's `merge done` (new scope researched on the old work dir). A
+   return that names an earlier round was that round's, already fixed by this one. Going on → after step 8 (or
+   right after step 7 on a kept cache), ONE `Далі` selector carrying the report lines: on a kept cache
+   `Далі → /dev-plan <KEY>` when a `research done` already follows this round's `merge done` in `state.md`, else
+   `Далі → /dev-research <KEY>` (a kept cache is a delta refetch on the same port; after step 8 it is a fresh parse) ·
+   `Поки що зупинитися`. Not going on → the report is the step's last text, no selector (nothing is left to launch —
+   `rules/phase-report.md` § 1).
 
 8. **Remove the ticket cache — work dir AND worktree** (user rule, 2026-07-20). The delta is now
    deployed truth AND folded into the living spec, so both the artifacts and the code checkout are
    redundant. `spec.md` + the merged PR + Jira + the history round retain everything that matters.
-   **Order matters — the precondition comes before anything is deleted** (`CLAUDE.md § Cache model`:
-   "requires a clean, pushed worktree and stops otherwise"; until 2026-10-09 the work dir went first
+   **Order matters — the precondition comes before anything is deleted** (CLAUDE.md § Four load-bearing
+   rules 2: the teardown «needs a clean, pushed worktree»; until 2026-10-09 the work dir went first
    and an unpushed branch lost its `plan.md` / `fix-list.md`):
-   - **(0) precondition — the worktree is clean and pushed.** With `/dev-ticket-close`'s § Shell setup
+   - **(0) precondition — the worktree is clean and pushed**, and the e2e worktree too (`e2e.sh status
+     <KEY>`: no uncommitted files, nothing unpushed — else STOP before (a), exactly as below). With `/dev-ticket-close`'s § Shell setup
      (`FE`, `BRS`; every git names its tree — the workspace root is the Agentic OS repo):
      `git -C <worktree> status --porcelain` empty AND
      `git -C <worktree> rev-list --count HEAD --not --remotes` = 0 (every commit is on some origin ref —
@@ -130,8 +156,8 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    - **(a) work dir:** `bash .claude/scripts/history.sh archive <KEY>` — the round's plan,
      scenarios, verify/review evidence and gate decisions go to `.claude/history/<KEY>/r<N>/`, because
      QA tests `dev` AFTER this step and a returned ticket is analyzed from that snapshot (`/dev-retro`).
-     Its last line must be `ARCHIVED:` (or `SKIP:` for a run that never shipped); anything else → STOP
-     the cleanup and report. Then `rm -rf .claude/work/<KEY>/`.
+     Its last line must be `ARCHIVED:`, `SKIP:` for a run that never shipped, or `SKIP: … frozen — a return names
+     it` (a filed return already archived this round — it is in history); anything else → STOP the cleanup and report. Then `rm -rf .claude/work/<KEY>/`.
    - **(b) worktree teardown** — ONE script, shared with `/dev-ticket-close` Mode B step 5:
      `bash .claude/scripts/worktree-teardown.sh <KEY> --merged-head <headRefOid of the merged PR from step 2>`.
      It re-checks precondition (0) itself (REFUSED otherwise, nothing touched), then:
@@ -144,10 +170,11 @@ Flags: `--force` skips the PR-merged safety gate (use only when you are sure the
    - **(c) e2e worktree:** `bash .claude/scripts/e2e.sh teardown <KEY>` — removes
      `e2e-tests/.worktrees/<KEY>/` and keeps the pushed branch (its PR lives on). `REFUSED:` (uncommitted or
      unpushed e2e work) → STOP and report; never `--force` without the user. QA's later review comments
-     bring it back with `e2e.sh setup <KEY>`, which checks the pushed branch out again.
+     bring it back with `e2e.sh setup <KEY>`: it finds the pushed branch on origin by the KEY (one match — the FE
+     worktree is gone by then; several → `NEEDS-DECISION`, name the branch by hand) and checks it out again.
    **NEVER touch `.claude/specs/`**. Report the removals + reclaimed size in the step-7 summary. After
-   removal a re-run of `/dev-spec-sync <KEY>` finds no `scenarios.md` and correctly reports "nothing to
-   sync" (absence of the delta IS the idempotency). Skip the whole cleanup only under `--force` re-sync
+   removal a re-run of `/dev-spec-sync <KEY>` finds no `scenarios.md` and correctly reports «нема що
+   синхронізувати» (absence of the delta IS the idempotency). Skip the whole cleanup only under `--force` re-sync
    of a still-open re-opened ticket whose `work/<KEY>/`/worktree you still need.
 
 ## Reliability rules

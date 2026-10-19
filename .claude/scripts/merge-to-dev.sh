@@ -60,7 +60,7 @@
 # checks, no push (the worktree is kept, green or red, so `--push --continue` can ship it without a
 # rebuild). `--push` performs the merge (with the safe auto-resolves), verifies, pushes dev.
 # Exit: 0 clean/auto-resolvable(dry) · green(--verify) · pushed(--push) · 2 usage · 3 NEEDS-DECISION
-#       · 4 RED MERGED TREE (merge worktree kept — fix in place, then `--push --continue`)
+#       · 4 RED MERGED TREE (merge worktree kept — fix in place, `--verify --continue`, the Merge gate again, then `--push --continue`)
 #       · 5 DEPS FAILED — node_modules for the merged tree could not be installed (npm ci / no lock);
 #         nothing was verified or pushed, the merge worktree is kept — fix npm, then `--push --continue`.
 set -uo pipefail
@@ -196,6 +196,8 @@ MERGE_ROOT="$ROOT/.worktrees/.merge"
 MERGE_DIR="$MERGE_ROOT/$SLUG"
 LOG="$MERGE_ROOT/$SLUG.log"
 GREEN_MARK="$MERGE_ROOT/$SLUG.green"
+# the retry this run should print: before the Merge gate (a dry-run / --verify) nothing pushes — --verify --continue
+if [ "$DO_PUSH" -eq 1 ]; then NEXTC="--push --continue"; else NEXTC="--verify --continue"; fi
 CONFLICTS="$MERGE_ROOT/$SLUG.conflicts"   # exit-3 export (export_conflicts); survives the worktree's removal
 
 # ── Locks: parallel sessions may run this for several tickets at once ──────────────────────────
@@ -215,7 +217,7 @@ fi
 
 discard_merge_worktree() {
   git -C "$REPO" worktree remove --force "$MERGE_DIR" >/dev/null 2>&1 || true
-  rm -rf "$MERGE_DIR" 2>/dev/null; rm -f "$GREEN_MARK" "$LOG" "$LOG".* 2>/dev/null
+  rm -rf "$MERGE_DIR" 2>/dev/null; rm -f "$GREEN_MARK" "$MERGE_ROOT/$SLUG.red" "$LOG" "$LOG".* 2>/dev/null
   git -C "$REPO" worktree prune >/dev/null 2>&1 || true
 }
 if [ "$DO_ABANDON" -eq 1 ]; then
@@ -255,6 +257,36 @@ else
 fi
 [ "$FEATURE" != "$DEV" ] || stop "source and target are both '$DEV' — nothing to do."
 [[ "$FEATURE" =~ $INTEG_RE ]] && stop "'$FEATURE' is an integration branch — this tool only merges a FEATURE into '$DEV', never the reverse."
+
+# ── the Merge gate is the person's (rules/phase-report.md § 2): a ticket's merge push needs it recorded ───────
+# A dry-run / --verify prints the --push line to run next; an over-eager agent following it would merge with no
+# pick. So --push refuses unless `merge` is held (the «Merge → dev» pick, `approve merge --next-round`), and the
+# feature branch on origin must be the tree check.md last judged PASS. A branch with no work/<KEY>/state.md
+# (ad hoc, outside the ticket flow) is the caller's call.
+if [ "$DO_PUSH" -eq 1 ]; then   # --format-dev --push too: it pushes to dev as well
+  GKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+  GWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$GKEY}"   # the canonical path: state-log.sh refuses any other spelling
+  if [ -n "$GKEY" ] && [ -f "$GWORK/state.md" ]; then
+    GST="$(bash "$SDIR/state-log.sh" "$GWORK/state.md" status merge 2>/dev/null | tail -n 1)"
+    [ "$GST" = held ] || stop "the Merge gate of $GKEY is not recorded (merge: ${GST:-unknown}) — --push runs only after the person's «Merge → dev» pick (/dev-merge step 2)."
+    # a held gate the person withdrew (`note: merge gate: Стоп …`, fixes folded in after it) is no licence
+    GLAST="$(grep -E '^(merge gate: approved|note: merge gate: (Стоп|abandoned|fixes folded))' "$GWORK/state.md" | tail -n 1)"
+    [[ "$GLAST" == "merge gate: approved"* ]] || stop "the Merge gate of $GKEY was withdrawn after it was given (${GLAST:0:80}) — present the gate again (/dev-merge step 2)."
+    # a RED merged tree (exit 4) took fixes: they ship only on an approval given AFTER the last fold (the person saw them)
+    if [ -e "$MERGE_ROOT/$SLUG.red" ]; then
+      GAT="$(date -d "$(awk '{print $4}' <<<"$GLAST")" +%s 2>/dev/null || echo 0)"
+      [ "$GAT" -gt "$(stat -c %Y "$MERGE_ROOT/$SLUG.red")" ] \
+        || stop "the merged tree went RED and fixes were folded in after the Merge gate was given — show the fix diff at the gate again (dev-merge step 3, 4c), then --push --continue."
+    fi
+    GCH="$(grep '^## round ' "$GWORK/check.md" 2>/dev/null | tail -n 1)"
+    if [ -n "$GCH" ] && [ "${#FORMAT_PATHS[@]}" -eq 0 ]; then
+      GCT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$GCH" | tail -n 1 | cut -c6-)"
+      GFT="$(git -C "$REPO" rev-parse "origin/$FEATURE^{tree}" 2>/dev/null)"
+      [ "${GCH##* · }" = PASS ] && [ "$GCT" = "$GFT" ] \
+        || stop "origin/$FEATURE (tree ${GFT:0:12}) is not the tree check.md last judged PASS (${GCH#\#\# }) — /dev-push re-checks what is pushed."
+    fi
+  fi
+fi
 
 DEV_SHA="$(git -C "$REPO" rev-parse "origin/$DEV" | cut -c1-12)"
 FEA_SHA="$(git -C "$REPO" rev-parse "origin/$FEATURE" | cut -c1-12)"
@@ -299,7 +331,7 @@ if [ "$DO_PRSTATE" -eq 1 ]; then pr_state "${MERGE_PR_WAIT:-0}"; exit 0; fi   # 
 # ── Merge worktree (kept while red), deps cache, merged-tree verification ───────────────────────
 # (MERGE_DIR is derived from ARG above; a branch-name ARG and its resolved FEATURE are the same name.)
 if [ -e "$MERGE_DIR" ] && [ "$DO_CONTINUE" -eq 0 ]; then
-  stop "a kept merge worktree exists at $MERGE_DIR (red or --verify'd earlier). Re-run with --push --continue to fold its fixes in and ship, or --abandon to drop it. Not discarding it silently."
+  stop "a kept merge worktree exists at $MERGE_DIR (red or --verify'd earlier). Re-run with --continue (--verify before the Merge gate, --push after it) to fold its fixes in, or --abandon to drop it. Not discarding it silently."
 fi
 
 strip_ansi() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
@@ -331,7 +363,7 @@ run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first
   if [ "$rc" -ne 0 ]; then
     echo "🔴 eslint FAILED on the $n file(s) the merge changed — dev-ci's lint job would go red:"
     strip_ansi <"$LOG.lint" | grep -E '^/|error' | sed "s#$SCRATCH/##" | head -30 | sed 's/^/   /'
-    echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --push --continue"
+    [ "${#FORMAT_PATHS[@]}" -gt 0 ] || echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --verify --continue (a red tree's fixes are re-gated before any push)"
     rm -f "$LOG.lint"; return 1
   fi
   rm -f "$LOG.lint"
@@ -379,17 +411,18 @@ keep_deps_failed() {   # exit 5 — no node_modules for the merged tree; nothing
   echo
   echo "🔴 DEPS FAILED — node_modules for the merged tree could not be installed (log: $LOG.npm). Nothing verified, nothing pushed."
   echo "   merge worktree kept: $SCRATCH. Fix npm (network/registry/lock), then:"
-  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --push --continue   · or --abandon to drop it"
+  echo "     bash .claude/scripts/merge-to-dev.sh $ARG $NEXTC   · or --abandon to drop it"
   exit 5
 }
 
 keep_red() {   # exit 4 — the merge worktree stays for the fix-IN-THE-MERGE loop
-  trap - EXIT; rm -f "$GREEN_MARK" 2>/dev/null
+  trap - EXIT; rm -f "$GREEN_MARK" 2>/dev/null; : > "$MERGE_ROOT/$SLUG.red"
   echo
   echo "🔴 MERGED TREE IS RED — nothing pushed. origin/$DEV untouched, origin/$FEATURE untouched."
   echo "   merge worktree kept: $SCRATCH   (HEAD = the merge commit; parents origin/$DEV + origin/$FEATURE)"
   echo "   Fix the failures IN THAT WORKTREE (spec fixtures/stubs, drift between the two sides) — no commit needed, then:"
-  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --push --continue   → folds the fixes into the merge commit, re-verifies, pushes"
+  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --verify --continue → folds the fixes into the merge commit, re-verifies, pushes NOTHING"
+  echo "     then the Merge gate again with the fix diff (the person approved fixing, not pushing new code) → --push --continue"
   echo "     bash .claude/scripts/merge-to-dev.sh $ARG --abandon           → drop the worktree, nothing merged"
   exit 4
 }
@@ -437,12 +470,18 @@ if [ "$DO_CONTINUE" -eq 1 ]; then
   [ -e "$MERGE_DIR/.git" ] || die "--continue: no kept merge worktree at $MERGE_DIR — run without --continue"
   SCRATCH="$MERGE_DIR"
   # every exit short of a successful push keeps the worktree — it may hold the user's hand fixes
-  kept_note() { echo "   ▲ merge worktree kept at $MERGE_DIR (your fixes are intact) — retry: merge-to-dev.sh $ARG --push --continue · drop: --abandon" >&2; }
+  kept_note() { echo "   ▲ merge worktree kept at $MERGE_DIR (your fixes are intact) — retry: merge-to-dev.sh $ARG $NEXTC · drop: --abandon" >&2; }
   trap kept_note EXIT
   P1="$(git -C "$SCRATCH" rev-parse -q --verify HEAD^1 2>/dev/null)"; P2="$(git -C "$SCRATCH" rev-parse -q --verify HEAD^2 2>/dev/null)"
   [ -n "$P2" ] || die "--continue: HEAD in $MERGE_DIR is not a merge commit — --abandon and re-run"
   [ "$P1" = "$(git -C "$REPO" rev-parse "origin/$DEV")" ] || stop "origin/$DEV advanced since this merge was built ($(cut -c1-12 <<<"$P1") → $DEV_SHA). Copy your fix out of $MERGE_DIR if you need it, then --abandon and re-run --push."
   [ "$P2" = "$(git -C "$REPO" rev-parse "origin/$FEATURE")" ] || stop "origin/$FEATURE advanced since this merge was built — --abandon and re-run --push."
+  # fixes for a RED merged tree are folded and verified first (--verify --continue), and the person sees them at
+  # the Merge gate again — a --push here would ship code nobody approved (dev-merge step 3, exit 4)
+  if [ "$DO_PUSH" -eq 1 ] && [ -e "$MERGE_ROOT/$SLUG.red" ] && [ -n "$(git -C "$SCRATCH" status --porcelain)" ]; then
+    trap - EXIT
+    stop "the merged tree was RED and holds unfolded fixes — fold them with --verify --continue, show the diff at the Merge gate, then --push --continue."
+  fi
   if [ -n "$(git -C "$SCRATCH" status --porcelain)" ]; then
     # only the files being folded in are checked — the repo legitimately contains ======= lines elsewhere
     while IFS= read -r cf; do
@@ -456,6 +495,7 @@ if [ "$DO_CONTINUE" -eq 1 ]; then
     git -C "$SCRATCH" add -A -- . && git -C "$SCRATCH" rm -rq --cached --ignore-unmatch -- node_modules \
       && git -C "$SCRATCH" -c core.hooksPath=/dev/null commit -q --amend --no-edit || die "could not amend the merge commit"
     rm -f "$GREEN_MARK" 2>/dev/null
+    [ ! -e "$MERGE_ROOT/$SLUG.red" ] || touch "$MERGE_ROOT/$SLUG.red"   # the fold time: an older approval never covers it
   else
     echo "   no working-tree changes in $MERGE_DIR since the last run."
   fi
@@ -510,6 +550,8 @@ EOF
   git -C "$SCRATCH" push origin "HEAD:$DEV" 2>&1 | sed 's/^/   /'
   [ "${PIPESTATUS[0]}" -eq 0 ] || stop "push to origin/$DEV rejected (dev advanced). Re-run — it re-formats against the new tip."
   echo "🟢 formatted: origin/$DEV  $DEV_SHA → $NEW_SHA   ([$FK] style(merge), ${#FORMAT_PATHS[@]} file(s), eslint clean)."
+  # the held gate this push spent pairs with a done, or it would license the next push unasked
+  echo "   RECORD: merge done: $(date -u +%Y-%m-%dT%H:%M:%SZ) · agents:0 · format-dev → dev $NEW_SHA"
   exit 0
 fi
 
@@ -640,6 +682,13 @@ report_categories() {
       own=$(git -C "$REPO" log --first-parent --no-merges --format=%h "origin/$DEV..origin/$FEATURE" -- "$f" | wc -l)
       if [ "$own" -eq 0 ]; then printf '       • %s  ↳ no own commit of the branch touches it — --take-dev candidate\n' "$f" >&2
       else printf '       • %s  ↳ %s own commit(s) touch it\n' "$f" "$own" >&2; fi
+      # a template conflict: a method the feature side calls that dev's own .ts no longer has → --take-feature won't build
+      if [[ "$f" == *.component.html ]] && git -C "$REPO" cat-file -e "origin/$DEV:${f%.html}.ts" 2>/dev/null; then
+        miss=$(git -C "$REPO" diff "$(git -C "$REPO" merge-base "origin/$DEV" "origin/$FEATURE")" "origin/$FEATURE" -- "$f" \
+          | grep '^+' | grep -oP '(?<![\w$.])[a-zA-Z_]\w*(?=\()' | sort -u \
+          | while read -r m; do git -C "$REPO" show "origin/$DEV:${f%.html}.ts" | grep -qw "$m" || echo "$m()"; done | paste -sd' ' -)
+        [ -z "$miss" ] || printf '         ↳ 🔴 --take-feature breaks the build: %s not in dev'"'"'s %s\n' "$miss" "${f##*/}" | sed 's/\.html$/.ts/' >&2
+      fi
     done
   fi
   [ "${#OTHER_LOCKS[@]}" -gt 0 ] && { echo "  🔴   of which LOCK files NOT auto-resolvable (only the root package-lock.json is regenerated):" >&2; printf '       • %s\n' "${OTHER_LOCKS[@]}" >&2; }

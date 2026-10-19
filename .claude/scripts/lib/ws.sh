@@ -10,7 +10,7 @@
 #   lock_path <name>   → ${XDG_RUNTIME_DIR:-/tmp}/istl-locks/<name>.lock, directory created
 #                        (locks live outside the tree: nothing to see or clean up)
 #   tree_id <dir>      → the git tree id of the worktree AS IT IS ON DISK (tracked edits + untracked files,
-#                        .gitignore respected) via a throwaway index — nothing is committed before step 8,
+#                        .gitignore respected) via a throwaway index — nothing is committed before Push (/dev-push),
 #                        so HEAD cannot tell two rounds apart; the same code = the same id
 #
 # Discovery stays runtime-only on purpose: the OS never hardcodes the FE repo's path (CLAUDE.md § Constraint).

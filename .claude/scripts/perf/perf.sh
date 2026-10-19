@@ -4,7 +4,7 @@
 # One method for every ticket, so no ticket hand-builds its own incomparable harness under work/<KEY>/.
 # Used only when the plan says `measure: needed` (rules/measurement.md decides that; the human approves it
 # at the Plan gate). `before` runs at the start of /dev-implement on the untouched tree, `after` + `compare`
-# at /dev-e2e. Read-only against the app and the DB: it navigates and reads, it never clicks or writes.
+# at /dev-review. Read-only against the app and the DB: it navigates and reads, it never clicks or writes.
 #
 # Usage:
 #   perf.sh <KEY> before|after [--only bundle,vitals,net] [--runs N]
@@ -57,7 +57,7 @@ if [[ "$LABEL" == status ]]; then
   exit 0
 fi
 
-[[ -d "$WT/node_modules" ]] || { echo "FAILED: no worktree with node_modules at $WT — /dev-workspace $KEY"; exit 3; }
+[[ -d "$WT/node_modules" ]] || { echo "FAILED: no worktree with node_modules at $WT — /dev-research $KEY (its worktree step)"; exit 3; }
 PORT="$(port_of "$KEY")"
 BASE="http://localhost:${PORT:-0}"
 BROWSER=0; [[ "$ONLY" == *vitals* || "$ONLY" == *net* ]] && BROWSER=1

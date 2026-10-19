@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dev-impact.sh <ISSUE-KEY>
-# Generates work/<KEY>/<KEY>-FE-IMPACT.md from .claude/skills/dev-impact/fe-impact.md — the FE-impact
+# Generates work/<KEY>/<KEY>-FE-IMPACT.md from .claude/skills/dev-push/fe-impact.md — the FE-impact
 # doc attached to Jira at report-back (via jira-upload.sh). Fills the DETERMINISTIC fields
 # (PR, branch, commit, changed-file groups, diffstat) from the worktree + state.md; the
 # judgment sections stay as "_fill_" for the agent/human to complete before upload.
@@ -11,7 +11,7 @@
 # PR, files, diffstat) can be updated IN the edited doc. --force overwrites, saving the old doc as
 # work/<KEY>/.fe-impact.prev.md first so its prose can be carried over.
 #
-# Two more deterministic facts (2026-10-15 — every /dev-impact run used to collect them by hand):
+# Two more deterministic facts (2026-10-15 — every FE-Impact run used to collect them by hand):
 #   - `## Entry points` in the doc: each changed non-spec .ts under src/ as `path:line` of its main
 #     exported symbol, a component's selector and the routes that show it (project.db: the component's own
 #     route, else the nearest routed ancestor via template edges; a component the index does not know yet
@@ -29,7 +29,7 @@ KEY="$(jira_key "${1:-}" 2>/dev/null)" || { echo "usage: dev-impact.sh <ISSUE-KE
 ROOT="$(jira_root)"
 WT="$ROOT/.worktrees/$KEY"
 WORK="$(jira_work_dir "$KEY")"
-TPL="$ROOT/.claude/skills/dev-impact/fe-impact.md"
+TPL="$ROOT/.claude/skills/dev-push/fe-impact.md"
 OUT="$WORK/$KEY-FE-IMPACT.md"
 STATE="$WORK/state.md"
 

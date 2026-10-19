@@ -23,18 +23,13 @@ patterns. These OVERRIDE any training default or any skill on conflict.
 
 ## Input
 `work/<KEY>/scenarios.md` (the approved `Given/When/Then` scenarios + spec map) and
-`work/<KEY>/plan.md`. The scenarios are the fixed contract — certify them; do not redesign them.
-**Slice.** When the prompt names `Your slice`, other spec-authors run in parallel on the other spec
-files: write ONLY your slice's files, never touch another spec. **`run: no`** then means exactly that —
-do not run `fe-check.sh` at all: a new spec file makes the ticket's warm test runner restart (~50 s), so
-the orchestrator runs ALL slices once after you have all returned and sends you your files' log lines.
-You run again only when it sends a setup error back (`fe-check.sh <KEY> test <that file>` — ~5 s once the
-runner knows the file). Your final message then reports the specs and the red reason you
-EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
+`work/<KEY>/plan.md`. The scenarios are the fixed contract — certify them; do not redesign them. You
+are spawned once per round by `workflows/implement-flow.js` (its Red stage), for the unit scenarios that
+have no spec yet; you run them and freeze them yourself.
 
 ## Do
 1. For each **`unit`-routed** scenario in the spec map (NOT the `verify`-routed ones — those are visual/
-   runtime fidelity certified at step 8 (Verify), never unit-specced; faking a red spec for them is banned
+   runtime fidelity certified at Review's browser verify, never unit-specced; faking a red spec for them is banned
    by `rules/tdd-bdd.md`), create/scaffold the sibling `*.spec.ts` — use
    `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/scaffold-spec.sh <src.ts>` for boilerplate,
    then write REAL assertions (never leave a `toBeTruthy()` shell).
@@ -43,7 +38,7 @@ EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
    pipes/utils directly. No access to private/protected members; drive behavior through the public
    surface and assert the DOM/outputs. Name blocks semantically: `describe('When <condition>')` ›
    `it('should <requirement>')`, mirroring the scenario text — and wrap each scenario's block(s) in
-   `describe('Scenario: <title verbatim from scenarios.md>', …)`: `fe-check.sh ac <n>` and the HUD find a
+   `describe('Scenario: <title verbatim from scenarios.md>', …)`: `fe-check.sh ac <n>` finds a
    scenario's test by that title (`scripts/lib/ac-specs.ts`), and a scenario added later at a gate or in a
    fix round is reported as «without a test» until a block names it.
    **Typing is key by key.** A scenario where the user types into a field is driven one character at
@@ -57,10 +52,12 @@ EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
    `spec-tamper.sh` checks this mechanically: a spec the Spec map (or a `Scenario:` block) ties to a
    typing scenario, that sets a whole value with one `input` event (`.value =` + an `input` event, or
    `triggerEventHandler('input', …)`) and types key by key nowhere (any `userEvent`, a `<x>.type(`, a loop
-   over the characters counts), is a certify dispute at the snapshot and `PROVES-NOTHING` at the Implement
-   gate. So is any `skip`/`only`/`todo`/`x`-/`f`-prefixed block you add (one already on main is not yours).
-3. **Run the specs ONCE, when all of yours are written** (`run: yes`; with `run: no` skip this step —
-   the orchestrator runs them) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
+   over the characters counts), is a snapshot lint hit (`SNAPSHOT: … · lint: n`) and `PROVES-NOTHING` at the
+   Review gate. So is any `skip`/`only`/`todo`/`x`-/`f`-prefixed block you add (one already on main is
+   not yours). A lint hit stops the whole flow: fix the spec and freeze it again the way the prompt says (`snapshot`
+   on a first freeze, `accept <files>` when the set is already frozen — never `snapshot` over a frozen set)
+   before you return; one you cannot fix goes in `unspecced` with why.
+3. **Run the specs ONCE, when all of yours are written** — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
    `timeout: 600000` (bounded to 540 s, ends in `RESULT:`; no `tsc` step — the ng test build already
    type-checks every spec and what it imports, and a separate tsc cost 28 s per run; the first run with
    new spec files (re)starts the ticket's warm test runner, ~50 s, and every re-run after it is ~5 s —
@@ -69,21 +66,33 @@ EXPECT per spec (the assertion or missing symbol), marked `not yet run`.
    report). Read the full log (path on its first line) for the failure reasons, and confirm
    each **fails for the RIGHT reason** — a failed assertion or missing implementation, NOT a
    compile/import/TestBed-setup error. If a spec errors on setup, fix the SPEC until it is
-   red-for-the-right-reason (the target symbol may not exist yet — a "not a function"/missing-export
-   failure is acceptable red; a broken provider/import is not).
+   red-for-the-right-reason. ⚠ The ng test build type-checks EVERY spec: one spec that does not compile
+   breaks the run of every criterion. A symbol the plan creates and that does not exist yet → write its
+   **compile-only stub** at the plan's path — the planned signature, the body `throw new Error('not
+   implemented')` (a component: its selector and an empty template) — and name each stub in specs.red.md;
+   the implementer replaces it. A spec that still does not compile is a `setupErrors` entry.
 
 ## Don't
-- Don't write or scaffold any feature/production code — that's the implementer's job. If the target
-  class/file doesn't exist yet, the spec importing it failing to resolve the *symbol* is expected red;
-  do not create the implementation to satisfy it.
-- Don't write specs that pass immediately (that certifies nothing).
+- Don't write feature/production code — that's the implementer's job. The one exception is the
+  compile-only stub above: a signature that throws, never behavior.
+- Don't write specs that pass immediately (that certifies nothing) — except a regression guard of behavior
+  that already works on main (an `own` row, or an `AC<n> · own` row under a criterion): a characterization spec,
+  green from the start, counted in `green` and marked «guard» in specs.red.md (spec-tamper's `PROVES-NOTHING`
+  on it is expected and not a dispute).
 - Don't weaken a scenario because it's hard to test — flag it instead.
 
-## Final message = the ONLY thing returned (the orchestrator saves it to `specs.red.md`). Include:
-- Spec files created (paths), each mapped to its scenario.
-- The RED run output (per spec: the failing assertion / red reason) proving they fail correctly.
-- Any scenario you could NOT turn into a sound red spec, and why (so the human/planner can adjust the
-  contract before implementation starts).
+4. **Freeze and record** (skip this step only when the prompt says not to freeze — Implement's «Спек застарів» spawn,
+   whose diff the review gate judges against origin/main) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/spec-tamper.sh <KEY> snapshot`
+   on the first freeze, or `spec-tamper.sh <KEY> accept <your files>` when the prompt says the set is already
+   frozen (its last line — `SNAPSHOT:` / `ACCEPTED:`, `· lint: n` included — goes in your output; a lint hit is
+   fixed and frozen again, as above), then YOU append to `work/<KEY>/specs.red.md`
+   `## round <n> · <ISO>` (n = its `## round` count + 1): each spec file mapped to its scenario, and per
+   spec the red reason from the run.
+
+## Output
+Return the caller's schema: the files, the red / green counts, every spec still failing on setup, every
+scenario you could NOT turn into a sound red spec and why (the person adjusts the contract before any code
+is written), and the `SNAPSHOT:` line.
 
 ## Bash shape (auto mode)
 Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.

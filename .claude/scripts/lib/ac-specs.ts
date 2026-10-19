@@ -4,25 +4,25 @@
 // WHY: a criterion is "done" when the specs under it are green, so the implementer must be able to run
 // exactly those — but the map's Target cell names a spec loosely (`x.store.spec.ts (store)`, `NEW …/x/
 // x.component.spec.ts`, `same spec`). This resolves each one onto a real path once, with the same parser
-// the pane and the gates use (skills/dev-hud/hooks/criteria.ts), so fe-check, ac-status and the HUD
+// the gates use (lib/criteria.ts), so fe-check and ac-status
 // agree on which spec proves which criterion.
 //
 // Output, one line per (criterion, spec file), tab-separated, criteria in the ticket's order:
 //   AC<n>\t<path relative to the worktree>            resolved, and the file holds a block named after the scenario
-//   AC<n>\t?<path>\t<scenario>                         the file exists, but the scenario was never certified: it is
-//                                                      not in specs.red.md (the Specs step never saw it — a row added
-//                                                      at a gate or in a fix round) and no describe/it/test names it
-//                                                      (`describe('Scenario: <title>')`, agents/spec-author.md). A
-//                                                      green file proves nothing about it, so fe-check counts it as
-//                                                      not green. Judged only in a file that names its scenarios (at
-//                                                      least one `Scenario:` block); older files decide by file.
+//   AC<n>\t?<path>\t<scenario>                         the file exists, but no `describe('Scenario: <title>')` block
+//                                                      names the scenario (agents/spec-author.md). A green file proves
+//                                                      nothing about it — an older file's tests pass on main already —
+//                                                      so fe-check counts it as not green and Implement's Red stage
+//                                                      writes the block. A row whose Target cell says `existing` is a
+//                                                      spec the plan reuses as it stands (`… (existing, green)`).
 //   AC<n>\t!<name>\t<why>                              not resolvable: not written yet · ambiguous
 //   own\t<path>                                        a unit row under no criterion (bare `own`)
+//   own\t!<name>\t<why> · own\t?<path>\t<scenario>      the same row, not resolvable / a scenario without a test
 // Exit 0; 2 with no spec map (REFUSED on the last line).
 import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { specMap } from '../../skills/dev-hud/hooks/criteria.ts'
-import type { MapRow } from '../../skills/dev-hud/hooks/criteria.ts'
+import { specMap } from './criteria.ts'
+import type { MapRow } from './criteria.ts'
 
 const [dir = '', wt = ''] = process.argv.slice(2)
 const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
@@ -58,40 +58,47 @@ const titlesOf = (path: string) => {
   let t = titleCache.get(path)
   if (t === undefined) {
     const src = (() => { try { return readFileSync(`${wt}/${path}`, 'utf8') } catch { return '' } })()
-    const raw = [...src.matchAll(/\b(?:describe|it|test)(?:\.(?:each|only|skip|todo))?\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map(m => m[2] ?? '')
+    // a `.skip` / `.todo` block runs nothing: it names no scenario
+    const raw = [...src.matchAll(/\b(?:describe|it|test)(\.(?:each|only|skip|todo))?\s*\(\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2/g)]
+      .filter(m => m[1] !== '.skip' && m[1] !== '.todo').map(m => m[3] ?? '')
     const each = raw.map(wordsOf)
     t = { raw, each, all: new Set(each.flatMap(w => [...w])) }
     titleCache.set(path, t)
   }
   return t
 }
-// specs.red.md lists every scenario the Specs step certified, title verbatim (skills/dev-specs/SKILL.md): a row it
-// names has its RED spec whatever the block is called — only a row it lacks is judged by the file's titles
-const redMd = read('specs.red.md')
+// A scenario has its test only when a `describe('Scenario: <title>')` block names it — exactly, or by 80 % of its
+// words (punctuation and a shortened title). Prose in specs.red.md and free test titles prove nothing: an existing
+// spec file whose tests already pass on main would otherwise «certify» a scenario nobody wrote a test for.
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const redNorm = norm(redMd)
-const redLines = redMd.split('\n').map(wordsOf)
-const certified = (scenario: string): boolean => {
-  if (redMd === '') return true   // certify skipped or an older ticket: nothing to compare with, the file decides
-  const key = norm(scenario)
-  if (key !== '' && redNorm.includes(key)) return true
+// `(existing, green)` / `(existing, unchanged)` — the planner's marker for a test main already has; a bare
+// «existing» elsewhere in the cell («a new `it`, existing ones untouched») is no marker
+const reused = (row: MapRow) => /\(existing\b/i.test(row.targetCell)
+// a negation flips the scenario: «shown» and «not shown» share 80 % of their words, never one block
+const NEG = /(?:^|\s)(?:not|no|never|without|ні|не|без|жодн\p{L}*)(?:\s|$)/iu
+// one Scenario block stands for ONE row: the first scenario that matched it claims it (an exact title wins)
+const claimed = new Map<string, string>()
+// a plan written before 2026-10-18 (its specs predate the `Scenario:` naming rule): a spec file with no `Scenario:`
+// block at all decides by file — its titles are free sentences (ISTL-7706). Newer plans: the block or nothing.
+const planAt = (() => { try { return [...readFileSync(`${dir}/state.md`, 'utf8').matchAll(/^plan done: (\S+)/gm)].pop()?.[1] ?? '' } catch { return '' } })()
+const legacy = planAt === '' || planAt < '2026-10-18'
+const namesScenario = (path: string, scenario: string, row: MapRow): boolean => {
+  if (reused(row)) return true
+  const all = titlesOf(path).raw
+  if (legacy && !all.some(t => /^\s*scenario\s*:/i.test(t))) return true
+  const blocks = all.filter(t => /^\s*scenario\s*:/i.test(t)).map(t => norm(t.replace(/^\s*scenario\s*:\s*/i, '')))
+  const free = (b: string) => { const c = claimed.get(`${path}\t${b}`); return c === undefined || c === norm(scenario) }
+  const take = (b: string) => { claimed.set(`${path}\t${b}`, norm(scenario)); return true }
+  const exact = blocks.find(b => b === norm(scenario))
+  if (exact !== undefined) return free(exact) && take(exact)
   const want = wordsOf(scenario)
-  return want.size >= 2 && redLines.some(have => [...want].filter(w => have.has(w)).length / want.size >= 0.8)
-}
-const namesScenario = (path: string, scenario: string): boolean => {
-  if (certified(scenario)) return true
-  const want = wordsOf(scenario)
-  if (want.size < 2) return true   // too few words to judge: never a false «missing»
-  const { raw, each, all } = titlesOf(path)
-  // a file written before the naming rule (no `Scenario:` block at all) cannot be judged scenario by scenario:
-  // its titles are free sentences (ISTL-7706: «When two callers subscribe…» for «Concurrent consumers share one
-  // request»), so the file decides — the check bites only where the specs name their scenarios
-  if (!raw.some(t => /^\s*scenario\s*:/i.test(t))) return true
-  // the exact form first: `describe('Scenario: <title>')` / `it('<title>')`
-  if (raw.some(t => norm(t) === norm(scenario) || norm(t) === `scenario ${norm(scenario)}`)) return true
-  const share = (have: Set<string>) => [...want].filter(w => have.has(w)).length
-  if (each.some(have => { const n = share(have); return n >= 2 && n / want.size >= 0.5 })) return true
-  return share(all) / want.size >= 0.75
+  const fuzzy = want.size >= 2 ? blocks.find(b => {
+    // a block that IS another row's exact title belongs to that row, whatever the map order
+    if (NEG.test(` ${norm(scenario)} `) !== NEG.test(` ${b} `) || blocks.includes(norm(scenario)) || exactTitles.has(b)) return false
+    const have = wordsOf(b)
+    return [...want].filter(w => have.has(w)).length / want.size >= 0.8 && free(b)
+  }) : undefined
+  return fuzzy !== undefined && take(fuzzy)
 }
 const resolve = (row: MapRow): Hit | null => {
   // the Target cell as the parser kept it (basename only) is not enough: re-read the row's cell for a path
@@ -109,23 +116,26 @@ const resolve = (row: MapRow): Hit | null => {
   return { miss: clean, why: `ambiguous: ${hits.join(', ')} — name the path in the Target cell` }
 }
 
+// every unit row's own title — the fuzzy pass never hands one of them to another row
+const exactTitles = new Set(map.filter(r => r.route === 'unit').map(r => norm(r.name.slice(r.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim())))
 // `same spec` → the last earlier unit row's file
 let lastUnit: Hit | null = null
 const out: string[] = []
 const seen = new Set<string>()
-const emit = (key: string, hit: Hit, scenario: string) => {
+const emit = (key: string, hit: Hit, scenario: string, row: MapRow) => {
   const line = !('path' in hit) ? `${key}\t!${hit.miss}\t${hit.why}`
-    : namesScenario(hit.path, scenario) ? `${key}\t${hit.path}` : `${key}\t?${hit.path}\t${scenario}`
+    : namesScenario(hit.path, scenario, row) ? `${key}\t${hit.path}` : `${key}\t?${hit.path}\t${scenario}`
   if (!seen.has(line)) { seen.add(line); out.push(line) }
 }
 const scenarioOf = (row: MapRow) => row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()
 for (const row of map) {
   if (row.route !== 'unit') continue
-  const hit = /^\s*same\b/i.test(row.targetCell) ? lastUnit : resolve(row)
-  if (hit === null) continue
+  // a unit row with no spec path (or a `same spec` with nothing before it) is a row WITHOUT a test, never silence:
+  // dropped, its criterion would read as having no unit rows at all
+  const hit: Hit = (/^\s*same\b/i.test(row.targetCell) ? lastUnit : resolve(row)) ?? { miss: scenarioOf(row), why: 'no spec path in the Target cell' }
   lastUnit = hit
   const keys = row.parents.length > 0 ? row.parents.map(n => `AC${n}`) : ['own']
-  for (const k of keys) emit(k, hit, scenarioOf(row))
+  for (const k of keys) emit(k, hit, scenarioOf(row), row)
 }
 // the ticket's order: AC1's lines, AC2's, …, then own
 const num = (l: string) => (l.startsWith('own') ? Number.MAX_SAFE_INTEGER : Number(/^AC(\d+)/.exec(l)?.[1] ?? 0))
