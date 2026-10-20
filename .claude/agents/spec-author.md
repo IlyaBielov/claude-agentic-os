@@ -47,8 +47,7 @@ have no spec yet; you run them and freeze them yourself.
    the render style (`TestBed.createComponent` included). A component that handles `input` sees every
    prefix (`1`, `19`, `196`), and clamp / mask / format bugs live there; setting the whole value at
    once proves only the paste path — name it a paste scenario if that is what it is. Assert the field
-   text after the last key as well as the emitted value. ISTL-7787: `type()` set `1960` in one event,
-   so the per-keystroke clamp that turned the first `1` into `1900` (then `19009` → `2010`) stayed green.
+   text after the last key as well as the emitted value.
    `spec-tamper.sh` checks this mechanically: a spec the Spec map (or a `Scenario:` block) ties to a
    typing scenario, that sets a whole value with one `input` event (`.value =` + an `input` event, or
    `triggerEventHandler('input', …)`) and types key by key nowhere (any `userEvent`, a `<x>.type(`, a loop
@@ -59,10 +58,10 @@ have no spec yet; you run them and freeze them yourself.
    before you return; one you cannot fix goes in `unspecced` with why.
 3. **Run the specs ONCE, when all of yours are written** — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
    `timeout: 600000` (bounded to 540 s, ends in `RESULT:`; no `tsc` step — the ng test build already
-   type-checks every spec and what it imports, and a separate tsc cost 28 s per run; the first run with
+   type-checks every spec and what it imports; the first run with
    new spec files (re)starts the ticket's warm test runner, ~50 s, and every re-run after it is ~5 s —
    so write first, run last, then iterate freely; ⛔ never `run_in_background`, never a
-   `until`/`sleep`/`pgrep` wait loop — that is how phases hung; `RESULT: TIMEOUT` twice → STOP and
+   `until`/`sleep`/`pgrep` wait loop; `RESULT: TIMEOUT` twice → STOP and
    report). Read the full log (path on its first line) for the failure reasons, and confirm
    each **fails for the RIGHT reason** — a failed assertion or missing implementation, NOT a
    compile/import/TestBed-setup error. If a spec errors on setup, fix the SPEC until it is
@@ -71,6 +70,8 @@ have no spec yet; you run them and freeze them yourself.
    **compile-only stub** at the plan's path — the planned signature, the body `throw new Error('not
    implemented')` (a component: its selector and an empty template) — and name each stub in specs.red.md;
    the implementer replaces it. A spec that still does not compile is a `setupErrors` entry.
+   An input/output the plan removes: assert `componentRef.setInput('<name>', …)` throws NG0303 — a host
+   template binding to it stops compiling after the removal and breaks every spec (L-033).
 
 ## Don't
 - Don't write feature/production code — that's the implementer's job. The one exception is the

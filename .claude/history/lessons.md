@@ -165,3 +165,15 @@
 - урок: scenarios-lint fails a MODIFIED block that neither restates a living scenario verbatim nor names it in _Was:_
 - зміна: script · .claude/scripts/scenarios-lint.sh — flush_req completeness check · consolidate planner.md · −201 B
 - причина: gap
+
+## L-032 · system · merge · applied
+- з: ISTL-7708 retro-1 · 2026-10-19
+- урок: On the merged tree run the feature's own guard scripts (scripts/check-* the branch added or changed); a non-zero exit makes the tree red
+- зміна: script · .claude/scripts/merge-to-dev.sh — run_checks runs the feature's scripts/check-*
+- причина: gap
+
+## L-033 · system · specs · applied
+- з: ISTL-7708 retro-1 · 2026-10-19
+- урок: A removed input/output is asserted with componentRef.setInput -> NG0303, never with a host-template binding
+- зміна: agent · .claude/agents/spec-author.md — Do 3 rule line, ISTL-7787 story and two remarks to rationale · −18 B
+- причина: gap

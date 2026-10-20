@@ -371,7 +371,7 @@ run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first
 }
 
 run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
-  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci …"
+  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci + the feature's scripts/check-* …"
   ensure_deps || return 2
   : >"$LOG"
   local cfg rc i red=0 cfgs=() pids=()
@@ -404,6 +404,20 @@ run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test 
     return 1
   fi
   echo "   unit suite: green"
+  # the feature's own guards outside build and tests (scripts/check-* it added or changed): a leftover the
+  # build tolerates (a removed input still written as a static attribute, an orphaned symbol) shows only here
+  local mb g grc
+  mb="$(git -C "$REPO" merge-base "origin/$DEV" "origin/$FEATURE" 2>/dev/null)"
+  while read -r g; do
+    [ -n "$g" ] && [ -f "$SCRATCH/$g" ] || continue
+    case "$g" in *.sh) ( cd "$SCRATCH" && bash "$g" ) ;; *) ( cd "$SCRATCH" && node "$g" ) ;; esac >"$LOG.guard" 2>&1; grc=$?
+    cat "$LOG.guard" >>"$LOG"
+    if [ "$grc" -ne 0 ]; then
+      echo "🔴 $g FAILED on the merged tree (exit $grc) — the feature's own guard:"
+      strip_ansi <"$LOG.guard" | tail -15 | sed 's/^/   /'; rm -f "$LOG.guard"; return 1
+    fi
+    echo "   $g: clean"; rm -f "$LOG.guard"
+  done < <([ -n "$mb" ] && git -C "$REPO" diff --name-only --diff-filter=AM "$mb" "origin/$FEATURE" -- 'scripts/check-*.mjs' 'scripts/check-*.js' 'scripts/check-*.sh')
 }
 
 keep_deps_failed() {   # exit 5 — no node_modules for the merged tree; nothing verified, nothing pushed
