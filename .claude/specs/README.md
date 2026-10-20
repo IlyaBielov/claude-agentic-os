@@ -102,7 +102,7 @@ expected; no up-front reverse-engineering.
 | `subscription2-edit-params` | 5 | ISTL-7386 | 2026-08-05 |
 | `closer-program-notification` | 10 | ISTL-7388 | 2026-09-10 |
 | `choose-lead-select` | 10 | ISTL-7629 | 2026-09-17 |
-| `sidebar-support-menu` | 5 | ISTL-7533 | 2026-08-28 |
+| `sidebar-support-menu` | 5 | ISTL-7708 | 2026-10-20 |
 | `lead-details` | 3 | ISTL-7528 | 2026-08-31 |
 | `partnership-manager-banner` | 10 | ISTL-7546 | 2026-09-03 |
 | `game-mode-dialing` | 4 | ISTL-7581 | 2026-09-09 |
@@ -116,3 +116,4 @@ expected; no up-front reverse-engineering.
 | `admin-coupons` | 1 | ISTL-7684 | 2026-10-14 |
 | `lead-edit` | 1 | ISTL-7684 | 2026-10-14 |
 | `dependency-hygiene` | 5 | ISTL-7711 | 2026-10-19 |
+| `icon-system` | 8 | ISTL-7708 | 2026-10-20 |
