@@ -10,6 +10,9 @@
 #   perf.sh <KEY> before|after [--only bundle,vitals,net] [--runs N]
 #   perf.sh <KEY> compare                       # before vs after → work/<KEY>/perf/compare.md (stdout too)
 #   perf.sh <KEY> status                        # what exists, and whether the tree still matches `before`
+#   PERF_WT=<dir> perf.sh <KEY> before --only bundle   # measure another checkout (a `before` re-taken on an
+#                                               # earlier commit once the ticket tree has moved)
+#   PERF_TRACK=<re> …                           # bundle: per lazy chunk, the bytes of stats.json inputs matching <re>
 #
 # What it measures (each module is optional via --only):
 #   bundle  production build → initial / lazy JS+CSS, raw and gzip, + the 10 largest initial files
@@ -40,7 +43,7 @@ while (($#)); do case "$1" in
 [[ -n "$KEY" && "$LABEL" =~ ^(before|after|compare|status)$ ]] || usage
 [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || { echo "FAILED: --runs wants a whole number ≥1, got '$RUNS'"; exit 2; }
 KEY="${KEY^^}"
-WORK="$ROOT/.claude/work/$KEY"; WT="$ROOT/.worktrees/$KEY"; OUT="$WORK/perf"
+WORK="$ROOT/.claude/work/$KEY"; WT="${PERF_WT:-$ROOT/.worktrees/$KEY}"; OUT="$WORK/perf"
 [[ -d "$WORK" ]] || { echo "FAILED: no $WORK — /dev-research $KEY first"; exit 3; }
 mkdir -p "$OUT"
 
@@ -105,7 +108,7 @@ if [[ "$ONLY" == *bundle* ]]; then
   echo "→ bundle: production build (2–4 min)…"
   B="$(mktemp -d)"   # the build cleans its output path, so the log lives beside it, not in it
   if (cd "$WT" && NODE_OPTIONS=--max-old-space-size=6144 npx ng build --configuration=production --stats-json --output-path="$B/dist" >"$B/build.log" 2>&1); then
-    node "$SDIR/bundle.mjs" "$B/dist" "$B/build.log" > "$B/bundle.json" && mv "$B/bundle.json" "$D/" && echo "  ✓ bundle" || rc=1
+    PERF_TRACK="${PERF_TRACK:-}" node "$SDIR/bundle.mjs" "$B/dist" "$B/build.log" > "$B/bundle.json" && mv "$B/bundle.json" "$D/" && echo "  ✓ bundle" || rc=1
   else
     echo "  ✗ build failed — tail:"; tail -n 15 "$B/build.log" | sed 's/^/    /'; rc=1
   fi

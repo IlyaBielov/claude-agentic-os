@@ -5,7 +5,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createHash } from 'node:crypto'
 import { ticketFiles } from './ticket-files.ts'
 import { acLint, acRuns, criteria, globRe, lastVerdict, matchHow, signOf, verifyRows } from './criteria.ts'
 
@@ -109,21 +108,22 @@ if (flag === '--ship') {
   }
   // the ids e2e.sh skips (first token per line, `#` comments) — a skipped test proves nothing. An id in the
   // map may name a family (`new UI-LEADFEED-PERF`) whose tests are `…-PERF-01`: a prefix match counts
-  const ledger = read('e2e-runs.tsv').split('\n').filter(l => l.trim() !== '').map(l => { const [id = '', st = '', tree = '', , , e2e = ''] = l.split('\t'); return { id, st, tree, e2e } })
-  // the e2e worktree's tree now: a line whose test code differs (the test rewritten after its run) proves nothing
-  const e2eNow = ((): string | null => {
+  const ledger = read('e2e-runs.tsv').split('\n').filter(l => l.trim() !== '').map(l => { const [id = '', st = '', tree = '', , file = '', e2e = ''] = l.split('\t'); return { id, st, tree, file, e2e } })
+  // the e2e code each line's test runs on NOW — the shared support code plus its own spec file (L-036): a line whose
+  // id differs (its spec or the support code rewritten after the run) proves nothing; another test's spec never
+  // moves it. Hashed by `e2e.sh code-id` (e2e_code_id) — the one implementation, the one e2e-results.py wrote with.
+  // Lines from before 2026-10-20 carry the whole-repo id and never match. null = no e2e worktree: the line stands.
+  const e2eIds = ((): Map<string, string> | null => {
     const ewt = join(dir, '..', '..', '..', 'e2e-tests', '.worktrees', basename(dir))
     if (!existsSync(join(ewt, '.git'))) return null
-    const tmp = mkdtempSync(join(tmpdir(), 'ac-status-e2e-'))
+    const files = [...new Set(ledger.map(l => l.file).filter(f => f !== ''))]
+    if (files.length === 0) return new Map()
     try {
-      const env = { ...process.env, GIT_INDEX_FILE: join(tmp, 'index') }
-      const run = (...args: string[]) => execFileSync('git', ['-C', ewt, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] })
-      run('read-tree', 'HEAD'); run('add', '-A')
-      // the test code only — e2e.sh's e2e_code_id: Documentation/** and *.md are no change to what a test does
-      const lines = run('ls-tree', '-r', run('write-tree').trim()).split('\n').filter(l => l !== '' && !/\t(Documentation\/|[^\t]*\.md$)/.test(l))
-      return createHash('sha1').update(lines.length > 0 ? `${lines.join('\n')}\n` : '').digest('hex')
-    } catch { return null } finally { rmSync(tmp, { recursive: true, force: true }) }
+      const out = execFileSync('bash', [join(import.meta.dirname, '..', 'e2e.sh'), 'code-id', ewt, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      return new Map(out.split('\n').filter(l => l.includes('\t')).map(l => { const [id = '', f = ''] = l.split('\t'); return [f, id] as [string, string] }))
+    } catch { return null }
   })()
+  const e2eIdFor = (file: string): string | null => e2eIds === null ? null : e2eIds.get(file) ?? null
   const knownRed = read('e2e-known-red.txt').split('\n').map(l => l.trim()).filter(l => l !== '' && !l.startsWith('#')).map(l => l.split(/\s+/)[0] ?? '')
   const ID = /\b(?:UI|API|INT)-[A-Z0-9_]+(?:-[A-Z0-9_]+)*/g
   const redOf = (text: string) => [...text.matchAll(ID)].map(m => m[0]).find(id => knownRed.some(k => k === id || k.startsWith(`${id}-`)))
@@ -175,11 +175,14 @@ if (flag === '--ship') {
     const strict = planAt >= '2026-10-18'
     if (!strict) {
       if (/\bby hand\b|вручну/i.test(src.line) && head.isTestDeferred !== true) { gaps.push(`${label}: PASS by hand — the e2e test never ran`); continue }
-    } else if (!/\(e2e:\s*(?:UI|API|INT)-[A-Z0-9_-]+/.test(src.line) && head.isTestDeferred !== true) { gaps.push(`${label}: no \`PASS (e2e: <test id>)\` — no e2e run is recorded for it`); continue }
+    }
+    // a PASS row that cites no `(e2e: <id>)` cites the Target cell's test ids: the ledger decides, not the row's wording (L-036)
+    const targetIds = (mapRow?.targetCell ?? '').match(ID) ?? []
+    const citesId = /\(e2e:\s*(?:UI|API|INT)-[A-Z0-9_-]+/.test(src.line)
+    if (strict && !citesId && targetIds.length === 0 && head.isTestDeferred !== true) { gaps.push(`${label}: no \`PASS (e2e: <test id>)\` and no test id in its Target cell — no e2e run is recorded for it`); continue }
     if (strict && head.isTestDeferred !== true) {
-      const cited = [...src.line.matchAll(/\(e2e:\s*([^)]*)\)/g)].flatMap(m => m[1]?.match(ID) ?? [])
+      const cited = citesId ? [...src.line.matchAll(/\(e2e:\s*([^)]*)\)/g)].flatMap(m => m[1]?.match(ID) ?? []) : targetIds
       // the cited test must be the ★'s own: when the Target cell names ids, a cited id matches one of them (a prefix: a family)
-      const targetIds = (mapRow?.targetCell ?? '').match(ID) ?? []
       const own = targetIds.length === 0 ? cited : cited.filter(c => targetIds.some(t => c === t || c.startsWith(`${t}-`) || t.startsWith(`${c}-`)))
       if (own.length === 0) { gaps.push(`${label}: the row cites ${cited.join(', ') || 'no id'}, not the ★'s test (${targetIds.join(', ')})`); continue }
       // per test id, its NEWEST line on code the ★'s files have not moved from decides — a later red run outranks an earlier green
@@ -195,7 +198,7 @@ if (flag === '--ship') {
       const ids = [...new Set(ledger.filter(l => (under(l.id, own) || (under(l.id, family) && mine.has(l.id))) && (targetIds.length === 0 || under(l.id, targetIds)) && !knownRed.includes(l.id)).map(l => l.id))]
       // every line is judged on the ★'s Files; a failed line is set aside only when its OWN code is gone (some runtime
       // file moved since — the red-proof broke a file on purpose) AND the id ran green on exactly this code
-      const e2eOk = (l: { e2e: string }) => l.e2e === '' || e2eNow === null || l.e2e === e2eNow
+      const e2eOk = (l: { e2e: string, file: string }) => { if (l.e2e === '' || e2eIds === null) return true; return l.e2e === e2eIdFor(l.file) }
       const exactGreen = (id: string) => ledger.some(l => l.id === id && (l.st === 'passed' || l.st === 'flaky') && e2eOk(l) && drift(l.tree, []) === null)
       const brokeOnPurpose = (l: { id: string, st: string, tree: string }) => l.st === 'failed' && drift(l.tree, []) !== null && exactGreen(l.id)
       const verdicts = ids.map(id => ledger.filter(l => l.id === id && e2eOk(l) && drift(l.tree, mapRow?.files ?? []) === null && !brokeOnPurpose(l)).pop()?.st ?? '')

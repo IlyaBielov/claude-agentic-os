@@ -177,3 +177,57 @@
 - урок: A removed input/output is asserted with componentRef.setInput -> NG0303, never with a host-template binding
 - зміна: agent · .claude/agents/spec-author.md — Do 3 rule line, ISTL-7787 story and two remarks to rationale · −18 B
 - причина: gap
+
+## L-034 · system · ship · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: A human review or comment on the open PR newer than our last push is a red line in every script that reads the PR (push, research) and NEEDS-DECISION before pushing over it
+- зміна: script · ship-preflight.sh § pr + git-context.sh § PR + history.py show --brief live-shipped
+- причина: bug
+
+## L-035 · system · git · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: An approved git rewrite (a file back to origin/main, a push after an approved rebase) runs through a script that checks safety itself; an agent neither bypasses the hook nor hands the command to the person
+- зміна: script · new file-revert.sh + ship-preflight.sh --pre-push push: line + dev-push/SKILL.md § 6 · −75 B
+- причина: gap
+
+## L-036 · system · verify · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: A ★ e2e proof is the e2e.sh run log tied to the test's own spec file plus the shared support code; editing another spec does not void it, and a PASS row without a cited id takes the Target ids
+- зміна: script · e2e.sh e2e_code_id + lib/e2e-results.py + lib/ac-status.ts --ship
+- причина: gap
+
+## L-037 · system · plan · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: A change that loads or starts code sooner or elsewhere gets a critic question on that code's module-scope side effects and what the page still fetches then
+- зміна: agent · .claude/agents/plan-critic.md — questions mode: «what runs sooner»; intro to rationale · −58 B
+- причина: gap
+
+## L-038 · system · merge · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: A human-approved conflict resolution (--resolve/--rm) persists in work/<KEY>/merge/ and is re-applied while both sides of the file are unchanged
+- зміна: script · .claude/scripts/merge-to-dev.sh — persist approved --resolve/--rm with side blobs, re-apply when unchanged
+- причина: gap
+
+## L-039 · tech · angular · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: @defer code-splits only in a standalone host; an NgModule-declared host lazy-loads via import() + ngComponentOutlet
+- зміна: rule · .claude/rules/component-patterns.md — @defer line rewritten, intro line dropped · −36 B
+- причина: gap
+
+## L-040 · system · plan · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: After the gap merger a false premise belongs to the planner again (the merger's person-if-any-copy rule must not undo it)
+- зміна: script · .claude/workflows/plan-panel.js — re-own false-premise gaps after the merge
+- причина: bug
+
+## L-041 · system · implement · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: The Red stage gets every unit row without a test (ac-specs ! / ? lines) of every criterion by name, not only the own rows
+- зміна: script · .claude/workflows/implement-flow.js + .claude/skills/dev-implement/SKILL.md — missing arg · −40 B
+- причина: gap
+
+## L-042 · system · implement · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: In an open fix round a criterion's specs are its spec map plus the sibling specs of the files its items name
+- зміна: script · .claude/scripts/lib/ac-specs.ts — fix-round sibling specs
+- причина: gap

@@ -47,6 +47,24 @@ const bb = load('before', 'bundle'), ba = load('after', 'bundle');
 if (bb && ba) L.push('## Бандл', '', '| метрика | до | після | різниця |', '|---|---|---|---|',
   ...[['initial KB', 'initialRawKB'], ['initial gzip KB', 'initialGzipKB'], ['lazy KB', 'lazyRawKB'], ['lazy файлів', 'lazyFiles'], ['CSS KB', 'cssRawKB']]
     .map(([n, k]) => `| ${n} | ${bb[k]} | ${ba[k]} | ${d(bb[k], ba[k])} |`), '');
+if (bb?.lazyChunks && ba?.lazyChunks) {
+  // A lazy chunk is matched by its Names (the hash changes); an unnamed chunk ('-') cannot be matched and is left out.
+  const byName = cs => new Map(cs.filter(c => c.names !== '-').map(c => [c.names, c]));
+  const cb = byName(bb.lazyChunks), ca = byName(ba.lazyChunks);
+  const names = [...new Set([...cb.keys(), ...ca.keys()])]
+    .filter(n => (cb.get(n)?.rawKB ?? 0) !== (ca.get(n)?.rawKB ?? 0)).sort();
+  if (names.length) L.push('## Ліниві чанки, що змінились (за Names)', '', '| чанк | до KB (gzip) | після KB (gzip) | різниця KB |', '|---|---|---|---|',
+    ...names.map(n => { const x = cb.get(n), y = ca.get(n);
+      return `| ${n} | ${x ? `${x.rawKB} (${x.gzipKB})` : '—'} | ${y ? `${y.rawKB} (${y.gzipKB})` : '—'} | ${d(x?.rawKB ?? 0, y?.rawKB ?? 0)} |`; }), '');
+}
+if (bb?.track || ba?.track) {
+  // PERF_TRACK: where each tracked module sits and how many KB of it, before vs after — «no chunk» is an answer too.
+  const pats = (bb?.track || ba?.track).split('|');
+  const where = (b, p) => (b?.tracked || []).filter(t => t.kbByTrack[p] != null)
+    .map(t => `${t.names === '-' ? t.file : t.names} ${t.kbByTrack[p]} KB`).join(', ') || 'нема в бандлі';
+  L.push('## Відстежувані модулі (PERF_TRACK, KB модуля в чанку)', '', '| модуль | до | після |', '|---|---|---|',
+    ...pats.map(p => `| \`${p}\` | ${bb?.track ? where(bb, p) : '— (без PERF_TRACK)'} | ${ba?.track ? where(ba, p) : '— (без PERF_TRACK)'} |`), '');
+}
 const vb = load('before', 'vitals'), va = load('after', 'vitals');
 if (vb && va) {
   L.push('## Mobile (медіана)', '', '| роль · маршрут | FCP ms | LCP ms | TBT ms | 3p JS KB | 3p KB |', '|---|---|---|---|---|---|');

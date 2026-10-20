@@ -33,6 +33,8 @@
 #                                                       #   the UI specs against KEY's serve, run by hand, step
 #                                                       #   by step with DOM / network / console — a person's view,
 #                                                       #   never a phase's run (no cache, no lock, no run.log)
+#   e2e.sh code-id <KEY | e2e worktree> [--tree SHA] [<spec>…]  # the e2e code id (e2e_code_id) — what
+#                                                       #   e2e-results.py and ac-status.ts hash with
 #   e2e.sh doctor [--key KEY]                           # repo · deps · browser · env file · hooks · gateway · BE · serve
 #   e2e.sh install                                      # npm ci + chromium in the e2e repo
 #   e2e.sh prune [--days N]                             # drop run artifacts older than N days (14)
@@ -326,11 +328,31 @@ tree_id() {             # $1 = worktree → a tree sha of its current files, unt
   rm -f "$idx"; printf '%s' "$t"
 }
 
-# the e2e TEST CODE that ran, for the ledger: the worktree's files minus Documentation/** and *.md (the map's
-# `last_touched`, reconciled at commit time, is no change to what a test does). lib/ac-status.ts hashes the same way.
+# the e2e TEST CODE a test ran on, for the ledger — the ONE implementation of the hash: lib/e2e-results.py and
+# lib/ac-status.ts call it through `e2e.sh code-id`, so the id written and the id compared never drift (L-036).
+# id = sha1 of the worktree's ls-tree listing minus Documentation/** and *.md (the map's `last_touched`,
+# reconciled at commit time, is no change to what a test does) and minus EVERY *.spec.ts, plus the blob line of
+# <spec file> itself: a test is bound to its own spec and the shared support code, so a rewrite of another
+# test's spec never voids its green run (ISTL-7706). No spec → the shared-code id alone. The listing is the
+# working tree, untracked and uncommitted files included (tree_id); --tree hashes a tree tree_id already wrote
+# (the code at a run's START), the current one when that tree is gone. A spec is a repo path or one relative to
+# Playwright's testDir (the JSON report's `file`): the listing path equal to it or ending in `/<spec>`; a spec
+# not in the tree hashes as `missing <spec>`. Ledger lines written before 2026-10-20 carry the whole-repo id
+# and match no per-spec id — they simply stop proving; the next run writes the new one.
+#   e2e_code_id <wt> [--tree <sha>] [<spec>…] → no spec: `<id>` · specs: one `<id>\t<spec>` line each, in order
 e2e_code_id() {
-  local t; t="$(tree_id "$1")" || return 1; [[ -n "$t" ]] || return 1
-  git -C "$1" ls-tree -r "$t" | grep -vE $'\t(Documentation/|[^\t]*\\.md$)' | sha1sum | cut -c1-40
+  local wt="$1" t="" listing shared own spec; shift
+  if [[ "${1:-}" == "--tree" ]]; then t="${2:-}"; shift 2; fi
+  [[ -n "$t" ]] && git -C "$wt" cat-file -e "$t^{tree}" 2>/dev/null || { t="$(tree_id "$wt")" || return 1; }
+  [[ -n "$t" ]] || return 1
+  listing="$(git -C "$wt" ls-tree -r "$t")" || return 1
+  shared="$(grep -vE $'\t(Documentation/|[^\t]*\\.md$|[^\t]*\\.spec\\.ts$)' <<<"$listing" || true)"
+  [[ -z "$shared" ]] || shared+=$'\n'
+  if [[ $# -eq 0 ]]; then printf '%s' "$shared" | sha1sum | cut -c1-40; return 0; fi
+  for spec in "$@"; do
+    own="$(awk -F'\t' -v s="$spec" '$2 == s || substr($2, length($2) - length(s)) == "/" s { print; exit }' <<<"$listing")"
+    printf '%s\t%s\n' "$(printf '%s%s\n' "$shared" "${own:-missing $spec}" | sha1sum | cut -c1-40)" "$spec"
+  done
 }
 
 cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = explicit spec files
@@ -416,7 +438,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
       # «4 passed (1.1m)» without the header and read it as a fresh run (ISTL-7711 /dev-push, 2026-10-16)
       sed '$d' "$art/cache.log"; printf '%s  %sCACHED — no browser ran%s\n' "$(tail -n 1 "$art/cache.log")" "$c_yel" "$c_rst"
       # the cached run's report stands for this very FE tree (it is in the key): its ledger lines are re-stamped
-      [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$(tree_id "$(fe_tree "$key")")" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$(e2e_code_id "$wt")"
+      [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$(tree_id "$(fe_tree "$key")")" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$wt" "$(tree_id "$wt")"
       return "$ccode"
     fi
   fi
@@ -448,7 +470,8 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   # json: the per-test ledger (lib/e2e-results.py → work/<KEY>/e2e-runs.tsv) — the only proof ac-status --ship takes for an e2e ★
   local args=(test --reporter=list,html,json --output "$art/results" --trace retain-on-failure)
   # a run that dies midway must not leave the old cache standing next to no report (a CACHED PASS with no ledger)
-  local fetree e2etree; fetree="$(tree_id "$(fe_tree "$key")")"; e2etree="$(e2e_code_id "$wt")"; rm -f "$art/results.json" "$art/cache"
+  # e2etree: the e2e code at the run's START — e2e-results.py hashes each test's own id from it (e2e_code_id --tree)
+  local fetree e2etree; fetree="$(tree_id "$(fe_tree "$key")")"; e2etree="$(tree_id "$wt")"; rm -f "$art/results.json" "$art/cache"
   # explicit files decide their own project (an API spec runs in API, a UI spec in Desktop Chrome);
   # a computed scope is UI work, so it runs in the one desktop project their UI suite targets
   [[ "$scope" != "files" ]] && args+=("--project=$UI_PROJECT")   # = form: --project is variadic and would swallow the spec files
@@ -471,7 +494,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
       "${HEAVY_NICE[@]}" "$E2E_REPO/node_modules/.bin/playwright" "${args[@]}" 6>&- ) 2>&1 | tee -a "$run_log" || code=$?
   heavy_leave
   printf '# exit %s\n' "$code" >>"$run_log"
-  [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$fetree" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$e2etree"
+  [[ -d "$ROOT/.claude/work/$key" ]] && python3 -I "$ROOT/.claude/scripts/lib/e2e-results.py" "$art/results.json" "$fetree" "$ROOT/.claude/work/$key/e2e-runs.tsv" "$wt" "$e2etree"
 
   local result
   if [[ $code -eq 0 ]]; then result="${c_grn}PASS${c_rst}  $scope"
@@ -687,7 +710,7 @@ usage() { awk 'NR==1{next} !/^#/{exit} {sub(/^# ?/,""); print}' "${BASH_SOURCE[0
 
 [[ $# -gt 0 ]] || { usage; exit 2; }
 CMD="$1"; shift
-KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=(); KNOWN_RED=""
+KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=(); KNOWN_RED=""; TREE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key)       KEY="$2"; shift 2 ;;
@@ -697,6 +720,7 @@ while [[ $# -gt 0 ]]; do
     --body-file) BODY="$2"; shift 2 ;;
     --port)      PORT="$2"; shift 2 ;;
     --days)      DAYS="$2"; shift 2 ;;
+    --tree)      TREE="$2"; shift 2 ;;
     --headed)    HEADED=1; shift ;;
     --no-cache)  NO_CACHE=1; shift ;;
     --force)     FORCE=1; shift ;;
@@ -725,9 +749,13 @@ case "$CMD" in
   report)   need_key "$KEY"; cmd_report "$KEY" "${PORT:-9331}" ;;
   ui)       [[ -z "$KEY" && "$first" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && POS=("${POS[@]:1}")
             cmd_ui "$KEY" "$PORT" "${POS[@]}" ;;
+  code-id)  [[ -n "$first" ]] || die "code-id needs <KEY | e2e worktree>" 2
+            if [[ -d "$first" ]]; then wt="$first"; else need_key "$KEY"; wt="$(e2e_tree "$KEY")"; fi
+            [[ -d "$wt" ]] || die "no e2e worktree at $wt" 3
+            if [[ -n "$TREE" ]]; then e2e_code_id "$wt" --tree "$TREE" "${POS[@]:1}"; else e2e_code_id "$wt" "${POS[@]:1}"; fi ;;
   doctor)   cmd_doctor "$KEY" ;;
   install)  cmd_install ;;
   prune)    cmd_prune "$DAYS" ;;
   help)     usage ;;
-  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · ui · doctor · install · prune)" 2 ;;
+  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · ui · code-id · doctor · install · prune)" 2 ;;
 esac

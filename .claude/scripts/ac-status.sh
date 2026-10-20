@@ -15,9 +15,11 @@
 #   touches (specs, notes and origin/main's files moved by a rebase do not count — ac-ledger's rule), not
 #   «by hand» unless the person deferred its test — a carried row judged by the row it was carried from,
 #   a `--carry` forced one never counts — and no id it names (prefix: a family id) in e2e-known-red.txt.
-#   Plans from 2026-10-18 on: an e2e ★ row must read `PASS (e2e: <id>)` naming the ★'s own test, and the newest
-#   line of that id in work/<KEY>/e2e-runs.tsv (e2e.sh writes it from Playwright's report) on undrifted FE code
-#   and the current e2e test code must be green.
+#   Plans from 2026-10-18 on: an e2e ★ row must read `PASS (e2e: <id>)` naming the ★'s own test (a PASS row that
+#   cites none takes the Target cell's ids), and the newest line of that id in work/<KEY>/e2e-runs.tsv (e2e.sh
+#   writes it from Playwright's report) on undrifted FE code and on the current e2e code of ITS spec file
+#   (`e2e.sh code-id`: shared support code + that spec — another test's spec never voids it) must be green.
+#   Ledger lines from before 2026-10-20 carry the whole-repo id and no longer match (L-036).
 #   Prints only the gaps (`🔴 unproven-headline: …`), last line SHIP-READY (exit 0) · UNPROVEN=<n> (exit 1) ·
 #   SKIP: (no ★ in the map, exit 0).
 # Exit: 0 = CLEAN, 1 = FINDINGS=<n> (each one line, 🟠), 2 = REFUSED. A verify-side finding while a plan or

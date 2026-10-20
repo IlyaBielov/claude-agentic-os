@@ -93,6 +93,8 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 # --rm <path>  (repeatable): HUMAN-APPROVED per-file resolution — DELETE that exact conflicting path in
 #   the merge (the modify/delete case where the agreed outcome is "the file goes": dev deleted/moved it
 #   and the feature's edit is ported elsewhere or dropped). Same contract: listed paths only.
+#   Both are kept in work/<KEY>/merge/ with the dev / feature blobs they were decided against, and a later
+#   build re-applies them without the flag while both blobs are unchanged (L-038); a moved side → stops again.
 # --apply <path>=<file>  (repeatable): HUMAN-APPROVED content for a path that merged WITHOUT a conflict
 #   but whose auto-union is semantically wrong (e.g. both sides registered the same route). The file's
 #   content replaces that path INSIDE the merge commit (clean merge → amended in; conflicted merge →
@@ -668,6 +670,42 @@ for rp in "${RM_PATHS[@]}"; do
   else echo "  ▲ note: --rm path '$rp' is not among the conflicts (already clean, or a typo) — ignored." >&2
   fi
 done
+
+# Approved --resolve / --rm outlive the run (L-038): a merge held at the gate overnight is rebuilt by another
+# session whose scratchpad never had the resolved file. work/<KEY>/merge/<path>.{approved|rm} + <path>.sides
+# (the dev and feature blobs it was decided against); re-applied only while both blobs are unchanged.
+AKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+AWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$AKEY}"
+APPROVED_DIR=""; [ -n "$AKEY" ] && [ -f "$AWORK/state.md" ] && APPROVED_DIR="$AWORK/merge"
+side_blobs() {   # <path> → "<dev blob|-> <feature blob|->"
+  printf '%s %s' "$(git -C "$REPO" rev-parse -q --verify "origin/$DEV:$1" 2>/dev/null || echo -)" \
+                 "$(git -C "$REPO" rev-parse -q --verify "origin/$FEATURE:$1" 2>/dev/null || echo -)"
+}
+if [ -n "$APPROVED_DIR" ]; then
+  for i in "${!RESOLVED_RS[@]}"; do
+    f="${RESOLVED_RS[$i]}"; mkdir -p "$(dirname "$APPROVED_DIR/$f")"
+    cp "${RESOLVED_RS_FILES[$i]}" "$APPROVED_DIR/$f.approved" && rm -f "$APPROVED_DIR/$f.rm"
+    printf '%s %s\n' "$(side_blobs "$f")" "$(date -Iseconds)" >"$APPROVED_DIR/$f.sides"
+  done
+  for f in "${RESOLVED_RM[@]}"; do
+    mkdir -p "$(dirname "$APPROVED_DIR/$f")"; : >"$APPROVED_DIR/$f.rm"; rm -f "$APPROVED_DIR/$f.approved"
+    printf '%s %s\n' "$(side_blobs "$f")" "$(date -Iseconds)" >"$APPROVED_DIR/$f.sides"
+  done
+  if [ -d "$APPROVED_DIR" ]; then
+    while IFS= read -r sf; do
+      f="${sf#"$APPROVED_DIR"/}"; f="${f%.sides}"
+      read -r sdev sfeat sat <"$sf" || continue
+      [ "$sdev $sfeat" = "$(side_blobs "$f")" ] || { echo "  ▲ note: approved resolution of $f ($sat) is stale — a side changed since; decide it again." >&2; continue; }
+      if [ -e "$APPROVED_DIR/$f.rm" ]; then
+        { take_out RENAME "$f" || take_out CONTENT "$f"; } || continue
+        RESOLVED_RM+=("$f"); echo "  🟢 RM (approved $sat, sides unchanged): $f" >&2
+      elif [ -s "$APPROVED_DIR/$f.approved" ]; then
+        { take_out CONTENT "$f" || take_out MANIFEST "$f" || take_out RENAME "$f"; } || continue
+        RESOLVED_RS+=("$f"); RESOLVED_RS_FILES+=("$APPROVED_DIR/$f.approved"); echo "  🟢 RESOLVE (approved $sat, sides unchanged): $f" >&2
+      fi
+    done < <(find "$APPROVED_DIR" -type f -name '*.sides' | sort)
+  fi
+fi
 
 # package-lock is auto-resolvable ONLY if package.json itself merged cleanly (not in MANIFEST).
 LOCK_RESOLVABLE=0

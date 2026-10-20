@@ -23,7 +23,7 @@ ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 # tells «we missed it» from «the ticket changed after we shipped».
 KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "scenarios.md", "specs.red.md",
         "spec-tamper.md", "design.md", "design-feedback.md", "check.md", "verify.md", "fix-list.md", "review.md",
-        "perf/compare.md", "attachments/INDEX.md", "session-trace.md"]
+        "perf/compare.md", "attachments/INDEX.md", "session-trace.md", "dev-test-plan.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
 CLASSES = ["research", "plan", "specs", "implement", "review", "verify", "merge", "env", "not-ours"]
@@ -399,14 +399,17 @@ def cmd_show(args):
     rounds, rets, retros = round_dirs(key), returns_of(key), retros_of(key)
     if as_json:
         return show_json(key, caps, rounds, rets, retros)
-    live = (WORK / key / "state.md").is_file() and "ship done:" in read(WORK / key / "state.md")
+    st = read(WORK / key / "state.md")
+    live = "ship done:" in st or "merge done:" in st
     if brief:
         if not (rounds or rets or retros):
             print("history: live-shipped (shipped from a live work dir, not archived yet)" if live else "history: none")
             return
         last = fm(read(rounds[-1] / "round.md")) if rounds else {}
         opn = sum(r["status"] == "open" for r in rets)
-        bits = [f"{len(rounds)} раунд(и)"]
+        # a shipped live ticket with a retro but no archived round is still shipped — «0 раунд(и)» read as «never
+        # returned» and research skipped L-021's scan-jira (ISTL-7706, L-034)
+        bits = [f"{len(rounds)} раунд(и)" if rounds or not live else "live-shipped"]
         if last:
             bits.append(f"останній {last.get('round')} PR #{last.get('pr')} merged {last.get('merged', '—')[:10]}")
         bits.append(f"повернень {len(rets)} (відкритих {opn})")

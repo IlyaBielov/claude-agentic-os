@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
+# ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push [--reviews-read]] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
 #
 # WHY: /dev-push assembled this by hand on every run — ~33 commands per run over 36 runs (2026-10-06 …
 # 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, the same on the
@@ -31,10 +31,19 @@
 #            uncommitted or unpushed; judged by its LAST line (UNPROVEN=n · SHIP-READY · SKIP:) — anything else
 #            (a crash) is the reason «ac-status --ship gave no verdict»
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
-#            assignees, url (--pr-only prints just this section — the step-7 re-check after the push)
+#            assignees, url (--pr-only prints just this section — the step-7 re-check after the push) · a 🔴 line
+#            and a reason for every human review / comment (not ours, not a bot) newer than state.md's last
+#            `ship done:` — ISTL-7706 (L-034): a COMMENTED review «поки не мержити» moves no reviewDecision, so
+#            nothing showed it, and round 4 was force-pushed and its FE-Impact re-uploaded over it. No `ship done`
+#            yet → no review lines (nothing of ours was there to answer)
 # --pre-push: step 6's last check before `git push` — the worktree clean, the last review round not FAIL, HEAD's tree
 #   = check.md's last PASS round's tree. `READY:` / `REFUSED: <why>` (exit 1). A file left out of the commit was part
-#   of the tree the check and the review judged.
+#   of the tree the check and the review judged. A review newer than our last push → NEEDS-DECISION, never READY, until
+#   the person read it and still pushes (`--reviews-read`). READY names the push itself (L-035: after an approved
+#   rebase the skill knew only the plain push and handed the force-push to the person): origin/<br> absent or an
+#   ancestor of HEAD → `push -u origin <br>`; rebased and no branch commit in origin/dev → `push
+#   --force-with-lease=<br>:<sha> -u origin <br>` (the blocker allows the lease form); rebased after a commit
+#   reached dev → `REFUSED: rebased after dev` (git-flow rule 3).
 # --scan-only prints just `## scan` and the verdict, no gh — /dev-implement's check runs it before its gate, so a debug /
 # focus / key-comment hit is removed BEFORE the one gate run, not after it (ISTL-7787: a key comment found at
 # /dev-push re-ran the gate and the e2e set).
@@ -45,6 +54,7 @@
 #   READY: committed and pushed — only the PR is left …            the same, but no open PR (step 7 opens it)
 #   NEEDS-DECISION (<reason>[; <reason>…])                        scan hits · foreign dev commits · an open
 #                                                                  PR whose base is not dev · >1 open PR ·
+#                                                                  a human review since our last push ·
 #                                                                  a branch name without the KEY · a ★ not
 #                                                                  proven on the shipped tree (`ac: n headline(s)…`)
 #   ERROR: <why>                                                   no worktree, no merge-base, bad usage
@@ -53,18 +63,20 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/git-branch.sh"
 
-KEY=""; PR_ONLY=0; USE_GH=1; SCAN_ONLY=0; PRE_PUSH=0
+KEY=""; PR_ONLY=0; USE_GH=1; SCAN_ONLY=0; PRE_PUSH=0; REVIEWS_READ=0
+USAGE="ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push [--reviews-read]] [--no-gh]"
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr-only) PR_ONLY=1; shift ;;
-    --pre-push) PRE_PUSH=1; USE_GH=0; shift ;;
+    --pre-push) PRE_PUSH=1; shift ;;
+    --reviews-read) REVIEWS_READ=1; shift ;;
     --scan-only) SCAN_ONLY=1; USE_GH=0; shift ;;
     --no-gh) USE_GH=0; shift ;;
-    -*) echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh]"; exit 2 ;;
+    -*) echo "$USAGE"; exit 2 ;;
     *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
   esac
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--no-gh]"; exit 2; }
+[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "$USAGE"; exit 2; }
 WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"; EWT="${SHIP_PREFLIGHT_E2E_WT:-$WS/e2e-tests/.worktrees/$KEY}"
 [ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
 g() { git -C "$WT" "$@"; }
@@ -73,26 +85,6 @@ REASONS=()
 
 # the last `review done (…)` line of state.md says FAIL → that round never ships, whatever was approved
 review_failed() { grep -E '^review done \(' "$1/state.md" 2>/dev/null | tail -n 1 | grep -q '^review done (FAIL'; }
-
-# ── --pre-push: the one check between the commit and `git push` — HEAD is exactly the tree that was checked ──
-if [ "$PRE_PUSH" = "1" ]; then
-  PWD_="${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}"
-  DIRTY="$(g status --porcelain 2>/dev/null)"
-  if [ -n "$DIRTY" ]; then
-    head -8 <<<"$DIRTY" | sed 's/^/  /'
-    echo "REFUSED: $(grep -c . <<<"$DIRTY") uncommitted / untracked file(s) — the commit is not the tree the check and the review judged"; exit 1
-  fi
-  if [ -f "$PWD_/state.md" ]; then
-    review_failed "$PWD_" && { echo "REFUSED: the last review round is FAIL — it never ships (/dev-implement, then /dev-review)"; exit 1; }
-    CH="$(grep '^## round ' "$PWD_/check.md" 2>/dev/null | tail -n 1)"
-    CT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$CH" | tail -n 1 | cut -c6-)"
-    HT="$(g rev-parse 'HEAD^{tree}' 2>/dev/null)"
-    [ -n "$CH" ] || { echo "REFUSED: no check round in check.md — run fe-check.sh $KEY gate"; exit 1; }
-    [ "${CH##* · }" = PASS ] || { echo "REFUSED: check.md's last round is not PASS — ${CH#\#\# }"; exit 1; }
-    [ "$CT" = "$HT" ] || { echo "REFUSED: HEAD's tree ${HT:0:12} is not the checked tree ${CT:0:12} — run fe-check.sh $KEY gate on what is committed"; exit 1; }
-  fi
-  echo "READY: HEAD is the checked tree${BR:+ ($BR)} — push it"; exit 0
-fi
 
 # ── pr: started first, read last (gh pr list can take seconds) ─────────────────────────────────────
 PRTMP=""; PR_BG=""; SLUG=""
@@ -105,7 +97,7 @@ if [ "$USE_GH" = "1" ] && [ -n "$BR" ] && command -v gh >/dev/null 2>&1; then
     # an early ERROR exit must not leave the gh job behind to re-create $PRTMP after it was removed
     trap 'kill "$PR_BG" 2>/dev/null; wait "$PR_BG" 2>/dev/null; rm -f "$PRTMP" "$PRTMP.err"' EXIT
     ( timeout 15 gh pr list -R "$SLUG" --head "$BR" --state all --limit 10 \
-        --json number,state,baseRefName,isDraft,mergeable,url,assignees,title >"$PRTMP" 2>"$PRTMP.err"
+        --json number,state,baseRefName,isDraft,mergeable,url,assignees,title,reviews,comments >"$PRTMP" 2>"$PRTMP.err"
       rc=$?
       if [ "$rc" = 124 ]; then echo "gh-failed: timed out after 15 s" >"$PRTMP"
       elif [ "$rc" != 0 ]; then echo "gh-failed: $(head -c 160 "$PRTMP.err" | tr '\n' ' ')" >"$PRTMP"; fi
@@ -114,17 +106,58 @@ if [ "$USE_GH" = "1" ] && [ -n "$BR" ] && command -v gh >/dev/null 2>&1; then
   fi
 fi
 
+# the review check's two inputs: SINCE = our last push (state.md's last `ship done:`), ME = our gh login, cached
+# per boot like gh-repo (one `gh api user` per machine start, not per run)
+SINCE="$(grep -oE '^ship done: [0-9T:+.Z-]+' "${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}/state.md" 2>/dev/null | tail -n 1 | cut -c12-)"
+ME=""
+if [ -n "$PR_BG" ] && [ -n "$SINCE" ]; then
+  MEF="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-login"
+  ME="$(head -1 "$MEF" 2>/dev/null)"
+  if [ -z "$ME" ]; then
+    ME="$(timeout 10 gh api user -q .login 2>/dev/null || true)"
+    [ -n "$ME" ] && mkdir -p "${MEF%/*}" 2>/dev/null && printf '%s\n' "$ME" >"$MEF" 2>/dev/null
+  fi
+fi
+
 PR_SUMMARY="no PR"
-pr_section() {
+pr_section() {   # pr_section [reviews] — `reviews`: only the review lines + reasons (--pre-push)
   echo "## pr"
   if [ "$USE_GH" = "0" ]; then echo "  skipped (--no-gh)"; return; fi
   if [ -z "$BR" ]; then echo "  detached HEAD — no branch to look up"; return; fi
   if [ -z "$PR_BG" ]; then echo "  gh unavailable or repo unknown (${SLUG:-no slug}) — PR state not checked"; PR_SUMMARY="PR unknown"; return; fi
   wait "$PR_BG" 2>/dev/null
   local out
-  out="$(python3 -I - "$PRTMP" "$KEY" <<'PY'
-import json, sys
+  out="$(python3 -I - "$PRTMP" "$KEY" "$SINCE" "$ME" "${1:-all}" <<'PY'
+import json, re, sys
+from datetime import datetime
 raw = open(sys.argv[1]).read().strip()
+SINCE, ME, ONLY_REVIEWS = sys.argv[3], sys.argv[4], sys.argv[5] == "reviews"
+BOT = re.compile(r"(\[bot\]|-bot|^coderabbit|^github-actions|^dependabot|^copilot|^sonarcloud|^codecov)", re.I)
+
+def ts(v):
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+def reviews(p):   # every human review / comment on an open PR newer than our last push
+    since = ts(SINCE) if SINCE else None
+    if not since:
+        return
+    for r in (p.get("reviews") or []) + (p.get("comments") or []):
+        a = r.get("author") or {}
+        who, at = a.get("login"), r.get("submittedAt") or r.get("createdAt") or ""
+        if not who or who == ME or (not ME and r.get("viewerDidAuthor")) or a.get("is_bot") or BOT.search(who):
+            continue
+        when = ts(at)
+        if not when or when <= since:
+            continue
+        body = " ".join((r.get("body") or "").split())[:140]
+        st = r.get("state")
+        print("LINE  🔴 %s · %s · %s — «%s»" % (who, st or "COMMENT", at, body))
+        print("REASON PR #%s: %s %s since our last push — read it before pushing over it"
+              % (p.get("number"), who, st.lower() if st else "commented"))
+
 if raw.startswith("gh-failed") or not raw:
     print("LINE  🟠 gh pr list failed — " + (raw[10:].strip() or "no output") + " (PR state unknown)")
     print("SUMMARY PR unknown"); sys.exit()
@@ -135,6 +168,10 @@ except Exception:
 if not prs:
     print("LINE  none for this branch — step 7 opens one after the push"); print("SUMMARY no PR yet"); sys.exit()
 opn = [p for p in prs if p.get("state") == "OPEN"]
+if ONLY_REVIEWS:
+    for p in opn:
+        reviews(p)
+    sys.exit()
 for p in prs:
     who = ",".join(a.get("login", "?") for a in p.get("assignees") or []) or "NO ASSIGNEE"
     flags = []
@@ -146,6 +183,8 @@ for p in prs:
         print("REASON open PR #%s targets %s, not dev" % (p.get("number"), p.get("baseRefName")))
     if p.get("state") == "OPEN" and who == "NO ASSIGNEE":
         print("NOTE  🟠 PR #%s has no assignee — set it (gh api fallback in the skill)" % p.get("number"))
+    if p.get("state") == "OPEN":
+        reviews(p)
 if len(opn) > 1:
     print("REASON %d open PRs for one branch" % len(opn))
 if opn:
@@ -175,6 +214,43 @@ verdict() {   # verdict <ready-text>
     echo "READY: $1"
   fi
 }
+
+# ── --pre-push: the one check between the commit and `git push` — HEAD is exactly the tree that was checked ──
+if [ "$PRE_PUSH" = "1" ]; then
+  PWD_="${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}"
+  DIRTY="$(g status --porcelain 2>/dev/null)"
+  if [ -n "$DIRTY" ]; then
+    head -8 <<<"$DIRTY" | sed 's/^/  /'
+    echo "REFUSED: $(grep -c . <<<"$DIRTY") uncommitted / untracked file(s) — the commit is not the tree the check and the review judged"; exit 1
+  fi
+  if [ -f "$PWD_/state.md" ]; then
+    review_failed "$PWD_" && { echo "REFUSED: the last review round is FAIL — it never ships (/dev-implement, then /dev-review)"; exit 1; }
+    CH="$(grep '^## round ' "$PWD_/check.md" 2>/dev/null | tail -n 1)"
+    CT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$CH" | tail -n 1 | cut -c6-)"
+    HT="$(g rev-parse 'HEAD^{tree}' 2>/dev/null)"
+    [ -n "$CH" ] || { echo "REFUSED: no check round in check.md — run fe-check.sh $KEY gate"; exit 1; }
+    [ "${CH##* · }" = PASS ] || { echo "REFUSED: check.md's last round is not PASS — ${CH#\#\# }"; exit 1; }
+    [ "$CT" = "$HT" ] || { echo "REFUSED: HEAD's tree ${HT:0:12} is not the checked tree ${CT:0:12} — run fe-check.sh $KEY gate on what is committed"; exit 1; }
+  fi
+  [ -n "$BR" ] || { echo "REFUSED: detached HEAD — no branch to push"; exit 1; }
+  # the push command: a plain push unless the branch was rebased; a lease only while dev has none of it
+  PUSH="git -C $WT push -u origin $BR"
+  if ORB="$(g rev-parse -q --verify "refs/remotes/origin/$BR" 2>/dev/null)" && ! g merge-base --is-ancestor "$ORB" HEAD 2>/dev/null; then
+    if g rev-parse -q --verify origin/dev >/dev/null 2>&1 \
+       && [ "$(g rev-list --count "$ORB" ^origin/main 2>/dev/null)" != "$(g rev-list --count "$ORB" ^origin/main ^origin/dev 2>/dev/null)" ]; then
+      echo "REFUSED: rebased after dev — never force over a dev-merged branch"; exit 1
+    fi
+    PUSH="git -C $WT push --force-with-lease=$BR:$ORB -u origin $BR"
+  fi
+  # a human review since our last push: read before pushing over it (L-034)
+  if [ "$REVIEWS_READ" = 1 ]; then
+    echo "  🔵 --reviews-read: reviews since the last push were read at the gate"
+  elif [ "$USE_GH" = 1 ]; then
+    pr_section reviews
+    [ "${#REASONS[@]}" -gt 0 ] && echo "  🔵 read it, then --pre-push --reviews-read once the person still pushes"
+  fi
+  verdict "HEAD is the checked tree ($BR) · push: $PUSH"; exit 0
+fi
 
 if [ "$PR_ONLY" = "1" ]; then
   pr_section

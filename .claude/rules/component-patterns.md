@@ -6,8 +6,6 @@ paths:
 
 # Angular — Component Design Patterns (CRITICAL — overrides training defaults)
 
-How to SHAPE a component, not just how to write its lines (see [angular-conventions.md] for syntax).
-
 ## Smart / presentational split
 - **Presentational (dumb) components** take `input()` / `output()` (and `model()` for two-way) ONLY. They do NOT inject the store or data services, hold no cross-feature state, and cause no side effects. Pure render + emit.
 - **Container (smart) components** — routed or feature-root — inject the store/services, wire data down and events up. Keep them thin: no rendering logic that belongs in a child.
@@ -16,7 +14,8 @@ How to SHAPE a component, not just how to write its lines (see [angular-conventi
 ## Control flow (templates)
 - Every `@for` has a `track` on a stable identity (an id), NOT `$index` — unless the list is static and primitive. Wrong/missing `track` causes needless re-renders.
 - Give lists an `@empty { }` block instead of a separate `@if (items.length === 0)`.
-- Use `@defer` (with `@placeholder` / `@loading`) for heavy or below-the-fold blocks — charts, editors, modals, anything not needed for first paint.
+- Use `@defer` (with `@placeholder` / `@loading`) for heavy or below-the-fold blocks. It code-splits only in a
+  standalone host; an NgModule-declared host lazy-loads via `import()` + `ngComponentOutlet` (L-039).
 
 ## Keep templates thin
 - No logic in template expressions beyond a property/`computed()` read and simple comparisons. Derive with `computed()`; don't call methods that recompute on every change detection.
