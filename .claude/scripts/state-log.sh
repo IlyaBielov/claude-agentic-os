@@ -9,6 +9,7 @@
 # Usage:
 #   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round]
 #                                                                       → "<token> gate: approved <ISO>"
+#   state-log.sh <KEY|path> auto plan|review|review-fix "<why>"          → an AUTO gate (below)
 #   state-log.sh <KEY|path> start                                       → "run start: <ISO>"
 #   state-log.sh <KEY|path> begin <token>                               → "<token> started: <ISO>"
 #   state-log.sh <KEY|path> line "<one line of state grammar>"          → verbatim, grammar-checked
@@ -35,6 +36,14 @@
 #     action — clear the previous gate" of every phase uses it, so it never invents a gate.
 #   - `--at <ISO>` records when the human actually answered (phase-times.sh counts that gap as USER WAIT);
 #     HH:MM without seconds is normalized to HH:MM:00.
+# auto (2026-10-20, user: «гейти тільки коли справді незрозуміло» — rules/phase-report.md § 2): a gate whose phase
+#   found nothing to ask (no dispute after the § 3 lookup) is recorded here, never through `approve`, and the
+#   phase launches the next step itself (hooks/phase-launch-guard.sh's auto links read these lines):
+#   - `auto plan "<why>"`   → "plan gate: approved <ISO> · auto — <why>"   (plan pending)
+#   - `auto review "<why>"` → "review gate: approved <ISO> · auto — <why>" (review pending, its last done PASS)
+#   - `auto review-fix "<why>"` → "review gate: auto-fix <ISO> — <why>" (review pending, its last done FAIL) — a
+#     loop-back, it approves nothing; REFUSED after 2 in a row with no answer of the person's in between
+#     (a `… gate: approved` line without `· auto`, or a `note: … gate:` line): the third goes to the selector.
 # begin — the phase command's first action: the board (the status line) shows <token> as the
 #   step in flight until its done/skipped. No round effect (lib/state-machine.awk ignores it). A repeat
 #   while the last phase line is already "<token> started" appends nothing.
@@ -54,7 +63,7 @@ WS="$(cd "$_here/../.." && pwd)"
 . "$_here/lib/ws.sh"
 SM_LIB="$_here/lib/state-machine.awk"
 ARG=${1:-}; CMD=${2:-}
-[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '9,16p' "${BASH_SOURCE[0]}"; exit 1; }
+[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '9,17p' "${BASH_SOURCE[0]}"; exit 1; }
 shift 2
 
 KEY_RE='^[A-Z][A-Z0-9]+-[0-9]+$'
@@ -148,6 +157,32 @@ case "$CMD" in
     esac
     append "${TOKEN} gate: approved ${AT:-$(now)}${SUF}"
     ;;
+  auto)
+    TOKEN=${1:-}; WHY=${2:-}
+    case "$TOKEN" in plan|review|review-fix) ;; *) echo "REFUSED: auto takes plan | review | review-fix"; exit 2;; esac
+    [ -n "$WHY" ] || { echo "REFUSED: an auto gate says why nothing was asked (e.g. \"0 disputes · lint clean\")"; exit 2; }
+    case "$WHY" in *$'\n'*) echo "REFUSED: one line"; exit 2;; esac
+    [ -f "$STATE" ] || { echo "REFUSED: no state.md at $STATE"; exit 2; }
+    # an auto line the installed guard cannot read would launch nothing and leave an approval nobody gave
+    grep -q 'THE auto links' "$WS/.claude/hooks/phase-launch-guard.sh" 2>/dev/null \
+      || { echo "REFUSED: the installed phase-launch-guard.sh has no auto links yet — present the selector"; exit 2; }
+    lock
+    T=${TOKEN%-fix}
+    TOKEN=$T; read -r st ln < <(sm 'END { print sm_status("", t), sm_line("", t) }')
+    [ "$st" = pending ] || { echo "REFUSED: $T is $st — an auto gate needs a reported round nobody answered"; exit 2; }
+    if [ "$T" = review ]; then
+      lastd=$(grep -E '^review done \(' "$STATE" | tail -n 1)
+      if [ "${1}" = review ]; then
+        [[ "$lastd" == "review done (PASS"* ]] || { echo "REFUSED: the last review round is not PASS — auto review needs a PASS"; exit 2; }
+      else
+        [[ "$lastd" == "review done (FAIL"* ]] || { echo "REFUSED: auto review-fix needs a FAIL round"; exit 2; }
+        n=$(awk '/^[a-z-]+ gate: approved/ && !/· auto/ {n=0; next} /^note: [^ ]+ gate:/ {n=0; next} /^review gate: auto-fix / {n++} END {print n+0}' "$STATE")
+        (( n < 2 )) || { echo "REFUSED: $n automatic fix rounds in a row — the person decides (present the review selector)"; exit 2; }
+        append "review gate: auto-fix $(now) — $WHY"; exit 0
+      fi
+    fi
+    append "$T gate: approved $(now) · auto — $WHY"
+    ;;
   status)
     [ -f "$STATE" ] || { echo "no state.md at $STATE"; exit 2; }
     if [ -n "${1:-}" ]; then
@@ -207,5 +242,5 @@ case "$CMD" in
     tail -n "${1:-5}" "$STATE"
     ;;
   *)
-    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
+    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto plan|review|review-fix \"<why>\" | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
 esac

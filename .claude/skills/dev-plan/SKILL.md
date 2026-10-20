@@ -11,8 +11,9 @@ Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — repo
 **Gate re-entry** (checked first, before `begin` opens a new round): the last line of `state.md` that is neither a
 `note:` nor `run start:` is
 `plan done: …` and `state-log.sh <KEY> status plan` is `pending` (a resumed session, the gate never answered),
-and `plan.md` / `scenarios.md` are unchanged since → run `scenarios-lint.sh` + `ac-status.sh` again and present
-the plan gate again from the files — no panel, nothing re-planned.
+and `plan.md` / `scenarios.md` are unchanged since → run `scenarios-lint.sh` + `ac-status.sh` again and hold
+the gate again from the files (step 4: its auto gate when nothing is left to ask, else the selector) — no panel,
+nothing re-planned.
 **Unsynced shipped round** (checked before `begin`, too): the last `merge done` of `state.md` has neither a
 `spec-sync done` nor a `plan done` after it (a returned ticket whose shipped round never reached the living spec)
 → refuse, writing nothing: a `Далі` selector `Спершу спек → /dev-spec-sync <KEY>` · `Поки що зупинитися` — a new
@@ -147,14 +148,15 @@ Show the plan **and** the BDD scenarios; get explicit approval before any spec o
 Render the scenarios as a delta *against deployed truth* — lead with what the living capability spec
 **already guarantees** (the planner's "Already true" line), then this ticket's **ADDS / MODIFIES /
 REMOVES** — so the user signs off on *what behavior will be certified* and on any change to existing
-behavior (a MODIFIED/REMOVED is a deliberate regression the human owns), not just a file list. Open
-questions → resolve with the user first.
+behavior (a MODIFIED/REMOVED the ticket did not ask for is a deliberate regression the human owns), not
+just a file list. Open questions no source answers → resolve with the user first.
 
 **Measurement — the system proposes, the human decides.** Read the plan's `### Measurement` block
 (`rules/measurement.md`). Put its `measure:` line in the gate question as its own line, e.g.
 `Заміри до/після: потрібні — index.html і стартові скрипти (bundle + net, 3 маршрути)` or
-`Заміри: не потрібні — логіка одного lazy-компонента`. Approving the plan approves that choice; a
-user who disagrees answers `Змінити — …` and the block is edited before the gate closes. On `needed`,
+`Заміри: не потрібні — логіка одного lazy-компонента`. Approving the plan approves that choice — it is
+never a dispute of its own; a user who disagrees answers `Змінити — …` and the block is edited before the
+gate closes. On `needed`,
 write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}, …]`) on the approval,
 BEFORE calling `Skill(dev-implement)`, so it can take `before` without re-reading the plan.
 
@@ -166,18 +168,33 @@ citing an AC the ticket lacks, an AC this round owes with no scenario, and the t
 that does not count (`bad-headline` — ours, a hand check, under a criterion this round does not prove), a
 deferral in the wrong form (`bad-deferral`), a decision of the person's under no criterion (`no-ac`), a
 sub-criterion of ours that is no test (`no-test`). A finding the
-planner can fix goes back to it; one only the person can settle — no browser can reach the criterion
-(`★ unit (no e2e: …)`), the person put e2e off, a criterion left without a `★` — is a § 4 dispute at this
-gate, never a re-plan loop. `scenarios-lint.sh` checks, among others: a malformed delta heading (dropped SILENTLY at spec-sync), a phantom
+planner can fix goes back to it — a criterion left without a `★` included; a `★ unit (no e2e: …)` with its
+reason is the planner's call, one `Вирішено сам` line, never a dispute. `scenarios-lint.sh` checks, among others: a malformed delta heading (dropped SILENTLY at spec-sync), a phantom
 MODIFIED/REMOVED (spec-sync STOPs), a scenario-less requirement. Findings → send the planner back to fix
 `scenarios.md` before the gate — except a new e2e DOMAIN/GROUP missing from the e2e registry (5c): a § 4
 dispute at this gate (`Нова група тестів <D>-<G>` · `Взяти наявну <…>`), and only that answer writes
 ` (new vocabulary — user, plan gate)` right after the id in the row.
 
-Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector, present the gate as the `plan` selector — `AskUserQuestion`, shape
+Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector,
+and close every open `work/<KEY>/fix-list.md` round (`closed: superseded by plan <ISO>`) — the new plan is the
+scope now; an open round would make `/dev-implement` run only its old items.
+**Auto gate** (`rules/phase-report.md` § 2) — no dispute is left after the lookup below (no Open question, no panel
+dispute, no MODIFIED / REMOVED to ask), `scenarios-lint` and `ac-status` — run AGAIN after the lookup's edits to
+`plan.md` / `scenarios.md` — have nothing, and no `coverageGaps` / `unanswered` / `🟠 план без критика` (an S-lane
+plan qualifies: Implement's critic and Review still read it): print the launch question as plain text, write the Brief and
+`perf/routes.json` (as on an approval), `state-log.sh <KEY> auto plan "0 disputes · lint clean"`, then
+`Skill(dev-implement, <KEY>)` in the same turn — only after the `auto` call has returned, never in the same parallel
+message (the guard reads that line). A REFUSED from either → the selector below. Otherwise present the gate as the `plan` selector — `AskUserQuestion`, shape
 and answer handling per `rules/phase-report.md § 1`; options, recommended first: `Затвердити → /dev-implement` · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
-MODIFIES / REMOVES counts and the artifact paths. Before the launch question, every `### Open questions` item, every
-`### Decisions` entry of `plan.md` and every panel `disputes` entry is its own dispute question; so is a MODIFIED/REMOVED of existing living-spec behavior, a scenario routed `verify` that could be `unit`, `measure:`, and a criterion left without a `★`, a `★ check` chosen over e2e or a `★ unit (no e2e: …)`. Every Open question is asked, never only named (they block implementation); the other disputes are ≤ 3, riskiest first — the critic's `contradicts-ticket` / `hidden-decision` / `false-premise` outrank a plain Decision; the rest named in the launch question. More than 4 questions in all → split the gate: a questions-only call first, then the gate call (`rules/phase-report.md` § 3). The launch option
+MODIFIES / REMOVES counts and the artifact paths. Disputes are only what no source answers (`rules/phase-report.md` § 3):
+first look up every `### Open questions` item and every panel `disputes` entry in `ticket.md`, the `slack-sweep` and
+`user-context` of `research.md`, the earlier gate notes of `state.md` (this ticket's Research gate, an earlier
+round's), the project rules and memory — one they answer is applied to `plan.md` / `scenarios.md` as that source says (`note: plan settled —
+<source>`), never asked. Then ask: every Open question left · every panel `disputes` entry left · a MODIFIED / REMOVED
+of living-spec behavior the ticket does not ask for. Never asked — the planner's calls, ≤ 3 of them named under
+`Вирішено сам`: `### Decisions` entries, `measure:` (its line stays in the launch question), a `verify` / `unit`
+route, a `★` choice. Open questions are all asked (they block implementation); the rest ≤ 3, riskiest first, the
+others named. More than 4 questions in all → split the gate: a questions-only call first, then the gate call. The launch option
 `Затвердити → /dev-implement` records the approval and launches in one pick; its description says that
 Implement writes the RED specs, the code criterion by criterion and the checks, then goes on into Review
 without a stop. The `plan gate: approved <ISO>`

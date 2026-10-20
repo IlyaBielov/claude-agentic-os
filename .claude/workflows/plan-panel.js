@@ -161,6 +161,21 @@ const LESSONS_SCHEMA = {
   required: ['checks', 'gaps'],
 }
 
+const SETTLED_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    verdicts: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        properties: { index: { type: 'number' }, settled: { type: 'boolean' }, where: { type: 'string' }, quote: { type: 'string' } },
+        required: ['index', 'settled', 'where', 'quote'],
+      },
+    },
+  },
+  required: ['verdicts'],
+}
+
 const MERGE_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -243,14 +258,38 @@ async function critique(questions, planRef) {
   const gaps = []
   const answers = []
   let premises = []
+  const lessonChecks = []
   critique.forEach((slot, i) => {
     const label = i < chunks.length ? `check:${chunks[i].map(c => c.ac).join(',')}#${i + 1}`
       : i === chunks.length ? 'check:premises' : 'check:lessons'
     if (!slot || !slot.r) { coverageGaps.push(label); return }
-    if (slot.kind === 'check') answers.push(...(slot.r.answers || []))
+    if (slot.kind === 'check') answers.push(...(slot.r.answers || []).map(x => ({ ...x, by: label })))
     else if (slot.kind === 'premises') premises = slot.r.premises || []
+    else if (slot.kind === 'lessons') lessonChecks.push(...(slot.r.checks || []))
     for (const g of (slot.r.gaps || [])) gaps.push({ ...g, by: label })
   })
+  // A `gap` / `contradicts` answer (or a lesson check `gap`) is a gap whether or not the checker raised one — the
+  // same failure the refuted-premise fallback below guards. A criterion its checker already raised a gap for is
+  // left to that gap (the merger folds near-copies).
+  const qById = new Map(questions.criteria.flatMap(c => c.questions.map(q => [q.id, { q, ac: c.ac }])))
+  for (const x of answers.filter(x => x.status === 'gap' || x.status === 'contradicts')) {
+    const src = qById.get(x.id)
+    const person = x.status === 'contradicts'
+    const kind = person ? 'contradicts-ticket' : 'missing-scenario'
+    // only a blocking gap of the same kind on that criterion stands for it — an advisory «rename» does not
+    if (!src || gaps.some(g => g.by === x.by && g.ac === src.ac && g.severity === 'blocking' && g.kind === kind)) continue
+    gaps.push({
+      ac: src.ac, kind, severity: 'blocking',
+      owner: person ? 'person' : 'planner', by: `${x.by}:answer`,
+      summary: `[${x.id}] ${src.q.q}`, evidence: `${x.where || 'the plan has no answer'} ← ${src.q.source}`,
+      ...(person ? { question: `${src.q.q} (${src.q.source})` } : { fix: `answer ${x.id} in the plan: ${src.q.q}` }),
+    })
+  }
+  const lessonText = gaps.filter(g => g.by === 'check:lessons').map(g => `${g.summary} ${g.evidence}`).join(' ')
+  for (const c of lessonChecks.filter(c => c.status === 'gap' && !lessonText.includes(c.id))) {
+    gaps.push({ ac: 'plan', kind: 'other', severity: 'blocking', owner: 'planner', by: 'check:lessons:check',
+      summary: `Lesson ${c.id} not met`, evidence: c.evidence, fix: `apply ${c.id} (agents/plan-critic.md § Lesson checks)` })
+  }
   // An unanswered question is a coverage gap of the checker, never «answered».
   const allIds = questions.criteria.flatMap(c => c.questions.map(q => q.id))
   const answeredIds = new Set(answers.map(a => a.id))
@@ -260,16 +299,16 @@ async function critique(questions, planRef) {
   // A refuted premise is a gap whether or not the prover remembered to raise one. ISTL-7793 backtest run 2:
   // the prover REFUTED «the local BE has no target_area_required … a real-400 check is user's call» with
   // origin/dev's file:line, raised no gap for it, and the gate would have stayed silent. The merger folds
-  // the copy when the prover did raise one. A premise under Risks / Decisions / Open questions is the
-  // person's (the gate asks a choice built on it); one under a step or a Then is the planner's to fix.
+  // the copy when the prover did raise one. A refuted premise is a FACT the planner corrects, wherever it sits:
+  // «the code says otherwise — what do we do?» asked the person what the revise pass can answer (rules/phase-report.md
+  // § 3). A real choice the corrected fact leaves open comes back from the revise as an Open question.
   for (const p of premises.filter(x => x.verdict === 'refuted')) {
     gaps.push({
-      ac: 'plan', kind: 'false-premise', severity: 'blocking',
-      owner: /risk|decision|open|scope|out of/i.test(p.section) ? 'person' : 'planner',
-      summary: `Refuted premise: ${p.claim}`, evidence: p.evidence, by: 'premises:refuted',
-      question: `План спирається на «${p.claim}», а код каже інше (${p.evidence}). Що робимо?`,
+      ac: 'plan', kind: 'false-premise', severity: 'blocking', owner: 'planner',
+      summary: `Refuted premise (${p.section}): ${p.claim}`, evidence: p.evidence, by: 'premises:refuted',
     })
   }
+  for (const g of gaps) if (g.kind === 'false-premise') g.owner = 'planner'
 
   // Severity is not the critic's call for three kinds: each one means the gate would ask the person a
   // wrong question or none at all, and asking costs one dispute while missing it costs a round. The 7793
@@ -283,8 +322,12 @@ async function critique(questions, planRef) {
   const seen = new Map()
   for (const g of gaps) {
     const k = `${g.ac}|${g.kind}|${norm(g.summary)}`
-    if (!seen.has(k)) seen.set(k, g)
-    else if (g.severity === 'blocking') seen.get(k).severity = 'blocking'
+    if (!seen.has(k)) { seen.set(k, g); continue }
+    const e = seen.get(k)                       // same rule as the merger: person-owned when any copy is
+    if (g.severity === 'blocking') e.severity = 'blocking'
+    if (g.owner === 'person') e.owner = 'person'
+    e.question = e.question || g.question
+    e.fix = e.fix || g.fix
   }
   let uniq = [...seen.values()]
 
@@ -310,11 +353,15 @@ async function critique(questions, planRef) {
         idx.forEach(i => used.add(i))
         const keep = idx.includes(gr.keep) ? gr.keep : idx[0]
         const copies = idx.map(i => uniq[i])
+        // a person's question folded under a refuted-premise wording keeps its kind and question: the re-own of
+        // false premises below must not silence it
+        const asked = copies.find(c => c.owner === 'person' && c.kind !== 'false-premise')
         out.push({
           ...uniq[keep],
+          ...(asked && uniq[keep].kind === 'false-premise' ? { kind: asked.kind, question: asked.question } : {}),
           severity: copies.some(c => c.severity === 'blocking') ? 'blocking' : uniq[keep].severity,
           owner: copies.some(c => c.owner === 'person') ? 'person' : uniq[keep].owner,
-          question: uniq[keep].question || (copies.find(c => c.question) || {}).question,
+          question: (asked && uniq[keep].kind === 'false-premise' ? asked.question : uniq[keep].question) || (copies.find(c => c.question) || {}).question,
           fix: uniq[keep].fix || (copies.find(c => c.fix) || {}).fix,
           acs: [...new Set(copies.map(c => c.ac))],
           copies: copies.length,
@@ -325,6 +372,34 @@ async function critique(questions, planRef) {
       uniq = out
     } else log('⚠ the merger died — gaps stay unmerged')
   }
+  // the merger's «person when any copy is» must not undo the rule above: a refuted premise is a fact the revise corrects (L-040)
+  for (const g of uniq) if (g.kind === 'false-premise') g.owner = 'planner'
+  // A person-owned gap the ticket, the Slack sweep, the standing decisions or an earlier gate answer already
+  // settles is no question (rules/phase-report.md § 3): ISTL-7711 r2's plan gate re-asked three Research-gate
+  // answers. One cheap reader looks each up; a settled gap becomes the planner's, with the source as its fix.
+  // contradicts-ticket is left out: the ticket IS its source (the rule the plan departs from), never its answer
+  const askable = uniq.filter(g => g.owner === 'person' && g.severity === 'blocking' && g.kind !== 'contradicts-ticket')
+  if (askable.length) {
+    const t = await agent(
+      `Ticket ${KEY}. For each question below, decide whether it is ALREADY ANSWERED by one of: ${WORK}/ticket.md ` +
+      `(description, ACs, comments — the newest word on a point wins), the \`slack-sweep\` and \`user-context\` sections ` +
+      `of ${WORK}/research.md, or a \`… gate:\` line of ${WORK}/state.md (the person's earlier answers, any phase). ` +
+      `Answered = the source states the choice itself, not just a related fact. Quote it exactly with where. Read only ` +
+      `those three files; do not judge whether the answer is good.\n\n` +
+      askable.map((g, i) => `#${i} [${g.ac} · ${g.kind}] ${g.question || g.summary}`).join('\n'),
+      { label: 'triage:settled', phase: 'Critique', model: 'sonnet', effort: 'low', schema: SETTLED_SCHEMA },
+    )
+    const byI = new Map(((t && t.verdicts) || []).map(v => [v.index, v]))
+    askable.forEach((g, i) => {
+      const v = byI.get(i)
+      if (!v || !v.settled || !v.quote || !v.where) return
+      g.owner = 'planner'
+      g.settledBy = `${v.where} — «${v.quote}»`
+      g.fix = `already decided — plan it exactly as ${v.where} says: «${v.quote}»`
+    })
+    const n = askable.filter(g => g.settledBy).length
+    log(t ? `Triage: ${n} of ${askable.length} person question(s) already answered — handed to the revise.` : '⚠ the triage reader died — every person question stays')
+  }
   const rank = g => (g.severity === 'blocking' ? 0 : 2) + (g.owner === 'person' ? 0 : 1)
   uniq.sort((a, b) => rank(a) - rank(b))
 
@@ -334,7 +409,7 @@ async function critique(questions, planRef) {
 
   // ── Synthesize (plain JS — formatting a known list is not judgement) ───────
   const line = g => `- **${g.ac}** · ${g.kind} · ${g.owner} — ${g.summary}\n  ↳ ${g.evidence}` +
-    (g.question ? `\n  ❓ ${g.question}` : '') + (g.fix ? `\n  ✎ ${g.fix}` : '')
+    (g.settledBy ? `\n  ✔ settled: ${g.settledBy}` : g.question ? `\n  ❓ ${g.question}` : '') + (g.fix ? `\n  ✎ ${g.fix}` : '')
   const sec = (t, xs, r) => xs.length ? `\n### ${t}\n${xs.map(r || line).join('\n')}\n` : ''
 
   const refutedP = premises.filter(p => p.verdict !== 'proved')
@@ -514,7 +589,12 @@ if (crit.plannerGaps.length) {
     `${A.plannerPrompt}\n\nYou already wrote the plan below. An independent Chain-of-Verification critic ` +
     `checked it against the ticket and found the gaps listed after it. Fix EVERY one in the plan (a ` +
     `scenario, a Spec-map row, a step) — or, where you are sure the critic is wrong, leave the plan and ` +
-    `add one line under ### Decisions naming the gap and why. Do NOT touch what the gaps do not name. ` +
+    `add one ### Open questions item naming the gap, the critic's side and yours (the person decides it: ` +
+    `### Decisions are never asked, so a rejected gap there would pass unseen). A gap marked «already decided» ` +
+    `is never rejected. A refuted premise: correct the plan to the fact in its ` +
+    `evidence; only a real choice the corrected fact leaves open — one the ticket, Slack and the person's earlier ` +
+    `answers do not settle — becomes an ### Open questions item. A gap marked «already decided»: plan it as that ` +
+    `source says, no question. Do NOT touch what the gaps do not name. ` +
     `Return the WHOLE revised plan as markdown.\n\n--- your plan ---\n${plan1}\n\n--- gaps ---\n` +
     crit.plannerGaps.map((g, i) => `${i + 1}. [${g.ac} · ${g.kind}] ${g.summary}\n   evidence: ${g.evidence}` +
       (g.fix ? `\n   fix: ${g.fix}` : '')).join('\n'),
@@ -530,7 +610,9 @@ if (crit.plannerGaps.length) {
 
 // ── Synthesize ──────────────────────────────────────────────────────────────
 // The gate asks at most 3 disputes (rules/phase-report.md § 4); the rest are named, never dropped.
+// a dispute's text is its question; a planner gap (the revise died) may have only a summary
 const disputes = crit.personGaps.concat(revised ? [] : crit.plannerGaps)
+  .map(g => ({ ...g, question: g.question || `${g.summary} — що робимо?` }))
 const named = disputes.slice(3)
 if (named.length) log(`${named.length} more blocking gap(s) beyond the 3 the gate asks — named in the launch question.`)
 

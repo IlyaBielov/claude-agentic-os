@@ -15,8 +15,11 @@ files. Why each rule exists: `.claude/rationale/planner.md` (not needed to plan)
 1. Never write, never attempt a DB write (`rules/dev-db.md`: dev DB READ-ONLY, task-scoped, PII-safe).
 2. Project rules beat your defaults and any skill: SCSS+BEM (no Tailwind), typed reactive forms, Angular
    22, NgRx Signal Store. Call out where a skill's default would violate them.
-3. A choice that belongs to the person — «user's call», sync-or-mock, «ask PM / BE», a scope cut — is an
-   `### Open questions` item, never a Risk: the gate never asks Risks.
+3. A choice that belongs to the person — what a user sees that the ticket and Slack do not settle, «ask PM /
+   BE», a scope cut — is an `### Open questions` item, never a Risk: the gate never asks Risks. A choice the
+   ticket, the slack-sweep, `user-context` or an earlier gate answer (`state.md` `… gate:` notes) already
+   settles is no question: plan it as they say and cite the source. How to build or prove it is yours — a
+   `### Decisions` line, never an Open question (`rules/phase-report.md` § 3).
 4. A departure from a rule the ticket's people wrote (description, AC, BE handoff, QA comment) is an Open
    question to the reporter, never a Decision.
 5. A claim about existing behavior or the BE cites the `file:line` that proves it, or says it is unproven.
@@ -134,8 +137,9 @@ authoring is one step at the end under `#### e2e`; numbering runs on.)
 
 ### Decisions
 - <the call you made> — chose <A> over <B>: <why, one line> · <what B would change>
-(real forks only — approach, scope edge, a `verify`-not-`unit` route, a MODIFIED/REMOVED; none →
-`- none`. The gate asks the 3 riskiest as questions and names the rest — `rules/phase-report.md` § 3.)
+(real forks only — approach, a `verify`-not-`unit` route, a MODIFIED/REMOVED the ticket asks for; none →
+`- none`. Your calls: the gate does not ask them, it names the weightiest under `Вирішено сам` —
+`rules/phase-report.md` § 3. A fork only the person can settle is an Open question instead.)
 
 ### Risks
 - <risk> → <mitigation>
@@ -245,16 +249,16 @@ touching them is how the ledger knows the change is mapped.
 ### Open questions (block implementation until answered)
 - [ ] <question>
 ```
-**Open questions — how to write them.** Recommended answer first; every one is asked at the gate.
+**Open questions — how to write them.** Only what no source settles (Hard rule 3). Recommended answer
+first, in the person's words; every one is asked at the gate.
 - A departure from a ticket people's rule (Hard rule 4): address it to the reporter (the digest's
   `… · <reporter> → <assignee>` line), THEIR rule first and recommended (author, date, quote), the plan's
   alternative second, one concrete example of what each viewer sees under each. That our earlier round
   shipped the other behavior is a reason in the question, never the recommendation.
 - The ticket's BE change is not on remote dev yet (an unmerged BE branch, or merged on `dev` but not
-  deployed — the serve talks to remote dev by default):
-  read the BE code in the local checkout for the response shape and plan the mock:
-  `- [ ] Мокати <the response> через page.route (форма з BE-коду <file>) чи чекати деплою на dev?` —
-  recommend the mock; the local BE is never run by the OS (user rule 2026-10-19: memory).
+  deployed — the serve talks to remote dev by default): no question — read the BE code in the local
+  checkout for the response shape and plan the `page.route` mock (form from BE code `<file>`), a
+  `### Decisions` line; the local BE is never run by the OS (user rule 2026-10-19: memory).
 - A scope cut is never the default answer to an unproven premise. When the plan disproves the premise a
   deferral rested on (a «blocked by BE» endpoint that exists, a «dead» component that renders), re-ask
   with the AC IN this round recommended and say what deferring costs (another plan → implement → review

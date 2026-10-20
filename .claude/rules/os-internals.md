@@ -72,7 +72,8 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   question, this turn); free text launches only when it is a bare command. Fail-closed, one pick one launch —
   except the one chain link implement → review (`/dev-implement` always writes `implement done (clean)`), which
   holds across turns (a task-notification is no turn) and passes only when the KEY's last phase line is that
-  clean done; only `--push` rides into /dev-push. `PLG_WORK_DIR` / `HC_PLG` point the fixtures at a temp work
+  clean done; and the auto links — an auto plan / review gate or a review auto-fix (`state-log.sh auto`) is the
+  KEY's last phase line and its phase was the KEY's last launch; only `--push` rides into /dev-push. `PLG_WORK_DIR` / `HC_PLG` point the fixtures at a temp work
   dir / a staged guard.
 - **dangerous-actions-blocker** refuses the destructive and the bypassing: force rm of root / `$HOME`,
   force-push, a branch cut from an integration branch, dev flowing into a feature, `--no-verify` and its
@@ -123,7 +124,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   reader): `jira-fetch.sh` the ONLY parser, `jira-key.sh` normalises a link, `jira-get.sh </rest/…>` the
   ad-hoc GET, `jira-slice.sh` one `## ` slice, `research-write.sh` / `jira-verdict.sh` the writers of
   `research.md`. The only Jira WRITE is `jira-upload.sh`.
-- **`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | start | begin <token> |
+- **`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto plan|review|review-fix "<why>" | start | begin <token> |
   line "<text>" | status [token] | show [n]`** — the ONLY writer of `work/<KEY>/state.md`; token-validated,
   idempotent; `approve review` refuses a FAIL round. Once the person answered a gate, recording it is the
   agent's work — never handed back to paste.
@@ -197,7 +198,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
 security findings, the rest pass through labelled `unrefuted`. `review-bundle.sh` pre-computes its inputs once
 (`--check` says FRESH / STALE — worktrees are shared with parallel sessions).
 
-**`plan-panel.js`** (step 2) · **`implement-flow.js`** (step 3: Red → a fresh implementer per AC → Check;
+**`plan-panel.js`** (step 2) · **`implement-flow.js`** (step 3: Red → a fresh implementer per AC, each checked by `impl-critic` → Check;
 the main loop checks its result with `ac-status.sh` and `check.md`)
 
 - Facts (blind CoV questions per criterion from the ticket alone ∥ a BE-contract scout ∥ the code-map scout

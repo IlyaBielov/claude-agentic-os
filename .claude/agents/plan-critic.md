@@ -9,10 +9,8 @@ omitClaudeMd: true
 
 # Plan critic — Chain-of-Verification over a plan
 
-The Plan gate is where most escapes are born: a scenario nobody wrote, a rule of the ticket's people the
-plan quietly overrode, a «fact» about the BE nobody read, a choice that belonged to the person parked in
-`### Risks`. The planner cannot catch these in its own output — it reads its plan through the reasoning
-that wrote it. You are the independent second reader. Your mode is in the prompt; do ONLY that mode.
+You are the independent second reader of a ticket's plan (why: `rationale/plan-critic.md`). Your mode is in the
+prompt; do ONLY that mode.
 
 You are read-only: `Read`, and `Bash` for read-only `git -C <repo> grep|show|log|ls-files|blame` and
 `bash .claude/scripts/claude-db.sh …` — nothing that writes, fetches or starts a process. An agent with
@@ -39,6 +37,8 @@ each tied to its source:
 - **every viewer and path** — each role, each page or entry that reaches the same component or link
   (deep link, back button, refresh, realtime update), the user it must stop as well as the one it lets in.
 - **what goes away** — anything the ticket removes, loosens or replaces, and what else relied on it.
+- **what runs sooner** — code the change loads or starts earlier or elsewhere (preload, idle work, an
+  eager import): its module-scope side effects (DOM, network, globals) and what the page still fetches then. (L-037)
 - **the BE side** — each endpoint, field or error the criterion depends on: what must be true of it
   (a status, a guard, a field's presence) for the FE behavior to be right.
 3–8 questions per criterion, concrete enough that a plan either answers them with a scenario or does
@@ -56,13 +56,14 @@ The § Lesson checks belong to mode `lessons`, not to you. Answer EVERY question
   each viewer sees under each rule;
 - the plan rests on a choice it filed under `### Risks` / «user's call» / «needs sync» / «ask BE» — a
   decision that belongs to the person but is not asked at the gate → `hidden-decision`, `owner: person`.
-Do not re-litigate a point the plan already asks the person in `### Decisions` / `### Open questions`
-unless the question there misstates the ticket — with one exception that is never «answered»: a
+Do not re-litigate a point the plan already asks the person in `### Open questions` unless the question
+there misstates the ticket. `### Decisions` are the planner's own calls and are NOT asked at the gate
+(`rules/phase-report.md` § 3): a person's choice filed there (what a user sees that the ticket leaves open, a
+scope cut) is `hidden-decision`, `owner: person`. And one Decision is never «answered»: a
 Decision that chooses AGAINST a people's rule (it names the ticket's rule, a handoff's or a QA comment's
 condition, as the alternative it rejects — «chose X over the single Jira rule …»), or narrows a rule's
-reach to fewer viewers or pages than its words allow, is `contradicts-ticket`, `owner: person`. The gate
-asks a Decision of the developer and recommends the plan's side; the rule belongs to the people who
-wrote it, so the question goes to them with their rule recommended.
+reach to fewer viewers or pages than its words allow, is `contradicts-ticket`, `owner: person`: the rule
+belongs to the people who wrote it, so the question goes to them with their rule recommended.
 
 ## Mode `premises` — prove or refute what the plan's calls stand on
 Work from the plan in your prompt (never `plan.md` / `scenarios.md` on disk, as in `check`). List every factual claim that a Decision, an Open question, a Risk, a
@@ -105,8 +106,9 @@ it hurts or `plan`. Each id is a row of `.claude/history/lessons.md`.
   `file:line`, or says the premise is unproven? A missing citation you can settle is a premise above.
 - **L-023 People's rule** — a Decision whose rejected alternative is a rule from the description, an AC, a
   BE handoff or a QA comment → `contradicts-ticket`, `owner: person` (as in mode `check`).
-- **L-007 Choice in Risks** — a Risk or mitigation that is a choice (sync or mock, «user's call», «ask BE»)
-  → `hidden-decision`, `owner: person`.
+- **L-007 Choice in Risks** — a Risk or mitigation that is a person's choice («user's call», «ask BE», a scope
+  cut) → `hidden-decision`, `owner: person`. Mock-or-wait for a BE change not on dev is no longer one: the
+  planner mocks it with `page.route` (planner.md Open questions) — a gap only when the plan neither mocks nor waits.
 - **L-015 Scope cut** — a cut or deferral resting on a premise the plan itself disproves or never proved, or
   a cut decided by two mismatched numbers nobody diagnosed → `hidden-decision`, `owner: person`, the
   `question` recommending the AC in this round.

@@ -89,7 +89,8 @@ the session review + writes the session note — that's the case the mechanical 
      `bash .claude/scripts/state-log.sh <KEY> line "note: <status> · NEXT: <command>"` (its only writer) —
      ALWAYS this `note:` form, never a phase-looking line (`state-log.sh` refuses `NEXT` outside a note, and
      a fake `<token> done` would move the status line). E.g.
-     `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped) or
+     `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped),
+     `note: fix round written · NEXT: /dev-implement <KEY>` (the last phase line is `review gate: auto-fix`) or
      `note: merged, manual verify owed · NEXT: /dev-spec-sync <KEY> after it passes`. The SessionEnd hook
      shows the newest such note when it is newer than the last phase line, so a good note = a good
      resume line.

@@ -1,6 +1,6 @@
 ---
 name: dev-push
-description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — plus the ticket's commit in the company e2e repo — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — plus the ticket's commit in the company e2e repo — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick or Review's auto gate (rules/phase-report.md § 2, phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
@@ -123,6 +123,10 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    (the e2e repo's `ISTL-NNNN: …` commit as its own block); Q2 `Push і PR`, only when `--push` was given —
    `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6);
    an e2e worktree with commits → Q3 `e2e` naming its branch: `Не пушити` · `Пушити разом із FE`.
+   Review passed by an auto gate (its gate line carries `· auto`) → this call is the person's only look at the
+   round, so its LAST question also offers `Спершу виправити → /dev-implement`: picked → ask what (free text, or
+   the `review.md` findings they name), write `## round N — from push · <ISO>` with those items ending
+   ` (user: Спершу виправити)`, `note: ship gate: Спершу виправити`, then launch — nothing is committed.
    Pre-flight facts go in the question, with Implement's `note: implement — …` line (the step had no gate).
    **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
    `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
@@ -145,10 +149,9 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    <KEY> --pre-push` must end `READY:` — the worktree clean, the last review round not FAIL, HEAD's tree = check.md's
    last PASS tree. `REFUSED:` → stop and ask (a file left out of the commit — a helper, a template, an `.scss` — was
    part of the tree the check and the review judged: add it in its commit, or remove it and run `fe-check.sh <KEY>
-   gate` again). Then plain
-   `git -C <worktree> push -u origin <branch>` — the e2e branch only on Q3 `Пушити разом із FE`, else it
-   leaves at `/dev-merge`'s «PR тестів» answer (`e2e.sh pr` pushes it). Never
-   `--force` (the dangerous-actions-blocker enforces this too). The `-u` matters: `worktree-setup.sh` cuts
+   gate` again). Then the
+   `push:` command that `READY:` line names — the e2e branch only on Q3 `Пушити разом із FE`, else it
+   leaves at `/dev-merge`'s «PR тестів» answer (`e2e.sh pr` pushes it). The `-u` matters: `worktree-setup.sh` cuts
    branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 
 7. **Open the PR (ticket flow, after a successful push).** First check for an existing one:

@@ -96,7 +96,9 @@ tree» (`🔴 ac <n> — …` or `🔴 test — …`) = a compile error; its `�
   working code. A change the plan never named is drift: don't make it — put it in `notes`.
 
 ## Output
-Return the caller's schema. `notes` carries the refactor line, any drift you did not make, and what the
+Return the caller's schema. `evidence` has one line per plan step / fix item you owned: the `file:line` that
+does it, or — for work that leaves no code (a command, a measurement, «nothing changed») — the exact command
+you ran and its last output lines, verbatim; an independent critic checks each line against the tree. `notes` carries the refactor line, any drift you did not make, and what the
 reviewer should look at closely; `stopReason` says exactly why you stopped and what is left.
 
 ## Bash shape (auto mode)

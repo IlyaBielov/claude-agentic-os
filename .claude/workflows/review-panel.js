@@ -216,11 +216,19 @@ function dedupe(arr) {
   const m = new Map()
   for (const f of arr) {
     const k = keyOf(f)
-    if (!m.has(k)) { m.set(k, { ...f, dimensions: [f.dimension, ...(f.alsoBy || [])] }); continue }
+    // idempotent: a finding deduped once already carries its merged `dimensions`
+    const dims = f.dimensions || [f.dimension, ...(f.alsoBy || [])]
+    if (!m.has(k)) { m.set(k, { ...f, dimensions: [...dims] }); continue }
     const e = m.get(k)
-    for (const d of [f.dimension, ...(f.alsoBy || [])]) if (!e.dimensions.includes(d)) e.dimensions.push(d)
-    // keep the most informative wording + the strongest severity of the merged copies
-    if ((f.rationale || '').length > (e.rationale || '').length) { e.rationale = f.rationale; e.summary = f.summary }
+    for (const d of dims) if (!e.dimensions.includes(d)) e.dimensions.push(d)
+    // keep the most informative wording + the strongest severity of the merged copies — but a non-blocking
+    // copy's wording never replaces a blocking one's (its summary and failing input would describe another defect)
+    const up = f.severity === 'blocking' && e.severity !== 'blocking'
+    if (up || (f.severity === e.severity && (f.rationale || '').length > (e.rationale || '').length)) {
+      e.rationale = f.rationale; e.summary = f.summary
+      if (f.failingInput) e.failingInput = f.failingInput
+      if (f.suggestedFix) e.suggestedFix = f.suggestedFix
+    }
     if (!e.failingInput && f.failingInput) e.failingInput = f.failingInput
     if (!e.suggestedFix && f.suggestedFix) e.suggestedFix = f.suggestedFix
     if (f.severity === 'blocking') e.severity = 'blocking'
@@ -312,7 +320,8 @@ if (CR_ON) {
       const sev = String(c.severity || '').toLowerCase()
       if (!['critical', 'major', 'minor'].includes(sev)) { crDropped++; continue }
       const lo = (c.startLine || 0) - 2, hi = (c.endLine || c.startLine || 0) + 2
-      const twin = c.startLine && allFindings.find(f => f.dimension !== 'coderabbit' &&
+      // a pre-existing finding is no twin: it is never refuted, so a CodeRabbit critical on changed code would vanish
+      const twin = c.startLine && allFindings.find(f => f.dimension !== 'coderabbit' && f.severity !== 'pre-existing' &&
         shortFile(f.file) === shortFile(c.file) && f.line && f.line >= lo && f.line <= hi)
       if (twin) {
         corroborated++
@@ -341,9 +350,18 @@ phase('Refute')
 // are passed through and LABELLED unrefuted — surfaced with lower confidence, never dropped.
 // Pre-existing bugs are not refuted: they never block, and the gate only asks whether to fix them here.
 const preExistingRaw = allFindings.filter(f => f.severity === 'pre-existing')
-const current = allFindings.filter(f => f.severity !== 'pre-existing')
-const toRefute = current.filter(f => f.severity === 'blocking' || f.dimension === 'security')
-const passthrough = current.filter(f => !(f.severity === 'blocking' || f.dimension === 'security'))
+// deduped BEFORE the refuter: one defect raised by three dimensions was judged three times, and a split verdict
+// listed it under both «Blocking» and «Refuted and dropped»
+// (copies of one severity only: two dimensions on one line may name two defects, and a blocker must keep its words)
+const current = [
+  ...dedupe(allFindings.filter(f => f.severity === 'blocking')),
+  // a security finding keeps its own words too: it is refuted on its own, beside a blocker or a nit on its line
+  ...dedupe(allFindings.filter(f => f.severity === 'non-blocking' && f.dimension === 'security')),
+  ...dedupe(allFindings.filter(f => f.severity === 'non-blocking' && f.dimension !== 'security')),
+]
+const isSec = f => (f.dimensions || [f.dimension]).includes('security')
+const toRefute = current.filter(f => f.severity === 'blocking' || isSec(f))
+const passthrough = current.filter(f => !(f.severity === 'blocking' || isSec(f)))
 
 let refuted = []
 let confirmedRaw = []
@@ -353,7 +371,7 @@ if (!toRefute.length) {
   log('No blocking or security findings — nothing to refute.')
 } else {
   const numbered = toRefute.map((f, i) =>
-    `#${i} [${f.dimension} · ${f.severity}] ${shortFile(f.file)}:${f.line || '?'} — ${f.summary}\n` +
+    `#${i} [${(f.dimensions || [f.dimension]).join(', ')} · ${f.severity}] ${shortFile(f.file)}:${f.line || '?'} — ${f.summary}\n` +
     `Claimed rationale: ${f.rationale}` +
     (f.failingInput ? `\nClaimed failing input: ${f.failingInput}` : ''),
   ).join('\n\n')
@@ -386,13 +404,14 @@ if (!toRefute.length) {
 // This used to be a haiku agent (~43k tokens a run) whose prompt had to BEG it not to drop
 // findings. Formatting a known list is templating, not judgement — so it is plain JS now:
 // zero tokens, and structurally incapable of losing a finding.
-const confirmed = dedupe(confirmedRaw)
-const unrefuted = dedupe(passthrough)
-const unchecked = dedupe(unverified)
+// already deduped per severity in `current`: a second pass here would fold a security finding into a blocker on its line
+const confirmed = confirmedRaw
+const unrefuted = passthrough
+const unchecked = unverified
 const preExisting = dedupe(preExistingRaw)
 const blocking = confirmed.filter(f => f.severity === 'blocking').length
 const survivors = [...confirmed, ...unrefuted, ...unchecked]
-const cleanDims = dimsThatRan.filter(k => !current.some(f => f.dimension === k || (f.alsoBy || []).includes(k)))
+const cleanDims = dimsThatRan.filter(k => ![...current, ...preExistingRaw].some(f => (f.dimensions || [f.dimension]).includes(k)))
 
 const sec = (title, items, render) =>
   items.length ? `\n### ${title}\n${items.map(render || bullet).join('\n')}\n` : ''

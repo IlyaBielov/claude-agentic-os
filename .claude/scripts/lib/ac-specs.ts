@@ -137,6 +137,30 @@ for (const row of map) {
   const keys = row.parents.length > 0 ? row.parents.map(n => `AC${n}`) : ['own']
   for (const k of keys) emit(k, hit, scenarioOf(row), row)
 }
+// an open fix round's item is tested where its bug lives: the sibling spec of every file it names belongs to its
+// criterion, spec map or not (L-042 — ISTL-7708's regression tests sat outside AC5's map, red-proof saw none)
+const fix = read('fix-list.md')
+const openRound = fix.split(/^## round /m).pop() ?? ''
+if (fix !== '' && !/^closed:/m.test(openRound)) {
+  // one item = its `- AC<n> · …` line plus the indented sub-lines under it
+  for (const m of openRound.matchAll(/^- (AC\d+) · (.*)((?:\n[ \t]+.*)*)/gm)) {
+    // a missing sibling spec is a test still to write ONLY when the item asks for one (a `red-spec:` /
+    // `failing-input` sub-line): a padding fix in a .scss, or a critic gap, is no unit test, and a `!` line
+    // would hold `ac <n>` red for good (1220 of 1296 components have no sibling spec)
+    // (`failing-input-waived` is no ask — the same rule as implement-flow's isRegressItem)
+    const asks = /^[ \t]+- (?:red-spec:|failing-input(?![-\w]))/m.test(m[3] ?? '')
+    // the item's anchor (its first file) is where the bug lives; files named in the `fix:` prose are not
+    const f = /`(?:[\w./-]*\/)?([\w.-]+?)(\.spec)?\.(?:html|scss|ts)(?::\d+)?`/.exec(m[2] ?? '')
+    if (!f) continue
+    const base = `${f[1]}.spec.ts`
+    const hits = byBase.get(base) ?? []
+    // no sibling spec: the test goes into the criterion's spec-map file (implement-flow's Red prompt) — a `!` line
+    // only when the criterion has none, else `ac <n>` would wait for a file nobody is told to write
+    const hasSpec = out.some(l => l.startsWith(`${m[1]}\t`) && !/\t[!?]/.test(l))
+    const line = hits.length === 1 ? `${m[1]}\t${hits[0]}` : asks && !hasSpec ? `${m[1]}\t!${base}\tfix-round regression test — not written yet` : ''
+    if (line && !seen.has(line)) { seen.add(line); out.push(line) }
+  }
+}
 // the ticket's order: AC1's lines, AC2's, …, then own
 const num = (l: string) => (l.startsWith('own') ? Number.MAX_SAFE_INTEGER : Number(/^AC(\d+)/.exec(l)?.[1] ?? 0))
 out.sort((a, b) => num(a) - num(b))   // stable: rows keep the map's order within a criterion

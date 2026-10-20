@@ -24,6 +24,7 @@
 #   - `<t> gate: approved` pairs with the open, unpaired round. Otherwise: ship/merge → held for the
 #     next done (unless one is already held); any other token → stray, ignored (state-log.sh refuses it).
 #   - `<t> skipped (…)` ends t's round with no gate.
+#   - `review gate: auto-fix …` (kind "fix") closes the review round with no gate: a FAIL looped back unasked.
 #   - `research done (no gate): …` opens a research round that has no gate to wait for (status ungated).
 #   - A done/skip of a BOARD phase (plan … retro) closes every LATER gated token's round and drops its
 #     held gate: a loop-back invalidates what came after it. research / analyze / workspace re-runs
@@ -57,6 +58,12 @@ function sm_feed(k, line,   f, nf, t, kd) {
   t = tolower(f[1])
   if (!(t in SM_RANK)) return ""
   if (f[2] ~ /^done/) kd = "done"
+  else if (t == "review" && f[2] == "gate:" && f[3] == "auto-fix") {
+    # an auto loop-back (state-log.sh auto review-fix): the FAIL round is answered by its fix round — closed,
+    # nothing waits on the person; the next step is /dev-implement
+    SM_TOK = t; SM_OPEN[k, t] = 0; SM_GL[k, t] = 0; SM_SEEN[k, t] = 1
+    return "fix"
+  }
   else if (f[2] == "gate:" && f[3] == "approved") kd = "gate"
   else if (f[2] ~ /^skipped/) kd = "skipped"
   else return ""

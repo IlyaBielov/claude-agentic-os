@@ -39,7 +39,7 @@ file wins over any skill and any training default.
 
 `rules/phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
 unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, digest-editor, plan-critic,
-reviewer); the rules they need they read themselves.
+impl-critic, reviewer); the rules they need they read themselves.
 
 ## The ticket flow — six steps
 
@@ -48,9 +48,9 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 | # | Command          | Step      | Gate | Token      | What happens |
 |---|------------------|-----------|------|------------|--------------|
 | 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`, `digest-editor`), then the worktree + serve |
-| 2 | `/dev-plan`      | Plan      | 🔒   | `plan`     | `workflows/plan-panel.js`: scouts ∥ blind questions ∥ BE contract → `planner` → `plan-critic` → revise; plan + BDD scenarios = the contract |
-| 3 | `/dev-implement` | Implement | —    | `implement`| `workflows/implement-flow.js`: RED specs (`spec-author`) → a fresh `implementer` per AC until `fe-check ac <n>` PASS → tsc · lint · suite · build; chains into Review |
-| 4 | `/dev-review`    | Review    | 🔒   | `review`   | review panel (or one `reviewer`) ∥ the `verify` agent + the ticket's e2e tests; a 🔴 or FAILED row → fix-list → back to 3 |
+| 2 | `/dev-plan`      | Plan      | 🔒?  | `plan`     | `workflows/plan-panel.js`: scouts ∥ blind questions ∥ BE contract → `planner` → `plan-critic` → revise; plan + BDD scenarios = the contract |
+| 3 | `/dev-implement` | Implement | —    | `implement`| `workflows/implement-flow.js`: RED specs (`spec-author`) → a fresh `implementer` per AC until `fe-check ac <n>` PASS, then `impl-critic` (one revise on gaps) → tsc · lint · suite · build; chains into Review |
+| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | review panel (or one `reviewer`) ∥ the `verify` agent + the ticket's e2e tests; a 🔴 or FAILED row → fix-list → back to 3 |
 | 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits (+ the e2e repo's), push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
 | 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
 
@@ -66,8 +66,9 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 
 ## Four load-bearing rules
 
-1. **Gates belong to the person.** Only the person clears a gate; `implement → review` is the one
-   automatic link. On resume, cached work is trusted only with its `done` line AND, for a gated step,
+1. **Gates belong to the person — and are shown only when there is something to ask.** Only the person
+   answers a question; Plan and Review with no dispute left record an auto gate (`state-log.sh auto`) and go
+   on by themselves, push and merge always ask (`rules/phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
    its `gate: approved` line in `work/<KEY>/state.md`; otherwise the gate is presented again.
 2. **Cache.** `.claude/work/<KEY>/` (artifacts) and `.worktrees/<KEY>/` (code, deps, port) persist until
    teardown; a returning ticket is a delta refetch on the same port. `/dev-spec-sync` is the teardown

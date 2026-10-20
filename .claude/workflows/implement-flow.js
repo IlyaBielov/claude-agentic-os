@@ -1,10 +1,11 @@
 export const meta = {
   name: 'implement-flow',
-  description: 'Implement a ticket criterion by criterion: RED specs once, then a fresh implementer per AC until fe-check ac <n> is green, then tsc · lint · suite · build',
+  description: 'Implement a ticket criterion by criterion: RED specs once, then a fresh implementer per AC until fe-check ac <n> is green and a critic finds every step built, then tsc · lint · suite · build',
   whenToUse: 'Step 3 (Implement) of the /dev-* flow, launched by /dev-implement. The main loop checks the result with scripts and chains into /dev-review.',
   phases: [
     { title: 'Red', detail: 'one spec-author writes the failing specs of the unit scenarios still without a test, runs them, freezes them' },
     { title: 'Green', detail: 'one fresh implementer per criterion, in the plan order; done = fe-check ac <n> PASS' },
+    { title: 'Critic', detail: 'after each Green PASS a read-only critic checks every step / fix item of the criterion against the tree and the evidence; gaps → one revise, then one re-check' },
     { title: 'Check', detail: 'scan · fe-check fix gate (tsc · lint · suite · build); a red step is fixed and the gate re-run' },
   ],
 }
@@ -70,10 +71,31 @@ const AC_SCHEMA = {
     lastResult: { type: 'string', description: 'the last `fe-check … ac <n>` RESULT line, verbatim' },
     files: { type: 'array', items: { type: 'string' } },
     fixed: { type: 'array', items: { type: 'string' }, description: 'fix round: each item — fixed / not fixed + why' },
+    evidence: { type: 'array', items: { type: 'string' }, description: 'one per plan step / fix item: `file:line` of the code that does it, or — for work that leaves no code (a command, a measurement, «nothing changed») — the exact command run and its last output lines, verbatim' },
     stopReason: { type: 'string', description: 'STOPPED/FAIL: what blocks it — a wrong spec, a plan gap, an error' },
     notes: { type: 'array', items: { type: 'string' }, description: 'the refactor line, drift you did not make, what the reviewer should look at' },
   },
-  required: ['verdict', 'lastResult', 'files', 'fixed', 'stopReason', 'notes'],
+  required: ['verdict', 'lastResult', 'files', 'fixed', 'evidence', 'stopReason', 'notes'],
+}
+const CRITIC_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['OK', 'GAPS'] },
+    items: { type: 'array', items: { type: 'string' }, description: 'one per step / item: `<step or item> — done|not-done|unproven|gaming|departs — <file:line or evidence>`' },
+    gaps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['not-done', 'unproven', 'gaming', 'departs'] },
+          item: { type: 'string' }, where: { type: 'string' }, what: { type: 'string' }, done: { type: 'string', description: 'what done looks like' },
+        },
+        required: ['kind', 'item', 'where', 'what', 'done'],
+      },
+    },
+    notes: { type: 'array', items: { type: 'string' }, description: '`departs` that keep the scenario, `drift`' },
+  },
+  required: ['verdict', 'items', 'gaps', 'notes'],
 }
 const CHECK_SCHEMA = {
   type: 'object',
@@ -99,15 +121,17 @@ const specAnchored = (f) => {
   const first = f.split('\n')[0]
   const anchor = /^- (?:AC\d+|own) · /.test(first) && /\bfix:/i.test(first) && /[\w./-]+\.(?:ts|html|scss|css|js|json)\b/.exec(first)
   // an e2e test (`e2e/`, `.claude/e2e/`, the e2e repo) is Review's verify agent's, not the unit spec-author's
-  const unit = (p) => p.endsWith('.spec.ts') && !/(^|\/)e2e(-tests)?\//.test(p)
-  return Boolean(anchor && unit(anchor[0])) || /^\s*- failing-input `(?![^`]*\be2e)[^`]+\.spec\.ts(:\d+)?`/m.test(f)
+  // — and the e2e repo's own paths (`tests/ISTL/UI/…`) have no `e2e` in them: a unit spec lives under `src/`
+  const unit = (p) => p.endsWith('.spec.ts') && /(^|\/)src\//.test(p) && !/(^|\/)e2e(-tests)?\//.test(p)
+  return Boolean(anchor && unit(anchor[0])) || /^\s*- failing-input `(?![^`]*\be2e)(?:[^`]*\/)?src\/[^`]+\.spec\.ts(:\d+)?`/m.test(f)
 }
 const isRedItem = (f) => /· 🔴 red:/.test(f) || specAnchored(f)
 // a fix item that needs a regression test (`  - red-spec: …` · a review's `  - failing-input …` · older items: «unit spec» in
 // the text): the test is the spec-author's, written BEFORE the fix, so it runs red on the code as it stands — author ≠
 // implementer in a fix round too
-// «unit spec» counts only as an ask («Unit spec: …», «add / write / with a unit spec»), never «a unit spec cannot see …»
-const asksUnitSpec = (f) => /\bunit[- ]spec\s*:|(?:^|[.;!—(]\s+)unit[- ]spec\b|\b(?:add|write|with|needs?|plus)\s+(?:a\s+)?(?:new\s+)?unit[- ]spec\b/im.test(f)
+// «unit spec» counts only as an ask («Unit spec: <what>», «add / write / with a unit spec»), never «a unit spec
+// cannot see …», «Unit spec: n/a», «covered with a unit spec already»
+const asksUnitSpec = (f) => /\bunit[- ]spec\s*:\s*(?!n\/?a\b|none\b|no\b|not\b|-\s*$)\S|\b(?:add|write|with|needs?|plus)\s+(?:a\s+)?(?:new\s+)?unit[- ]spec\b(?![^.\n]*\balready\b)/im.test(f)
 const isRegressItem = (f) => !isRedItem(f) && (/^\s*- (red-spec:|failing-input(?![-\w]))/m.test(f) || asksUnitSpec(f))
 // (a criterion without unit rows has no `ac <n>` to run its test red: its FAILED row is Review's to prove)
 const regress = A.retry ? [] : A.acs.filter(a => a.units !== false && (a.fix || []).some(isRegressItem))
@@ -119,7 +143,9 @@ const rewrite = A.retry ? [] : redAcs.filter(a => (a.fix || []).some(isRedItem))
 // the scenarios still without a test: a criterion that is only here for its regression items has none to write
 const scenAcs = redAcs.filter(a => a.red || (a.fix || []).some(isRedItem))
 // unit rows under no criterion (`own`: a guard, a retro's regression) need their red spec too — the suite proves them
-const ownRed = Array.isArray(A.own) ? A.own : []
+// every unit row still without a test, by name — a criterion's too: a bare `red` flag let the spec-author skip one (L-041)
+const missingOf = p => (A.missing || A.own || []).filter(l => l.startsWith(p))
+const ownRed = missingOf('own\t')
 // a fix round freezes by `accept` even when nothing was frozen yet: `snapshot` would freeze every changed spec, and an
 // existing main spec an earlier round edited would lose its diff against origin/main
 const isFixRound = !A.retry && A.acs.some(a => (a.fix || []).length > 0)
@@ -133,8 +159,10 @@ if (redAcs.length === 0 && ownRed.length === 0) {
       (scenAcs.length > 0 || ownRed.length > 0
         ? `Write the FAILING specs for the \`unit\`-routed scenarios of ${[...scenAcs.map(a => `AC${a.n}`), ...(ownRed.length > 0 ? ['the `own` rows (no criterion)'] : [])].join(', ')} ` +
           'that have no test yet — no spec file, or a spec file with no block naming the scenario — and nothing ' +
-          'else: no feature code, no change to an existing test. '
-        : 'No scenario of this round is without a test — your work is the regression tests below, nothing else. ') +
+          'else: no feature code, no change to an existing test. ' +
+          (scenAcs.some(a => missingOf(`AC${a.n}\t`).length) ? `Every line below is yours — write each file / block:\n` +
+            `${scenAcs.flatMap(a => missingOf(`AC${a.n}\t`)).join('\n')}\n` : '')
+        :'No scenario of this round is without a test — your work is the regression tests below, nothing else. ') +
       (regress.length > 0
         ? `\n\nREGRESSION tests of a FIX round — the implementer fixes the code AFTER you, so the code as it stands still has ` +
           'each bug and every test you add here must FAIL now, on an assertion — and `fe-check ac <n>` must record that red on this ' +
@@ -149,7 +177,7 @@ if (redAcs.length === 0 && ownRed.length === 0) {
           'block whose behavior they pin (a nested `describe(\'When …\')` is fine), so `fe-check ac <n>` runs them. Drive the bug ' +
           'through the public surface that exists today; a test that cannot compile before the fix (it needs an API only the ' +
           'fix adds) goes in `regressionLeft` with why — never a stub over existing code, never `unspecced` (it does not stop the ' +
-          'flow: the review gate decides):\n' +
+          'flow: Review settles it, rules/phase-report.md § 3):\n' +
           `${regress.flatMap(a => (a.fix || []).filter(isRegressItem)).join('\n')}\n`
         : '') +
       'Wrap each scenario in ' +
@@ -168,7 +196,7 @@ if (redAcs.length === 0 && ownRed.length === 0) {
         'each rewritten file verbatim in `prove` («🟢 red on an assertion without the feature: <file>» / «🟠 passes without the ' +
         'feature: <file>» / «🟠 red only because it does not compile …: <file>», with its «red scenarios on origin/main» line), ' +
         'and after the freeze `accept`\'s «<file> vs its frozen copy: …» line; «🟠 passes without the feature» → sharpen the ' +
-        'spec once and run it again. The review gate shows the lines to the person — they decide. ' : '') +
+        'spec once and run it again. Review settles them (dev-review step 4). ' : '') +
       `ONLY THEN freeze the final text: ${freezeByAccept
         ? `\`bash ${A.ws}/.claude/scripts/spec-tamper.sh ${KEY} accept <the spec files you wrote or changed, worktree-relative: src/…spec.ts>\` (${A.frozen ? 'the set is already frozen' : 'a fix round'} — never \`snapshot\`; no spec changed → skip it, \`files\` empty)`
         : `\`bash ${A.ws}/.claude/scripts/spec-tamper.sh ${KEY} snapshot${(A.outdated || []).map(p => ` --except ${p}`).join('')}\``}, and ` +
@@ -235,7 +263,8 @@ for (const [i, ac] of A.acs.entries()) {
         ? `AC${ac.n} has NO unit rows: \`${FE_CHECK} ac ${ac.n}\` prints 🟤 and proves nothing — Review proves it in the ` +
           'browser. Done = every step of its group built — by you or by an earlier attempt (verdict PASS with the group\'s ' +
           `changed files in \`files\` — \`git -C ${TREE} status --porcelain\` and \`git -C ${TREE} diff --name-only origin/main...\` ` +
-          'show what an earlier attempt built; nothing built → FAIL). ' +
+          'show what an earlier attempt built; a step that leaves no code — a command, a recorded answer — is done by its ' +
+          'command and output in `evidence`; nothing built and no evidence → FAIL). ' +
           'Run `ac` on the criteria before it once at the end, so nothing earlier went red. '
         : `Write the minimum code to turn AC${ac.n}'s red specs green` +
           (isFix ? '. ' : ', then the refactor checkpoint on the code this ticket wrote, while green. ') +
@@ -247,9 +276,12 @@ for (const [i, ac] of A.acs.entries()) {
       'verdict STOPPED with why. A change the plan never named is drift: do not make it, put it in `notes`.' + (extra || ''),
     { label: `green:AC${ac.n}`, phase: 'Green', agentType: 'implementer', schema: AC_SCHEMA },
   )
-  // a criterion without unit rows has no script verdict: a PASS that changed no file built nothing
-  const judge = (x) => (x && x.verdict === 'PASS' && ac.units === false && (!x.files || x.files.length === 0)
-    ? { ...x, verdict: 'FAIL', stopReason: 'no unit rows and no file changed — nothing was built' } : x)
+  // a criterion without unit rows has no script verdict: a PASS that changed no file and shows no evidence built
+  // nothing. A step that leaves no code (a command whose result is «nothing changed», a recorded answer — ISTL-7711
+  // AC2 stopped three times on this) passes on its `evidence`, and the critic below reads that evidence
+  const judge = (x) => (x && x.verdict === 'PASS' && ac.units === false && (!x.files || x.files.length === 0) &&
+    (!x.evidence || x.evidence.length === 0)
+    ? { ...x, verdict: 'FAIL', stopReason: 'no unit rows, no file changed and no evidence — nothing was built' } : x)
   let r = judge(await run())
   if (r && r.verdict === 'FAIL') {
     log(`AC${ac.n} still red — one fresh attempt`)
@@ -259,7 +291,43 @@ for (const [i, ac] of A.acs.entries()) {
     log(`AC${ac.n}: ${r ? r.verdict : 'no answer'} — the flow stops here`)
     return { stage: 'green', red, acs: [...done, { n: ac.n, ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, proof: proofOf() }
   }
-  done.push({ n: ac.n, ...r })
+  // the specs are green; whether every step is built, and every claim backed, is the critic's — writer ≠ certifier
+  // (rationale/impl-critic.md). Gaps → one revise implementer, one re-check; still gaps → the person's call
+  const critique = (x) => agent(
+    `Ticket ${KEY}. Worktree: ${TREE}. Work dir: ${WORK}. Criterion AC${ac.n} «${ac.title}».\n` +
+      `Its scope:\n${isFix ? items.join('\n') : `the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' and `#### Foundation`' : ''} in ${WORK}/plan.md` +
+        (items.length > 0 ? `, plus these items of an earlier attempt:\n${items.join('\n')}` : '')}\n` +
+      `${ac.units === false ? `AC${ac.n} has NO unit rows — nothing but you judges it before Review.` : `\`fe-check ac ${ac.n}\` PASS: ${x.lastResult}`}\n` +
+      `The implementer's answer:\n${JSON.stringify({ files: x.files, fixed: x.fixed, evidence: x.evidence, notes: x.notes }, null, 2)}`,
+    { label: `critic:AC${ac.n}`, phase: 'Critic', agentType: 'impl-critic', schema: CRITIC_SCHEMA },
+  )
+  const gapsOf = (c) => (c && c.verdict === 'GAPS' ? c.gaps : [])
+  const gapLines = (g) => g.map(x => `- AC${ac.n} · 🔴 ${x.kind} \`${x.where}\` — ${x.item}: ${x.what} — done: ${x.done}`).join('\n')
+  // a dead critic is retried once: for a criterion without unit rows it is the only reader of the evidence
+  let c = (await critique(r)) || (await critique(r))
+  if (gapsOf(c).length > 0) {
+    log(`AC${ac.n}: critic found ${gapsOf(c).length} gap(s) — one revise`)
+    const fixR = judge(await run(`\n\nYour criterion already passed its specs; an independent critic found these gaps — close each ` +
+      `(build what is missing, or produce the evidence it names), keep \`ac ${ac.n}\` green:\n${gapLines(gapsOf(c))}`))
+    if (fixR && fixR.verdict === 'PASS') {
+      // the revise answered for its gaps only: the first answer's evidence, fixes and notes still stand
+      const cat = (k) => [...new Set([...(r[k] || []), ...(fixR[k] || [])])]
+      r = { ...fixR, files: cat('files'), evidence: cat('evidence'), fixed: cat('fixed'), notes: cat('notes') }
+      c = await critique(r)
+    }
+    if (!fixR || fixR.verdict !== 'PASS' || gapsOf(c).length > 0) {
+      log(`AC${ac.n}: critic gaps left — the flow stops here`)
+      const left = gapsOf(c)
+      // r is the merged answer after a PASS revise; a FAIL revise is merged here so the first answer's files stay
+      const cat = (k) => [...new Set([...(r[k] || []), ...((fixR && fixR[k]) || [])])]
+      const last = fixR && fixR.verdict === 'PASS' ? r : { ...(fixR || r), files: cat('files'), evidence: cat('evidence'), fixed: cat('fixed'), notes: cat('notes') }
+      return { stage: 'green', red, acs: [...done, { n: ac.n, ...last, verdict: 'STOPPED', critic: c,
+        stopReason: `critic: ${left.length} gap(s) after one revise${fixR && fixR.verdict !== 'PASS' ? ` (the revise ended ${fixR.verdict}: ${fixR.stopReason})` : ''}\n${gapLines(left)}` }], check: null, proof: proofOf() }
+    }
+  }
+  // a dead critic is a coverage gap, not a clean result — the review gate shows it
+  if (!c) log(`AC${ac.n}: the critic returned nothing — unchecked`)
+  done.push({ n: ac.n, ...r, critic: c || { verdict: 'UNCHECKED', items: [], gaps: [], notes: ['the critic returned nothing'] } })
 }
 
 // ── Check — tsc · lint · suite · build, once on the finished tree ───────────

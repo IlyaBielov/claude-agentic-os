@@ -5,7 +5,7 @@ and how a 🔒 gate is held. Each phase's own options live in its `SKILL.md`.
 
 ## 1 — One selector, then STOP
 
-A phase ends with ONE `AskUserQuestion` call made in the main loop, and nothing after it: no report
+A phase ends with ONE `AskUserQuestion` call made in the main loop (or an auto gate, § 2), and nothing after it: no report
 text in the chat (the status line is the board, the result goes into the selector). The turn then ends,
 or the picked command starts. A question in prose, a chain of calls, or an agent holding the gate is
 never a gate.
@@ -22,6 +22,9 @@ never a gate.
 
   Зверни увагу                                   ← 0–3 lines; none → left out
   🔵 dev-сервер :4202 ще збирається
+
+  Вирішено сам                                   ← 0–3 lines (§ 3); none → left out
+  🔵 тест AC2 — unit, браузер його не досягає
 
   Затверджуємо план і 9 сценаріїв?               ← the one decision, one line
   ```
@@ -44,9 +47,9 @@ never a gate.
 | Step | Gate | What the person judges |
 |---|---|---|
 | 1 Research | 🔒 only on a 🔴 signal, open uncertainties, or a branch decision | the ticket is understood |
-| 2 Plan | 🔒 | the plan and the scenarios — they become the contract |
+| 2 Plan | 🔒 only with a dispute left (§ 3) | the plan and the scenarios — they become the contract |
 | 3 Implement | — | nothing: done is a script verdict; it chains into Review by itself |
-| 4 Review | 🔒 | the review findings and the browser verdict |
+| 4 Review | 🔒 only with a dispute left, a PARTIAL, or a third fix round in a row | the review findings and the browser verdict |
 | 5 Push | 🔒 before anything leaves the machine; again before the FE-Impact upload | what is pushed and what Jira gets |
 | 6 Merge | 🔒 | PR → dev |
 
@@ -63,27 +66,61 @@ Outside the six: `/dev-retro` (🔒 each lesson) · `/dev-spec-sync` (🔒 the s
 - any other answer → `state-log.sh <KEY> line "note: <token> gate: <header> — <answer>"`, the gate
   stays 🔒;
 - `Esc` / no answer → nothing recorded, STOP.
-⛔ An agent never writes `gate: approved` on its own; a missing marker means the gate is presented again.
+⛔ An agent never writes `gate: approved` through `approve` on its own; a missing marker means the gate is
+presented again. The one exception is the auto gate below — `state-log.sh auto`, its own checked path.
 
-**The one automatic link:** `/dev-implement` writes `implement done (clean): …` and calls
-`Skill(dev-review, <KEY>)` itself — the pick (or typed command) that launched Implement covers Review's
-start, across turns: the workflow runs in the background and the person may type meanwhile
-(`hooks/phase-launch-guard.sh`). Every other launch needs a human pick or a typed command.
+**Auto gates** (2026-10-20, user: «гейти тільки коли справді незрозуміло»). A Plan or Review gate with no
+dispute left after § 3 is not shown: the phase prints its launch question as plain text (what the person would
+have read), records it and launches the next step in the same turn — the launch only after the `auto` call has
+returned, never in the same parallel message (the guard reads that line) —
+- Plan → `state-log.sh <KEY> auto plan "<why>"` → `Skill(dev-implement, <KEY>)`;
+- Review PASS → `auto review "<why>"` → `Skill(dev-push, <KEY> --push)` — push still asks before anything leaves
+  the machine, so that question is the person's one look at the round;
+- Review FAIL → the fix-list round, `auto review-fix "<n items>"` → `Skill(dev-implement, <KEY>)`; the script
+  refuses a third in a row with no answer of the person's between → the selector.
+A REFUSED from `state-log.sh` or the guard (an older install) → the normal selector, nothing lost. A
+dispute, a PARTIAL, a 🔴 the agent cannot settle, a coverage gap (a critic or finder that died twice) → the
+selector, as before.
 
-## 3 — Disputes: ask the judgement calls, not just «далі?»
+**Automatic links** (`hooks/phase-launch-guard.sh`): `/dev-implement` writes `implement done (clean): …` and
+calls `Skill(dev-review, <KEY>)` itself — the pick (or typed command) that launched Implement covers Review's
+start, across turns: the workflow runs in the background and the person may type meanwhile. The auto gates
+above are the others: each holds while its auto line is the KEY's last phase line and its phase was the KEY's
+last launch. Every other launch needs a human pick or a typed command.
 
-Before the launch question, list every call the phase (or its agent) made that the person could
-reasonably make differently — from the phase's own output, never invented — each as its own question:
-- ≤ 3 (more → the 3 riskiest asked, the rest named in the launch question); every `plan.md
-  ### Open questions` item is asked, split into a first call when they do not fit;
-- `options` = the choice made (first) · the real alternative · `Обговорити`; a compact before/after in
-  `preview`;
-- nothing disputable → `Спірного нема` in the launch question. Never pad.
+## 3 — Disputes: ask only what no source answers
+
+A dispute is a question only the person can answer. Before asking, look it up: the ticket (`ticket.md` —
+description, ACs, comments), the Slack sweep and the standing decisions (`research.md` `slack-sweep`,
+`user-context`), every earlier gate answer of this ticket (`state.md` `… gate:` notes, any phase), the
+project rules and memory. Found → apply it, never ask it again: `note: <token> settled — <source>` (no `gate:` —
+it is not the person's answer).
+What is left is asked only when it is:
+- **product** — what a user sees or can do, and the ticket and Slack do not say it;
+- **a ticket departure** — the result cannot meet a rule the ticket's people wrote, or the plan departs from one;
+- **scope** — a criterion moves later or out, work beyond the ticket, a BE change the FE waits on;
+- **a person's action** — a login, a push sent by hand, a message to PM / BE / a teammate.
+
+Everything else is the agent's call, decided by the rules and its own recommendation, never asked: how it is
+built, how it is proven (unit or e2e, the ★, test ids — but a hand read as a criterion's only proof is the
+person's, `verify-design.md`), which spec-tamper / red-proof verdict to accept, the
+reviewer's fix or another, a pre-existing bug left alone, a mock instead of a missing BE. The launch question
+lists what mattered under `Вирішено сам` (≤ 3 lines, the rest counted); a free-text answer reverses one (§ 5).
+- ≤ 3 disputes (more → the 3 riskiest asked, the rest named); every `plan.md ### Open questions` item that
+  survives the lookup is asked, split into a first call when they do not fit;
+- in the person's words: what changes for the user or the ticket under each option, one concrete example;
+  no internal tokens (`PROVES-NOTHING`, `unit-red`, `★`, an e2e id, a package named without what it does).
+  A question that cannot be put that way is not the person's — decide it;
+- `options` = the recommended one first (`Рекомендую` + why) · the real alternative; `Обговорити` only when
+  the choice needs explaining (free text always works); a compact before/after in `preview`;
+- nothing disputable → no dispute questions, `Спірного нема` in the launch question. Never pad;
 - an option handing the question to a person (`Спитати <who>`) carries the message in `preview` — the
   reader's words, one example, the ticket link; picked → shown to send that turn + `note: wait: <who> since <ISO>`.
 
-A dispute answered against its first option changes the artifact: apply it, record the note, present
-the gate again — a launch picked in the same call does not launch.
+Disputes and the launch go in ONE call. An answer against the first option is applied in the same turn and
+the launch picked with it still launches — unless the answer changes which launch options are right (the
+only blocker rejected turns a FAIL into a PASS; a criterion added or dropped): then apply, record and present
+the gate again.
 
 ## 4 — Loops
 

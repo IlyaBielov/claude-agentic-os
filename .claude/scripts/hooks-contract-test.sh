@@ -628,6 +628,38 @@ guard_case 2 "the link names another KEY"                                       
 guard_case 2 "implement licenses only /dev-review — /dev-push is refused"               c-review       '{"skill":"dev-push","args":"ISTL-7401"}'
 guard_case 2 "a notification alone is no pick"                                          notify-only    "$REV"
 guard_case 0 "no fix-round cap any more: an 8th round picked from a label is allowed"   fix-pick       '{"skill":"dev-implement","args":"ISTL-7410"}'
+say "phase-launch-guard — the auto links (2026-10-20): auto plan → implement · auto-fix → implement · auto PASS → push --push"
+mkdir -p "$_GT/work/ISTL-7420" "$_GT/work/ISTL-7421" "$_GT/work/ISTL-7422" "$_GT/work/ISTL-7423"
+printf 'plan done: 2026-10-20T10:00:00+03:00 · agents:9\nplan gate: approved 2026-10-20T10:01:00+03:00 · auto — 0 disputes\n' > "$_GT/work/ISTL-7420/$_SF"
+printf 'plan done: 2026-10-20T10:00:00+03:00 · agents:9\nplan gate: approved 2026-10-20T10:01:00+03:00\n' > "$_GT/work/ISTL-7421/$_SF"
+printf 'implement done (clean): 2026-10-20T10:40:00+03:00 · agents:4\nreview started: 2026-10-20T10:41:00+03:00\nreview done (FAIL, 1/2 runtime): 2026-10-20T10:50:00+03:00 · agents:2\nreview gate: auto-fix 2026-10-20T10:51:00+03:00 — 2 items\n' > "$_GT/work/ISTL-7422/$_SF"
+printf 'review done (PASS, 2/2 runtime): 2026-10-20T10:50:00+03:00 · agents:2\nreview gate: approved 2026-10-20T10:51:00+03:00 · auto — PASS · 0 disputes\n' > "$_GT/work/ISTL-7423/$_SF"
+SP="Далі → /dev-plan ISTL-7420"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tP dev-plan ISTL-7420; t_notify; t_bash; } > "$_GT/a-plan"
+{ t_prompt "<command-name>/dev-plan</command-name> ISTL-7420"; t_meta "skill body"; t_notify; t_prompt "як там?"; t_bash; } > "$_GT/a-plan-typed"
+{ t_prompt "x"; t_ask "$SP" "Поки що зупинитися"; t_answer "$SP"; t_launch tP dev-plan ISTL-7420; t_bash; t_launch tI dev-implement ISTL-7420; t_bash; } > "$_GT/a-plan-spent"
+{ t_prompt "x"; t_launch tP dev-plan ISTL-7421; t_bash; } > "$_GT/a-plan-human"
+{ t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_launch tI dev-implement ISTL-7422; t_notify; t_launch tR dev-review ISTL-7422; t_notify; t_bash; } > "$_GT/a-fix"
+{ t_prompt "x"; t_launch tR dev-review ISTL-7423; t_notify; t_bash; } > "$_GT/a-pass"
+{ t_prompt "x"; t_launch tR dev-review ISTL-7420; t_bash; } > "$_GT/a-wrong-writer"
+guard_case 0 "auto plan gate, /dev-plan was the last launch → /dev-implement"           a-plan        '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 0 "same, /dev-plan typed and the person typed meanwhile"                     a-plan-typed  '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "auto plan gate already spent by an implement launch"                      a-plan-spent  '{"skill":"dev-implement","args":"ISTL-7420"}' tI2
+guard_case 2 "a human-approved plan gate is no auto link (needs the pick)"              a-plan-human  '{"skill":"dev-implement","args":"ISTL-7421"}'
+guard_case 2 "auto plan gate licenses only /dev-implement — /dev-push refused"          a-plan        '{"skill":"dev-push","args":"ISTL-7420 --push"}'
+guard_case 2 "auto plan gate, but the last launch was not /dev-plan"                    a-wrong-writer '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "auto plan gate does not take flags"                                       a-plan        '{"skill":"dev-implement","args":"ISTL-7420 --push"}'
+guard_case 0 "review auto-fix after the chain implement → review → /dev-implement"      a-fix         '{"skill":"dev-implement","args":"ISTL-7422"}'
+guard_case 2 "review auto-fix licenses no /dev-push"                                    a-fix         '{"skill":"dev-push","args":"ISTL-7422 --push"}'
+guard_case 0 "auto PASS review → /dev-push --push"                                      a-pass        '{"skill":"dev-push","args":"ISTL-7423 --push"}'
+guard_case 0 "auto PASS review → bare /dev-push"                                        a-pass        '{"skill":"dev-push","args":"ISTL-7423"}'
+guard_case 2 "auto PASS review → /dev-push with another flag"                           a-pass        '{"skill":"dev-push","args":"ISTL-7423 --force"}'
+guard_case 2 "auto PASS review licenses no /dev-implement"                              a-pass        '{"skill":"dev-implement","args":"ISTL-7423"}'
+guard_case 2 "auto PASS review of another KEY"                                          a-pass        '{"skill":"dev-push","args":"ISTL-7422 --push"}'
+{ t_prompt "<command-name>/dev-review</command-name>"; t_meta "skill body"; t_notify; t_bash; } > "$_GT/a-fix-typed-nokey"
+{ t_prompt "<command-name>/dev-review</command-name>"; t_meta "skill body"; t_bash; t_prompt "<command-name>/dev-plan</command-name>"; t_bash; } > "$_GT/a-fix-typed-then-plan"
+guard_case 0 "review typed with no KEY (from the branch), auto-fix → /dev-implement"    a-fix-typed-nokey      '{"skill":"dev-implement","args":"ISTL-7422"}'
+guard_case 2 "a later KEY-less /dev-plan spends the auto-fix link"                     a-fix-typed-then-plan  '{"skill":"dev-implement","args":"ISTL-7422"}'
 unset PLG_WORK_DIR
 
 say ""

@@ -859,6 +859,7 @@ done < <(awk -v keys="${ALLKEYS[*]}" -v gs="$GIT_STATE" "$SM_AWK"'
       next }
     if (tok == "analyze" && kd == "done" && ctok[k] != "plan") {   # the /dev-plan scout pass: Plan is under way
       cur[k] = rank["plan"]; kind[k] = "active"; ctok[k] = "plan"; next }
+    if (kd == "fix") { cur[k] = rank["implement"]; kind[k] = "active"; ctok[k] = "implement"; next }   # auto fix round: implement next
     if (kd == "" || !(tok in rank)) next                  # run start · analyze · prose
     cur[k] = rank[tok]; kind[k] = kd; ctok[k] = tok       # the LAST token line is the current phase
   }

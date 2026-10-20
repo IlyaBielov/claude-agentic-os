@@ -25,7 +25,9 @@
 #          `  - repro `…`: …` is still read; whitespace, backticks, `*`, quotes ignored) — REPRO-DROPPED — unless the
 #          review gate waived it: `  - failing-input-waived `<file:line>` (user: <answer>)`. A `still failing` line
 #          of `### Repro re-check` with no Blocking twin is DROPPED. A fix direction other than the reviewer's is
-#          `  - departs (user: <gate answer>): <how>`; a `departs` without `(user:` was never asked. ISTL-7787 shipped
+#          `  - departs (user: <gate answer>): <how>` or `(agent: <why>)` — a how-to-fix call is the agent's
+#          (rules/phase-report.md § 3), a refuted blocker `resolved at gate (agent: <who refuted it — why>)`; a `departs`
+#          with neither was never decided. ISTL-7787 shipped
 #          a bug review r1 had named («type 1920»): the fix-list narrowed the fix and dropped that input.
 #          Nits only (a round `from review` only, 2026-10-16 user — ISTL-7707 rounds 15–17 were three rounds of 🟡 in
 #          one script): when no top-level item is blocking (🔴, or the word «blocking») and none carries the user's
@@ -108,7 +110,9 @@ for l in fl.splitlines():
     if m: reps.setdefault(m.group(1).strip(),[]).append(norm(m.group(2))); continue
     a=re.search(r'`([^`]+)`',l)
     if re.match(r'\s*-\s*(?:failing-input|repro)-waived\b',l) and '(user:' in l and a: waived.add(a.group(1).strip())
-    if re.match(r'\s*-\s*resolved at gate\b',l) and '(user:' in l and a: resolved.add(a.group(1).strip())
+    # the anchor of a resolved line is its LAST backtick span: the reason before it may quote code (`reset()`)
+    z=re.findall(r'`([^`]+)`',l)
+    if re.match(r'\s*-\s*resolved at gate\b',l) and re.search(r'\((?:user|agent):',l) and z: resolved.add(z[-1].strip())
 nfl=norm(fl)
 # an anchor is present only as a whole token: `x.ts:12` must not match inside `x.ts:120`
 has=lambda a: re.search(r'(?<![\w./-])'+re.escape(norm(a))+r'(?![\w-])',nfl) is not None
@@ -131,7 +135,7 @@ for i in items:
 for a in recheck:
     if a not in blockers: print(f'DROPPED\t{a}\tstill failing in Repro re-check, but not a Blocking finding of the round')
 for l in fl.splitlines():
-    if re.match(r'\s*-\s*departs\b',l) and '(user:' not in l:
+    if re.match(r'\s*-\s*departs\b',l) and not re.search(r'\((?:user|agent):',l):
         print(f'DEPARTS-UNASKED\t-\t{l.strip()[:140]}')
 PY
 }

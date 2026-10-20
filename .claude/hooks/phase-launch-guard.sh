@@ -26,6 +26,11 @@
 # as its LAST phase line. A background task finishing (a workflow, an agent) is a `user` entry with
 # origin.kind = task-notification: no person spoke, so it is no turn boundary (ISTL-7787: the guard
 # read it as one and refused every chain link after a background agent).
+# THE auto links (2026-10-20, user: «гейти тільки коли справді незрозуміло»): a gate whose phase found nothing to
+# ask is recorded by `state-log.sh auto` and the phase launches the next step itself — plan `gate: approved … ·
+# auto` → /dev-implement · review `gate: auto-fix` → /dev-implement · review `gate: approved … · auto` →
+# /dev-push (only `--push`; push still asks before anything leaves the machine). Each holds only while that auto
+# line is the KEY's LAST phase line and the KEY's last phase launch in this session was the phase that wrote it.
 # Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
@@ -79,6 +84,31 @@ def clean_before(skill, args):
     except Exception:
         return False
     return last.startswith(tok + " done (clean):")
+
+# skill → [(the phase that writes the auto line, its prefix, a mark it must carry)] — state-log.sh `auto`
+AUTO = {
+    "dev-implement": [("dev-plan", "plan gate: approved", "· auto"), ("dev-review", "review gate: auto-fix", "")],
+    "dev-push": [("dev-review", "review gate: approved", "· auto")],
+}
+
+def auto_prev(skill, args):
+    # the phase whose auto line is the last phase line of the KEY, or None
+    keys = KEY_RE.findall(args)
+    if not keys or skill not in AUTO:
+        return None
+    last = ""
+    try:
+        with open(os.path.join(WORK, keys[0], "state.md"), encoding="utf-8") as fh:
+            for l in fh:
+                l = l.strip().lower()
+                if l and l.split(" ", 1)[0] in TOKENS:
+                    last = l
+    except Exception:
+        return None
+    for prev, pre, mark in AUTO[skill]:
+        if last.startswith(pre) and mark in last:
+            return prev
+    return None
 
 try:
     d = json.load(sys.stdin)
@@ -218,10 +248,23 @@ turn_answers = [a for a in answers if a[0] > boundary]
 # phase launch of the KEY in this session (picked or typed) was /dev-implement, with no /dev-review since.
 if skill == "dev-review" and clean_before(skill, args):
     k = KEY_RE.findall(args)[0]
-    evs = [ev for ev in events if (not cur_id or ev[1] != cur_id) and k in KEY_RE.findall(ev[3])]
+    evs = [ev for ev in events if (not cur_id or ev[1] != cur_id) and (k in KEY_RE.findall(ev[3]) or (ev[1] is None and not KEY_RE.findall(ev[3])))]
     if evs and evs[-1][2] == "dev-review" and not cur_id and evs[-1][0] == idx:
         evs = evs[:-1]                            # the harness already wrote THIS call as the last entry
     if evs and evs[-1][2] == "dev-implement":
+        sys.exit(0)
+
+# The auto links (header): the last phase line of the KEY is the auto line, its writer was the last phase launch of the KEY
+# (a phase typed with no KEY takes it from the branch: it counts for any KEY, as the clean chain lets it).
+prev = auto_prev(skill, args)
+if prev:
+    k = KEY_RE.findall(args)[0]
+    evs = [ev for ev in events if (not cur_id or ev[1] != cur_id) and (k in KEY_RE.findall(ev[3]) or (ev[1] is None and not KEY_RE.findall(ev[3])))]
+    if evs and evs[-1][2] == skill and not cur_id and evs[-1][0] == idx:
+        evs = evs[:-1]                            # the harness already wrote THIS call as the last entry
+    a_flags = set(re.findall(r"(?<!\S)--[A-Za-z][\w-]*", args))
+    a_flags_ok = not a_flags or (skill == "dev-push" and a_flags == {"--push"})
+    if evs and evs[-1][2] == prev and a_flags_ok:
         sys.exit(0)
 
 # The clean chain (header): the pick named P0, the launches since are the chain P0 … the phase before

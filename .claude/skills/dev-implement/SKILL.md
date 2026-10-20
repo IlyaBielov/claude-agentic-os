@@ -1,6 +1,6 @@
 ---
 name: dev-implement
-description: Step 3 of 6 (Implement) — the approved plan becomes code, criterion by criterion. Runs workflows/implement-flow.js — RED specs once (spec-author), then a fresh implementer per AC until `fe-check ac <n>` is green, then tsc · lint · suite · build — checks the result with scripts and chains straight into /dev-review. No gate. Also runs a fix round from fix-list.md. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 3 of 6 (Implement) — the approved plan becomes code, criterion by criterion. Runs workflows/implement-flow.js — RED specs once (spec-author), then a fresh implementer per AC until `fe-check ac <n>` is green and the impl-critic finds every step built, then tsc · lint · suite · build — checks the result with scripts and chains straight into /dev-review. No gate. Also runs a fix round from fix-list.md. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick or an auto link (rules/phase-report.md § 2, phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
@@ -20,7 +20,8 @@ does (`skills/dev-review/SKILL.md` § 3.5), so the findings are never lost.
 - `from review` or `from push` → a **fix round**: its items are the scope (a stop inside it wrote its items
   under it);
 - `from check` (a first round that stopped — stops inside an open round never start one) → a **retry**: the plan's
-  `this round` criteria minus those whose last `ac-runs.md` line is PASS on the current tree (a criterion
+  `this round` criteria minus those whose last `ac-runs.md` line is PASS on the current tree — except one the
+  open round holds a stop item for (`- AC<n> · 🔴 …`: a critic stop comes after its PASS) (a criterion
   without unit rows that HAS plan steps always rides again — its agent confirms from the diff what an earlier
   attempt built; one with no steps never rides, below),
   each stop item riding with its criterion; `foundation` as on a first round when no criterion has passed yet.
@@ -58,7 +59,7 @@ Otherwise a **first round**: the plan is the scope.
 ```
 Workflow({ scriptPath: '<ws>/.claude/workflows/implement-flow.js', args: {
   key, ws: <abs workspace>, worktree: <abs .worktrees/<KEY>>, work: <abs .claude/work/<KEY>>,
-  retry: <a retry round>, own: [<each `own\t!…` / `own\t?…` ac-specs line — unit rows under no criterion, no test yet>],
+  retry: <a retry round>, missing: [<every `!` / `?` ac-specs line, `own` included>],
   serve: 'http://localhost:<port>', foundation: <plan.md has #### Foundation, and a first round or a retry before any criterion passed>,
   frozen: <work/<KEY>/specs.red/.meta exists>, outdated: [<each spec a «Спек застарів» spawn rewrote — its `note:`>],
   acs: [{ n, title: <plan's «title»>, units: <has ac-specs lines>,
@@ -70,7 +71,7 @@ Workflow({ scriptPath: '<ws>/.claude/workflows/implement-flow.js', args: {
 ```
 `acs` = the plan's `this round` criteria in the plan's order (first round), or only the criteria the
 open fix-list round names (fix round); on a retry after a stop, leave out a criterion whose last
-`ac-runs.md` line is PASS on the current tree. On a first round and a retry leave out a criterion the plan gives no
+`ac-runs.md` line is PASS on the current tree and the open round holds no `- AC<n> · 🔴` item for. On a first round and a retry leave out a criterion the plan gives no
 `#### AC<n>` steps and no unit rows (a `check` / e2e ★ over code that already exists: nothing to build,
 Review proves it; step 3 counts it done). A fix round keeps every criterion its items name — a FAILED row
 of a no-steps criterion is exactly what its implementer must fix. Each fix item is ONE string WITH its indented sub-lines
@@ -88,12 +89,12 @@ Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tr
 
 - `bash .claude/scripts/ac-status.sh <KEY>` — every criterion of the round that HAS unit rows `✓` on its
   `ac <n>` run; a criterion without unit rows (e2e / check / manual only) is done when its agent returned
-  a non-empty `files` list, or when it was left out of `acs` (no steps: nothing to build) — Review proves it in the browser.
+  a non-empty `files` or `evidence` list and its critic did not stop it, or when it was left out of `acs` (no steps: nothing to build) — Review proves it in the browser.
 - `bash .claude/scripts/fe-check.sh <KEY> gate` (plain call, `timeout: 600000`) — the script's own
   verdict on the tree as it stands: every step answers `cached` in seconds when the Check stage left the
   tree as it judged it, and re-runs whatever moved since; it must end `RESULT: PASS`.
 - `bash .claude/scripts/spec-tamper.sh <KEY> check --prove` (`timeout: 600000`) — its verdicts go to
-  the review gate (TAMPERED? · CHANGED · PROVES-NOTHING · PROVES-DEPENDENCY are disputes there): carry its
+  Review, whose step 4 settles TAMPERED? · CHANGED · PROVES-NOTHING · PROVES-DEPENDENCY itself: carry its
   last lines into the step-4 note. A `🟠 ADDED` file (tests added to a frozen spec after its freeze — the
   Red stage never ran them red) → `unit-red: tests added outside Red: <file>` on a fix round (its tests are
   the spec-author's), a `spec-tamper:` 🔵 on a first round (an implementer's edge-case spec). The Red stage's
@@ -101,29 +102,39 @@ Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tr
 - `bash .claude/scripts/red-proof.sh <KEY> <n>…` on the workflow's `proof.red` criteria, and
   `red-proof.sh <KEY> --regression <n>…` on its `proof.regression` (a fix round's regression tests — the
   spec-author wrote them before the fix, so every test they added must have failed on the old code; `UNPROVEN`
-  there is a `unit-red:` dispute like any other) — its OWN plain call AFTER this parallel message, `timeout:
+  there goes into `unit-red:` like any other) — its OWN plain call AFTER this parallel message, `timeout:
   600000`: its fallback runs the specs on the base tree under the heavy lock the gate and `--prove` hold, and
   an `ERROR` / lock line in it is no verdict — call it once more. `proof.red` already leaves out a
   criterion the review gate sent back to rewrite its spec (its code exists: the workflow's `red.prove` line
   `red.prove` verbatim — whichever it is: «🟢 red on an assertion without the feature: <file>» with its «red scenarios
   on origin/main» line, «🟠 passes without the feature: <file>», «🟠 red only because it does not compile …: <file>»,
   and `accept`'s «<file> vs its frozen copy: …» — carry all of those lines into the note's
-  `spec-tamper:` field as evidence; the person judges it at the review gate) — its guard
+  `spec-tamper:` field as evidence; Review step 4 settles it) — its guard
   rows (`AC<n> · own`, green from the start) are never held to it, the script reads the spec map —
-  each must have failed on a real test before its first PASS; `UNPROVEN` goes into the step-4 note's `unit-red:` field and is
-  a review-gate dispute (the person decides: rewrite the spec through the spec-author, or accept).
+  each must have failed on a real test before its first PASS; `UNPROVEN` goes into the step-4 note's `unit-red:` field —
+  Review step 4 settles it (a spec rewrite on a FAIL round, else accepted with one line).
 - `bash .claude/scripts/ac-ledger.sh <KEY> unmapped` — a changed runtime file no scenario's `Files` names is
-  drift the plan never covered: each one goes into the note and becomes a review dispute.
+  drift the plan never covered: each one goes into the note; Review step 4 settles it.
 
 **Stopped** — the workflow returned `stage: red | green | check`, threw, a criterion is not done (above),
 or the gate is not PASS:
 1. the stop items — a Red-stage stop → `- AC<n> · 🔴 red: \`<spec>\` — <setup error | lint hit | unspecced:
    why>` (a retry hands these to the spec-author); a criterion that went red → `- AC<n> · 🔴 <spec or
-   file:line> — <failing assertion / why>`; a tsc / lint / build step or a TIMEOUT with no red spec → `- own · 🔴 <file:line> — <failing step: the
+   file:line> — <failing assertion / why>`; a critic stop (`stopReason` starts `critic:`) → its gap lines verbatim; a tsc / lint / build step or a TIMEOUT with no red spec → `- own · 🔴 <file:line> — <failing step: the
    error>`; an EXISTING spec the change broke (`stillRed`) → `- own · 🔴 \`<spec>\` — <failing assertion>` (its
    implementer may run `test <spec>`) — go UNDER the open fix-list round when there is one (a fix round or a
    retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>`;
 2. `state-log.sh <KEY> line "note: implement stopped — <stage>: <why>"`;
+   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3):
+   - an EXISTING spec the change broke (`stillRed`) whose subject the plan changes or removes (its file is in a
+     plan step, or under a MODIFIED / REMOVED scenario) → the `Спек застарів` spawn below, its note, then step 2's
+     workflow again on the same round;
+   - a mechanical stop — an agent returned nothing, a `TIMEOUT`, a stop the critic's gap lines say one more
+     implementer can close → step 2's workflow again on the same round;
+   «the same round» keeps its type: `retry: true` only for a `from check` round — a fix round re-runs as a fix
+   round (its items, its regression proof, its `accept` freeze);
+   `note: implement auto-retry — <why>` first. The retry stops again, or the stop is none of these (a wrong spec
+   of the contract, a plan gap, a tool or permission refused, an environment the person owns) → the selector;
 3. ONE `AskUserQuestion` selector (`rules/phase-report.md` § 1), `header: "Реалізація"` — what stopped and
    why, in the agent's words. Options: `Повторити → /dev-implement` · `Спек застарів — оновити` (an existing
    spec the ticket legitimately changes: ONE `spec-author` spawn — «rewrite `<spec>` to the new behavior the plan
@@ -143,9 +154,10 @@ All green →
 2. `state-log.sh <KEY> line "implement done (clean): <ISO> · agents:<n>"`;
 3. `state-log.sh <KEY> line "note: implement — <n> AC ✓ · check PASS · <files> files · +<a>/−<d>"`, plus,
    when any is non-empty, `… · scan left: <check.scanAsk> · not fixed: <items> · drift: <notes> ·
-   unmapped: <files> · spec-tamper: <verdicts> · unit-red: <UNPROVEN AC<n>…> · dev-conflicts: <files>` — the
-   review gate asks every field;
-4. `Skill(dev-review, <KEY>)` in the same turn — no selector (`rules/phase-report.md` § 2).
+   unmapped: <files> · critic: <each AC's critic `notes`, and `AC<n> UNCHECKED` for a dead critic> · spec-tamper: <verdicts> · unit-red: <UNPROVEN AC<n>…> · dev-conflicts: <files>` — the
+   Review step 4 settles every field (it asks only what `rules/phase-report.md` § 3 leaves to the person);
+4. `Skill(dev-review, <KEY>)` in the same turn, only after the `implement done (clean)` call has returned — never in
+   the same parallel message (the guard reads that line) — no selector (`rules/phase-report.md` § 2).
 
 ⛔ Never: weaken or `.skip` a spec to go green; write code in the main loop instead of the workflow; hand
 on to Review on an agent's word without the step-3 scripts.

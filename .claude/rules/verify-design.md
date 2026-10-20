@@ -20,7 +20,7 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
   size, a 404, a warning are observable); `★ check` (a deterministic command and its expected output)
   only for what no browser sees (a build, the dist, a grep), the reason in Assert via.
 - A criterion no browser can reach deterministically (the no-verdict rule below — an event only a second
-  account produces) → `★ unit (no e2e: <why>)`, the reason required; the Plan gate asks it as a Decision.
+  account produces) → `★ unit (no e2e: <why>)`, the reason required — a `### Decisions` line, named at the Plan gate, not asked.
 - The ★ follows the bucket: **NEW** behavior → a new test; **INHERITED** → the existing test id, no new
   test; a criterion the plan defers or calls already true → no ★.
 - **The person put e2e off** («no e2e this round»): the row stays `verify·e2e (test deferred — user, <gate>)`
