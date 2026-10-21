@@ -1,0 +1,14 @@
+{
+  "name": "istl-mods",
+  "description": "Personal mods for the ispeedtolead Agentic OS (local marketplace, enabled at local scope)",
+  "owner": {
+    "name": "Ilya Bielov"
+  },
+  "plugins": [
+    {
+      "name": "istl-cockpit",
+      "source": "./istl-cockpit",
+      "description": "Ticket cockpit for the ispeedtolead Agentic OS"
+    }
+  ]
+}

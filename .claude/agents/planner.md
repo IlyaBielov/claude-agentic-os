@@ -118,7 +118,8 @@ Gherkin keywords, Requirement names, routes, paths and ids.
   outcome the person checks) and its fate (`lib/criteria.ts` parses `- AC<n> «<title>» → <fate>: …`):
   - AC1 «Папка img схудла до ~12 МБ, збірки зелені» → this round: [file/approach]
   - AC3 «Прод: тиждень без 404 у CloudFront» → post-release: [why the dev cycle cannot prove it]
-  - AC7 «…» → later: [the step or ticket that owns it]
+  - AC7 «…» → later: [the step or ticket that owns it — a later / not FE reason is read by the person on the
+    board: whole sentences, who decided and why, no file:line, commit ids or round tags]
   - AC11 «…» → every commit: [how — the fe-check gate at the end of Implement]
   - AC5 «…» → not FE: [who owns it]
   - AC2 «…» → already true: [what already proves it]

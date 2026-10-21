@@ -13,3 +13,9 @@
 - round: r1
 - link: https://coo-op35298.slack.com/archives/D0ASVTWA53J/p1791904708594899?thread_ts=1791544585.970669&cid=D0ASVTWA53J
 - text: а ти поправив це? Я в інпути нічого вести не можу, воно просто скидає цифри — після мержу 7787 у свою гілку
+
+## R3 · 2026-10-21 · jira · Oleksii Vasylenko · open
+- at: 2026-10-21T09:00:00Z
+- round: r2
+- link: https://ispeedtolead.atlassian.net/browse/ISTL-7787
+- text: Спільний range-компонент: Max усередині останнього скінченного бакета відсікає відкритий бакет (Years of ownership 40→50 без 50+, Lot size 15→20 без 20+); після Reset all у Min лишається 0, набір 2,5 дає 02/025

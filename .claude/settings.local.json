@@ -222,7 +222,16 @@
     "refreshInterval": 1
   },
   "enabledPlugins": {
-    "cc-plugin-diff@builtin": false
+    "cc-plugin-diff@builtin": false,
+    "istl-cockpit@istl-mods": true
+  },
+  "extraKnownMarketplaces": {
+    "istl-mods": {
+      "source": {
+        "source": "directory",
+        "path": "/home/ilya/WebstormProjects/ispeedtolead/.claude/mods"
+      }
+    }
   },
   "spinnerTipsEnabled": true
 }

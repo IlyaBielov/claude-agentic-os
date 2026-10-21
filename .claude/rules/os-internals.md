@@ -188,6 +188,10 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   job at a time machine-wide (the cold suite, `ng build`, an e2e run, a proof run), the holder named while
   others wait, never inherited by a daemon. Caps for a NEW warm runner (2) / serve (3) and ≥ 6 GB free →
   `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
+- **`board.sh`** — the ticket board as one JSON object for the cockpit mod: every `.worktrees/<KEY>` with its step,
+  🔒, PR, serve, the next command (the resume rule) and its criteria (`ac-status.sh --json`, cached per ticket in
+  `istl-cache/board-ac/`). Phase and 🔒 come from `lib/board-rows.awk`, the very row program `statusline.sh` runs.
+  Read-only; ~0.05 s warm.
 - **`perf/perf.sh` · `perf/cdt-prep.sh` · `design-tokens.sh` · `scenarios-lint.sh` · `ac-status.sh` · `spec-coverage.sh` ·
   `claude-db.sh` · `gb.sh` · `dev-impact.sh` · `session-trace.sh` · `lib/deps-store.sh`** — see their headers;
   the skill or rule that runs each one owns its usage.
@@ -228,6 +232,12 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
   result there means "not indexed"; a failed call is normal, fall back to grep.
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
   · PR body → `skills/dev-push/SKILL.md` · phase report / state grammar → `rules/phase-report.md`.
+- **Mods** — `.claude/mods/` is a local plugin marketplace (`istl-mods`), enabled at local scope in
+  `settings.local.json`; edit in place, `/reload-plugins` picks it up. `istl-cockpit`: the ticket pane (board.sh),
+  the AC reader (criteria retold in plain Ukrainian by `haiku`, cached in the mod's store), and one session ↔
+  one ticket — a `/dev-<cmd>` for another ticket, or one a live session holds (heartbeats in
+  `istl-cache/claims/`), is stopped before it loads. Advisory: it fails open; the hooks above stay the guards.
+  Checks: `claude plugin validate .claude/mods` · `claude plugin test .claude/mods/istl-cockpit`.
 - **Config** — `.claude/settings.local.json` (Claude Code writes its "always allow" grants there too); MCP
   servers in `~/.claude.json` (`figma` + `chrome-devtools` local, `webstorm` + `mongodb` user scope; no
   `.mcp.json`). `context7` /
