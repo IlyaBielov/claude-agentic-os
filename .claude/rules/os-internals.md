@@ -18,22 +18,13 @@ call. A script's full usage and the WHY of each rule live in its header — this
   any hook. ⚠ Edit that file with Write/Edit — its fixtures are the commands the blocker refuses.
   `HC_WS` / `HC_AGENTS_DIR` / `HC_SETTINGS` / `HC_PLG` point a staged copy of the test at staged files
   before an install — the person installs enforcement changes, never Claude.
-- **system-doctor** finds stale advertised commands, unresolvable paths, orphans, and checks the
-  invariants: phase commands are model-invocable, `phase-launch-guard.sh` is the PreToolUse `Skill`
-  hook, environment commands say `Use PROACTIVELY`, wired hooks exist, every MCP server the agents/rules
-  call is configured in `~/.claude.json` and not disabled. Severity by REACH: 🔴 emitted at runtime ·
-  🟠 doc · 🟤 housekeeping. A clean run is `findings: 0`; `history/`, `rationale/`
-  and test fixtures are not scanned.
-  - **§ 10** — a fact restated in prose must agree with its owner: the token list → `state-log.sh`
-    `TOKENS=`, the phase-command set → `phase-launch-guard.sh` `PHASES`, step numbers and names →
-    `CLAUDE.md` § The ticket flow (every `Step k of N` in a SKILL.md, the gate table in `phase-report.md`).
-    Change the owner first, then its copies; a copy that disagrees is 🔴.
-  - **§ 11** — budgets every instruction file (agents 23 000 B · SKILL.md 25 000 · rules 20 000 ·
-    CLAUDE.md 24 000; `BUDGET_FILE` overrides): over budget is 🟤 — never blocks a commit — and the
-    retro's cue for a `consolidate` lesson.
-  - also budgets the auto-memory (index ≤ 8 KB, line ≤ 200 chars, file ≤ 6 KB, every file indexed, no
-    dangling `[[links]]`). A new lesson goes INTO the matching topic file before it earns a file of its
-    own; a memory the repo now records is deleted.
+- **system-doctor** — stale commands, unresolvable paths, orphans, and the invariants (its header lists
+  them). Severity by REACH: 🔴 emitted at runtime · 🟠 doc · 🟤 housekeeping; clean = `findings: 0`.
+  - **§ 10** — prose restating a fact agrees with its owner (tokens → `state-log.sh` `TOKENS=`, phases →
+    `phase-launch-guard.sh` `PHASES`, steps → `CLAUDE.md` § The ticket flow); owner first, a stale copy is 🔴.
+  - **§ 11** — budgets (agents 23 000 B · SKILL.md 25 000 · rules 20 000 · CLAUDE.md 24 000; the memory index
+    ≤ 8 KB, lines ≤ 200): over is 🟤, never blocks a commit — the retro's cue to consolidate. A new lesson goes
+    into its topic file first; a memory the repo now records is deleted.
 - **os-precommit** (`.git/hooks/pre-commit` is a one-line shim to `scripts/os-precommit.sh`): a commit
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
@@ -50,12 +41,9 @@ call. A script's full usage and the WHY of each rule live in its header — this
 - **scenarios-lint** — malformed delta headings (spec-sync drops those requirements SILENTLY), phantom
   MODIFIED / REMOVED, scenario-less requirements, unit rows without a spec (`same spec` inherits the row
   above). Run at the Plan gate. ⚠ awk programs: the system awk is mawk — no `\b`.
-- **ac-status** ticks the acceptance criteria with `scripts/lib/criteria.ts` (the one parser fe-check's
-  `ac <n>`, ac-ledger and the gates share). `--ship` (ship-preflight's `## ac`) ties each ★ to the tree being
-  shipped — a unit ★ by its ac-runs.md PASS, an e2e ★ by a `PASS (e2e: <id>)` row backed by a green line of
-  that id in `work/<KEY>/e2e-runs.tsv` (written by `e2e.sh run`, never an agent; plans from 2026-10-18), a check ★ by a verify row
-  naming it verbatim — each undrifted, never «by hand» unless the person deferred the test, never a carried
-  row. `SHIP-READY` · `UNPROVEN=<n>` (exit 1) · `SKIP:`; a gap → one `Докази` dispute at the ship gate.
+- **ac-status** ticks the criteria with `lib/criteria.ts` (the one parser fe-check `ac <n>`, ac-ledger and the
+  gates share). `--ship` ties each ★ to the shipped tree (unit → ac-runs.md, e2e → `e2e-runs.tsv`, check → a
+  verify row; rules in its header): `SHIP-READY` · `UNPROVEN=<n>` (exit 1) · `SKIP:`; a gap → a `Докази` dispute.
 
 ## Hooks (`.claude/hooks/`, wired in `settings.local.json`)
 
@@ -133,16 +121,10 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   a `RECORD: merge done: …` line; `--pr-state` is read-only. Exit 3 leaves every conflicted file under
   `.worktrees/.merge/<KEY>.conflicts/`.
 - **`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [build] [gate] [warm] [cold]`** —
-  the ONLY way agents run tsc / lint / unit specs / the build. One foreground call, 540 s deadline, the
-  ng-test + heavy locks taken, last line `RESULT: PASS | FAIL | TIMEOUT` (a TIMEOUT is resumed by calling
-  again; passed steps are cached under the worktree's tree id). `gate` = tsc → lint → the cold suite → `ng
-  build`, ONCE per round in `implement-flow.js`'s Check stage, appends the round to `work/<KEY>/check.md`
-  (`## round N · <ISO> · tree <sha> · <verdict>`, a `- tree moved under the run:` line when the tree changed
-  mid-run) — its only writer. `ac <n>` = one criterion's unit specs (`lib/ac-specs.ts` from the spec map),
-  judged on the warm runner, appended to `work/<KEY>/ac-runs.md`. **Warm runner** (`warm` / `cold`,
-  `lib/fe-warm.*`): one detached `ng test --watch` per worktree (~5 GB), ~5 s per `test` vs ~55 s cold; a
-  spec file created / deleted / renamed restarts it; the Check stage still runs the suite cold once (the
-  CI-equivalent proof). `worktree-stop.sh` kills it unless `--keep-warm`; `FE_CHECK_COLD=1` forces cold.
+  the ONLY way agents run tsc / lint / unit specs / the build: one foreground call, 540 s, last line `RESULT:
+  PASS | FAIL | TIMEOUT` (call again to resume; passed steps cached per tree). `gate` (once per round, the Check
+  stage) is `check.md`'s only writer; `ac <n>` appends to `ac-runs.md`. The warm runner (`warm` / `cold`,
+  `lib/fe-warm.*`, ~5 GB, ~5 s vs ~55 s cold) restarts on a new / deleted spec; the Check stage stays cold.
 - **`red-proof.sh <KEY> <n>…`** — each criterion's NEW specs failed before they passed (`ac-runs.md` since the
   round's `implement started:`; a FAIL must name the criterion's own red scenarios — `lib/red-scenarios.py`);
   a criterion whose new unit scenarios are all `AC<n> · own` guards is green from the start by right; `--regression`
@@ -188,10 +170,10 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   job at a time machine-wide (the cold suite, `ng build`, an e2e run, a proof run), the holder named while
   others wait, never inherited by a daemon. Caps for a NEW warm runner (2) / serve (3) and ≥ 6 GB free →
   `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
-- **`board.sh`** — the ticket board as one JSON object for the cockpit mod: every `.worktrees/<KEY>` with its step,
-  🔒, PR, serve, the next command (the resume rule) and its criteria (`ac-status.sh --json`, cached per ticket in
-  `istl-cache/board-ac/`). Phase and 🔒 come from `lib/board-rows.awk`, the very row program `statusline.sh` runs.
-  Read-only; ~0.05 s warm.
+- **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, next command, criteria), phase and 🔒
+  from `lib/board-rows.awk` (the statusline's). Read-only.
+- **`file-revert.sh <KEY> <path>…`** — the sanctioned «this file leaves the diff» (a plan step or a gate): files
+  back to origin/main, REFUSED over any uncommitted edit; never `checkout <ref> -- <f>` / `git show … > <f>`.
 - **`perf/perf.sh` · `perf/cdt-prep.sh` · `design-tokens.sh` · `scenarios-lint.sh` · `ac-status.sh` · `spec-coverage.sh` ·
   `claude-db.sh` · `gb.sh` · `dev-impact.sh` · `session-trace.sh` · `lib/deps-store.sh`** — see their headers;
   the skill or rule that runs each one owns its usage.
@@ -211,8 +193,7 @@ the main loop checks its result with `ac-status.sh` and `check.md`)
   `.claude/rationale/planner.md`) → one Revise pass over the planner-owned blocking gaps. Lane `S` skips the
   critic and the revise.
 - In JS, never the critic's call: a refuted premise is a gap; `hidden-decision` / `contradicts-ticket` /
-  `false-premise` are blocking; a dead checker or an unanswered question is a coverage gap, not clean; the
-  gate asks ≤ 3 disputes. The critic is inline in `plan-panel.js`; `history.sh backtest` replays it blind.
+  `false-premise` block; a dead checker or an unanswered question is a coverage gap; ≤ 3 disputes asked.
 
 **Invariants** — a dead finder is a coverage gap, not a clean result · a missing refuter verdict is
 unverified, not refuted · the workflow throws without a bundle · measure a dimension's cost before cutting one.
@@ -232,12 +213,9 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
   result there means "not indexed"; a failed call is normal, fall back to grep.
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
   · PR body → `skills/dev-push/SKILL.md` · phase report / state grammar → `rules/phase-report.md`.
-- **Mods** — `.claude/mods/` is a local plugin marketplace (`istl-mods`), enabled at local scope in
-  `settings.local.json`; edit in place, `/reload-plugins` picks it up. `istl-cockpit`: the ticket pane (board.sh),
-  the AC reader (criteria retold in plain Ukrainian by `haiku`, cached in the mod's store), and one session ↔
-  one ticket — a `/dev-<cmd>` for another ticket, or one a live session holds (heartbeats in
-  `istl-cache/claims/`), is stopped before it loads. Advisory: it fails open; the hooks above stay the guards.
-  Checks: `claude plugin validate .claude/mods` · `claude plugin test .claude/mods/istl-cockpit`.
+- **Mods** — `.claude/mods/` is the local `istl-mods` marketplace (enabled in `settings.local.json`; edit in
+  place, `/reload-plugins`). `istl-cockpit` = the board pane, the AC reader, one session ↔ one ticket; advisory
+  (fails open; the hooks guard). Checks: `claude plugin validate|test .claude/mods/istl-cockpit`.
 - **Config** — `.claude/settings.local.json` (Claude Code writes its "always allow" grants there too); MCP
   servers in `~/.claude.json` (`figma` + `chrome-devtools` local, `webstorm` + `mongodb` user scope; no
   `.mcp.json`). `context7` /
