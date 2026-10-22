@@ -186,7 +186,7 @@ def criteria(t):
         return None
 
 def criteria_of(t):
-    sig, cache = signature(t), os.path.join(acdir, f"{t['key']}.json")
+    sig, cache, held = signature(t), os.path.join(acdir, f"{t['key']}.json"), {}
     try:
         with open(cache, encoding="utf-8") as f:
             held = json.load(f)
@@ -199,7 +199,7 @@ def criteria_of(t):
                              capture_output=True, text=True, timeout=30).stdout  # exit 1 = findings, JSON still printed
         acs = slim(json.loads(out))
     except (subprocess.TimeoutExpired, ValueError):
-        return None
+        return held.get("acs")       # a slow or broken run keeps the last good criteria, never «no criteria yet»
     tmp = f"{cache}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"sig": sig, "at": time.time(), "acs": acs}, f, ensure_ascii=False)

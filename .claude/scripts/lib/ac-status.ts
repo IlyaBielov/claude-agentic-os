@@ -1,7 +1,7 @@
 // ac-status.ts — the ticket's acceptance criteria as lib/criteria.ts computes them, for a gate.
 // Imports the pane's own parser, so the verify / plan gate and the pane can never disagree.
 // Called by ac-status.sh; argv: <work dir> [--json | --ship].
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -217,7 +217,18 @@ if (flag === '--ship') {
   process.exit(gaps.length === 0 ? 0 : 1)
 }
 if (flag === '--json') {
-  console.log(JSON.stringify({ source, items, extras, findings, pending, verdict: lastVerdict(docs.verify) }, null, 1))
+  // written synchronously: into a pipe console.log is async, and process.exit dropped everything past the
+  // first 64 KB — a 56-scenario plan's JSON came out cut and board.sh showed the ticket with no criteria
+  const json = Buffer.from(`${JSON.stringify({ source, items, extras, findings, pending, verdict: lastVerdict(docs.verify) }, null, 1)}\n`)
+  for (let at = 0; at < json.length; ) {
+    try {
+      at += writeSync(1, json, at)
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === 'EPIPE') break      // the reader is gone (`| head`): nothing left to write to
+      if (code !== 'EAGAIN') throw e   // a full pipe: retry until the reader drains it
+    }
+  }
   process.exit(findings.length === 0 ? 0 : 1)
 }
 const MARK: Record<string, string> = { pass: '✓', likely: '≈', fail: '✗', partial: '~', skipped: '–', open: '·', uncovered: '?', deferred: '»' }
