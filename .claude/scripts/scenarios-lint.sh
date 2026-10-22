@@ -2,7 +2,7 @@
 # scenarios-lint.sh — mechanically validate a ticket's scenario DELTA before it costs anything.
 #
 # Every property below is decidable by string matching, so it costs no LLM turn. The ones that matter
-# most: a delta heading `/dev-spec-sync` cannot parse (`## ADDED`, `## ADDED Requirements (continued)`)
+# most: a delta heading `/dev-close` cannot parse (`## ADDED`, `## ADDED Requirements (continued)`)
 # drops its requirements SILENTLY at merge-back, and a phantom MODIFIED/REMOVED makes spec-sync STOP.
 #
 # Run it at the Plan gate (step 2), not at Review. Costs 0 tokens.
@@ -25,7 +25,7 @@ fail() { N=$((N+1)); printf '%s:%s  %s\n' "$F" "$1" "$2"; }
 # ── 1. capability declaration ───────────────────────────────────────────────
 CAP=$(grep -m1 -oP 'Capability:\s*\**\s*\K[a-z0-9-]+' "$F" || true)
 if [ -z "$CAP" ]; then
-  fail 1 "no 'Capability: <kebab-name>' declaration — /dev-spec-sync cannot tell which living spec this delta targets"
+  fail 1 "no 'Capability: <kebab-name>' declaration — /dev-close cannot tell which living spec this delta targets"
 fi
 
 CAPS=(); while IFS= read -r c; do CAPS+=("$c"); done < <(grep -oP '^\*\*Capability:\s*\K[a-z0-9-]+' "$F")
@@ -47,7 +47,7 @@ while IFS=: read -r ln text; do
 done < <(grep -n "^## " "$F")
 
 grep -qE "^## (ADDED|MODIFIED|REMOVED) Requirements$" "$F" || \
-  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-spec-sync has nothing to fold in (tdd-bdd.md requires the delta shape)"
+  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-close has nothing to fold in (tdd-bdd.md requires the delta shape)"
 
 # ── 3. requirement blocks + their scenarios ────────────────────────────────
 SECTION=""
@@ -92,14 +92,14 @@ while IFS= read -r line; do
           # whole-line match: `Foo` must not pass because the spec has `Foo bar`
           WANT="### Requirement: $CUR_REQ" awk 'BEGIN{w=ENVIRON["WANT"]; sub(/[[:space:]]+$/,"",w)}
             {sub(/[[:space:]]+$/,"")} $0==w{f=1; exit} END{exit !f}' "$SPEC" || \
-            fail "$ln" "PHANTOM $SECTION: '$CUR_REQ' does not exist in the living spec ($SPEC) — /dev-spec-sync will STOP on this. Either fix the name to match exactly, or move it to '## ADDED Requirements'"
+            fail "$ln" "PHANTOM $SECTION: '$CUR_REQ' does not exist in the living spec ($SPEC) — /dev-close will STOP on this. Either fix the name to match exactly, or move it to '## ADDED Requirements'"
         elif [ -n "$SPEC" ]; then
           fail "$ln" "$SECTION '$CUR_REQ' but the living spec $SPEC does not exist — a fresh capability has nothing to modify or remove; everything must be ADDED"
         fi
       elif [ "$SECTION" = "ADDED" ] && [ -n "$SPEC" ] && [ -f "$SPEC" ]; then
         WANT="### Requirement: $CUR_REQ" awk 'BEGIN{w=ENVIRON["WANT"]; sub(/[[:space:]]+$/,"",w)}
           {sub(/[[:space:]]+$/,"")} $0==w{f=1; exit} END{exit !f}' "$SPEC" && \
-          fail "$ln" "ADDED '$CUR_REQ' already exists in the living spec ($SPEC) — /dev-spec-sync REFUSES it. Move it to '## MODIFIED Requirements' (restating the scenarios that still hold)"
+          fail "$ln" "ADDED '$CUR_REQ' already exists in the living spec ($SPEC) — /dev-close REFUSES it. Move it to '## MODIFIED Requirements' (restating the scenarios that still hold)"
       fi ;;
     "#### Scenario: "*) CUR_SCEN=$((CUR_SCEN+1)) ;;
     "## "*) flush_req; CUR_REQ=""; SECTION="" ;;   # any other `## ` (e.g. `## Spec map`) ends the delta section
@@ -212,5 +212,5 @@ fi
 echo "requirements=$REQ scenarios=$SCN findings=$N"
 [ "$N" -eq 0 ] && { echo "CLEAN"; exit 0; }
 echo "FINDINGS=$N — fix these at the Plan gate; every one of them is either dropped silently at"
-echo "/dev-spec-sync or becomes a BLOCKING finding at Review."
+echo "/dev-close or becomes a BLOCKING finding at Review."
 exit 1

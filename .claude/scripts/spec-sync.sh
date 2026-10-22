@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # spec-sync.sh — fold a shipped ticket's delta into the living capability specs, as a script.
 #
-# WHY. /dev-spec-sync step 4 was done by hand every run: the model rebuilt each merged spec.md in a
+# WHY. /dev-spec-sync (now /dev-close) step 4 was done by hand every run: the model rebuilt each merged spec.md in a
 # scratchpad, normalized blank lines, looked up the `_Was:_` and provenance conventions, re-diffed and
 # bumped the registry row — ~36 commands and ~20k output tokens per run (measured 2026-10-15, 19 runs),
 # for a merge that is pure text: ADDED appended, MODIFIED replaced by name, REMOVED deleted by name. The

@@ -277,7 +277,7 @@ D9. **Report (in the `Далі` launch question, `AskUserQuestion`) + STOP** —
    worktree setup's «Свіжість» 🟠 / 🔴 rows among them; `rules/phase-report.md § 1`), then the options
    `Далі → /dev-plan` · `Поки що зупинитися` (an `open` return puts `Розібрати повернення →
    /dev-retro <KEY> --return` first, A4; a live work dir where the last `merge done` of `state.md` has neither a
-   `spec-sync done` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу спек → /dev-spec-sync <KEY>`
+   `spec-sync done` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу закрити раунд → /dev-close <KEY>`
    — never both: dev-plan refuses that pick); launch on the pick, else STOP. Name the branch and the serve
    URL (`http://localhost:<port>`). Node-scoped figma links in the digest → mention `/dev-figma` as the step
    before planning. **If the ticket matches `rules/measurement.md`'s «needed» list by its own words**

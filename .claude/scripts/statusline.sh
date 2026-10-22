@@ -9,7 +9,7 @@
 #                 (+ swagger only while up) + the monorepo tally of its SELECTED services — only while it runs.
 #   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/6 (amber bold = a 🔒
 #                 gate waits on you) · localhost link (green = serving) · branch · PR + state + CI/review/
-#                 conflict/base badges · the next action (uncommitted → unpushed → behind → retro → spec-sync → close).
+#                 conflict/base badges · the next action (uncommitted → unpushed → behind → close).
 #   attention   — ▲ only what the rows cannot say: hidden merged/synced tickets, BE down while serving,
 #                 stale worktrees.
 #   MCP row     — every MCP server this session has (config + the transcript's tool-availability
@@ -136,7 +136,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
   _r "Review 4/6" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
-  _c "6-step board (/dev-research … /dev-merge; /dev-retro after)."
+  _c "6-step board (/dev-research … /dev-merge; /dev-close after)."
   _r "     ↳ amber bold" "a 🔒 GATE IS WAITING ON YOU; the one colour on this line that means \"act now\""
   _c "(that step reported done, its gate is not recorded — Push · Merge · Retro too)."
   _r "     ↳ dim grey / dim / grey" "past the PR (commit&PR/impact/merge/retro/synced) / 🟤 skipped (the LAST line is"
@@ -147,9 +147,8 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ N uncommitted" "amber: uncommitted files → /dev-push"
   _r "     ↳ N unpushed" "amber: local commits not on the remote → /dev-push --push"
   _r "     ↳ N behind" "red: somebody pushed to YOUR branch → rebase (never merge dev in)"
-  _r "     ↳ → /dev-retro" "amber+cyan: the PR merged and the session retro has not run or been skipped yet"
-  _r "     ↳ → /dev-spec-sync" "amber+cyan: the PR merged, its delta is not in the living spec yet (never shown before Commit & PR: that merged PR is an earlier round's)"
-  _r "     ↳ → /dev-ticket-close" "dim: already synced, only the ~1-2GB checkout is left (housekeeping)"
+  _r "     ↳ → /dev-close" "amber+cyan: the PR merged; retro, living spec and teardown are left (never shown before Commit & PR: that merged PR is an earlier round's)"
+  _r "     ↳ → /dev-close" "dim: already synced, only the ~1-2GB checkout is left (the cache was kept)"
   _r "     ↳ blank" "nothing to do here; the resting state is deliberately not drawn"
   _r "feature/ISTL-7524-sale-..." "the branch, cut with ... past BRANCH_CAP — dim when it is the canonical feature/<KEY>-… for this ticket"
   _r "     ↳ amber" "NOT this ticket's canonical branch: a fix//hotfix/ prefix, a -2 follow-up, a wrong key"
@@ -162,7 +161,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ → main (plum)" "…the same on a MERGED PR: settled history, nothing to act on"
   _r "     ↳ nothing at all" "no PR for this ticket yet"
   _h "Bands"
-  _r "▲ 2 hidden → /dev-spec-sync" "ONLY what the rows cannot say: tickets the MAX_WORKTREES cap hid, a"
+  _r "▲ 2 hidden → /dev-close" "ONLY what the rows cannot say: tickets the MAX_WORKTREES cap hid, a"
   _c "backend down while something serves, stale worktrees."
   _r "🔌 mongodb · docker 🔴" "MCP servers this session has.  green = used this session · dim = idle"
   _r "     ↳ 🔴 / 🟠" "failed to connect or its last call timed out / still connecting  (healthy: no dot)"
@@ -540,7 +539,7 @@ FILENAME == memo {                                       # restore the previous 
   # may quote one) would hijack the row, and so would a Read/Grep/Bash that merely looks at a ticket's
   # files. (1) a typed `/dev-<cmd> <KEY>` (a user line's <command-name> + its <command-args>) or a Skill
   # tool_use of dev-<cmd> with the KEY in its args; (2)/(3) the file_path of an Edit/Write/NotebookEdit.
-  ph = "(research|plan|implement|review|push|merge|retro|spec-sync|ticket-close|serve|figma|be-serve|exit)"
+  ph = "(research|plan|implement|review|push|merge|close|retro|spec-sync|sweep|ticket-close|serve|figma|be-serve|exit)"
   istu = index($0, "\"type\":\"tool_use\"")
   if (index($0, "\"type\":\"user\"") && !index($0, "\"tool_use_id\"") && match($0, "<command-name>/dev-" ph "</command-name>")) {
     s = substr($0, RSTART)
@@ -678,18 +677,15 @@ _branchcell() { local br=$1 key=$2 t=$1; REPLY=""; BRW=0
   (( ${#t} > BRANCH_MAX )) && t="${t:0:BRANCH_MAX-3}..."
   BRW=${#t}
   if [[ "$br" == feature/"$key"-* ]]; then REPLY="${DIM}${C_REF}${t}${RESET}"; else REPLY="${AMBER}${t}${RESET}"; fi; }
-# Next-action cell → REPLY, ONE phrase in doing order: commit → push → rebase → retro → spec-sync → close; blank at rest.
+# Next-action cell → REPLY, ONE phrase in doing order: commit → push → rebase → close; blank at rest.
 _gitword() { local d=$1 a=$2 b=$3 has=$4 key=$5; REPLY=""
   if [[ "$has" == 1 ]]; then
     (( d>0 )) && { REPLY="${AMBER}${d} uncommitted${RESET}"; return 0; }
     (( a>0 )) && { REPLY="${AMBER}${a} unpushed${RESET}"; return 0; }
     (( b>0 )) && { REPLY="${RED}${b} behind${RESET}"; return 0; }
   fi
-  if [[ "${WF_SYNCED[$key]:-0}" == 1 ]]; then REPLY="${DIM}${GREY}→ /dev-ticket-close${RESET}"; return 0; fi
-  if [[ "${WF_ST[$key]:-}" == MERGED ]]; then
-    if (( ${W_BEST[$key]:-0} < 7 )); then REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-retro${RESET}"   # the retro (rank 7) not run/skipped
-    else REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-spec-sync${RESET}"; fi
-  fi
+  if [[ "${WF_SYNCED[$key]:-0}" == 1 ]]; then REPLY="${DIM}${GREY}→ /dev-close${RESET}"; return 0; fi
+  [[ "${WF_ST[$key]:-}" == MERGED ]] && REPLY="${AMBER}→ ${RESET}${C_LINK}/dev-close${RESET}"   # retro · spec · teardown
   return 0; }
 
 # ── Worktree block ──────────────────────────────────────────────────────────────────────────────────────
@@ -794,7 +790,7 @@ if (( BRANCH_MAX > 0 )) && [[ -f "$GITCACHE" ]]; then
   (( _fit_ref > 0 )) && _fit_ref=$(( _fit_ref + 3 ))       # + its " · " separator
 fi
 # key+gap · age(3)+sep · phase+" k/6"(13 = "implement 3/6")+sep · serve+sep · ref · PR cell(27 = the
-# widest "#123 open ✓ conflict → main")+sep · next action(19 = "→ /dev-ticket-close")
+# widest "#123 open ✓ conflict → main")+sep · next action(19 = "→ /dev-close" + room)
 _fit_fixed=$(( _fit_k + 2 + 3 + 3 + 16 + 3 + $(( PORT_SHORT ? 5 : 14 )) + 3 + _fit_ref + 27 + 3 + 19 ))
 _fit_room=$(( RULE_W - 2 - _fit_fixed )); (( _fit_room < 0 )) && _fit_room=0
 (( TITLE_MAX > _fit_room )) && TITLE_MAX=$_fit_room
@@ -990,11 +986,11 @@ if (( ATTENTION )); then
   done
   if (( ${#ATT_SYNC[@]} > 0 )); then
     printf -v _keys '%s, ' "${ATT_SYNC[@]}"; _keys=${_keys%, }
-    _att+=("${AMBER}${#ATT_SYNC[@]} hidden → /dev-spec-sync${RESET} ${DIM}(${_keys})${RESET}")
+    _att+=("${AMBER}${#ATT_SYNC[@]} hidden → /dev-close${RESET} ${DIM}(${_keys})${RESET}")
   fi
   if (( ${#ATT_CLOSE[@]} > 0 )); then   # no size estimate: du over gigabytes would stall the tick
     printf -v _keys '%s, ' "${ATT_CLOSE[@]}"; _keys=${_keys%, }
-    _att+=("${GREY}${#ATT_CLOSE[@]} hidden → /dev-ticket-close${RESET} ${DIM}(${_keys})${RESET}")
+    _att+=("${GREY}${#ATT_CLOSE[@]} hidden → /dev-close${RESET} ${DIM}(${_keys})${RESET}")
   fi
   _locup=0 _remup=0
   for _k in "${!SVC_OF[@]}"; do

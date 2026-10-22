@@ -1,18 +1,19 @@
 ---
 name: dev-retro
-description: After the merge (Retro, outside the six steps) — the Agentic OS learning from its own work. `/dev-retro <KEY>` after the merge analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
+description: The Agentic OS learning from its own work, outside the flow. After the merge the session retro runs inside /dev-close; this command is for a RETURN, `--scan`, `--stats`, and an ad-hoc session retro mid-flow. `/dev-retro <KEY>` analyzes how we worked on the ticket — the friction timeline of every session's transcript (session-trace.sh) plus the work dir — and the `retro` agent classifies each mistake or decision that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one; the human approves at most one lesson per friction at a gate. The same command analyzes a RETURN — a bug QA or a teammate reported after we shipped — `<KEY> <what came back>` · `<KEY> --return` · `<slack link | text>` · `--scan` · `--stats` (where the OS hurts, across tickets). Invoke explicitly as /dev-retro; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<KEY> | <KEY> <slack link | jira link | text> | <KEY> --return | <slack link | text> | --scan [--days N] | --stats"
 ---
 
-# /dev-retro — after the merge (Retro): how did we work, why did it come back, what does the system learn  🔒 GATE
+# /dev-retro — how did we work, why did it come back, what does the system learn  🔒 GATE
 
-Retro follows `/dev-merge`; `/dev-spec-sync` follows it and tears the caches down —
-so the retro runs while `work/<KEY>/` and the session transcripts are still fresh. Runs in the MAIN loop:
+In the flow the session retro is part of `/dev-close` (after `/dev-merge`, before the teardown — while
+`work/<KEY>/` and the transcripts are still fresh); it uses § Session S1–S3 and § 4 below as its mechanics.
+This command runs the rest: a RETURN, `--scan`, `--stats`, and a session retro ad hoc. Runs in the MAIN loop:
 it reads Slack (the MCP does not reach subagents), spawns `retro` and holds the gate. Follow
 `.claude/rules/phase-report.md` (resident): one selector per end, no report text outside it.
 
 The ledger is `.claude/history/` (format: its `README.md`; the only writer is `scripts/history.sh`).
-`/dev-spec-sync` and `/dev-ticket-close` archive `work/<KEY>/` there before they delete it, so the plan,
+`/dev-close` and `/dev-sweep` archive `work/<KEY>/` there before they delete it, so the plan,
 scenarios, verify/review evidence and every gate decision of a shipped round survive the teardown.
 
 **Why the gate.** A lesson becomes a rule every later ticket pays for, and the system must never
@@ -20,9 +21,9 @@ rewrite its own rules unasked (CLAUDE.md § Four load-bearing rules 1 — gates 
 approves each lesson; only then does the main loop edit a system file.
 
 ## Modes
-- **`<KEY>`** — the SESSION retro (§ Session). In the flow it is launched from `/dev-merge`'s
-  closing selector; ad hoc it runs on any ticket with transcripts — mid-flow after a painful phase, or on
-  an archived round (`work/<KEY>/` gone → `history/<KEY>/r<N>/`).
+- **`<KEY>`** — the SESSION retro (§ Session), ad hoc: on any ticket with transcripts — mid-flow after a
+  painful phase, or on an archived round (`work/<KEY>/` gone → `history/<KEY>/r<N>/`). After the merge it is
+  `/dev-close`'s first part, not this command.
 - **`<KEY> <input>`** — a RETURN. `input` is what came back: a Slack permalink, a Jira comment link, or
   the words the user was sent («в лічку написали, що …»). Steps 1–4 below.
 - **`<KEY> --return`** — a return with no input: step 1b finds it.
@@ -39,22 +40,18 @@ What the user gets: the ticket's run as it really went — where time and accura
 which of it is the Agentic OS's own fault, by file. What the system gets: at most one approved lesson
 per friction.
 
-**S0 — First action** (`rules/phase-report.md § 2`), only when `work/<KEY>/state.md`
-exists: `state-log.sh <KEY> start` (first phase command for this KEY in the session) ·
-`state-log.sh <KEY> approve merge --if-pending` · `state-log.sh <KEY> begin retro`. No work dir (already
-synced) → the round is the latest `history/<KEY>/r<N>/`, nothing is written to a state.md. Mid-flow
-(no `merge done:` line yet) the retro is ad hoc: no `begin` / `done` / `approve` — the board must stay on
-the phase in flight, not jump to Retro — only `note: retro gate: …` lines, as a return retro writes.
+**S0 — First action.** A live work dir with a `merge done:` line → this is `/dev-close`'s retro: say so and
+offer `Закрити → /dev-close <KEY>`. Otherwise the retro is ad hoc: no `begin` / `done` / `approve` — the board
+must stay on the phase in flight — only `note: retro gate: …` lines, as a return retro writes. No work dir →
+the round is the latest `history/<KEY>/r<N>/`, nothing is written to a state.md.
 
 **S1 — The trace**, one Bash call:
 ```bash
 bash .claude/scripts/session-trace.sh <KEY> --out <work/<KEY>/session-trace.md | <scratchpad>/session-trace-<KEY>.md>
 bash .claude/scripts/history.sh next-retro <KEY>; bash .claude/scripts/history.sh show <KEY> --brief
 ```
-`сесій 0` (transcripts pruned, or the run predates them) → say so in the launch question and offer
-`Пропустити ретро → /dev-spec-sync` first — its pick writes `state-log.sh <KEY> line "retro skipped (no
-transcripts): <ISO>"` before it launches: a retro from `state.md` alone guesses, and a guessed lesson
-costs more than none. An `open` return in `show --brief` → name it in the launch question
+`сесій 0` (transcripts pruned, or the run predates them) → say so and STOP: a retro from `state.md` alone
+guesses, and a guessed lesson costs more than none. An `open` return in `show --brief` → name it in the launch question
 (`/dev-retro <KEY> --return` analyzes it — a different question from this one).
 
 **S2 — The agent.** Spawn `retro` (opus):
@@ -65,8 +62,7 @@ lib/ws.sh>. Lessons so far: `.claude/history/lessons.md`. Earlier retros of this
 <Anything the user said about this run in this session — their words.> Write the retro file and return
 your ≤12-line summary."
 
-Read back only the summary — the file is the artifact. Then `state-log.sh <KEY> line "retro done: <ISO> · agents:1"`
-(live work dir after the merge only), BEFORE the selector.
+Read back only the summary — the file is the artifact.
 
 **S3 — 🔒 GATE** (one `AskUserQuestion` call, `rules/phase-report.md § 1`):
 - **One question per proposed lesson** (≤3, costliest first; a recurring area outranks a one-off;
@@ -85,17 +81,15 @@ Read back only the summary — the file is the artifact. Then `state-log.sh <KEY
   (робота · чекання · втрачено ~n хв; тертя за класом: system a · tech b · business c · decision d; the
   top OS file) · Зверни увагу (a recurring area and its KEYs; a `hook` lesson — hooks change only on the
   user's own typed words; low confidence) · the question. Options:
-  - `Записати → /dev-spec-sync` — when `merge done` is in state.md and `spec-sync done` is not;
-    mid-flow (ad hoc) → `Записати й зупинитися` first and no command;
-  - `Записати й зупинитися` · `Поки що зупинитися` (records nothing, the gate stays 🔒).
+  - `Записати й зупинитися` · `Поки що зупинитися` (records nothing).
 
 **S4 — After the answer, in the SAME turn**: lessons exactly as § 4.1 below (`--class` = the friction's
 class: `system tech business decision`); a `hook` lesson is added `--status proposed` and NOT applied —
-say in the closing line that the user's typed «онови хук <name> …» applies it. Then
-`state-log.sh <KEY> approve retro` on `Записати …` (live work dir after the merge only; mid-flow a `note:`), § 4.4, and launch per the pick.
+say in the closing line that the user's typed «онови хук <name> …» applies it. Then a
+`note:` on `Записати …`, § 4.4, and STOP.
 
-**Skipping the retro** is a decision, never a silence: `/dev-merge`'s `Без ретро → /dev-spec-sync` writes
-`state-log.sh <KEY> line "retro skipped (declined): <ISO>"` before it launches.
+**Skipping the retro** is a decision, never a silence: `/dev-close <KEY> --no-retro` writes
+`retro skipped (declined): <ISO>`.
 
 ## 0 — No KEY: whose ticket is this?
 Read the message (`slack_read_thread` for a permalink — the report is usually the parent plus 1–3
@@ -148,7 +142,7 @@ escape means no lesson for that escape.
   (verdict ours / not ours / mixed · escapes by step · the regression scenario the fix must add) · Зверни
   увагу (an escape with no lesson and why; low confidence) · the question. Options:
   - `Записати → /dev-<next> <KEY>` — next, checked IN THIS ORDER: (1) a live work dir where the last
-    `merge done` of `state.md` has neither a `spec-sync done` nor a `plan done` after it → `/dev-spec-sync`:
+    `merge done` of `state.md` has neither a `spec-sync done` nor a `plan done` after it → `/dev-close`:
     the shipped round's delta is synced and archived first — a fix-round plan would overwrite its
     `scenarios.md` (dev-plan refuses that pick anyway); (2) else no work dir, or nothing after the archive →
     `/dev-research`; (3) else `research done` → `/dev-plan`. A `not-ours` verdict with nothing to fix →

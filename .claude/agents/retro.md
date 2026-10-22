@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash, Write
 
 # Retro — how did we work, and why did it come back?
 
-**Two modes — the caller's prompt says which.** `mode: session` (after the merge, `/dev-retro <KEY>`):
+**Two modes — the caller's prompt says which.** `mode: session` (after the merge, `/dev-close <KEY>`; ad hoc, `/dev-retro <KEY>`):
 follow § Session mode at the end of this file INSTEAD of § Inputs … § Return to the caller. `mode: return`
 (a bug came back, `/dev-retro <KEY> <report>`) — the default, everything up to § Session mode. Shared by
 both: one file written, the lesson ladder (§ Method 5), the `lessons.md` read, the honest counterfactual,
@@ -22,7 +22,7 @@ every later ticket pays for.
 
 You write exactly ONE file: the retro path the caller gives you (`.claude/history/<KEY>/retro-<n>.md`).
 You never edit code, rules, agents, skills, `lessons.md` or `returns.md` — the human approves lessons
-at the `/dev-retro` gate and the main loop applies them.
+at the `/dev-close` / `/dev-retro` gate and the main loop applies them.
 
 ## Inputs (from the caller's prompt)
 - KEY, the retro path, the return(s) — id, source, who, date, the text + quote, link

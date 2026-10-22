@@ -6,11 +6,11 @@ Agentic OS repo. The only writer is `scripts/history.sh` (the `retro` agent writ
 ## The loop
 
 ```
-ship → merge → /dev-retro <KEY> → session-trace.sh → retro agent → retro-<n>.md (kind: session)
+ship → merge → /dev-close <KEY> → session-trace.sh → retro agent → retro-<n>.md (kind: session)
                  │  frictions: system · tech · business · decision — the system ones name an OS file
                  │  🔒 the human approves each lesson ───────────────────────────────▶ lessons.md
                  ▼
-          /dev-spec-sync ──archive──▶ history/<KEY>/r<N>/   (session-trace.md included)
+              /dev-close ──archive──▶ history/<KEY>/r<N>/   (session-trace.md included)
                                               │
 QA reopens · a Bug ticket · a DM · a chat ──▶ history.sh return  → returns.md (R<n>, open)
                                               │
@@ -61,5 +61,5 @@ raises salience or becomes a check, never another paragraph; `consolidate` is th
 
 ## Commands
 
-`history.sh show <KEY>` · `history.sh stats` · `history.sh lessons list` · `/dev-retro <KEY>` (session) ·
+`history.sh show <KEY>` · `history.sh stats` · `history.sh lessons list` · `/dev-close <KEY>` (session, after the merge) · `/dev-retro <KEY>` (session, ad hoc) ·
 `/dev-retro <KEY> <report>` (return) · `/dev-retro --scan` · `/dev-retro --stats` · `session-trace.sh <KEY>`. Contract: the header of `scripts/history.sh`.

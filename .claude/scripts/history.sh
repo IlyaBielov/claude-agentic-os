@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # history.sh — the ticket ledger: what we shipped, what came back, what the system learned from it.
 #
-# WHY. `/dev-spec-sync` deletes `work/<KEY>/` right after the merge into dev — the exact moment QA starts
+# WHY. `/dev-close` deletes `work/<KEY>/` right after the merge into dev — the exact moment QA starts
 # testing. Without a snapshot, a ticket QA bounces has no plan, no scenarios, no verify/review evidence and
 # no gate decisions left to ask «where did we miss it?». `.claude/history/` is that snapshot plus the
 # return log, the retros and the lessons; it is tracked in the Agentic OS repo (work/ is not). Format and

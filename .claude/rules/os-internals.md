@@ -74,7 +74,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   is the hook's header + `hooks-contract-test.sh`'s fixtures.
 - **path-guard** (`Write|Edit|MultiEdit|NotebookEdit|Bash`) is the mechanical half of the single-writer rules:
   `state.md` only through `state-log.sh`; `ac-runs.md` / `check.md` only through `fe-check.sh`, `e2e-runs.tsv`
-  only through `e2e.sh`; `specs/<cap>/spec.md` only while `/dev-spec-sync` is the last phase launched. Also
+  only through `e2e.sh`; `specs/<cap>/spec.md` only while `/dev-close` is the last phase launched. Also
   refuses `rm -rf .claude/work/<KEY>` of a shipped ticket with no newer round in `history/`, and any write to
   `.claude/hooks/*`, `settings.local.json`, `hooks-contract-test.sh` unless a prompt the user typed this
   session names hooks / settings.local / permission / doctor or the file. Paths are judged as resolved. Reads
@@ -141,7 +141,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   carried (`DROPPED` / `UNPARSED` / `REPRO-DROPPED` / `DEPARTS-UNASKED`, each a dispute; a Blocking-heading
   finding counts whatever its dot). `READY:` · `NEEDS-DECISION (…)` · `SKIP:`; `--emit-repros` prints the
   lines /dev-review pastes.
-- **`spec-sync.sh <KEY> plan|apply [--resync]`** (+ `spec_sync.py`) — `/dev-spec-sync`'s text merge: `plan`
+- **`spec-sync.sh <KEY> plan|apply [--resync]`** (+ `spec_sync.py`) — `/dev-close`'s text merge: `plan`
   folds the delta into copies under `work/<KEY>/spec-sync/` + `diff.md` (one `_Provenance:_` line per touched
   requirement from the Spec map; untouched requirements byte for byte); `apply` writes exactly the plan or
   nothing. `READY` · `NEEDS-DECISION` (warnings = gate disputes) · `REFUSED` (phantom / duplicate / empty

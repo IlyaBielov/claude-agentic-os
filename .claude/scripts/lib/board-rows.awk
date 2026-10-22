@@ -59,7 +59,7 @@
       ps = (p != "" && (p in st)) ? st[p] : ""
       # A merged PR while this round has not reached Commit & PR is from an EARLIER round (one branch per
       # ticket: a follow-up re-opens the same branch, its merged PR stays the newest by ref). PREV draws
-      # as merged but asks for nothing — /dev-spec-sync would tear down the work in flight.
+      # as merged but asks for nothing — /dev-close would tear down the work in flight.
       if (ps == "MERGED" && b >= 1 && b < 5) ps = "PREV"
       h = (gs && (k in gl)) ? 1 : 0
       printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n",

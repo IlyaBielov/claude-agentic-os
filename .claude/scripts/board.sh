@@ -81,11 +81,11 @@ for line in read(os.path.join(c, "probes")).splitlines():
     elif len(f) >= 2 and f[0] == "RM":
         remote = f[1]
 
-STEP = {1: "Research", 2: "Plan", 3: "Implement", 4: "Review", 5: "Push", 6: "Merge", 7: "Retro", 8: "Spec"}
+STEP = {1: "Research", 2: "Plan", 3: "Implement", 4: "Review", 5: "Push", 6: "Merge", 7: "Close", 8: "Close"}
 SAME = {1: "/dev-research", 2: "/dev-plan", 3: "/dev-implement", 4: "/dev-review", 5: "/dev-push", 6: "/dev-merge",
-        7: "/dev-retro", 8: "/dev-ticket-close"}
+        7: "/dev-close", 8: "/dev-close"}
 AFTER = {1: "/dev-plan", 2: "/dev-implement", 3: "/dev-review", 4: "/dev-push --push", 5: "/dev-merge",
-         6: "/dev-retro", 7: "/dev-spec-sync", 8: "/dev-ticket-close"}
+         6: "/dev-close", 7: "/dev-close", 8: "/dev-close"}
 TOKEN = re.compile(r"^[a-z-]+ (started:|done|gate: |skipped)")
 NEXT = re.compile(r"NEXT:\s*(.+?)\s*$")
 
@@ -119,7 +119,7 @@ for row in os.environ.get("ROWS", "").splitlines():
     elif nxt and (m := re.search(r"/dev-[a-z-]+(?: ([A-Z][A-Z0-9]+-\d+))?(?: --[a-z-]+)?", nxt)) and m.group(1) in (None, key):
         cmd = m.group()                       # a NEXT naming ANOTHER ticket's command is not this card's button
     elif prstate == "MERGED" and rank < 7 and gate != "active":   # a merged PR from an earlier round while this
-        cmd = "/dev-retro"                                          # round ships is not a retro yet
+        cmd = "/dev-close"                                          # round ships is not a close yet
     elif gate == "active":
         cmd = SAME.get(rank, "/dev-research")
     else:

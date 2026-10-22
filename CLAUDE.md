@@ -54,8 +54,8 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 | 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits (+ the e2e repo's), push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
 | 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
 
-After the merge: `/dev-retro <KEY>` (lessons, each gated; a new rule only in exchange for a removed one)
-· `/dev-spec-sync <KEY>` (the delta → the living spec, then teardown).
+After the merge: `/dev-close <KEY>` — one run, one gate: the session retro (lessons; a new rule only in
+exchange for a removed one) ∥ the delta → the living spec, then the round archived and the caches torn down.
 
 **Done is a script's verdict, never an agent's word:** a criterion is done when `fe-check.sh ac <n>`
 recorded PASS in `ac-runs.md`; the round is checked when `check.md`'s last round is PASS on the tree;
@@ -71,9 +71,9 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
    on by themselves, push and merge always ask (`rules/phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
    its `gate: approved` line in `work/<KEY>/state.md`; otherwise the gate is presented again.
 2. **Cache.** `.claude/work/<KEY>/` (artifacts) and `.worktrees/<KEY>/` (code, deps, port) persist until
-   teardown; a returning ticket is a delta refetch on the same port. `/dev-spec-sync` is the teardown
+   teardown; a returning ticket is a delta refetch on the same port. `/dev-close` is the teardown
    (needs a clean, pushed worktree); `history.sh archive <KEY>` snapshots a round into
-   `.claude/history/<KEY>/r<N>/` before any `rm -rf work/<KEY>/`. `/dev-ticket-close` sweeps the rest.
+   `.claude/history/<KEY>/r<N>/` before any `rm -rf work/<KEY>/`. `/dev-sweep` sweeps the rest.
 3. **Git flow (absolute).** Cut from `origin/main` only. PRs target `dev`. One branch per ticket for its
    whole life (a ticket already in `main` gets a fresh branch from `origin/main`). `dev` never flows into
    a feature — `hooks/dangerous-actions-blocker.sh` refuses it. Rebase onto `origin/main` only while no
@@ -95,6 +95,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 | Local backend (the person's call only) | `/dev-be-serve --for <KEY> [--svc a,b] [--sync]` · `be-stop.sh` · `be-status.sh` |
 | Figma node | `/dev-figma <url> [KEY]` |
 | e2e by hand | `e2e.sh run <spec> --key <KEY>` · `e2e.sh status` · `e2e.sh doctor` |
+| Clear old tickets' caches | `/dev-sweep` (a merged ticket closes with `/dev-close <KEY>`) |
 | Before `/exit` | `/dev-exit [KEY \| --all]` |
 
 - `/dev-serve`, `/dev-figma` are run without asking (idempotent). `/dev-be-serve` and `--local` — only on
@@ -137,7 +138,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
   after `perf/cdt-prep.sh` (`rules/measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
-  only through `/dev-spec-sync`. Unfamiliar Angular APIs are resolved from the codebase.
+  only through `/dev-close`. Unfamiliar Angular APIs are resolved from the codebase.
 
 ## Output style
 

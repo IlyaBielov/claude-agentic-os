@@ -83,10 +83,10 @@ spec-author, and reviewer. Format + registry: `.claude/specs/README.md`.
   drift. New capability (no spec yet) → the whole contract is a fresh all-`ADDED` seed. The
   ADDED/MODIFIED/REMOVED grouping is orthogonal to the `unit`/`verify` routing — every delta scenario
   still gets a route and (if `unit`) a RED spec in Implement's Red stage.
-- **Merge-back happens only after ship (`/dev-spec-sync`).** The living spec records *deployed*
+- **Merge-back happens only after ship (`/dev-close`).** The living spec records *deployed*
   truth, so a ticket's delta is folded in **only after its PR merges** — never at Plan/Ship. The
   merge is deterministic: ADDED appended, MODIFIED replaced by requirement-name, REMOVED deleted by
-  name, provenance stamped; gated on a human before/after diff. `/dev-spec-sync <KEY>` is the only
+  name, provenance stamped; gated on a human before/after diff. `/dev-close <KEY>` is the only
   writer of `spec.md` — never hand-edit one.
 
 ## Durable e2e tests — in the company e2e repo (since 2026-10-12)
@@ -94,7 +94,7 @@ The living spec (above) is deployed truth in prose; its executable proof is a Pl
 company e2e repo `iSpeedToLead/e2e-tests`, written by THAT repo's rules against the ticket's serve.
 Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the delivery loop:
 - **Linked by test id, not by name.** A `verify·e2e` scenario becomes a test whose title starts with its
-  id (`UI-LEADFEED-FLOW-06 …`); `/dev-spec-sync` stamps that id into the scenario's Provenance.
+  id (`UI-LEADFEED-FLOW-06 …`); `/dev-close` stamps that id into the scenario's Provenance.
 - **Unmerged until the feature is on dev, merged when it is on stage.** The ticket's tests live on its e2e
   branch (that branch is the old «pending» file); its review PR opens after the FE merge to dev and QA
   merges it once stage has the feature — their `main` is what stage runs.

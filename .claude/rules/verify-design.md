@@ -24,7 +24,7 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
 - The ★ follows the bucket: **NEW** behavior → a new test; **INHERITED** → the existing test id, no new
   test; a criterion the plan defers or calls already true → no ★.
 - **The person put e2e off** («no e2e this round»): the row stays `verify·e2e (test deferred — user, <gate>)`
-  — driven by hand this round, not authored, an `e2e-todo` for `/dev-spec-sync` — never re-routed
+  — driven by hand this round, not authored, an `e2e-todo` for `/dev-close` — never re-routed
   `verify·manual`, which would hide the owed test and leave the criterion without a headline.
 - **Everything else under the criterion is a sub-criterion** — an edge, a paired negative, our reading,
   our guard, the person's decision — and each is a test (`unit`, `verify·e2e`, `check`); the caps below

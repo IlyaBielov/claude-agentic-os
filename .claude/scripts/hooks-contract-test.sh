@@ -551,7 +551,7 @@ guard_case 2 "pick already spent on a launch (one pick, one launch)" spent     "
 guard_case 2 "answer belongs to an EARLIER turn (typed prompt since)" stale-turn "$E2E"
 guard_case 2 "transcript_path missing → fail CLOSED"               -           "$E2E"
 guard_case 2 "transcript file missing → fail CLOSED"               nope        "$E2E"
-guard_case 2 "/dev-spec-sync is guarded too"                       no-answer   '{"skill":"dev-spec-sync","args":"ISTL-7565"}'
+guard_case 2 "/dev-close is guarded too"                           no-answer   '{"skill":"dev-close","args":"ISTL-7565"}'
 guard_case 2 "/dev-retro is guarded too (it edits the system's own rules)" no-answer '{"skill":"dev-retro","args":"ISTL-7565"}'
 guard_case 2 "gate label names /dev-implement, Далі says stop → only the LAST label counts" q1-names-cmd-q2-stop '{"skill":"dev-implement","args":"ISTL-7398"}'
 guard_case 2 "gate label names /dev-implement, Далі names /dev-review → implement refused" q1-implement-q2-review '{"skill":"dev-implement","args":"ISTL-7398"}'
@@ -663,7 +663,7 @@ guard_case 2 "a later KEY-less /dev-plan spends the auto-fix link"              
 unset PLG_WORK_DIR
 
 say ""
-say "path-guard — state.md only through state-log.sh; spec.md only inside /dev-spec-sync"
+say "path-guard — state.md only through state-log.sh; spec.md only inside /dev-close"
 # <expected-exit> <description> <tool> <tool_input json> [transcript-file|-]
 pg_case(){
   local exp=$1 desc=$2 tool=$3 ti=$4 tf=${5:--} tp out rc
@@ -674,9 +674,9 @@ pg_case(){
   else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT $exp :: $desc"; echo "       ${out:0:120}"; fi
 }
 ST='/x/.claude/work/ISTL-1/state.md'; SP='/x/.claude/specs/lead-hub-filters/spec.md'
-{ t_prompt "x"; t_launch tA dev-spec-sync ISTL-1; t_bash; }                                   > "$_GT/pg-sync"
-{ t_prompt "<command-name>/dev-spec-sync</command-name> ISTL-1"; t_bash; }                   > "$_GT/pg-sync-typed"
-{ t_prompt "x"; t_launch tA dev-spec-sync ISTL-1; t_bash; t_launch tB dev-research ISTL-2; } > "$_GT/pg-sync-then-other"
+{ t_prompt "x"; t_launch tA dev-close ISTL-1; t_bash; }                                       > "$_GT/pg-sync"
+{ t_prompt "<command-name>/dev-close</command-name> ISTL-1"; t_bash; }                       > "$_GT/pg-sync-typed"
+{ t_prompt "x"; t_launch tA dev-close ISTL-1; t_bash; t_launch tB dev-research ISTL-2; } > "$_GT/pg-sync-then-other"
 { t_prompt "x"; t_launch tA dev-implement ISTL-1; }                                          > "$_GT/pg-implement"
 # MUST BLOCK (exit 2)
 pg_case 2 "Write state.md"                          Write "{\"file_path\":\"$ST\",\"content\":\"plan gate: approved\"}"
@@ -718,10 +718,10 @@ pg_case 0 "Bash state-log.sh (the sanctioned writer)" Bash '{"command":"bash .cl
 pg_case 0 "Bash state-log note naming the path"     Bash  '{"command":"bash .claude/scripts/state-log.sh ISTL-1 line \"note: see work/ISTL-1/state.md\""}'
 pg_case 0 "Bash diff spec.md (read)"                Bash  '{"command":"git -C /x diff -- .claude/specs/lead-hub-filters/spec.md"}'
 pg_case 0 "Bash cat spec.md (read)"                 Bash  "{\"command\":\"cat $SP\"}"
-pg_case 0 "Write spec.md inside /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync
-pg_case 0 "Write spec.md, typed /dev-spec-sync"     Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync-typed
+pg_case 0 "Write spec.md inside /dev-close"         Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync
+pg_case 0 "Write spec.md, typed /dev-close"         Write "{\"file_path\":\"$SP\",\"content\":\"x\"}" pg-sync-typed
 pg_case 0 "Bash cp over spec.md inside spec-sync"   Bash  '{"command":"cp /tmp/new.md .claude/specs/lead-hub-filters/spec.md"}' pg-sync
-pg_case 0 "spec-sync.sh apply inside /dev-spec-sync" Bash '{"command":"bash /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-sync
+pg_case 0 "spec-sync.sh apply inside /dev-close" Bash '{"command":"bash /x/.claude/scripts/spec-sync.sh ISTL-1 apply"}' pg-sync
 pg_case 0 "spec-sync.sh plan anywhere (a read)"     Bash  '{"command":"bash .claude/scripts/spec-sync.sh ISTL-1 plan"}' pg-implement
 pg_case 0 "commit message naming a real-KEY apply"   Bash  '{"command":"git commit -m \"docs: run spec-sync.sh ISTL-1 apply only at the gate\""}' pg-implement
 pg_case 0 "notes heredoc naming a real-KEY apply"   Bash  $'{"command":"cat > /w/notes.md <<EOF\\nthen spec-sync.sh ISTL-1 apply\\nEOF"}' pg-implement

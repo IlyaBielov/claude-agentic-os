@@ -192,6 +192,6 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
 ## Reliability rules
 - Never commit without the gate; never push without `--push` + confirmation.
 - Nothing is torn down at ship: `work/<KEY>/` and the worktree persist so returning to the ticket is a
-  delta refetch on the same port. Teardown is `/dev-spec-sync <KEY>` after the PR merges.
+  delta refetch on the same port. Teardown is `/dev-close <KEY>` after the PR merges.
 - Never `git add -A` blindly — add the reviewed file list.
 - If a hook (husky/lint) rejects the commit, show the output and STOP — don't `--no-verify`.

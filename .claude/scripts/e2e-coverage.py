@@ -2,7 +2,7 @@
 """e2e-coverage.py — which living-spec requirements are proven by a browser test, and where that test lives.
 
 Since 2026-10-12 a ticket's durable tests live in the company e2e repo (rules/e2e-repo.md) and the living
-spec links them by TEST ID: `_Provenance:_ <KEY> · `UI-<DOMAIN>-<GROUP>-<NN>` · e2e` (/dev-spec-sync step 4b).
+spec links them by TEST ID: `_Provenance:_ <KEY> · `UI-<DOMAIN>-<GROUP>-<NN>` · e2e` (/dev-close § 2, the e2e side).
 This reads both sides and says, per capability, where each cited id actually is:
 
   on main   — the id is a tag in the e2e repo's origin/main (merged by QA, runs in their stage CI)

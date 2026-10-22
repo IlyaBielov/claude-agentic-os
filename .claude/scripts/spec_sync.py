@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""spec_sync.py — the deterministic half of /dev-spec-sync. Front door and contract: spec-sync.sh."""
+"""spec_sync.py — the deterministic half of /dev-close. Front door and contract: spec-sync.sh."""
 import datetime
 import difflib
 import hashlib
@@ -404,8 +404,8 @@ def title_of(cap):
 
 def skeleton(cap):
     return (f"# Capability: {title_of(cap)}\n"
-            "> Living behavioral spec — deployed truth as of the last /dev-spec-sync.\n"
-            "> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-spec-sync.\n\n"
+            "> Living behavioral spec — deployed truth as of the last /dev-close.\n"
+            "> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-close.\n\n"
             "## Requirements\n")
 
 

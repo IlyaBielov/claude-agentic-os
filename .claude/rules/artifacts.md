@@ -24,7 +24,7 @@ Gitignored, persist after merge.
 | `review.md`                        | main loop (`/dev-review`) | the panel's / reviewer's output, per `## round N · <ISO> · tree <sha>` (fix-scope.sh reads the tree) |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
-| `session-trace.md`                 | `session-trace.sh` (`/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
+| `session-trace.md`                 | `session-trace.sh` (`/dev-close`, `/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,

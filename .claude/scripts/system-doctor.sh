@@ -110,7 +110,7 @@ PROACTIVE=['dev-serve','dev-figma']   # dev-be-serve: the person's call only (20
 # Since 2026-09-08 a phase is launched from the user's pick in the ▸ Next selector (Skill tool), so the
 # flag that used to be the permission would make that pick a dead end; the permission is now
 # hooks/phase-launch-guard.sh (PreToolUse Skill) — and it must be WIRED, or every phase is model-chainable.
-for s in PHASES+['dev-spec-sync','dev-retro']:
+for s in PHASES+['dev-close','dev-retro']:
     p=f'.claude/skills/{s}/SKILL.md'
     if not os.path.exists(p): add('🔴',p,0,"phase command is MISSING"); continue
     t=read(p); fm=t.split('---')[1] if t.startswith('---') else ''
@@ -124,7 +124,7 @@ try:
 except Exception: _wired=False
 if not _wired:
     add('🔴','.claude/settings.local.json',0,"hooks/phase-launch-guard.sh is not wired as a PreToolUse `Skill` hook — with the phase commands model-invocable, nothing stops an agent from chaining phases without a human pick")
-GATED=['dev-research','dev-plan','dev-implement','dev-review','dev-push','dev-merge','dev-spec-sync','dev-retro']
+GATED=['dev-research','dev-plan','dev-implement','dev-review','dev-push','dev-merge','dev-close','dev-retro']
 for s in GATED:
     p=f'.claude/skills/{s}/SKILL.md'
     if os.path.exists(p) and 'AskUserQuestion' not in read(p):

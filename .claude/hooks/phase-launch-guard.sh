@@ -2,7 +2,7 @@
 # phase-launch-guard.sh — PreToolUse(Skill): a phase command may be launched by the model ONLY from
 # the user's answer in the phase's closing selector (exit 2 otherwise → Claude self-corrects).
 #
-# WHY. Until 2026-09-08 the phase commands (+ /dev-spec-sync) carried `disable-model-invocation`,
+# WHY. Until 2026-09-08 the phase commands (+ /dev-spec-sync, now /dev-close) carried `disable-model-invocation`,
 # so "a command is a PERMISSION" was enforced by the harness: only a typed `/dev-…` could start a
 # phase. The flag also made the closing selector a dead end — a skill the model cannot invoke cannot be
 # picked from a menu. The flag is gone and THIS hook is the permission now: `Skill(dev-<phase>)` is
@@ -37,7 +37,7 @@ set -uo pipefail
 INPUT=$(cat)
 # Fail-CLOSED without a judge: a phase launch cannot be proven when python3 is missing. The bash
 # pre-check names the same 8 phases as PHASES below, so a non-phase Skill still passes (fail open).
-PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|plan|implement|review|push|merge|spec-sync|retro)"'
+PHASE_RE='"skill"[[:space:]]*:[[:space:]]*"/?dev-(research|plan|implement|review|push|merge|close|retro)"'
 if ! command -v python3 >/dev/null 2>&1; then
   if printf '%s' "$INPUT" | grep -Eq "$PHASE_RE"; then
     printf 'phase-launch-guard: python3 is missing — refusing a phase launch (fail closed). Let the user type the command.\n' >&2
@@ -48,7 +48,7 @@ fi
 printf '%s' "$INPUT" | PLG_SELF="${BASH_SOURCE[0]}" python3 -c '
 import sys, json, os, re
 
-PHASES = {"dev-research","dev-plan","dev-implement","dev-review","dev-push","dev-merge","dev-spec-sync","dev-retro"}
+PHASES = {"dev-research","dev-plan","dev-implement","dev-review","dev-push","dev-merge","dev-close","dev-retro"}
 KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 
 def block(reason, skill, args):

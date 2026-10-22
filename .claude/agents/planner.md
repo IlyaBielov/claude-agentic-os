@@ -160,7 +160,7 @@ expect: <what should move, roughly how much>
 
 ### BDD Scenarios + Spec map (the contract — approved at the Plan gate, certified RED before code)
 Emit the block below verbatim between the two delimiters — the orchestrator MOVES it into
-`work/<KEY>/scenarios.md` and `/dev-spec-sync` later merges it into the living spec, so it MUST be in
+`work/<KEY>/scenarios.md` and `/dev-close` later merges it into the living spec, so it MUST be in
 block shape (`## ADDED Requirements` → `### Requirement:` + a SHALL sentence → `#### Scenario:`), never
 loose bullets. Omit an empty group; a new capability is all ADDED.
 

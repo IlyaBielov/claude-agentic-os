@@ -91,7 +91,7 @@ the session review + writes the session note — that's the case the mechanical 
      a fake `<token> done` would move the status line). E.g.
      `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped),
      `note: fix round written · NEXT: /dev-implement <KEY>` (the last phase line is `review gate: auto-fix`) or
-     `note: merged, manual verify owed · NEXT: /dev-spec-sync <KEY> after it passes`. The SessionEnd hook
+     `note: merged, manual verify owed · NEXT: /dev-close <KEY> after it passes`. The SessionEnd hook
      shows the newest such note when it is newer than the last phase line, so a good note = a good
      resume line.
    - Write the session note — a SHORT curated note (replaces the previous one), the session-level

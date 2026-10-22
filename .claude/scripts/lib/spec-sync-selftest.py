@@ -16,8 +16,8 @@ SYNC = os.path.join(HERE, "..", "spec-sync.sh")
 PASS, FAIL = 0, 0
 
 SPEC = """# Capability: Demo
-> Living behavioral spec — deployed truth as of the last /dev-spec-sync.
-> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-spec-sync.
+> Living behavioral spec — deployed truth as of the last /dev-close.
+> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-close.
 
 ## Requirements
 

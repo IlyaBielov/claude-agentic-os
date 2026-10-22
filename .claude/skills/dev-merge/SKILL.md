@@ -12,9 +12,9 @@ rule. Standalone (a bare branch, no work dir) it skips state.md.
 The ticket's last step: `/dev-push` opened the PR and told the team what changed, and this lands the
 code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
 blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
-this step for a day without anything being wrong. After it, `/dev-retro <KEY>` can look back at how
-the run went (while `work/<KEY>/` and the transcripts are fresh), then the ticket leaves the flow:
-`/dev-spec-sync <KEY>` folds the delta into the living spec and tears the caches down.
+this step for a day without anything being wrong. After it, `/dev-close <KEY>` closes the ticket
+in one run: the session retro (while `work/<KEY>/` and the transcripts are fresh), the delta folded into the
+living spec, and the caches torn down.
 
 Runs in MAIN context. Wraps `.claude/scripts/merge-to-dev.sh` with the human gate. This is the
 canonical way to land a merged/approved feature PR into `dev` when the GitHub button won't (stale
@@ -197,7 +197,7 @@ Ticket flow only.
    unless the FE branch is in `origin/dev`, pushes the e2e branch if needed and prints `READY: <url>` (an
    open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
    feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
-   `Поки що не відкривати` → `… line "note: e2e-pr: later"`; `/dev-spec-sync` asks again.
+   `Поки що не відкривати` → `… line "note: e2e-pr: later"`; `/dev-close` asks again.
 4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state —
    all printed by the push itself: after the push the script polls GitHub (≤ 30 s, `MERGE_PR_WAIT=<s>`)
    and prints `PR #<n> MERGED <at> <url>` (or `PR #<n> OPEN … ▲ GitHub has not marked it merged after
@@ -218,11 +218,9 @@ Ticket flow only.
    review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (step 6). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   The `Далі` selector: `Далі → /dev-retro` (how the run went and what the Agentic OS should learn
-   from it) · `Без ретро → /dev-spec-sync` (first
-   `state-log.sh <KEY> line "retro skipped (declined): <ISO>"`, then launch) · `Поки що зупинитися`.
-   `/dev-spec-sync` folds the delta into the living capability spec and then removes BOTH
-   `work/<KEY>/` and the worktree.
+   The `Далі` selector: `Закрити → /dev-close` (the session retro, the delta into the living
+   capability spec, then `work/<KEY>/` and the worktree removed — one gate) · `Без ретро → /dev-close
+   --no-retro` · `Поки що зупинитися`.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)
 Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names

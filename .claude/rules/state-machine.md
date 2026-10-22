@@ -38,7 +38,7 @@ Tokens the six steps write:
 | 4 `/dev-review` | `review` | `review done (PASS\|FAIL, <n>/<m> runtime): <ISO> · agents:<n>` before the selector | 🔒 · auto when no dispute is left |
 | 5 `/dev-push` | `ship` · `report-back` | `ship done: … · PR #<n>` after the push · `report-back done` / `report-back skipped (<reason>)` | 🔒 (ship: before the push) |
 | 6 `/dev-merge` | `merge` | `merge done: … · PR #<n> → dev <sha>` after the push | 🔒 (before the push) |
-| – `/dev-retro` | `retro` | before the selector | 🔒 |
+| – `/dev-close` | `retro` · `spec-sync done` | `retro done` before the selector · `spec-sync done` after the spec is written | 🔒 |
 
 Legacy tokens (`analyze` `workspace` `certify` `check` `verify`) stay valid so older files parse; no
 step writes them any more.

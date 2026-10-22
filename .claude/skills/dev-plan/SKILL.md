@@ -16,7 +16,7 @@ the gate again from the files (step 4: its auto gate when nothing is left to ask
 nothing re-planned.
 **Unsynced shipped round** (checked before `begin`, too): the last `merge done` of `state.md` has neither a
 `spec-sync done` nor a `plan done` after it (a returned ticket whose shipped round never reached the living spec)
-→ refuse, writing nothing: a `Далі` selector `Спершу спек → /dev-spec-sync <KEY>` · `Поки що зупинитися` — a new
+→ refuse, writing nothing: a `Далі` selector `Спершу закрити раунд → /dev-close <KEY>` · `Поки що зупинитися` — a new
 scenarios.md would overwrite that round's delta. (An older-flow ticket re-planned on the same work dir already has
 its `plan done` after the merge: no refusal.)
 **First action:** `state-log.sh <KEY> start` (first phase command for the KEY in this session) ·
@@ -108,7 +108,7 @@ architectural question → run the full panel once before the gate (once, never 
 
 Save to `plan.md`, then **MOVE** (cut, not copy) the region **between the `<!-- scenarios.md -->` and
 `<!-- /scenarios.md -->` delimiters** verbatim into `scenarios.md` (the Capability line + the delta in
-living-spec block shape + the Spec map — the contract Implement certifies AND the delta `/dev-spec-sync`
+living-spec block shape + the Spec map — the contract Implement certifies AND the delta `/dev-close`
 merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE line,
 `Сценарії і spec map → work/<KEY>/scenarios.md` — the contract lives in one place, so a gate edit can
 never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`, and

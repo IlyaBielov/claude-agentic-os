@@ -248,7 +248,7 @@ def cmd_return(args):
         die("REFUSED: --at must be an ISO date or datetime")
     by = by.replace("·", "-").strip() or "—"
     # The evidence of what SHIPPED must exist before a return is filed against it: a ticket QA bounced
-    # before /dev-spec-sync still has its work dir — snapshot it now, before the fix round rewrites it.
+    # before /dev-close still has its work dir — snapshot it now, before the fix round rewrites it.
     if (WORK / key / "state.md").is_file():
         cmd_archive([key])
     with lock(f"history-{key}"):

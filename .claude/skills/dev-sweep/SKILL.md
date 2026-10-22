@@ -1,11 +1,11 @@
 ---
-name: dev-ticket-close
-description: Periodic cache sweep OR single-ticket teardown. Tickets are CACHED by design (work/ artifacts + worktrees persist after merge for fast resume); run this to review what accumulated and delete only stale ones. Note /dev-spec-sync already removes a ticket's work/<KEY>/ when its delta is folded into the living spec, so this mainly sweeps worktrees + the work/ dirs of shipped-but-unsynced (or spec-less) tickets. Invoke explicitly as /dev-ticket-close [KEY]; do not auto-invoke.
+name: dev-sweep
+description: Periodic cache sweep across ALL tickets, or the teardown of one ticket that left the flow without /dev-close (abandoned, never merged). Tickets are CACHED by design (work/ artifacts + worktrees persist for fast resume); a merged ticket closes with /dev-close, which already tears its caches down — this sweeps what is left: kept caches, abandoned worktrees, leaked ports and browser litter. Invoke explicitly as /dev-sweep [KEY]; do not auto-invoke.
 disable-model-invocation: true
 argument-hint: "[TICKET-KEY] [--force] [--keep-branch]"
 ---
 
-# /dev-ticket-close — cache sweep / ticket teardown
+# /dev-sweep — cache sweep / out-of-flow teardown
 
 **CACHE MODEL (user rule, 2026-07-02): finished tickets are NOT cleaned up automatically.**
 `work/<KEY>/` artifacts and `.worktrees/<KEY>` stay after the PR merges — so returning to
@@ -15,7 +15,7 @@ Destructive steps stay gated on a merge check + explicit confirmation. Runs in M
 
 ## Two modes
 - **No args → SWEEP (the normal way).** Inventory the whole cache, recommend deletions, user picks.
-- **`<KEY>` → single teardown.** Same steps, one ticket. Flags: `--force` skips the merge check; `--keep-branch` leaves worktree/branch.
+- **`<KEY>` → single teardown** of a ticket outside the flow (a merged one closes with `/dev-close <KEY>`). Same steps, one ticket. Flags: `--force` skips the merge check; `--keep-branch` leaves worktree/branch.
 
 ## Shell setup (every mode)
 The workspace root is itself a git repo (the Agentic OS), so a bare `git`/`gh` from it targets the WRONG
@@ -44,6 +44,8 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    - 🟢 KEEP — active/recent (activity <14d) or PR open
    - 🟡 CANDIDATE — PR merged AND no activity ≥14d (worktree is safe to drop; work/ artifacts optional — they're small and are the actual "cache")
    - 🔴 STALE — merged/abandoned AND no activity ≥30d → recommend full delete
+   - 🔵 → `/dev-close <KEY>` — merged with a live `work/<KEY>/` and no `spec-sync done:` after its last `merge done`:
+     the delta is not in the living spec yet, so the sweep does not delete it — `/dev-close` syncs, then tears down
    - Suggest the space-smart middle ground: drop the WORKTREE (heavy), keep `work/<KEY>/` (light research cache) — resume later just re-runs `worktree-setup.sh`.
 2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
    sessions are named by KEY; offer `playwright-cli -s=<KEY> close` per stale one) and the browser
@@ -84,7 +86,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 4b. **The e2e worktree** — `bash .claude/scripts/e2e.sh teardown <KEY>` (`--force` only on the user's word
    from step 3). `REFUSED:` → report it, the rest of the cleanup goes on.
 
-5. **Remove the worktree/branch** — ONE script, shared with `/dev-spec-sync` step 8(b):
+5. **Remove the worktree/branch** — ONE script, shared with `/dev-close` § 4.5(b):
    `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
    It refuses (`REFUSED:`, nothing touched) while the worktree has uncommitted or unpushed work — pass
    `--force` ONLY when the user confirmed discarding it in step 3 — then: serve +

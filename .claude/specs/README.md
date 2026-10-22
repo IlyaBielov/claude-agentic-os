@@ -24,8 +24,8 @@ A capability spec is a flat list of **Requirements**, each holding one or more *
 
 ```markdown
 # Capability: Leads
-> Living behavioral spec — deployed truth as of the last /dev-spec-sync.
-> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-spec-sync.
+> Living behavioral spec — deployed truth as of the last /dev-close.
+> Requirement = SHALL statement; Scenario = Given/When/Then. Edited ONLY via /dev-close.
 
 ## Requirements
 
@@ -56,13 +56,13 @@ Rules:
   never an `ispeedtolead-fe` path/config (honors the workspace independence constraint). Gives
   living-spec → ticket → certification traceability. ONE line per requirement, one segment per
   distinct route — not one per scenario. `e2e` is stamped only from ids found on the ticket's e2e
-  branch (`/dev-spec-sync` step 4b), so it never claims a test that does not exist.
+  branch (`/dev-close` § 2, the e2e side), so it never claims a test that does not exist.
 
-## How these files change — ONLY via `/dev-spec-sync`
+## How these files change — ONLY via `/dev-close`
 Never hand-edit a `spec.md`. The planner authors each ticket's `scenarios.md` as a **delta**
 (`## ADDED` / `## MODIFIED` / `## REMOVED` Requirements) against the relevant capability spec; the
 reviewer certifies delta-conformance; and after the ticket's **PR is merged** (deployed truth),
-`/dev-spec-sync <KEY>` folds the delta in: ADDED appended, MODIFIED replaced by name, REMOVED
+`/dev-close <KEY>` folds the delta in: ADDED appended, MODIFIED replaced by name, REMOVED
 deleted by name. That is the only writer. The specs stay sparse early and grow as tickets ship —
 expected; no up-front reverse-engineering.
 

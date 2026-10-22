@@ -20,7 +20,7 @@ exists":
                                          every pending test must name a delta requirement/scenario
                                          (exit 1 on a mismatch); lists e2e-routed rows still unauthored
   e2e-trace.py promote <KEY> [--apply]   fold the ticket's pending tests into the suite, the same way
-                                         /dev-spec-sync folds the delta into spec.md: describes named by
+                                         /dev-close folds the delta into spec.md: describes named by
                                          a MODIFIED/REMOVED requirement are cut from the promoted files,
                                          `<cap>/<KEY>.pending.spec.ts` becomes `<cap>/<KEY>.spec.ts`, a
                                          promoted file left with no test is deleted. Dry run by default;
@@ -29,7 +29,7 @@ exists":
 
 Pending = a test authored inside a ticket, before its PR is merged: `<cap>/<KEY>.pending.spec.ts`.
 It runs only under `e2e.sh run --key <KEY>`, so a test of unmerged work is never red on another
-branch, and it enters the suite only at /dev-spec-sync — the moment the delta enters spec.md.
+branch, and it enters the suite only at /dev-close — the moment the delta enters spec.md.
 
 Structural contract the cut relies on (prettier keeps it): a requirement's describe starts at
 column 0 (`test.describe(`) and closes with `});` at column 0. A describe not shaped like that is
@@ -302,9 +302,9 @@ def cmd_coverage(only: str | None) -> int:
     print(f"Scenarios with an e2e test: {tot['hit']} ({share:.0f}%) · requirements routed e2e but unauthored: {tot['todo']}")
     if tot["orph"]:
         print(f"⚠ {tot['orph']} orphan test(s): promoted tests whose names match no requirement/scenario — "
-              f"`coverage --cap <cap>` lists them (renamed requirement, or a test promoted outside /dev-spec-sync).")
+              f"`coverage --cap <cap>` lists them (renamed requirement, or a test promoted outside /dev-close).")
     if tot["pend"]:
-        print(f"{tot['pend']} pending test(s) wait for their ticket's /dev-spec-sync (run only under --key <KEY>).")
+        print(f"{tot['pend']} pending test(s) wait for their ticket's /dev-close (run only under --key <KEY>).")
     return 0
 
 
@@ -332,7 +332,7 @@ def detail(cap: str) -> int:
         for t in orphans:
             print(f"    {t.file}: {t.describe or '-'} › {t.title}")
     for key, f in pending.items():
-        print(f"\n⏳ pending {key} ({os.path.basename(f)}) — enters the suite at /dev-spec-sync {key}:")
+        print(f"\n⏳ pending {key} ({os.path.basename(f)}) — enters the suite at /dev-close {key}:")
         for t in parse_suite_file(f):
             print(f"    {t.describe or '-'} › {t.title}")
     print("\nLegend: 🟢 every scenario tested · 🟡 some · 🟠 routed e2e, not authored · · no e2e claim")

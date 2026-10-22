@@ -30,13 +30,13 @@ never a gate.
   ```
 - **Options:** recommended first, ≤ 4, Ukrainian labels; every option that continues ends in
   `→ /dev-<skill>` (plus its flag, `→ /dev-push --push`); the last is always `Поки що зупинитися`.
-- **A step with nothing left to launch** (`/dev-spec-sync` of a ticket that does not go on) ends with its report
+- **A step with nothing left to launch** (`/dev-close` of a ticket that does not go on) ends with its report
   and no selector.
 - **Exception — outward-facing gates** (push, the FE-Impact upload, merge) and Research's D7 questions are
   their own calls before the closing `Далі` call: their options name no command (the action follows the
   answer) and need no stop option.
   Approve + launch is one click. With a `preview`, labels ≤ 20 characters.
-- **`header`** ≤ 12 chars: `Дослідження` `План` `Рев'ю` `Push і PR` `FE-Impact` `Мерж` `Ретро` `Спек`;
+- **`header`** ≤ 12 chars: `Дослідження` `План` `Рев'ю` `Push і PR` `FE-Impact` `Мерж` `Закриття` `Ретро`;
   `Далі` for a step with nothing to judge; a dispute → its subject in one word.
 - **Style:** literate Ukrainian, a real question with «?», one thought per line, no markdown in the
   question text (only a bare URL is clickable), colors only from the leading dots
@@ -53,7 +53,8 @@ never a gate.
 | 5 Push | 🔒 before anything leaves the machine; again before the FE-Impact upload | what is pushed and what Jira gets |
 | 6 Merge | 🔒 | PR → dev |
 
-Outside the six: `/dev-retro` (🔒 each lesson) · `/dev-spec-sync` (🔒 the spec diff).
+After the six: `/dev-close` (🔒 the lessons, the spec diff and keep-or-clean in one call). Outside the flow:
+`/dev-retro` (🔒 each lesson — a return, a scan, an ad-hoc retro) · `/dev-sweep` (🔒 what to delete).
 
 **Recording.** The phase writes its `done` line BEFORE the selector. Then:
 - a launch or approve pick → `state-log.sh <KEY> approve <token>` and the launch, same turn;

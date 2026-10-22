@@ -3,8 +3,8 @@
 # Serve a ticket worktree on a STABLE per-ticket port (4201, 4202, ...) so that
 # port 4200 always stays free for the user's manual `ng serve` in the main checkout.
 # Port assignment is persisted in <workspace>/.worktrees/.ports (KEY=PORT per line):
-# the same ticket always gets the same port across restarts; freed at teardown (/dev-spec-sync,
-# /dev-ticket-close).
+# the same ticket always gets the same port across restarts; freed at teardown (/dev-close,
+# /dev-sweep).
 #
 # BACKEND TARGET (user rule 2026-10-19 — remote dev by default, the local backend only when needed):
 #   default        → REMOTE dev API: `npm run start-local-dev` (environment.local-dev.ts). Nothing starts on

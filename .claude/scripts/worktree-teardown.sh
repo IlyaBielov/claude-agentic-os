@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <sha|branch>] [--force]
 #
-# The ONE worktree teardown, shared by /dev-spec-sync (step 8b) and /dev-ticket-close (Mode B step 5).
+# The ONE worktree teardown, shared by /dev-close (§ 4.5b) and /dev-sweep (Mode B step 5).
 # Until 2026-10-09 both skills spelled the same nine steps out by hand and had already drifted; the
 # mechanics live here once, the skills decide WHEN (merged PR, user confirmation) and call this.
 #
