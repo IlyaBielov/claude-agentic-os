@@ -356,7 +356,8 @@ const NOTE_SYSTEM = `Ти пояснюєш фронтенд-розробнику
 const FATE_SYSTEM = `Ти пояснюєш фронтенд-розробнику, чому критерій приймання перенесено з цього раунду.
 Тобі дають сирі нотатки плану: імена, дати, номери рядків тікета, хеші комітів, номери раундів (r1, r2).
 Для кожної нотатки напиши 1–2 короткі прості речення, кожне не довше 20 слів:
-1) хто або що вирішив і чому; 2) що з цього випливає далі — лише якщо це видно з нотатки.
+1) хто або що вирішив і чому; 2) хто, коли і де це перевірить або зробить — лише якщо це видно з нотатки.
+Не повторюй, що критерій перенесено чи що в цьому раунді він лишається незакритим: це вже видно з картки.
 Пиши грамотною літературною українською: правильні відмінки й узгодження, без кальок з російської та англійської, без канцеляриту, без крапки з комою.
 Без шляхів до файлів, номерів рядків, хешів комітів, позначок раундів і внутрішніх термінів; імена людей лиши, дату пиши як «12 жовтня». Не вигадуй.
 Відповідай ЛИШЕ JSON-масивом рядків у тому ж порядку: ["…","…"].`
@@ -364,7 +365,7 @@ const FATE_SYSTEM = `Ти пояснюєш фронтенд-розробнику
 const NOTE_MODEL = 'sonnet'
 // a new prompt retells every note again: the version is part of each note's cache key
 const noteKey = (note: string) => hash(`v2|${note}`)
-const fateKey = (note: string) => hash(`fate-v1|${note}`)
+const fateKey = (note: string) => hash(`fate-v2|${note}`)
 const noting = new Set<string>()
 
 const retellNotes = async ($: EngineInterface, t: Ticket) => {
@@ -482,7 +483,7 @@ const both = (who: string[]) => (who.length > 1 ? `${who.slice(0, -1).join(', ')
 
 const waitFor = (t: Ticket, rv?: Reviews) => {
   const note = reason(t)
-  const named = [...note.matchAll(/\b([A-Z][a-z]+)\b/g)].map(m => m[1]).find(w => !NOT_A_NAME.has(w))
+  const named = [...note.matchAll(/\b([A-Z][a-z]+)\b/g)].map(m => m[1] ?? '').find(w => !NOT_A_NAME.has(w))
   let wait = ''
   if (t.pr && t.pr.state === 'OPEN') {
     const pr = `PR #${t.pr.num}`
@@ -503,7 +504,7 @@ const waitFor = (t: Ticket, rv?: Reviews) => {
     else if (named) wait = `чекає, поки ${named} ${/re-?review/i.test(note) ? 'ще раз перегляне' : 'апрувне'} ${pr}`
     else wait = `чекає на рев’ю ${pr}`
   } else if (note) wait = note
-  const cmd = t.cmd.split(' ')[0]
+  const cmd = t.cmd.split(' ')[0] ?? ''
   // a merge after the approval is every waiting card's next step: the lane says it once, a card only another
   const then = t.cmd && cmd !== '/dev-merge' ? `${t.cmd}${DOES[cmd] ? ` — ${DOES[cmd]}` : ''}` : ''
 
@@ -1209,15 +1210,9 @@ export const register: Register = on => {
               <Text inverse color={color} bold> AC{a.n} </Text>
               <Text bold={!isDone}> {fit(a.title || a.text, width - 22)}</Text>
             </Box>
-            <Text color={color}>{MARK[a.state] ?? '·'} {STATE[a.state] ?? a.state}</Text>
+            {/* a deferred criterion says where it went (після релізу, не фронтенд…), not only that it left */}
+            <Text color={color}>{MARK[a.state] ?? '·'} {(a.state === 'deferred' && fate) || STATE[a.state] || a.state}</Text>
           </Box>
-          {/* why it is not this round, as loud as a failure's note: the person must see what was moved out */}
-          {a.state === 'deferred' && fate && (
-            <Box marginTop={1} flexDirection="column">
-              {prose('fate', `${fate[0].toUpperCase()}${fate.slice(1)}${a.fateNote ? ` — ${toldNotes[fateKey(a.fateNote)] ?? a.fateNote}` : ''}`, { gutter: '»', color: 'suggestion' })}
-              {a.fateNote && toldNotes[fateKey(a.fateNote)] && isOriginalOpen && prose('fate-raw', `Як записано: ${a.fateNote}`, { gutter: '', dim: true })}
-            </Box>
-          )}
           <Box marginTop={1} flexDirection="column">
             {/* the ticket's own words first, always: the retelling under it is read against them */}
             {said ? (
@@ -1228,6 +1223,13 @@ export const register: Register = on => {
               </>
             ) : (
               prose('text', a.text, { dim })
+            )}
+            {/* why it left this round, after what it is: the badge above already says where it went */}
+            {a.state === 'deferred' && a.fateNote && (
+              <>
+                {prose('fate', toldNotes[fateKey(a.fateNote)] ?? a.fateNote, { color: 'suggestion', gap: true, label: ['Чому перенесено:', 'suggestion'] })}
+                {toldNotes[fateKey(a.fateNote)] && isOriginalOpen && prose('fate-raw', a.fateNote, { dim: true, gap: true, label: ['Як записано:', 'subtle'] })}
+              </>
             )}
           </Box>
           {a.note && !isDone && (
@@ -1298,7 +1300,7 @@ export const register: Register = on => {
             {rule('later')}
             <Box paddingLeft={1} marginBottom={1}>
               <Text bold color="suggestion">» ПЕРЕНЕСЕНО {later.length}</Text>
-              <Text dimColor> — не в цьому раунді</Text>
+              <Text dimColor> — у цьому раунді їх не робимо</Text>
             </Box>
             {separated(later)}
           </>

@@ -241,7 +241,7 @@ test('the reader retells why a criterion left the round, and keeps the plan note
   expect(JSON.parse(fated[0])).toContain('крок 2 (`ticket.md:74-82`)')
   expect(Object.keys(stored).filter(k => k.startsWith('note:'))).toHaveLength(8)
   const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Пізніше — Причину 1 пояснено простими словами/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Чому перенесено: Причину 1 пояснено простими словами/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /ticket\.md:74-82/ })).toBeUndefined()
   await ui.press({ key: 'toggle-original' })
   expect(await ui.find({ type: 'Text', text: /Як записано: крок 2 \(`ticket\.md:74-82`\)/ })).toBeDefined()
