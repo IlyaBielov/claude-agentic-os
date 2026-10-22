@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
+import { notifications, notifyStart, notifyTurn, prNews, reviewNews, ringNews } from './notify'
 import type { Ac, AcPlain, AcTest, Board, Claim, Mine, Plain, Reviews, Ticket } from '../types'
 
 // The ticket cockpit: every .worktrees/<KEY>, drawn from .claude/scripts/board.sh (the status line's own
@@ -78,7 +79,6 @@ const showDone = atom({ plugin: 'istl-cockpit', key: 'showDone' } as const, fals
 const mine = atom({ plugin: 'istl-cockpit', key: 'mine' } as const, null)
 const others = atom({ plugin: 'istl-cockpit', key: 'others' } as const, [])
 const reader = atom({ plugin: 'istl-cockpit', key: 'reader' } as const, null)
-const showTests = atom({ plugin: 'istl-cockpit', key: 'showTests' } as const, false)
 // criteria whose tests the person opened one by one, as `<KEY>#<n>`
 const openTests = atom({ plugin: 'istl-cockpit', key: 'openTests' } as const, [])
 const plain = atom({ plugin: 'istl-cockpit', key: 'plain' } as const, {})
@@ -86,7 +86,6 @@ const plain = atom({ plugin: 'istl-cockpit', key: 'plain' } as const, {})
 const reviews = atom({ plugin: 'istl-cockpit', key: 'reviews' } as const, {})
 // a criterion's failure note retold in plain words, keyed by a hash of the raw note (cached in $.store)
 const notes = atom({ plugin: 'istl-cockpit', key: 'notes' } as const, {})
-const showOriginal = atom({ plugin: 'istl-cockpit', key: 'showOriginal' } as const, false)
 
 const now = () => Math.round(Date.now() / 1000)
 
@@ -164,7 +163,9 @@ const loadBoard = async ($: EngineInterface, ctx: Ctx) => {
     const { exitCode, stdout, stderr } = await $.process.run(['bash', SCRIPT], { cwd: ctx.cwd, timeoutMs: 60_000 })
     if (exitCode !== 0) throw new Error(stderr.trim().split('\n').pop() || `board.sh: exit ${exitCode}`)
     const next: Board = JSON.parse(stdout)
+    const prev = await read($, board)
     await update($, board, () => next)
+    ringNews($, prNews(prev, next))
   } catch (err) {
     // keep the last good board on screen: one failed run must not read as «no worktrees»
     await update($, board, prev => ({ ...(prev ?? { tickets: [], remote: '', at: 0 }), error: String(err) }))
@@ -222,6 +223,7 @@ const loadReviews = async ($: EngineInterface, ctx: Ctx) => {
         at: now(),
       }
       await update($, reviews, all => ({ ...all, [id]: next }))
+      ringNews($, reviewNews(t.key, t.pr.num, t.pr.url, held[id], next, names ?? {}))
     } catch {
       // gh missing or offline: the card falls back to the resume note
     }
@@ -603,13 +605,15 @@ const boot = async ($: EngineInterface, cwd: string) => {
       description: 'Кокпіт тікетів · ac <KEY> — критерії · switch <KEY> — перевести сесію на тікет · release — звільнити сесію',
     })
     .catch(() => undefined)
+  await notifyStart($)
   await refresh($, next)
 }
 const ensure = ($: EngineInterface) => {
   if (ctx || booting) return
+  // the root, not the cwd: a shell `cd` into a worktree before a reload must not turn the cockpit off
   booting = $.session
-    .cwd()
-    .then(cwd => boot($, cwd))
+    .root()
+    .then(root => boot($, root))
     .catch(err => $.ui.toast(`кокпіт не оновлюється: ${String(err)}`))
     .finally(() => {
       booting = undefined
@@ -620,6 +624,8 @@ export const register: Register = on => {
   ctx = undefined
   timer = undefined
   booting = undefined
+
+  notifications(on)
 
   on('session.start', async ($, e, next) => {
     await boot($, e.cwd)
@@ -732,6 +738,7 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     ensure($)
+    notifyTurn($, e)
     if (ctx) void refresh($, ctx)
 
     return next(e)
@@ -1117,9 +1124,7 @@ export const register: Register = on => {
     const { Box, Text, Button, Link } = $.ui.resolve(e)
     const data = await read($, board)
     const key = await read($, reader)
-    const isTestsOpen = await read($, showTests)
     const opened = await read($, openTests)
-    const isOriginalOpen = await read($, showOriginal)
     const toldNotes = await read($, notes)
     // air off the frame: one column left (marginLeft), two right — they read the same beside the border
     const width = Math.max(30, e.props.bodyColumns - 3)
@@ -1162,7 +1167,7 @@ export const register: Register = on => {
     )
 
     // A test's note that only repeats its criterion's (shown above it, often prefixed with the test's name)
-    // is said once, not under every test; any other note takes one line until `t` opens the tests.
+    // is said once, not under every test; any other note is shown whole — the rows show only once opened.
     // A test row: its name, a dashed leader, and how it is proven flush right, under the criterion's state
     // (the list sits 3 columns in: the tests' own indent plus the expanded list's).
     // A test's note is nested one step under its name (the mark's two columns plus a two-column tab), so it
@@ -1184,7 +1189,7 @@ export const register: Register = on => {
             <Box>
               <Text>{'    '}</Text>
               <Box width={measure - 4}>
-                <Text dimColor italic>{s.note === PENDING ? PENDING_SAID : isTestsOpen ? s.note : fit(s.note, measure - 4)}</Text>
+                <Text dimColor italic>{s.note === PENDING ? PENDING_SAID : s.note}</Text>
               </Box>
             </Box>
           )}
@@ -1197,7 +1202,7 @@ export const register: Register = on => {
       const isDone = a.state === 'pass' || a.state === 'skipped'
       const passed = a.tests.filter(s => s.state === 'pass').length
       const id = `${t.key}#${a.n}`
-      const showAll = isTestsOpen || opened.includes(id)
+      const showAll = opened.includes(id)
       const mark = passed === a.tests.length ? '✓' : a.state === 'fail' ? '✗' : '·'
       const color = MARK_COLOR[a.state] ?? 'text'
       const said = toldOf(a.n)
@@ -1226,16 +1231,12 @@ export const register: Register = on => {
             )}
             {/* why it left this round, after what it is: the badge above already says where it went */}
             {a.state === 'deferred' && a.fateNote && (
-              <>
-                {prose('fate', toldNotes[fateKey(a.fateNote)] ?? a.fateNote, { color: 'suggestion', gap: true, label: ['Чому перенесено:', 'suggestion'] })}
-                {toldNotes[fateKey(a.fateNote)] && isOriginalOpen && prose('fate-raw', a.fateNote, { dim: true, gap: true, label: ['Оригінал з плану:', 'subtle'] })}
-              </>
+              prose('fate', toldNotes[fateKey(a.fateNote)] ?? a.fateNote, { color: 'suggestion', gap: true, label: ['Чому перенесено:', 'suggestion'] })
             )}
           </Box>
           {a.note && !isDone && (
             <Box marginTop={1} flexDirection="column">
               {prose('note', toldNotes[noteKey(a.note)] ?? a.note, { gutter: '!', color: 'warning' })}
-              {toldNotes[noteKey(a.note)] && isOriginalOpen && prose('note-raw', a.note, { gutter: '', dim: true, label: ['Оригінал з перевірки:', 'subtle'] })}
             </Box>
           )}
           {a.state !== 'deferred' && a.tests.length > 0 && (
@@ -1307,22 +1308,6 @@ export const register: Register = on => {
         )}
 
         <Box marginTop={2} paddingLeft={1} flexDirection="column">
-          <Button
-            key="toggle-original"
-            plain
-            dimColor
-            hotkey="o"
-            label={isOriginalOpen ? 'сховати оригінал (з плану й перевірок)' : 'показати оригінал (з плану й перевірок)'}
-            onPress={() => void update($, showOriginal, open => !open)}
-          />
-          <Button
-            key="toggle-tests"
-            plain
-            dimColor
-            hotkey="t"
-            label={isTestsOpen ? 'згорнути всі тести' : 'розгорнути всі тести'}
-            onPress={() => void update($, showTests, open => !open)}
-          />
           <Text dimColor>✓ пройдено · ≈ ймовірно · ✗ впав · ~ частково · · відкрито · - пропущено · ? без сценарію · » пізніше · ★ головний тест</Text>
         </Box>
       </Box>

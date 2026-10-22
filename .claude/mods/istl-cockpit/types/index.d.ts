@@ -75,6 +75,6 @@ export type Board = { tickets: Ticket[]; remote: string; at: number; error?: str
 
 declare module 'claude-code' {
   interface PluginState {
-    'istl-cockpit': { board: Board | null; showDone: boolean; mine: Mine | null; others: Claim[]; reader: string | null; showTests: boolean; openTests: string[]; reviews: Record<string, Reviews>; notes: Record<string, string>; plain: Record<string, Plain>; showOriginal: boolean }
+    'istl-cockpit': { board: Board | null; showDone: boolean; mine: Mine | null; others: Claim[]; reader: string | null; openTests: string[]; reviews: Record<string, Reviews>; notes: Record<string, string>; plain: Record<string, Plain> }
   }
 }

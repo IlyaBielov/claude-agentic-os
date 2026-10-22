@@ -97,6 +97,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 | e2e by hand | `e2e.sh run <spec> --key <KEY>` · `e2e.sh status` · `e2e.sh doctor` |
 | Clear old tickets' caches | `/dev-sweep` (a merged ticket closes with `/dev-close <KEY>`) |
 | Before `/exit` | `/dev-exit [KEY \| --all]` |
+| Sound and banners | `/dev-notify off [min] \| on \| test` (a cockpit mod command) |
 
 - `/dev-serve`, `/dev-figma` are run without asking (idempotent). `/dev-be-serve` and `--local` — only on
   the person's word.

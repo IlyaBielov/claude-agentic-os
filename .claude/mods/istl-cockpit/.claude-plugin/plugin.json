@@ -1,6 +1,6 @@
 {
   "name": "istl-cockpit",
-  "version": "0.2.19",
+  "version": "0.2.23",
   "description": "Ticket cockpit pane for the ispeedtolead Agentic OS: every worktree's step, gate, PR, serve and the next /dev- command",
   "types": "./types/index.d.ts",
   "author": {

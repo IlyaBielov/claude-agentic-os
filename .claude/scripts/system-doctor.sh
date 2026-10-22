@@ -39,6 +39,9 @@ FILES=cfg_files()
 skills={os.path.basename(os.path.dirname(p)) for p in glob.glob('.claude/skills/*/SKILL.md')}
 # a mod (a plugin folder under skills/) registers its own /<name> command
 mods={p.split('/')[2] for p in glob.glob('.claude/skills/*/.claude-plugin/plugin.json')}
+# …and a hooks-module mod under .claude/mods/ registers its commands with $.command.register({ name: '…' })
+mods|={m for p in glob.glob('.claude/mods/*/hooks/*.ts*')
+       for m in re.findall(r"register\(\{\s*name:\s*'([a-z0-9-]+)'", read(p))}
 # every script, nested ones too (jira/, perf/, lib/); a `source …/lib/x.sh` names its basename, so it counts
 scripts={p for p in glob.glob('.claude/scripts/**/*',recursive=True)
          if os.path.isfile(p) and '__pycache__' not in p and p.endswith(('.sh','.py','.js','.mjs','.cjs'))}

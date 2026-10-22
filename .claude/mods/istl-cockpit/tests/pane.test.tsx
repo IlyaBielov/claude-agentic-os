@@ -179,9 +179,6 @@ test('the AC reader shows a ticket\'s criteria in full, later ones in view too',
     expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
     await ui.press({ key: 'tests1' })
     expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
-    await ui.press({ key: 'toggle-tests' })
-    expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeDefined()
-    await ui.press({ key: 'toggle-tests' })
     await ui.unmount()
   }
 })
@@ -228,7 +225,7 @@ test('the reader shows the ticket text first, then retells the criteria in plain
   expect(asked).toHaveLength(1)
 })
 
-test('the reader retells why a criterion left the round, and keeps the plan note a key away', async ($, on) => {
+test('the reader retells why a criterion left the round, and hides the raw plan note', async ($, on) => {
   const told = Array.from({ length: 8 }, (_, i) => `Причину ${i + 1} пояснено простими словами.`)
   const { stored, fated } = engine(on, {}, [], { isAnswered: true, text: RETOLD }, () => false, told)
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
@@ -243,8 +240,6 @@ test('the reader retells why a criterion left the round, and keeps the plan note
   const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Чому перенесено: Причину 1 пояснено простими словами/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /ticket\.md:74-82/ })).toBeUndefined()
-  await ui.press({ key: 'toggle-original' })
-  expect(await ui.find({ type: 'Text', text: /Оригінал з плану: крок 2 \(`ticket\.md:74-82`\)/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -335,7 +330,9 @@ test('while the model is still answering, the reader shows the ticket text, not 
 
 test('after a /reload-plugins (no session.start) the first render boots the refresh loop', async ($, on) => {
   engine(on)
-  on('session.cwd', () => ({ value: '/ws' }))
+  // the shell went into a worktree before the reload: the cockpit boots from the root all the same
+  on('session.cwd', () => ({ value: '/ws/.worktrees/ISTL-7709' }))
+  on('session.root', () => ({ value: '/ws' }))
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.unmount()
   await new Promise(resolve => setTimeout(resolve, 30))

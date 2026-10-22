@@ -625,6 +625,10 @@ DOT=" ${DIM}·${RESET} "; GSEP="$DOT"
 _G=(); _gadd() { [[ -n "$1" ]] && _G+=("$1"); }
 
 G_WHEN="${C_TIME}🕐 ${RESET}${VAL}${CLOCK}${RESET}"
+# notify.sh mute: 0 = until unmute, else the epoch it ends
+if [[ -f "$SLCACHE/notify.mute" ]] && read -r _mu < "$SLCACHE/notify.mute" && [[ $_mu == 0 || ( $_mu =~ ^[0-9]+$ && $_mu -gt $NOW ) ]]; then
+  G_WHEN="${G_WHEN} 🔕"
+fi
 G_SUM=""
 (( DUR_MS > 0 )) && { hdms "$DUR_MS"; G_SUM="${C_TIME}${REPLY}${RESET}"; }
 { [[ "$ADDED" != "0" ]] || [[ "$REMOVED" != "0" ]]; } && G_SUM="${G_SUM:+${G_SUM}${DOT}}${C_LIVE}+${ADDED}${RESET}/${RED}-${REMOVED}${RESET}"
