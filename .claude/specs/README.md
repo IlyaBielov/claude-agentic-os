@@ -96,7 +96,7 @@ expected; no up-front reverse-engineering.
 | `automatch-list-filters` | 7 | ISTL-7691 | 2026-10-07 |
 | `issues-list-filters` | 5 | ISTL-7691 | 2026-10-05 |
 | `lead-hub-filters` | 8 | ISTL-7691 | 2026-10-12 |
-| `search-suggestions` | 14 | ISTL-7632 | 2026-09-16 |
+| `search-suggestions` | 18 | ISTL-7856 | 2026-10-22 |
 | `automatch-signup` | 22 | ISTL-7518 | 2026-08-28 |
 | `automatch-setup-wizard` | 12 | ISTL-7793 | 2026-10-22 |
 | `subscription2-edit-params` | 5 | ISTL-7386 | 2026-08-05 |
