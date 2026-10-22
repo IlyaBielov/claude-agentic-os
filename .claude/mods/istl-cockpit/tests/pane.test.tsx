@@ -244,7 +244,7 @@ test('the reader retells why a criterion left the round, and keeps the plan note
   expect(await ui.find({ type: 'Text', text: /Чому перенесено: Причину 1 пояснено простими словами/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /ticket\.md:74-82/ })).toBeUndefined()
   await ui.press({ key: 'toggle-original' })
-  expect(await ui.find({ type: 'Text', text: /Як записано: крок 2 \(`ticket\.md:74-82`\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Оригінал з плану: крок 2 \(`ticket\.md:74-82`\)/ })).toBeDefined()
   await ui.unmount()
 })
 

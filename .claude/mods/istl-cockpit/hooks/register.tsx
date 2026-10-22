@@ -1228,14 +1228,14 @@ export const register: Register = on => {
             {a.state === 'deferred' && a.fateNote && (
               <>
                 {prose('fate', toldNotes[fateKey(a.fateNote)] ?? a.fateNote, { color: 'suggestion', gap: true, label: ['Чому перенесено:', 'suggestion'] })}
-                {toldNotes[fateKey(a.fateNote)] && isOriginalOpen && prose('fate-raw', a.fateNote, { dim: true, gap: true, label: ['Як записано:', 'subtle'] })}
+                {toldNotes[fateKey(a.fateNote)] && isOriginalOpen && prose('fate-raw', a.fateNote, { dim: true, gap: true, label: ['Оригінал з плану:', 'subtle'] })}
               </>
             )}
           </Box>
           {a.note && !isDone && (
             <Box marginTop={1} flexDirection="column">
               {prose('note', toldNotes[noteKey(a.note)] ?? a.note, { gutter: '!', color: 'warning' })}
-              {toldNotes[noteKey(a.note)] && isOriginalOpen && prose('note-raw', `Як записано: ${a.note}`, { gutter: '', dim: true })}
+              {toldNotes[noteKey(a.note)] && isOriginalOpen && prose('note-raw', a.note, { gutter: '', dim: true, label: ['Оригінал з перевірки:', 'subtle'] })}
             </Box>
           )}
           {a.state !== 'deferred' && a.tests.length > 0 && (
@@ -1312,7 +1312,7 @@ export const register: Register = on => {
             plain
             dimColor
             hotkey="o"
-            label={isOriginalOpen ? 'сховати примітки як записано' : 'показати примітки як записано'}
+            label={isOriginalOpen ? 'сховати оригінал (з плану й перевірок)' : 'показати оригінал (з плану й перевірок)'}
             onPress={() => void update($, showOriginal, open => !open)}
           />
           <Button
