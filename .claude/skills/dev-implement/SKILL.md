@@ -61,7 +61,7 @@ Workflow({ scriptPath: '<ws>/.claude/workflows/implement-flow.js', args: {
   key, ws: <abs workspace>, worktree: <abs .worktrees/<KEY>>, work: <abs .claude/work/<KEY>>,
   retry: <a retry round>, missing: [<every `!` / `?` ac-specs line, `own` included>],
   serve: 'http://localhost:<port>', foundation: <plan.md has #### Foundation, and a first round or a retry before any criterion passed>,
-  frozen: <work/<KEY>/specs.red/.meta exists>, outdated: [<each spec a «Спек застарів» spawn rewrote — its `note:`>],
+  frozen: <work/<KEY>/specs.red/.meta exists>, outdated: [<each spec a «Спек застарів» spawn or the workflow's `outdated` rewrote — its `note:`>],
   acs: [{ n, title: <plan's «title»>, units: <has ac-specs lines>,
           red: <a `!` or `?` line for AC n, or a `🔴 red:` item for AC n in the open round (a stopped Red stage, or the
                 review gate's «Переписати спек» — the workflow sends those to the spec-author in any round)>,
@@ -85,7 +85,9 @@ in the background; wait for its notification, never poll.
 
 Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tree is known red; the gate and
 `--prove` would pay a cold suite for nothing — so `--regression` runs with `RED_PROOF_NO_FALLBACK=1`), then
-**Stopped**. `stage: check | done` → all of these (`red-proof.sh --regression` after them, below):
+**Stopped**. `stage: check | done` → first `note: outdated spec rewritten: <path>` for each path of its `outdated` (a
+`stillRed` spec the plan names: the workflow rewrote it and re-ran the gate, L-052), then all of these
+(`red-proof.sh --regression` after them, below):
 
 - `bash .claude/scripts/ac-status.sh <KEY>` — every criterion of the round that HAS unit rows `✓` on its
   `ac <n>` run; a criterion without unit rows (e2e / check / manual only) is done when its agent returned
@@ -125,10 +127,8 @@ or the gate is not PASS:
    implementer may run `test <spec>`) — go UNDER the open fix-list round when there is one (a fix round or a
    retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>`;
 2. `state-log.sh <KEY> line "note: implement stopped — <stage>: <why>"`;
-   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3):
-   - an EXISTING spec the change broke (`stillRed`) whose subject the plan changes or removes (its file is in a
-     plan step, or under a MODIFIED / REMOVED scenario) → the `Спек застарів` spawn below, its note, then step 2's
-     workflow again on the same round;
+   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3; a `stillRed`
+   spec the plan names never gets here — the workflow rewrites those itself and returns them in `outdated`):
    - a mechanical stop — an agent returned nothing, a `TIMEOUT`, a stop the critic's gap lines say one more
      implementer can close → step 2's workflow again on the same round;
    «the same round» keeps its type: `retry: true` only for a `from check` round — a fix round re-runs as a fix

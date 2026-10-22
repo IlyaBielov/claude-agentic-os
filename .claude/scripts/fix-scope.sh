@@ -242,6 +242,12 @@ fi
 [ -n "$TO" ] || { echo "ERROR: cannot compute the worktree's tree id"; exit 2; }
 git -C "$WT" cat-file -e "$FROM^{tree}" 2>/dev/null || finish "SKIP: tree $FROM is not in this repo (an older round, a rebuilt worktree)"
 mapfile -t CHANGED < <(git -C "$WT" diff-tree -r --name-only "$FROM" "$TO" 2>/dev/null | sort -u)
+# a file the ticket's own diff (merge-base with origin/main → worktree, untracked included) does not touch came in
+# with origin/main — a fast-forward or rebase between rounds, not this round's drift (L-054)
+if MB=$(git -C "$WT" merge-base origin/main HEAD 2>/dev/null) && [ -n "$MB" ]; then
+  mapfile -t OWN < <({ git -C "$WT" diff --name-only "$MB" 2>/dev/null; git -C "$WT" ls-files --others --exclude-standard 2>/dev/null; } | sort -u)
+  mapfile -t CHANGED < <(printf '%s\n' "${CHANGED[@]}" | grep -xF -f <(printf '%s\n' "${OWN[@]}") || true)
+fi
 
 # ── classify ───────────────────────────────────────────────────────────────────────────────────────
 in_scope() {   # <changed path> → 0 when a cited path or name covers it

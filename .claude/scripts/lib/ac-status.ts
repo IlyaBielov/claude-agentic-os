@@ -37,7 +37,7 @@ const moved = (tree: string): string[] | null => {
   return movedCache.get(tree) ?? null
 }
 const acRunsMd = read('ac-runs.md')
-const docs = { ticket: read('ticket.md'), plan: read('plan.md'), scenarios: read('scenarios.md'), verify: read('verify.md'), state: read('state.md'), acRuns: acRunsMd, moved }
+const docs = { ticket: read('ticket.md'), plan: read('plan.md'), scenarios: read('scenarios.md'), verify: read('verify.md'), state: read('state.md'), acRuns: acRunsMd, moved, check: read('check.md'), tree: treeNow }
 const computed = criteria(docs)
 const { items, extras, source } = computed
 const all = acLint(docs, computed)

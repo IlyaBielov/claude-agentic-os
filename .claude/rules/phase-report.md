@@ -130,9 +130,8 @@ A 🔴 review finding or a FAILED verify row → a round in `work/<KEY>/fix-list
 each; a FAILED row `- AC<n> · 🔴 FAILED «<row>» — <observed vs expected>`) → `/dev-implement` (only those items) → `/dev-review` again (the fix delta, one reviewer; verify
 re-drives only the rows the fix touched).
 
-New behavior the approved plan never had is an amendment, not a fix: one line under `plan.md
-### Amendments` (the main loop appends the section at the gate — the planner's template has none), its
-scenarios in `scenarios.md`, then the same loop.
+New behavior the approved plan never had is an amendment, not a fix: one `planner` spawn returns its `plan.md
+### Amendments` line, scenarios and Open questions (its Do 2 binds; the main loop saves them), then the same loop. (L-050)
 
 ## 5 — Free text and notes
 

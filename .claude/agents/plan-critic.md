@@ -83,11 +83,9 @@ reasoning that wrote it). Answer each one that the ticket touches against the pl
 code; skip one the change cannot reach. A failed check is a gap with its evidence (`file:line` or the
 plan section missing it), `kind: missing-scenario` (`owner: planner`) unless noted, `ac` = the criterion
 it hurts or `plan`. Each id is a row of `.claude/history/lessons.md`.
-- **L-004 Removal / host navigations** — for every input, attribute, guard, flag, provider or condition
-  the plan removes or loosens (`[skipUrlSync]`, `[readonly]`, `disable*`): grep its reads; does the
-  plan name each behavior it provided and each caller, with a kept scenario, a Decision, or a
-  paired-negative row? For an opt-out that stopped a shared component from navigating: does each host's
-  constructor / `ngOnInit` `navigate` survive (a `canActivate` guard + a row for the user it stops)?
+- **L-004 Removal** — for every input, guard, flag or condition the plan removes or loosens: grep its reads;
+  does what it gave on EACH transition that reads it (open, update, close, clear, navigate) keep a scenario,
+  a Decision or a paired-negative row? A removed opt-out keeps each host's `navigate` (`canActivate` + a row). (L-051)
 - **L-016 Changed shared method** — for every exported method whose args, defaults or return the plan
   changes: `git grep -n '\.<method>(' -- src/app` on the worktree; does every caller outside the ticket
   have a `unit` row with ITS input shape, or is the change opt-in?

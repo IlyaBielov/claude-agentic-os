@@ -419,7 +419,10 @@ export const matchHow = (scenario: string, rows: readonly VerifyRow[], scenarios
 }
 
 const looseRow = (key: string, rows: readonly VerifyRow[], scenarios: readonly string[], namesOf: (r: VerifyRow) => string[]): VerifyRow | undefined => {
+  const others = scenarios.map(scenarioKey).filter(k => k !== key)
+  // a row naming another scenario of the map is that one's, even when its title contains this one's
   const contained = rows.filter(r =>
+    !namesOf(r).some(n => others.includes(scenarioKey(n))) &&
     namesOf(r).some(n => {
       const k = scenarioKey(n)
       return k.length >= 8 && (k.includes(key) || key.includes(k))
@@ -428,7 +431,6 @@ const looseRow = (key: string, rows: readonly VerifyRow[], scenarios: readonly s
   if (contained.length > 0) return contained[contained.length - 1]
   const mine = words(key)
   if (mine.size === 0) return undefined
-  const others = scenarios.map(scenarioKey).filter(k => k !== key)
   const close = rows.filter(r => {
     if (namesOf(r).some(n => others.includes(scenarioKey(n)))) return false
     return namesOf(r).some(n => {
@@ -509,6 +511,17 @@ export const shippedGreen = (stateMd: string) => {
   return ship !== -1 && ship > lastOf(/^implement started\b/)
 }
 
+/** …or once check.md's last round (fe-check gate: tsc · lint · the full suite · the build) is PASS on the tree as it
+ *  stands — the proof exists before any push. No tree known (an archived round) → the round must be newer than
+ *  the last `implement started`. */
+export const checkedGreen = (checkMd: string, stateMd: string, treeNow?: string | null) => {
+  const last = [...checkMd.matchAll(/^## round \d+ · (\S+) · tree ([0-9a-f]+) · (\S+)/gm)].at(-1)
+  if (last === undefined || last[3] !== 'PASS') return false
+  if (treeNow) return last[2] === treeNow
+  const started = [...stateMd.matchAll(/^implement started: (\S+)/gm)].at(-1)?.[1]
+  return started === undefined || Date.parse(last[1]) >= Date.parse(started)
+}
+
 type Parsed = { list: { n: number; text: string }[]; map: MapRow[]; fates: Map<number, { fate: AcFate; note: string }> }
 export type AcDocs = {
   ticket: string; plan: string; scenarios: string; verify: string; state?: string
@@ -516,6 +529,8 @@ export type AcDocs = {
   acRuns?: string
   /** The runtime files changed since a recorded tree (ac-status.ts, with git); null = unknown. The pane passes none: it ticks the last run. */
   moved?: (tree: string) => readonly string[] | null
+  /** work/<KEY>/check.md and the worktree's tree id now — `every commit` is proven by a PASS round on this tree. */
+  check?: string; tree?: string | null
 }
 export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'plan' | 'verify' | ''; extras: AcExtra[]; parsed: Parsed } => {
   const fromTicket = ticketCriteria(docs.ticket)
@@ -542,7 +557,7 @@ export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'p
     const res = row.files.map(globRe)
     return changed.find(f => res.some(re => re.test(f))) ?? null
   }
-  const isShippedGreen = shippedGreen(docs.state ?? '')
+  const isShippedGreen = shippedGreen(docs.state ?? '') || checkedGreen(docs.check ?? '', docs.state ?? '', docs.tree)
   // A row verify named only by its criterion (`R7 (AC6) prod build`) is that criterion's one runtime scenario.
   const byCriterion = (row: MapRow) =>
     row.route === 'unit' ? undefined

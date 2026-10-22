@@ -12,6 +12,11 @@
                                   or `AC<n> · user — …`, routed unit — not an `AC<n> · own` guard, not an
                                   `(existing` test) must start one recorded entry (the longest map title it starts with).
                                   Prints the titles that do not, one per line.
+  owns <scenarios.md> <n> <entries>
+                                  fe-check.sh `ac <n>` on a spec file several criteria share: the entries (from `extract`)
+                                  whose owner — the longest map title they start with, `check`'s matching — is a unit
+                                  row of AC<n> (any `AC<n>…` key, `own` guards and `(existing` tests included). Prints
+                                  them one per line; nothing → the file's red is another criterion's (L-049).
   extract-tests <log> <spec>…     every failed TEST (not only its scenario) in these spec files, `|`-joined: cold
                                   ` FAIL  <file> > … > <it>` gives `<it>`; warm `   × <fullName>` gives the whole name
                                   (ancestors joined by spaces — a test title then ends it). fe-check.sh `ac <n>` and
@@ -179,6 +184,28 @@ def wanted(scen_md, red_md, n):
     return out
 
 
+def ac_titles(scen_md, n):
+    """every unit spec-map title under AC<n>, whatever its key's tail (`*`, `· user`, `· own`, `— plan gate…`)"""
+    try:
+        lines = open(scen_md, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    out, inmap = [], False
+    for l in lines:
+        if re.match(r"^## Spec [Mm]ap", l):
+            inmap = True
+            continue
+        if inmap and re.match(r"^##? ", l):
+            inmap = False
+        if not inmap or not l.startswith("|") or re.match(r"^\|\s*Requirement", l) or re.match(r"^\|[-:| ]+$", l):
+            continue
+        c = [x.strip() for x in l.strip().strip("|").split("|")]
+        if len(c) < 3 or not re.match(r"AC%s(?!\d)" % n, c[1]) or "unit" not in c[2]:
+            continue
+        out.append(norm(c[0].rsplit(" · ", 1)[-1]))
+    return out
+
+
 def main(a):
     if len(a) >= 3 and a[1] == "extract":
         print(extract(a[2], a[3:]))
@@ -198,7 +225,16 @@ def main(a):
             if t not in owned:
                 print(t)
         return 0
+    if len(a) == 5 and a[1] == "owns":
+        mine = set(ac_titles(a[2], a[3]))
+        titles = sorted(set(all_titles(a[2]) + list(mine)), key=len, reverse=True)
+        owner = lambda g: next((t for t in titles if g == t or g.startswith(t + " ")), g)
+        for e in (e for e in a[4].split("|") if e.strip()):
+            if owner(norm(e)) in mine:
+                print(e.strip())
+        return 0
     print("usage: red-scenarios.py extract|extract-tests <log> <spec>… | check <scenarios.md> <specs.red.md> <n> <entries> | "
+          "owns <scenarios.md> <n> <entries> | "
           "regress <worktree> <base tree> <specs.red.md> <entries> <spec>…", file=sys.stderr)
     return 2
 

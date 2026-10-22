@@ -6,7 +6,7 @@ export const meta = {
     { title: 'Red', detail: 'one spec-author writes the failing specs of the unit scenarios still without a test, runs them, freezes them' },
     { title: 'Green', detail: 'one fresh implementer per criterion, in the plan order; done = fe-check ac <n> PASS' },
     { title: 'Critic', detail: 'after each Green PASS a read-only critic checks every step / fix item of the criterion against the tree and the evidence; gaps → one revise, then one re-check' },
-    { title: 'Check', detail: 'scan · fe-check fix gate (tsc · lint · suite · build); a red step is fixed and the gate re-run' },
+    { title: 'Check', detail: 'scan · fe-check fix gate (tsc · lint · suite · build); a red step is fixed and the gate re-run; a red spec the plan changes is rewritten' },
   ],
 }
 
@@ -22,6 +22,7 @@ export const meta = {
 //        whose spec does not exist yet, or a retry whose Red stage stopped on it. `fix`: a fix round's items
 //        for it, or a retry's stop items (`- AC<n> · 🔴 red: …` go to the spec-author, the rest ride with the
 //        plan group); omit on a first round; a criterion with no work this round is left out,
+//   planned: (optional) basenames plan.md Scope/Steps + MODIFIED/REMOVED Targets name — else a scout reads them on a stillRed,
 //   outdated: main specs the «Спек застарів» spawn rewrote — a first freeze skips them (judged against origin/main),
 //   ownFix: `own ·` fix items with no criterion in `acs` to ride with — one implementer runs them before Check,
 //   own: ac-specs' `own\t!…` / `own\t?…` lines — unit rows under no criterion that still need a red spec,
@@ -250,7 +251,7 @@ for (const [i, ac] of A.acs.entries()) {
     ? `This is a FIX round. Your scope is exactly these items, in this order — change nothing they do not name:\n${items.join('\n')}\n` +
       'An item with a `failing-input` or `repro:` line is fixed only when that input / repro is clean on every route it names (repro: run it through ' +
       `\`playwright-cli -s=${KEY}-fix\`${A.serve ? ` against ${A.serve}, logged in first: \`goto ${A.serve}/auth/login\` → \`state-load\` the newest ` +
-      `${A.ws}/.claude/browser/.state/localhost-${new URL(A.serve).port}/*.json → \`goto\` the route, never \`open\`` : ''}; paste the output, ` +
+      `${A.ws}/.claude/browser/.state/localhost-${(A.serve.match(/:(\d+)/) || [])[1]}/*.json → \`goto\` the route, never \`open\`` : ''}; paste the output, ` +
       'close the session; no login → say so). For an item that adds state (a flag, listener, ' +
       'effect, retry, cache) list where it is set and cleared on success, error, cancel, destroy and re-entry, and handle each. ' +
       (regress.includes(ac) ? 'The regression tests these items ask for were written by the spec-author before you and are red on ' +
@@ -359,7 +360,7 @@ if (ownFix.length > 0) {
 }
 
 phase('Check')
-const check = await agent(
+const CHECK_PROMPT =
   `You are the Check agent (agents/implementer.md, Role 2). Ticket ${KEY}, worktree ${TREE}. Every criterion ` +
     'is green; now the round\'s one full check.\n' +
     (stepFix.length > 0 ? `An earlier check stopped on these — they are yours to fix first:\n${stepFix.join('\n')}\n` : '') +
@@ -369,8 +370,31 @@ const check = await agent(
     `to ${WORK}/check.md. ${ONE_CALL}\n` +
     `3. A red step: fix the real error (a type, a lint rule, a build error) in the ticket's code, then run the gate ` +
     'again — at most 3 times. You never edit a `*.spec.ts`: a red spec (the change broke an existing behavior) is a ' +
-    'finding, listed in `stillRed` with the failing assertion — the flow stops there and the person decides.',
-  { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA },
-)
+    'finding, listed in `stillRed` with the failing assertion — the flow stops there and the person decides.'
+let check = await agent(CHECK_PROMPT, { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA })
+
+// a stillRed spec whose file or source sibling the plan names (A.planned: Scope/Steps + MODIFIED/REMOVED Target
+// basenames — read from plan.md / scenarios.md by a scout when the args do not carry it) is outdated, not a
+// finding: rewritten in-flow, the gate runs once more; only the rest reaches the selector (L-052)
+const specOf = s => (/[\w./-]+\.spec\.ts/.exec(s) || [s.split(/\s/)[0]])[0]
+let outdated = []
+if (check && (check.stillRed || []).length > 0) {
+  const planned = Array.isArray(A.planned) ? A.planned : ((await agent(
+    `Read ${WORK}/plan.md and ${WORK}/scenarios.md. Return the BASENAMES (e.g. \`a.component.ts\`) of every file ` +
+      'named in plan.md `### Scope` and `### Steps` (all its `####` groups), plus every file in the Target cell of a ' +
+      'spec-map row whose Requirement is marked MODIFIED or REMOVED. Nothing else; no judgement.',
+    { label: 'outdated:planned', phase: 'Check', agentType: 'scout', effort: 'low',
+      schema: { type: 'object', properties: { basenames: { type: 'array', items: { type: 'string' } } }, required: ['basenames'] } },
+  )) || {}).basenames || []
+  const named = s => { const b = specOf(s).slice(specOf(s).lastIndexOf('/') + 1); return planned.some(p => p === b || p === b.replace(/\.spec\.ts$/, '.ts')) }
+  outdated = [...new Set(check.stillRed.filter(named).map(specOf))]
+  if (outdated.length > 0) {
+    log(`outdated specs the plan changes: ${outdated.join(', ')} — rewritten in-flow`)
+    await agent(`${INPUTS}\n\nRewrite these existing specs to the new behavior the plan names (the step or MODIFIED scenario ` +
+      `that changes each): ${outdated.join(', ')}. Do NOT run spec-tamper snapshot/accept; append nothing to specs.red.md. ` +
+      'Return the files.', { label: 'outdated:spec-author', phase: 'Check', agentType: 'spec-author', schema: RED_SCHEMA })
+    check = await agent(CHECK_PROMPT, { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA })
+  }
+}
 const ok = check && check.result === 'PASS' && check.stillRed.length === 0
-return { stage: ok ? 'done' : 'check', red, acs: done, check, proof: proofOf() }
+return { stage: ok ? 'done' : 'check', red, acs: done, check, outdated, proof: proofOf() }

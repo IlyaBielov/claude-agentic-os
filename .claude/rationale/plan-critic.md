@@ -13,3 +13,16 @@ a guest on /auth/login prefetched ~170 chunks, preloading my-leads ran the Kanba
 navigation while the first lead card came at ~9.4 s. ~45 min (an extra implement + verify round). The
 questions mode now asks, for code a change loads or starts sooner, what it does at module scope and what
 the page is still fetching at that moment.
+
+## L-051 — a removed condition is walked on every transition that reads it (ISTL-7856 retro-1)
+The plan dropped `suggestions().length` from the `recentSearches` condition (plan.md:97, «свідомо знято») and named
+what that meant for typing, but not for closing. On main the condition emptied Recent together with the rows, so the
+panel left in one frame; now on close it shrank to Recent for a frame and every recent row played its
+`recent-row-leave`. The Requirement promised «out for at most 80 ms when it unmounts» (scenarios.md:80) but no
+Scenario had a Then for the close; verify (rounds 1–3, PASS 11/11) measured only enter animations, and the person
+found the flicker and jump on a hand test before the push; round 5 then caught Clear all too. ~21 min (rounds 4–5)
+and a PASS with a visible AC4 defect. The critic did run L-004 on this plan and found the Enter defect: the check
+asked whether the plan names each behavior the removed condition gave, but not on which transitions to look, so
+typing and Enter were checked and closing was not. The line now lists the transitions (open, update, close, clear,
+navigate) and is shorter than before (a consolidation of L-004's line). Not a script: what a removed condition
+guaranteed on each transition is the semantics of a computed and a template; grep finds the reads, not the guarantee.

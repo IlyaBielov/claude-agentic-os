@@ -267,3 +267,39 @@
 - урок: An added e2e line that waits out app timing (waitForTimeout, a click held >=100 ms) fails e2e.sh lint unless it ends with // e2e-hold: <why>
 - зміна: script · .claude/scripts/e2e.sh — cmd_lint timing-hold check
 - причина: adherence
+
+## L-049 · system · fe-check · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A red test in a spec file several criteria share counts against a criterion only when it belongs to one of that criterion's own scenarios; the rest is judged by the suite at Check
+- зміна: script · `.claude/scripts/fe-check.sh` — ac <n> keeps a shared red spec only when one of AC<n>'s scenarios went red (red-scenarios.py owns), the rest prints as red elsewhere
+- причина: bug
+
+## L-050 · system · phase-report · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A behavioral amendment mid-round is written by a planner spawn, so its Do 2 checklist and Open questions apply to what the person added mid-round too
+- зміна: rule · `.claude/rules/phase-report.md` — § 4 an amendment is one planner spawn (plan.md ### Amendments, scenarios, Open questions), not the main loop · −25 B
+- причина: adherence
+
+## L-051 · system · plan-critic · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: For a removed or loosened condition the inventory walks every transition that reads it (open, update, close, clear, navigate), and each gets a scenario, a Decision or a paired negative
+- зміна: consolidate · `.claude/agents/plan-critic.md` — § Lesson checks the L-004 line names the transitions to walk instead of examples · −110 B
+- причина: adherence
+
+## L-052 · system · implement-flow · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A stillRed spec whose file or source sibling the plan names in Scope/Steps or a MODIFIED/REMOVED Target is rewritten in-flow by a spec-author and Check runs again; only the rest reaches the selector
+- зміна: script · `.claude/workflows/implement-flow.js` — § Check rewrites stillRed specs the plan names (spec-author, no freeze), re-runs the gate, returns them in outdated; dev-implement SKILL § Stopped 2 bullet dropped
+- причина: gap
+
+## L-053 · system · criteria · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: An every-commit criterion is green once the last check.md round is PASS on the current tree, and a verify row that names another scenario of the map belongs to that scenario
+- зміна: script · `.claude/scripts/lib/criteria.ts` — checkedGreen ticks every-commit on a PASS check.md round on the current tree; looseRow leaves a row naming another scenario to it (+ lib/ac-status.ts)
+- причина: bug
+
+## L-054 · system · fix-scope · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A fix round's drift is only files of the ticket's own diff (merge-base with origin/main to the worktree); what came in with origin/main does not count
+- зміна: script · `.claude/scripts/fix-scope.sh` — CHANGED keeps only files of the ticket's own diff (merge-base with origin/main → worktree, untracked included)
+- причина: bug

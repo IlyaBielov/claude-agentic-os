@@ -418,7 +418,7 @@ ac_stamp_all() {
   echo "    ac-runs.md — $(( ${#keys[@]} - held )) criterion/criteria stamped $1 by the suite$([ "$held" -eq 0 ] || echo "; $held held back: a spec missing or a scenario without a test")"
 }
 step_ac() { # [cached] — cached: a green suite / ac on this tree already answered it; record, run nothing
-  local line key p why mine=() missing=() unspecced=() others=() other_keys=() rc=0 red=() k kfiles kred out
+  local line key p why mine=() missing=() unspecced=() others=() other_keys=() rc=0 red=() k kfiles kred out cold=0 unnamed=0
   ac_resolve || return 1
   for line in "${AC_LINES[@]}"; do
     IFS=$'\t' read -r key p why <<<"$line"
@@ -475,7 +475,7 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
     done
     [ ${#elsewhere[@]} -eq 0 ] || [ -z "${elsewhere[0]}" ] || echo "🔵 red elsewhere, not this criterion's and not a regression: ${elsewhere[*]}"
   else
-    local inc=(); for p in "${mine[@]}"; do inc+=("--include=$p"); done
+    local inc=(); cold=1; for p in "${mine[@]}"; do inc+=("--include=$p"); done
     ng_test ac "AC$AC_N: ${#mine[@]} spec file(s)" "${inc[@]}" >/dev/null; rc=$?
     [ $rc -ne 124 ] || { echo "🔴 ac $AC_N — TIMEOUT"; tail_log ac 8; return 124; }
     cp -f "$LOGS/ac.log" "$LOGS/ac.log" 2>/dev/null
@@ -494,8 +494,22 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
       for p in "${mine[@]}"; do
         sed -nE 's/^ FAIL +(\|[^|]*\| +)?//p' "$LOGS/ac.log" | awk -v f="$p" 'index($0,f)==1 && (length($0)==length(f) || substr($0,length(f)+1,1)==" "){x=1} END{exit !x}' && red+=("$p")
       done
-      [ ${#red[@]} -gt 0 ] || red=("${mine[@]}")   # the reporter named no file: every spec of the criterion stays red
+      [ ${#red[@]} -gt 0 ] || { red=("${mine[@]}"); unnamed=1; }   # the reporter named no file: every spec of the criterion stays red
     fi
+  fi
+  # a red file shared by several criteria is AC<n>'s only when one of ITS scenarios went red; a red test of another
+  # criterion or outside every Scenario: block → «red elsewhere», the suite judges it (L-049). A plan older than
+  # 2026-10-18 (ac-specs.ts `legacy`: specs predate the Scenario: naming) keeps the per-file verdict.
+  local planat; planat="$(grep -oP '^plan done: \K\S+' "$WORK/state.md" 2>/dev/null | tail -1)"
+  if [ ${#red[@]} -gt 0 ] && [ "$unnamed" = 0 ] && [ -n "$planat" ] && [[ ! "$planat" < 2026-10-18 ]]; then
+    local keep=() ent
+    for p in "${red[@]}"; do
+      ent="$(python3 -I "$HERE/lib/red-scenarios.py" extract "$LOGS/ac.log" "$p" 2>/dev/null)"
+      [ -n "$(python3 -I "$HERE/lib/red-scenarios.py" owns "$WORK/scenarios.md" "$AC_N" "$ent" 2>/dev/null)" ] && keep+=("$p")
+    done
+    [ ${#keep[@]} -eq ${#red[@]} ] || echo "🔵 red elsewhere in a shared spec, not AC$AC_N's scenarios: $(printf '%s\n' "${red[@]}" | grep -vxF -f <(printf '%s\n' "${keep[@]}") | tr '\n' ' ')"
+    red=("${keep[@]}")
+    [ ${#red[@]} -gt 0 ] || [ "$cold" = 0 ] || rc=0   # cold: ng test's exit was that neighbour's red, not this criterion's
   fi
   if [ ${#red[@]} -gt 0 ]; then
     echo "🔴 ac $AC_N — ${#red[@]}/${#mine[@]} spec file(s) red: ${red[*]}"

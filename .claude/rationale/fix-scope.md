@@ -14,3 +14,13 @@ task. Round 4 departed: the parent calls `clearShownBounds()` explicitly. ~50 mi
 reviewer's `fix:` reaches the fix-list verbatim, so the RULE_FIX row stops such a direction at the review gate
 and the dispute names the explicit signal. Checked against the 43 `— fix:` lines on record: it catches
 rounds 2 and 3; the one foreign hit (ISTL-7793 `afterNextRender`) is a scheduler fix too.
+
+## L-054 — drift is the ticket's own diff only (ISTL-7856 retro-1)
+At the «Гілка» gate the person picked «Підтягнути» and the branch was fast-forwarded onto `origin/main` (13
+commits). Review round 8 then got «NEEDS-DECISION (61 file(s) outside the fix list…)» from fix-scope.sh
+(session-trace E59); the main loop sorted it out by hand — the ticket's own diff was 4 files (state.md «review
+settled — fix-scope's 61 files outside the fix list are the 13 origin/main commits of the fast-forward»). ~3 min,
+no gate shown, but a false dispute each time a branch moves onto main between rounds. The cause: the script
+compared tree to tree (`diff-tree FROM TO`), so everything the fast-forward brought looked like this round's
+change. Now `CHANGED` keeps only files of the ticket's own diff (merge-base with origin/main → worktree, untracked
+included); with no merge-base the tree-to-tree list stands.
