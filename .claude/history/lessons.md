@@ -231,3 +231,39 @@
 - урок: In an open fix round a criterion's specs are its spec map plus the sibling specs of the files its items name
 - зміна: script · .claude/scripts/lib/ac-specs.ts — fix-round sibling specs
 - причина: gap
+
+## L-043 · system · implement · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: After a suite FAIL in the same implement round, a changed non-test file turns the gate red (FAIL after-red): the Check agent fixes types, lint and build, never behavior
+- зміна: script · .claude/scripts/fe-check.sh — after-red check before the gate steps
+- причина: adherence
+
+## L-044 · system · review · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: A fix direction a project rule forbids is caught by fix-scope.sh before the round starts; the main loop adds departs (agent: <rule> — <how>)
+- зміна: script · .claude/scripts/fix-scope.sh — RULE_FIX table, RULE-FIX → NEEDS-DECISION
+- причина: adherence
+
+## L-045 · system · implement · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: A state a round adds (flag, optimistic copy, listener) is checked by the impl-critic for a reset on success, on error, on a second action while set, and on another route
+- зміна: consolidate · .claude/agents/implementer.md → .claude/agents/impl-critic.md — state lifecycle line moves to the critic · −16 B
+- причина: adherence
+
+## L-046 · system · fix-scope · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: A fix direction that tells two writers apart by time or task order (setTimeout, MessageChannel, afterNextRender, Date.now windows) stops before the round; the initiator signals explicitly
+- зміна: script · .claude/scripts/fix-scope.sh — RULE_FIX row for timing/task-order fixes
+- причина: gap
+
+## L-047 · system · implement · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: A fix item with repro: gets the serve port's saved login in the implementer prompt; an answer with no playwright-cli output in evidence is a gap, not a critic's judgment
+- зміна: script · .claude/workflows/implement-flow.js — login recipe in the FIX prompt + unproven-repro guard before critique · consolidate .claude/agents/implementer.md repro paragraph · −160 B
+- причина: gap
+
+## L-048 · system · e2e · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: An added e2e line that waits out app timing (waitForTimeout, a click held >=100 ms) fails e2e.sh lint unless it ends with // e2e-hold: <why>
+- зміна: script · .claude/scripts/e2e.sh — cmd_lint timing-hold check
+- причина: adherence

@@ -30,8 +30,9 @@ For EACH plan step / fix item of the scope, one verdict:
   «nothing changed», a measurement, a recorded answer), in the implementer's `evidence`: the command as the
   item asks for it (every flag the item names — `--from=…`, a package list, a path) and its output. Evidence
   that runs a different command, omits a flag the item names, or has no output line is not evidence.
-- `not-done` — the step is missing or half built (a branch the step names, a state it must clear, a file it
-  must touch). Name what is missing and where it belongs.
+- `not-done` — the step is missing or half built (a branch the step names, a file it must touch, a state the
+  round adds — a flag, an optimistic copy, a listener — with no reset on success, on error, on a second action
+  while it is set, or on another route of the component). Name what is missing and where it belongs.
 - `unproven` — a claim with no evidence you can check («ran X, nothing changed», «verified in the browser»
   with no output). Name the evidence that would prove it.
 - `gaming` — the code turns the spec green without the behavior: a value or branch that exists only for the

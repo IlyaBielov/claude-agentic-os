@@ -167,21 +167,36 @@ if grep -q 'from review' <<<"$HEADER" && [ -f "$WORK/review.md" ]; then
     REPRO_PROBLEMS+=("NITS-ONLY")
   fi
 fi
+# ── a fix direction a binding rule forbids (L-044): the implementer follows the item's `fix:` text, so a
+#    rule-breaking one costs the next review round — add `  - departs (agent: <rule> — <how>)` and re-run
+RULE_FIX=(
+  $'\\beffect\\b.*\\bset\\(\trules/async-signals.md:13 — an effect never writes a signal (linkedSignal / computed)'
+  $'\\bas (any|unknown as)\\b\trules/typescript.md — no unchecked cast'
+  $'::ng-deep|\\bngModel\\b\trules/scss-bem.md · rules/forms-data.md'
+  $'setTimeout|MessageChannel|queueMicrotask|afterNextRender|Date\\.now|macro ?task|micro ?task|_WINDOW_MS|(same|next|later) (tick|task)|таск\trationale/fix-scope.md L-046 — telling two writers apart by time or task order fails where the browser runs input before posted tasks (jsdom does not): the initiator signals explicitly (a method the parent calls)'
+)
+if ! grep -qE '^[[:space:]]+- departs \(' <<<"$RAW"; then
+  for rf in "${RULE_FIX[@]}"; do
+    hit=$(grep -E '^- .*— fix:' <<<"$RAW" | sed 's/.*— fix://' | grep -iE -- "${rf%%$'\t'*}" | head -1)
+    [ -z "$hit" ] || { REPRO_LINES+=("RULE-FIX"$'\t'"fix"$'\t'"${rf#*$'\t'}: ${hit:0:100}"); REPRO_PROBLEMS+=("RULE-FIX"); }
+  done
+fi
 # every exit after this point goes through finish: a repro problem outranks READY / SKIP
 finish() {   # <scope verdict line>
-  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 n_nit=0 r why=""
+  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 n_nit=0 n_rule=0 r why=""
   if [ ${#REPRO_LINES[@]} -gt 0 ]; then
     echo "FAILING INPUTS — review.md's last round vs the open fix-list round · ${#REPRO_PROBLEMS[@]} problem(s)"
     for r in "${REPRO_LINES[@]}"; do IFS=$'\t' read -r k a d <<<"$r"; echo "- $k $a — $d"; done
   fi
   for r in "${REPRO_PROBLEMS[@]}"; do
-    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; NITS-ONLY*) n_nit=1 ;; esac
+    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; NITS-ONLY*) n_nit=1 ;; RULE-FIX*) n_rule=$((n_rule+1)) ;; esac
   done
   [ $n_drop -gt 0 ] && why+=" · $n_drop confirmed finding(s) dropped"
   [ $n_rep -gt 0 ] && why+=" · $n_rep failing input(s) dropped"
   [ $n_dep -gt 0 ] && why+=" · $n_dep departure(s) never asked"
   [ $n_unp -gt 0 ] && why+=" · $n_unp blocking bullet(s) with no file anchor"
   [ $n_nit -gt 0 ] && why+=" · a round of non-blocking items nobody picked"
+  [ $n_rule -gt 0 ] && why+=" · $n_rule fix direction(s) a rule forbids"
   why=${why# · }
   if [ -z "$why" ] || [[ "$v" == ERROR:* ]]; then echo "$v"
   elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the review gate)} · $why — each is a dispute at the review gate)"

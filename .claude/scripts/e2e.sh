@@ -517,6 +517,10 @@ cmd_lint() {            # $1 = KEY
   need_deps
   ( cd "$wt" && npm run --silent lint ) 2>&1 | tail -40 || code=$?
   [[ $code -eq 0 ]] || { say "${c_red}FAIL${c_rst}  lint (tsc + eslint)"; return 1; }
+  # a held click or a fixed wait waits out the app's own timing — the test then passes around a defect (L-048)
+  local held
+  held=$(git -C "$wt" diff origin/main -U0 -- '*.ts' | grep -E '^\+' | grep -E 'waitForTimeout\(|delay:[[:space:]]*[1-9][0-9]{2,}' | grep -v 'e2e-hold:' || true)
+  [[ -z "$held" ]] || { printf '%s\n' "$held" | head -5; say "${c_red}FAIL${c_rst}  timing hold in the ticket's tests — await the state, or end the line with \`// e2e-hold: <why>\`"; return 1; }
   ( cd "$wt" && python3 "$wt/scripts/$ID_CHECK" --ci ) 2>&1 | tail -20 || { say "${c_red}FAIL${c_rst}  check_test_ids.py"; return 1; }
   if [[ "$(git -C "$wt" rev-list --count origin/main..HEAD)" != "0" ]]; then
     ci_range_gates "$wt" || return 1

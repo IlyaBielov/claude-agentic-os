@@ -225,3 +225,52 @@ Clicking "Add target area" on a program card SHALL navigate to `/auto-match/<id>
 - Given a card with "Fix Payment" · When it is clicked · Then the URL carries `step=payment` and the Payment Method step is visible — unchanged
 
 _Provenance:_ ISTL-7793 · `ISTL-7793.spec.ts` · e2e; ISTL-7793 · verify · Fix Payment deep link (no stripe_card_error fixture on dev)
+
+### Requirement: Program card GEO column counts only usable entries
+The AutoMatch program card's GEO label SHALL count only usable state and ZIP entries (the shared `usableGeoValues` rule: non-blank, not whitespace-padded), SHALL list counties only beside at least one usable state, SHALL read "1 Zip" / "N Zips", SHALL keep "N Top cities" as today (only for `top_cities > 0`), SHALL show "—" when nothing usable remains, and a usable entry beside a blank one SHALL count as geo (status "Active", no banner).
+
+#### Scenario: Порожні та пробільні штати не рахуються
+- Given картка активної програми з бюджетом і карткою · When `states` дорівнює `[""]`, або `["", "  "]`, або `[" CA"]`, або `[" AZ "]` (`counties: [], zips: [], top_cities: null`) · Then `[data-testid=automatch-geo]` читається «—» у кожному з чотирьох випадків, а не «1 State» / «2 States»
+
+#### Scenario: Пробільний ZIP не рахується, один ZIP в однині
+- Given та сама картка · When `zips: ["  "]` · Then «—»; When `zips: ["90001"]` · Then «1 Zip»; When `zips: ["90001", "  "]` · Then «1 Zip»; When `zips: ["90001", "90002"]` · Then «2 Zips»
+
+#### Scenario: Лише counties без придатного штату не показуються
+- Given та сама картка з `counties: [c1]`, `states: []` · When вона рендериться · Then «—» (не «1 County»), і банер `[data-testid=automatch-issue-title]` поруч читається «No target area selected»; Given `states: [""]`, `counties: [c1]` · Then «—» і той самий банер; Given `states: ["CA"]`, `counties: [c1, c2]` · Then «1 State | 2 Counties»
+
+#### Scenario: Top cities рахуються лише від одиниці
+- Given та сама картка без штатів і ZIP · When `top_cities: 0` · Then «—»; When `top_cities: null` · Then «—»; When `top_cities: 1` · Then «1 Top cities» (як сьогодні, без зміни тексту)
+
+#### Scenario: Придатне значення поруч із порожнім рахується як geo
+- Given активна програма `states: ["", "AZ"]` (`counties: []`) · When рендериться · Then «1 State», бейдж «Active», `[data-testid=automatch-issue-title]` відсутній; Given `active_zips: true, zips: ["90001", "  "]` · Then «1 Zip», бейдж «Active», банера нема
+
+#### Scenario: Придатна geo показується як раніше
+- Given активні програми з `states: ["CA"], counties: [c1]`, з `top_cities: 5`, з `zips: ["90001", "90002"]` · When рендеряться · Then «1 State | 1 County», «5 Top cities», «2 Zips» відповідно, і бейдж «Active»
+
+#### Scenario: Браузер, картки без придатної geo показують тире поруч із банером
+- Given свіжий користувач e2e, `GET /api/subscriptions/user-list` підмінений одним документом з `date_end` у майбутньому (guard `auto-match-list.guard.ts:16-17`), `GET /api/subscriptions/all` підмінений сімома активними програмами: counties-only, `states: [""]`, `states: ["", "  "]`, `zips: ["  "]`, `zips: ["90001", "  "]` (`active_zips: true`), `states: ["AZ", ""]` і контрольна `states: ["CA"]` + 1 county · When користувач відкриває `/auto-match` · Then перші чотири картки показують «—» в `[data-testid=automatch-geo]` і «No target area selected» в `[data-testid=automatch-issue-title]`, п'ята — «1 Zip» без `automatch-issue-title` і з бейджем «Active», шоста — «1 State» без банера, контрольна — «1 State | 1 County» без банера
+
+_Provenance:_ ISTL-7793 · `automatch-program-card.component.spec.ts` · unit · ISTL-7793 · `UI-AUTOMATCH-LIST-01` · e2e
+
+### Requirement: Admin settings save refused by the backend
+The admin "Settings" form (`app-subscription2-admin`, in every host it is mounted in) SHALL, when `PATCH /api/subscriptions/:id` fails, hide its loader, show the response's `message` in the info modal, leave the stored program as it was and keep every other edit of the same submit in the form (nothing was saved); when the refusal is `type: 'target_area_required'` it SHALL put the "Active zips" toggle back to the stored program's mode; any other refusal (including `409 concurrent_update`) SHALL leave the toggle as the admin set it; the toggle's payload SHALL stay as today (no local refusal). When the backend accepts the save (a draft, or a program already without a target area) the toggle SHALL stay in its new position.
+
+#### Scenario: Увімкнення Active zips на активній програмі відхилено
+- Given адмін-форма на активній програмі `active_zips: false, states: ["CA"], counties: [c1], daily_budget: null` · When адмін вмикає «Active zips», ставить `daily_budget` 50 і натискає Save, а запит падає `400 { message: "Select at least one state or ZIP code — this program is active and can't receive leads without a target area.", type: 'target_area_required' }` · Then `update` викликано один раз з `_id` програми і даними, що містять `{ key: 'active_zips', value: true }`, `{ key: 'states', value: [] }`, `{ key: 'counties', value: [] }`, `{ key: 'top_cities', value: 'null' }`, `{ key: 'daily_budget', value: 50 }`; `MatDialog.open` викликано з `InfoComponent` і `{ msg: <message>, error: true }`; `formLoad()` — false; контрол `active_zips` знову false; контрол `daily_budget` і далі 50; `subscriptionStore.subscription()` той самий об'єкт, що й до запиту (`daily_budget: null`)
+
+#### Scenario: Вимкнення Active zips на активній ZIP-програмі відхилено
+- Given адмін-форма на активній програмі `active_zips: true, zips: ["90001"]` · When адмін вимикає тогл, зберігає, запит падає тим самим 400 · Then дані запиту містять `{ key: 'active_zips', value: false }` і `{ key: 'zips', value: 'null' }`; після відмови контрол `active_zips` знову true, лоадер знятий, модалка з повідомленням показана
+
+#### Scenario: Лоадер зникає під OnPush-хостом
+- Given та сама форма, змонтована в тестовому хості з `ChangeDetectionStrategy.OnPush` · When Save, запит падає 400 `target_area_required`, хост перевіряється (`fixture.detectChanges()`) · Then `[data-testid=subscription-admin-loader]` відсутній у DOM (з простим полем він лишався б — хост не брудний)
+
+#### Scenario: Інша відмова лишає правки адміна
+- Given та сама форма, тогл увімкнено · When запит падає `400 { message: 'Custom rate is invalid', type: 'validation_error' }` · Then модалка показує «Custom rate is invalid», `formLoad()` — false, контрол `active_zips` лишається true; When натомість запит падає `409 { message: '…', type: 'concurrent_update' }` · Then модалка показує цей текст, `formLoad()` — false, контрол `active_zips` лишається true, `subscription()` незмінний
+
+#### Scenario: Прийняте збереження лишає тогл у новому положенні
+- Given адмін-форма на чернетці `active: false, active_zips: false, states: []` · When адмін вмикає тогл, зберігає, запит відповідає програмою `{ _id, active_zips: true, states: [], zips: [] }` · Then `subscriptionStore.subscription()` дорівнює відповіді, контрол `active_zips` — true, `formLoad()` — false, `MatDialog.open` викликано з `{ msg: 'AutoMatch updated', success: true }`; Given активна програма, що вже без geo (`active: true, states: [""]`, ticket.md:211 — BE не відмовляє) · When те саме · Then те саме
+
+#### Scenario: Браузер, адмін вмикає Active zips на активній програмі без ZIP
+- Given адмін `autotest+admin@` залогінений, `GET /api/subscriptions/all` підмінений однією активною програмою `states: ["CA"]` + 1 county, `active_zips: false`, `PATCH /api/subscriptions/<id>` підмінений `400 { message, type: 'target_area_required' }` · When адмін натискає Settings на картці, вмикає `[data-testid=subscription-admin-active-zips]`, натискає `[data-testid=subscription-admin-save]` · Then рівно один PATCH надіслано, інфо-модалка показує повідомлення з 400, `[data-testid=subscription-admin-loader]` схований, тогл знову не увімкнений, діалог налаштувань і далі відкритий; When адмін закриває інфо-модалку і діалог кнопкою «Close» · Then картка програми показує «1 State | 1 County» в `[data-testid=automatch-geo]`, `[data-testid=automatch-issue-title]` відсутній, бейдж «Active», другого PATCH не було
+
+_Provenance:_ ISTL-7793 · `subscription2-admin.component.spec.ts` · unit · ISTL-7793 · `UI-AUTOMATCH-UPDATE-05` · e2e

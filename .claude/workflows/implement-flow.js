@@ -248,8 +248,10 @@ for (const [i, ac] of A.acs.entries()) {
   const isFix = items.length > 0 && !A.retry
   const scope = isFix
     ? `This is a FIX round. Your scope is exactly these items, in this order — change nothing they do not name:\n${items.join('\n')}\n` +
-      'An item with a `failing-input` or `repro:` line is fixed only when that input / repro is clean (repro: run it through ' +
-      `\`playwright-cli -s=${KEY}-fix\`${A.serve ? ` against ${A.serve}` : ''} and paste the output). For an item that adds state (a flag, listener, ` +
+      'An item with a `failing-input` or `repro:` line is fixed only when that input / repro is clean on every route it names (repro: run it through ' +
+      `\`playwright-cli -s=${KEY}-fix\`${A.serve ? ` against ${A.serve}, logged in first: \`goto ${A.serve}/auth/login\` → \`state-load\` the newest ` +
+      `${A.ws}/.claude/browser/.state/localhost-${new URL(A.serve).port}/*.json → \`goto\` the route, never \`open\`` : ''}; paste the output, ` +
+      'close the session; no login → say so). For an item that adds state (a flag, listener, ' +
       'effect, retry, cache) list where it is set and cleared on success, error, cancel, destroy and re-entry, and handle each. ' +
       (regress.includes(ac) ? 'The regression tests these items ask for were written by the spec-author before you and are red on ' +
         `the code as it stands (${WORK}/specs.red.md, its last round): turn them green — never write them again. ` : '') +
@@ -305,6 +307,12 @@ for (const [i, ac] of A.acs.entries()) {
   const gapLines = (g) => g.map(x => `- AC${ac.n} · 🔴 ${x.kind} \`${x.where}\` — ${x.item}: ${x.what} — done: ${x.done}`).join('\n')
   // a dead critic is retried once: for a criterion without unit rows it is the only reader of the evidence
   let c = (await critique(r)) || (await critique(r))
+  // a repro the answer never drove is a gap, not the critic's judgment (rationale/impl-critic.md L-047)
+  const reproN = isFix ? items.filter(s => /\n\s*- repro:/.test(s)).length : 0
+  if (reproN > 0 && !/playwright-cli/.test(JSON.stringify(r.evidence || []))) {
+    const g = { kind: 'unproven', where: 'evidence', item: `${reproN} repro item(s)`, what: 'no playwright-cli output in evidence', done: 'the repro driven and its output pasted' }
+    c = c && c.verdict === 'GAPS' ? { ...c, gaps: [...c.gaps, g] } : { ...(c || { items: [], notes: [] }), verdict: 'GAPS', gaps: [g] }
+  }
   if (gapsOf(c).length > 0) {
     log(`AC${ac.n}: critic found ${gapsOf(c).length} gap(s) — one revise`)
     const fixR = judge(await run(`\n\nYour criterion already passed its specs; an independent critic found these gaps — close each ` +

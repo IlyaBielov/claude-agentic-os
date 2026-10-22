@@ -586,6 +586,18 @@ check_record() { # <verdict>
 }
 
 echo "fe-check $KEY · $([ "$GATE" = 1 ] && echo "gate: ")${STEPS[*]} · budget ${FE_CHECK_BUDGET:-540}s · tree ${TREE:0:9} · logs $LOGS"
+# after-red (L-043): after a suite FAIL in this implement round the Check agent may fix a type, a lint rule or a
+# build error, never behavior — a non-test file changed since that tree turns the gate red, so the flow stops
+if [ "$GATE" = 1 ] && [ -s "$WORK/check.md" ] && [ -n "$TREE" ]; then
+  since=$(grep '^implement started:' "$WORK/state.md" 2>/dev/null | tail -1 | awk '{print $3}')
+  red=$(grep -E '^## round .* · FAIL \([^)]*suite[^)]*\)$' "$WORK/check.md" | tail -1)
+  rts=$(awk '{print $5}' <<<"$red"); rt=$(awk '{print $8}' <<<"$red")
+  if [ -n "$red" ] && [ -n "$since" ] && [[ "$rts" > "$since" ]] && [ "$rt" != "$TREE" ]; then
+    moved=$(git -C "$WT" diff-tree -r --name-only "$rt" "$TREE" 2>/dev/null | grep -vE '\.spec\.ts$|\.mock\.ts$|\.fixture\.ts$|/testing/' | paste -sd' ')
+    [ -z "$moved" ] || { FAILED+=(after-red); CHECK_LOG+=("- after-red: $moved — changed after a red suite; a red spec is a stillRed finding")
+                         echo "🔴 after-red — $moved changed after the suite went red (agents/implementer.md Role 2)"; }
+  fi
+fi
 for step in "${STEPS[@]}"; do
   [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; CHECK_LOG+=("- $step: skipped after the $TIMED_OUT timeout"); continue; }
   # the gate does not pay a heavy step on a tree that already failed a cheap one

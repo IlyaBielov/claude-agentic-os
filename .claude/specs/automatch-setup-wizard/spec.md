@@ -160,17 +160,26 @@ The Target Area step SHALL, when Continue is requested while the stored subscrip
 _Provenance:_ ISTL-7799 · `auto-match-subscription-target-area.component.spec.ts` · unit; ISTL-7799 · `ISTL-7799.spec.ts` · e2e
 
 ### Requirement: ZIP field snaps back to the stored list when the save is refused
-The ZIP-codes field SHALL show the subscription's stored ZIP list again when the save it dispatched fails (the store's `error` is set), SHALL keep the user's edited list while the request is in flight and when the error is merely cleared at the start of a retry, and SHALL show the saved list after an accepted save; the stored subscription SHALL stay as it was before a refused request.
+The ZIP-codes field SHALL show the usable entries of the subscription's stored ZIP list again when the save it dispatched fails (the store's `error` is set) — never a blank chip, SHALL keep the user's edited list while the request is in flight and when the error is merely cleared at the start of a retry, and SHALL show the saved list after an accepted save; the stored subscription SHALL stay as it was before a refused request; the field SHALL NOT refuse locally — the backend's `target_area_required` is the guard.
+
+_Was: the field showed the subscription's stored ZIP list again as stored (its scenarios used lists without blank entries, so a blank entry would have come back as an empty chip)._
+
 #### Scenario: Refused removal of the last ZIP puts the chip back
 - Given a loaded ZIP-mode subscription `_id: 'sub_1', active: true, active_zips: true, zips: ['85001']` rendered in the ZIP field · When the user removes the `85001` chip and the update request fails with `{ status: 400, error: { message: 'Select at least one state or ZIP code — this program is active and can't receive leads without a target area.', type: 'target_area_required' } }` · Then `subscriptionsService.update` was called once with `[{ key: 'zips', value: [] }]` and `'sub_1'`, the field renders exactly one chip `85001` again, `subscription().zips` is still `['85001']`, and `error()` equals the message
+
 #### Scenario: Accepted save keeps the new list
 - Given the same subscription · When the user removes the chip and the update succeeds with a subscription whose `zips` is `[]` · Then the field renders no chips, `subscription().zips` is `[]`, and `error()` is null
+
 #### Scenario: A retry after a refusal keeps the typed value while in flight
 - Given the refused state of the first scenario (field back on `85001`, `error()` set) · When the user adds `85002` so the field dispatches `['85001', '85002']` and the request is still pending (the store cleared `error` to null) · Then the field still renders `85001` and `85002` (not reset to the stored `['85001']`), and after the request succeeds with `zips: ['85001', '85002']` it still renders both
+
 #### Scenario: Browser: refused ZIP save restores the field
 - Given a fresh test user's own ZIP-mode program (`zips: ['85001']`) opened at `/auto-match/<id>?step=target-area&edit=true`, with `PATCH /api/subscriptions/<id>` answered `400 { message, type: 'target_area_required' }` through `page.route` (no DB write) · When the user removes the only ZIP chip · Then exactly one `PATCH` with body `{ "zips": [] }` was sent, the chip `85001` is visible again in `[data-testid=automatch-zips]`, and `GET /api/subscriptions/id/<id>` still returns `zips: ['85001']`
 
-_Provenance:_ ISTL-7793 · `auto-match-subscription-zips.component.spec.ts` · unit; ISTL-7793 · e2e-todo · /auto-match/<id>?step=target-area&edit=true (ZIP field, refused save)
+#### Scenario: Відхилене видалення єдиного придатного ZIP поруч із пробільним повертає лише придатний чип
+- Given завантажена ZIP-програма `active: true, active_zips: true, zips: ['90001', '  ']` у полі ZIP (один чип `90001`) · When користувач видаляє чип `90001` · Then `update` викликано один раз з `[{ key: 'zips', value: [] }]` і `'sub_1'` (без локальної відмови); When запит падає `400 { message, type: 'target_area_required' }` · Then поле знову показує рівно один чип `90001` (порожнього чипа нема), `subscription().zips` і далі `['90001', '  ']`, `error()` дорівнює повідомленню
+
+_Provenance:_ ISTL-7793 · `auto-match-subscription-zips.component.spec.ts` · unit; ISTL-7793 · e2e-todo · /auto-match/<id>?step=target-area&edit=true (ZIP field, refused save) · ISTL-7793 · `auto-match-subscription-zips.component.spec.ts` · unit · ISTL-7793 · e2e-todo · `tests/ISTL/UI/Auto-Match/auto-match-target-area.spec.ts`
 
 ### Requirement: Geo analytics fire only for an accepted save
 The wizard SHALL report `geoSaved` (event `geo_settings_states_saved`) exactly once per accepted save that carries a `states` or `counties` key — after the backend's success response, with the saved subscription as payload (for a guest draft, after the local merge) — and SHALL NOT report it when the backend refuses the save, when a save carries no geo key, or from any component before the response.
@@ -190,3 +199,37 @@ The wizard SHALL report `geoSaved` (event `geo_settings_states_saved`) exactly o
 - Given a fresh test user's own program with two states (AL, AZ, one county each) opened in the editor with the summary sheet showing both groups, `window.dataLayer` present, and `PATCH /api/subscriptions/<id>` answered `400 { message, type: 'target_area_required' }` through `page.route` · When the user clicks `[data-testid=summary-geo-remove-state]` of AZ · Then one `PATCH` was sent and `window.dataLayer` holds no entry with `event_name: 'geo_settings_states_saved'`; and When the route mock is lifted and the user clicks Remove on AZ again · Then the `PATCH` returns 200, exactly one `geo_settings_states_saved` entry exists and its `event_properties.states` equals `['AL']`
 
 _Provenance:_ ISTL-7793 · `auto-match-subscription.store.spec.ts` · unit; ISTL-7793 · `auto-match-subscription-summary-geo.component.spec.ts` · unit; ISTL-7793 · e2e-todo · /auto-match/<id> summary sheet Remove (dataLayer)
+
+### Requirement: ZIP field and summary show only usable ZIP entries
+The ZIP-codes field and the summary sheet's ZIP group SHALL render only the usable entries of the stored `zips` list (the shared `usableGeoValues` rule: non-blank, not whitespace-padded); the stored subscription SHALL stay as loaded; a save the field dispatches SHALL carry only the entries the field shows plus the user's change, so a blank entry never travels back. The Target Area step SHALL NOT continue in ZIP mode while no usable ZIP is stored (the `enterZip` step error, as for an empty list). The summary sheet SHALL NOT open its geo section for a list of blank ZIP entries only.
+
+#### Scenario: Пробільний ZIP не стає чипом
+- Given завантажена ZIP-програма `_id: 'sub_1', active: true, active_zips: true, zips: ['90001', '  ']` у полі ZIP · When поле відрендерилось · Then у ньому рівно один чип `90001` (кнопка «Remove 90001», порожнього чипа нема), а `subscription().zips` і далі `['90001', '  ']`
+
+#### Scenario: Наступне збереження не несе пробільний ZIP
+- Given стан попереднього сценарію · When користувач додає `85002` · Then `update` викликано один раз з `[{ key: 'zips', value: ['90001', '85002'] }]` і `'sub_1'`; після відповіді з `zips: ['90001', '85002']` поле показує обидва чипи
+
+#### Scenario: Зведення рахує лише придатні ZIP
+- Given компонент зведення geo на тій самій програмі (`active_zips: true, zips: ['90001', '  ']`) · When він рендериться · Then лічильник групи «ZIP codes» читається «1» і в групі один чип `90001`
+
+#### Scenario: Continue без придатного ZIP показує помилку кроку
+- Given крок Target Area у ZIP-режимі з `subscription()` = `active_zips: true, zips: ['  ']` · When користувач тисне Continue · Then `setCurrentStepError` викликано з «Enter at least one ZIP code», `goToNextStep` не викликано; Given `zips: ['90001', '  ']` · When Continue · Then `setCurrentStepError(null)` і `goToNextStep` викликано один раз
+
+#### Scenario: Секція geo у зведенні ховається при лише пробільних ZIP
+- Given зведення редактора для програми `active_zips: true, zips: ['  '], states: [], counties: []` · When воно рендериться · Then секції 02 (geo) немає; Given `zips: ['90001', '  ']` · Then секція 02 є
+
+#### Scenario: Браузер, пробільний ZIP не показується в редакторі
+- Given свіжий користувач e2e зі своєю чернеткою, `GET /api/subscriptions/id/<id>` підмінений `active_zips: true, zips: ['90001', '  '], states: [], counties: []`, `PATCH /api/subscriptions/<id>` перехоплений і підтверджений 200 з тілом запиту · When користувач відкриває `/auto-match/<id>?step=target-area&edit=true` · Then у `[data-testid=automatch-zips]` рівно один чип `90001` і жодного порожнього; When він додає `85002` · Then рівно один PATCH з тілом `{ "zips": ["90001", "85002"] }`
+
+_Provenance:_ ISTL-7793 · `auto-match-subscription-summary-geo.component.spec.ts` · unit · ISTL-7793 · `auto-match-subscription-summary.component.spec.ts` · unit · ISTL-7793 · `auto-match-subscription-target-area.component.spec.ts` · unit · ISTL-7793 · `auto-match-subscription-zips.component.spec.ts` · unit · ISTL-7793 · `UI-AUTOMATCH-UPDATE-04` · e2e
+
+### Requirement: Program view shows only usable geo
+The program view page (`app-subscription2-view`, `/auto-match/<id>` without edit and `/subscription2`) SHALL count and list only usable states and ZIP codes (the shared `usableGeoValues` rule) and SHALL show counties only next to at least one usable state.
+
+#### Scenario: Перегляд не рахує порожні штати
+- Given програма `states: [''], counties: ['c1'], zips: []` у сторінці перегляду · When блок Geo відкрито · Then рядка «States (Counties)» немає; Given `states: ['AZ', ''], counties: ['c1']` · Then рядок читається «1 (1)»
+
+#### Scenario: Перегляд не показує пробільний ZIP
+- Given програма `zips: ['90001', '  ']` · When блок Geo відкрито · Then рядок читається «Zips: 90001» (без коми й порожнього значення); Given `zips: ['  ']` · Then рядка Zips немає
+
+_Provenance:_ ISTL-7793 · `subscription2-view.component.spec.ts` · unit

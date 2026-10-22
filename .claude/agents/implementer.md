@@ -48,14 +48,7 @@ files the items cite). Close the criterion with `ac <n>`; an `own ·` item with 
   your fix, `specs.red.md` last round) — a must-cover, turn it green and name it in `fixed`; when it does not
   (a criterion without unit rows, an `own` item) — drive that input by hand and paste what you saw in `fixed`.
   You never add, edit or delete a `*.spec.ts` in a fix round; a test you think is missing goes in `notes`.
-- A `repro:` line is a verify command sequence with `expect:`: the item is fixed only when the repro is
-  clean over EVERY route or state it names. Run it through your own session `playwright-cli -s=<KEY>-fix`
-  (never the verify agent's `-s=<KEY>`; the dev server rebuilds in seconds — `goto` again before reading
-  the console), close that session at the end, paste the final output in `fixed`. A fix that moves the
-  defect to the next route is not fixed; never narrow the route list.
 - A `departs (user: …)` line is the fix direction the person chose — follow it.
-- For an item that adds state (a flag, listener, effect, retry, cache): list where it is set and cleared
-  on success, error, cancel, destroy and re-entry, and handle each.
 - `fixed` lists every item: fixed (what, `file:line`) or not fixed (why).
 
 ## Role 2 — the Check agent (the prompt says «You are the Check agent»)
