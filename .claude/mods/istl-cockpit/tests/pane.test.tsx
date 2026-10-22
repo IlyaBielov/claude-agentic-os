@@ -130,7 +130,7 @@ test("a ticket another live session holds is refused, and its card offers nothin
   const sent = await submit($, 'dev-push', 'ISTL-7711')
   expect((sent as { drop?: string }).drop).toMatch(/уже веде інша сесія/)
   // a stale claim (10 min old) is a session that is gone: its ticket is free
-  expect('drop' in (await submit($, 'dev-spec-sync', 'ISTL-7710'))).toBe(false)
+  expect('drop' in (await submit($, 'dev-close', 'ISTL-7710'))).toBe(false)
 })
 
 test('the model cannot launch another ticket through the Skill tool', async ($, on) => {
@@ -202,7 +202,7 @@ test('a resumed session takes back the ticket it last ran a /dev- command for', 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 const READER_OF = (key: string) => ({ ...PANE, requestId: 'istl-ac', props: { ...PANE.props, title: `AC ${key}` } })
 
-test('the reader retells the criteria in plain words, once, and keeps the ticket text a key away', async ($, on) => {
+test('the reader shows the ticket text first, then retells the criteria in plain words', async ($, on) => {
   const { stored, asked } = engine(on)
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -213,10 +213,8 @@ test('the reader retells the criteria in plain words, once, and keeps the ticket
   const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Як перевіряємо: Юніт-тести на межах/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /exports BREAKPOINTS with the values above/ })).toBeUndefined()
-  await ui.press({ key: 'toggle-original' })
+  // the ticket's own words stand above the retelling, no key needed
   expect(await ui.find({ type: 'Text', text: /З тікета: .*exports BREAKPOINTS/ })).toBeDefined()
-  await ui.press({ key: 'toggle-original' })
   // an AC the model did not retell keeps the ticket's own words
   expect(await ui.find({ type: 'Text', text: /npm run lint, npm test/ })).toBeDefined()
   await ui.unmount()
@@ -355,6 +353,6 @@ test('a finished ticket stands under «Можна закрити» with the comm
   expect(await ui.find({ type: 'Text', text: /МОЖНА ЗАКРИТИ/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /специфікацію синхронізовано/ })).toBeDefined()
   await ui.press({ key: 'close-ISTL-7710' })
-  expect(filled).toEqual(['/dev-spec-sync ISTL-7710'])
+  expect(filled).toEqual(['/dev-close ISTL-7710'])
   await ui.unmount()
 })

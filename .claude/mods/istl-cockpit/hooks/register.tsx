@@ -39,8 +39,9 @@ const CMD = /\/dev-[a-z-]+(?: [A-Z][A-Z0-9]+-\d+)?(?: --[a-z-]+)?/
 const TYPED = /<command-name>\/(dev-[a-z-]+)<\/command-name>\s*<command-args>([^<]*)<\/command-args>/g
 // Per-ticket commands that do not pull a ticket into the session's context.
 const FREE_COMMANDS = new Set(['dev-exit', 'dev-serve', 'dev-be-serve', 'dev-figma', 'dev-cockpit'])
-// Teardown: refused while another live session holds the ticket, but never claims one — it is going away.
-const NO_CLAIM = new Set(['dev-ticket-close'])
+// Closing and sweeping: refused while another live session holds the ticket, but never claim one — it is
+// going away, and the «Можна закрити» lane closes it from whatever session the person is in.
+const NO_CLAIM = new Set(['dev-close', 'dev-sweep'])
 // ac-status.sh's own marks (lib/ac-status.ts MARK / FATE), so the reader speaks the gates' language.
 // one cell each: an en dash is drawn two cells wide in some terminal fonts and shifts its row
 const MARK: Record<string, string> = { pass: '✓', likely: '≈', fail: '✗', partial: '~', skipped: '-', open: '·', uncovered: '?', deferred: '»' }
@@ -463,8 +464,7 @@ const DOES: Record<string, string> = {
   '/dev-push': 'коміт, push і PR',
   '/dev-review': 'рев’ю і перевірка в браузері',
   '/dev-implement': 'виправлення',
-  '/dev-retro': 'ретро',
-  '/dev-spec-sync': 'оновлення специфікації й прибирання',
+  '/dev-close': 'ретро, специфікація й прибирання',
 }
 const NOT_A_NAME = new Set(['PR', 'The', 'Merge', 'Review', 'CI', 'PM'])
 
@@ -511,10 +511,10 @@ const waitFor = (t: Ticket, rv?: Reviews) => {
 }
 
 // A ticket whose work is over: in dev and its spec synced, or its PR merged. Only its cache is left —
-// the worktree (1–2 GB), work/<KEY>/, the port — and /dev-ticket-close (or /dev-spec-sync, the teardown
-// for a synced spec) clears it after its own merge check and the person's pick.
+// the worktree (1–2 GB), work/<KEY>/, the port — and /dev-close clears it (only the teardown for a synced
+// spec) after its own merge check and the person's pick.
 const closable = (t: Ticket) => t.rank >= 8 || (t.pr?.state === 'MERGED' && t.rank >= 6)
-const closeCmd = (t: Ticket) => (/^\/dev-(spec-sync|ticket-close)\b/.test(t.cmd) ? t.cmd : `/dev-ticket-close ${t.key}`)
+const closeCmd = (t: Ticket) => (/^\/dev-close\b/.test(t.cmd) ? t.cmd : `/dev-close ${t.key}`)
 
 const lane = (t: Ticket): Lane => {
   if (t.gate === 'gate' || t.git.dirty > 0 || t.git.ahead > 0) return 'mine'
@@ -849,7 +849,7 @@ export const register: Register = on => {
       const room = width - 9
 
       return (
-        <Box flexDirection="column" paddingLeft={2} marginTop={1}>
+        <Box flexDirection="column" paddingLeft={2} marginY={1}>
           {live.map(a => (
             <Box key={`a${a.n}`}>
               <Text color={MARK_COLOR[a.state] ?? 'text'}>{MARK[a.state] ?? '·'} </Text>
@@ -1141,13 +1141,21 @@ export const register: Register = on => {
       </Box>
     )
 
-    // A numbered paragraph: 1 what it guarantees · 2 how we check it · 3 the ticket's own words. The
-    // number sits in a gutter, so wrapped lines align under the text, not under it.
-    const prose = (k: string, text: string, opts: { gutter: string; color?: string; dim?: boolean }) => (
-      <Box key={k} paddingLeft={1} width={measure + 3}>
-        <Text color={opts.color} dimColor={!opts.color}>{opts.gutter.padEnd(2)}</Text>
+    // A paragraph: the ticket's own words · what it guarantees · how we check it, a blank line between, each
+    // under its own coloured name. A marked one (» fate, ! note) keeps its mark in a gutter, so wrapped lines
+    // align under the text. The name sits outside the body's dim, so it keeps its colour on a done criterion.
+    const prose = (
+      k: string,
+      text: string,
+      opts: { gutter?: string; color?: string; dim?: boolean; gap?: boolean; label?: [name: string, color: string] },
+    ) => (
+      <Box key={k} paddingLeft={1} width={measure + 3} marginTop={opts.gap ? 1 : 0}>
+        {opts.gutter !== undefined && <Text color={opts.color} dimColor={!opts.color}>{opts.gutter.padEnd(2)}</Text>}
         <Box width={measure}>
-          <Text color={opts.color} dimColor={opts.dim}>{text}</Text>
+          <Text>
+            {opts.label && <Text bold color={opts.label[1]}>{opts.label[0]} </Text>}
+            <Text color={opts.color} dimColor={opts.dim}>{text}</Text>
+          </Text>
         </Box>
       </Box>
     )
@@ -1211,15 +1219,16 @@ export const register: Register = on => {
             </Box>
           )}
           <Box marginTop={1} flexDirection="column">
+            {/* the ticket's own words first, always: the retelling under it is read against them */}
             {said ? (
               <>
-                {prose('what', said.what, { gutter: '1', dim })}
-                {said.check && prose('check', `Як перевіряємо: ${said.check}`, { gutter: '2', dim: true })}
+                {prose('orig', a.text, { dim: true, label: ['З тікета:', 'claude'] })}
+                {prose('what', said.what, { dim, gap: true, label: ['Простими словами:', 'permission'] })}
+                {said.check && prose('check', said.check, { dim: true, gap: true, label: ['Як перевіряємо:', 'merged'] })}
               </>
             ) : (
-              prose('text', a.text, { gutter: '1', dim })
+              prose('text', a.text, { dim })
             )}
-            {said && isOriginalOpen && prose('orig', `З тікета: ${a.text}`, { gutter: said.check ? '3' : '2', dim: true })}
           </Box>
           {a.note && !isDone && (
             <Box marginTop={1} flexDirection="column">
@@ -1301,7 +1310,7 @@ export const register: Register = on => {
             plain
             dimColor
             hotkey="o"
-            label={isOriginalOpen ? 'сховати текст тікета' : 'показати текст тікета (як написано)'}
+            label={isOriginalOpen ? 'сховати примітки як записано' : 'показати примітки як записано'}
             onPress={() => void update($, showOriginal, open => !open)}
           />
           <Button
