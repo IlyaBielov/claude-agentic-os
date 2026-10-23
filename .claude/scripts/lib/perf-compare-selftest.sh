@@ -2,7 +2,7 @@
 # lib/perf-compare-selftest.sh — < 1 s, temp dir only: perf/compare.mjs judges synthetic before/after runs the way
 # perf/verdict.mjs says. Run after touching compare.mjs or verdict.mjs.
 #   bundle (exact): smaller KEEP · equal NEUTRAL · bigger WORSE · a file count gets no verdict
-#   lab (band):     −25 % KEEP · +10 % NEUTRAL (the edge) · +20 % WORSE · +22 % with a 33 % run spread NEUTRAL ±33%
+#   lab (band):     0 → 8 ms inside the runs' 0–50 range NEUTRAL · −25 % KEEP · +10 % NEUTRAL (the edge) · +20 % WORSE · +22 % with a 33 % run spread NEUTRAL ±33%
 #   net:            one more console error WORSE · a row that landed on another page has no verdict
 #   the tally line under the title counts exactly those
 set -uo pipefail
@@ -21,12 +21,14 @@ med() { printf '{"fcpMs":%s,"lcpMs":%s,"tbtMs":%s,"thirdPartyJsKB":100,"thirdPar
 cat > "$T/before/vitals.json" <<EOF
 [{"role":"guest","path":"/a","finalPath":"/a","median":$(med 3000 4000 4000),"runs":[$(run 3000 4000 4000),$(run 3000 4000 4000),$(run 3000 4000 4000)]},
  {"role":"guest","path":"/b","finalPath":"/b","median":$(med 1000 3600 1000),"runs":[$(run 1000 3000 1000),$(run 1000 3600 1000),$(run 1000 4200 1000)]},
- {"role":"admin","path":"/c","finalPath":"/c","median":$(med 1000 1000 1000),"runs":[$(run 1000 1000 1000)]}]
+ {"role":"admin","path":"/c","finalPath":"/c","median":$(med 1000 1000 1000),"runs":[$(run 1000 1000 1000)]},
+ {"role":"guest","path":"/d","finalPath":"/d","median":$(med 1000 1000 0),"runs":[$(run 1000 1000 0),$(run 1000 1000 0),$(run 1000 1000 40)]}]
 EOF
 cat > "$T/after/vitals.json" <<EOF
 [{"role":"guest","path":"/a","finalPath":"/a","median":$(med 3600 3000 4400),"runs":[$(run 3600 3000 4400),$(run 3600 3000 4400),$(run 3600 3000 4400)]},
  {"role":"guest","path":"/b","finalPath":"/b","median":$(med 1000 4400 1000),"runs":[$(run 1000 4400 1000),$(run 1000 4400 1000),$(run 1000 4400 1000)]},
- {"role":"admin","path":"/c","finalPath":"/auth/login","loginLost":true,"median":$(med 500 500 500),"runs":[$(run 500 500 500)]}]
+ {"role":"admin","path":"/c","finalPath":"/auth/login","loginLost":true,"median":$(med 500 500 500),"runs":[$(run 500 500 500)]},
+ {"role":"guest","path":"/d","finalPath":"/d","median":$(med 1000 1000 8),"runs":[$(run 1000 1000 0),$(run 1000 1000 8),$(run 1000 1000 50)]}]
 EOF
 echo '[{"role":"guest","path":"/a","finalPath":"/a","total":{"req":10,"kb":200},"hosts":{"x.com":{"req":10,"kb":200}},"errors":["e1"]}]' > "$T/before/net.json"
 echo '[{"role":"guest","path":"/a","finalPath":"/a","total":{"req":10,"kb":205},"hosts":{"x.com":{"req":10,"kb":205}},"errors":["e1","e2"]}]' > "$T/after/net.json"
@@ -42,14 +44,15 @@ has   "a file count has no verdict"      '| lazy файлів | 10 | 12 | +2 (+2
 has   "lab −25 % → KEEP"                 '4000 → 3000 (-1000 (-25%)) KEEP'
 has   "lab +10 % → NEUTRAL (the edge)"   '4000 → 4400 (+400 (+10%)) NEUTRAL'
 has   "lab +20 % → WORSE"                '3000 → 3600 (+600 (+20%)) WORSE'
+has   "0 → 8 ms inside the runs' range → NEUTRAL" '0 → 8 (+8) NEUTRAL'
 has   "a 33 % run spread widens the band" '3600 → 4400 (+800 (+22%)) NEUTRAL ±33%'
 has   "one more console error → WORSE"   '1 → 2 WORSE'
 has   "3p KB +2.5 % → NEUTRAL"           '200 → 205 (+5 (+3%)) NEUTRAL'
 has   "another page → invalid, no verdict" '🔴 різні сторінки'
 has   "sources on the sections"          '## Бандл · bundle · prod build'
 has   "lab source + run count"           '## Mobile (медіана) · lab · dev serve, 3 → 3 прогонів'
-# judged: bundle 4 · vitals 2 routes × 5 · net 3 (req, KB, errors) = 17 → KEEP 2 (initial, /a LCP) · WORSE 3 (lazy, /a FCP, errors)
-has   "the tally under the title"        '**Вердикт:** KEEP 2 · NEUTRAL 12 · WORSE 3'
+# judged: bundle 4 · vitals 3 routes × 5 · net 3 (req, KB, errors) = 22 → KEEP 2 (initial, /a LCP) · WORSE 3 (lazy, /a FCP, errors)
+has   "the tally under the title"        '**Вердикт:** KEEP 2 · NEUTRAL 17 · WORSE 3'
 has   "the WORSE list names them"        '- WORSE: lazy KB +2 (0%) · guest /a fcpMs +600 (+20%) · guest /a console errors 1 → 2'
 hasnt "the invalid row is not counted"   'admin /c fcpMs'
 

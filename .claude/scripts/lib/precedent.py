@@ -33,6 +33,7 @@ import re
 import sqlite3
 import sys
 import time
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WS = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -233,6 +234,8 @@ def terms(con, text, limit=40):
     words absent from the index are dropped; a long word is cut to a stem so inflections still match"""
     total = int(con.execute("SELECT value FROM meta WHERE key='docs'").fetchone()[0]) or 1
     seen, out = set(), []
+    # fold diacritics the way the index's tokenizer does (remove_diacritics 2), so «café» finds «cafe»
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     for w in re.findall(r"[^\W_]{3,}", text.lower()):
         if w in STOP or w.isdigit():
             continue
@@ -371,14 +374,17 @@ def main(argv):
     cmd, rest = argv[0], argv[1:]
     k = 5
     exclude = None
-    if "--k" in rest:
-        i = rest.index("--k")
-        k = int(rest[i + 1])
-        del rest[i:i + 2]
-    if "--exclude" in rest:
-        i = rest.index("--exclude")
-        exclude = rest[i + 1]
-        del rest[i:i + 2]
+    for flag in ("--k", "--exclude"):
+        if flag in rest:
+            i = rest.index(flag)
+            if i + 1 >= len(rest) or (flag == "--k" and not rest[i + 1].isdigit()):
+                print(f"ERROR: {flag} needs a value")
+                return 1
+            if flag == "--k":
+                k = int(rest[i + 1])
+            else:
+                exclude = rest[i + 1]
+            del rest[i:i + 2]
     if cmd == "index":
         n = build()
         print(f"READY: precedent-index — {n} docs")

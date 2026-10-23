@@ -5,7 +5,7 @@
 //   --summary  → markdown of ONE label (what perf.sh writes as <label>.md)
 import fs from 'fs';
 import path from 'path';
-import { verdict, bandOf, tally, SRC, NOISE_MIN } from './verdict.mjs';
+import { verdict, bandOf, rangeOf, tally, SRC, NOISE_MIN } from './verdict.mjs';
 
 const [DIR, flag, LABEL] = process.argv.slice(2);
 const load = (l, m) => { try { return JSON.parse(fs.readFileSync(path.join(DIR, l, `${m}.json`), 'utf8')); } catch { return null; } };
@@ -83,7 +83,7 @@ if (vb && va) {
   for (const r of vb) {
     const a = va.find(x => x.role === r.role && x.path === r.path); if (!a) continue;
     const why = invalid(r, a); if (why) { bad++; L.push(`| ${r.role} ${r.path} | ${why} | | | | |`); continue; }
-    const c = k => `${r.median[k]} → ${a.median[k]} (${d(r.median[k], a.median[k])}) ${judge(`${r.role} ${r.path} ${k} ${d(r.median[k], a.median[k])}`, r.median[k], a.median[k], { band: bandOf(r.runs, a.runs, k) })}`;
+    const c = k => `${r.median[k]} → ${a.median[k]} (${d(r.median[k], a.median[k])}) ${judge(`${r.role} ${r.path} ${k} ${d(r.median[k], a.median[k])}`, r.median[k], a.median[k], { band: bandOf(r.runs, a.runs, k), abs: rangeOf(r.runs, a.runs, k) })}`;
     L.push(`| ${r.role} ${r.path} | ${c('fcpMs')} | ${c('lcpMs')} | ${c('tbtMs')} | ${c('thirdPartyJsKB')} | ${c('thirdPartyKB')} |`);
   }
   L.push('');

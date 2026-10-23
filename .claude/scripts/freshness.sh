@@ -12,7 +12,9 @@
 #                only shows up for whichever reaches dev second. 🟠 per neighbour with a real conflict (first 3 files),
 #                one 🔵 for files both changed without a conflict, 🟢 нема. Advice only: never NEEDS-DECISION — the
 #                merge commit in merge-to-dev.sh resolves it. Conflicts are git's (merge-tree), not the index's,
-#                and only on files BOTH changed (peer_probe: the rest is base drift, the dev row's business).
+#                and only on files BOTH changed (peer_probe: the rest is base drift, the dev row's business); a
+#                ticket already in dev counts only what it adds on top (own_base). A conflict after a rename on one
+#                side is reported under the new name the other side never touched, so it is not counted (known gap).
 #   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
 #   NEEDS-DECISION (stale-branch|dev-conflicts, …) — the ticket branch is behind origin/main and not shipped,
@@ -67,7 +69,7 @@ probe_tree() {   # <worktree> → a commit of the tree as it stands (staged, uns
   sh -c 'set -e
 idx=$(mktemp); trap "rm -f \"$idx\"" EXIT
 real=$(git -C "$1" rev-parse --path-format=absolute --git-path index)
-if [ -f "$real" ]; then cp "$real" "$idx"; else GIT_INDEX_FILE="$idx" git -C "$1" read-tree HEAD; fi
+if [ -f "$real" ]; then cp -p "$real" "$idx"; else GIT_INDEX_FILE="$idx" git -C "$1" read-tree HEAD; fi
 export GIT_INDEX_FILE="$idx"
 git -C "$1" add -A
 git -C "$1" commit-tree "$(git -C "$1" write-tree)" -p HEAD -m freshness-probe' sh "$1" 2>/dev/null
@@ -82,33 +84,48 @@ conflicts_of() { # <merge_probe output> → the conflicted paths, one per line
   sed '/^exit:/,$d' <<<"$1" | sed '/^[[:space:]]*$/d' | tail -n +2
 }
 
-own_files() {    # <dir> <commit> → the files the commit changed since its merge-base with origin/main
-  local mb; mb="$(git -C "$1" merge-base "origin/$DEF" "$2" 2>/dev/null)" || return 0
+own_files() {    # <dir> <commit> [<base>] → the files the commit changed since <base>, else since its merge-base
+                 # with origin/main
+  local mb="${3:-}"
+  [ -n "$mb" ] || mb="$(git -C "$1" merge-base "origin/$DEF" "$2" 2>/dev/null)" || return 0
   git -C "$1" diff --name-only "$mb" "$2" 2>/dev/null
 }
 
-peer_probe() {   # <dir> <tree a> <tree b> → P_CODE (merge-tree's exit), P_SHARED (files both changed since their
+own_base() {     # <dir> <HEAD> → where a tree's UNSHIPPED work starts: once HEAD or any commit of its own is in
+                 # origin/dev, the last shipped commit (merge-base with dev) — what dev already has is no longer its
+                 # diff; else nothing (own_files falls back to the merge-base with origin/main)
+  [ -n "$DEV_SHA" ] || return 0
+  local ahead
+  if git -C "$1" merge-base --is-ancestor "$2" "origin/$DEV" 2>/dev/null; then echo "$2"; return 0; fi
+  ahead="$(git -C "$1" rev-list --count "origin/$DEF..$2" 2>/dev/null || echo 0)"
+  [ "$ahead" -gt 0 ] && [ "$(git -C "$1" rev-list --count "origin/$DEF..$2" --not "origin/$DEV" 2>/dev/null || echo "$ahead")" -lt "$ahead" ] \
+    && git -C "$1" merge-base "$2" "origin/$DEV" 2>/dev/null
+  return 0
+}
+
+peer_probe() {   # <dir> <tree a> <tree b> [<base a> <base b>] → P_CODE (merge-tree's exit), P_SHARED (files both changed since their
                  # merge-bases with origin/main), P_CONF (the conflicted paths among those shared files). A conflict on a
                  # file only ONE of them changed is base drift — the older branch vs main moved since — and belongs to
                  # that branch's dev forecast (`конфлікти`), not to the pair.
   local out shared
   out="$(merge_probe "$1" "$2" "$3")"
   P_CODE="$(sed -n 's/^exit:\([0-9]*\)$/\1/p' <<<"$out" | tail -1)"
-  shared="$(comm -12 <(own_files "$1" "$2" | sort -u | sed '/^$/d') <(own_files "$1" "$3" | sort -u | sed '/^$/d'))"
+  shared="$(comm -12 <(own_files "$1" "$2" "${4:-}" | sort -u | sed '/^$/d') <(own_files "$1" "$3" "${5:-}" | sort -u | sed '/^$/d'))"
   P_SHARED="$(grep -c . <<<"$shared")"
   P_CONF=()
   [ "$P_CODE" = "1" ] && mapfile -t P_CONF < <(grep -Fxf <(sed '/^$/d' <<<"$shared") <(conflicts_of "$out") 2>/dev/null)
   return 0
 }
 
-peer_list() {    # [<KEY> to leave out] → `<key> <tree commit>` per open ticket: a worktree of this FE repo with work
+peer_list() {    # [<KEY> to leave out] → `<key> <tree commit> [<base>]` per open ticket (base: own_base): a worktree of this FE repo with work
                  # that is not in origin/dev yet — commits of its own (HEAD not an ancestor of origin/dev) or an
                  # uncommitted tree; a dirty worktree is probed (its uncommitted work counts), a clean one is its HEAD
-  local d k h common; common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  local d k h head common; common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   for d in "$ROOT/.worktrees"/*/; do
     k="$(basename "$d")"; [ "$k" = "${1:-}" ] && continue
     [ "$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || continue
     h="$(git -C "$d" rev-parse --verify -q HEAD 2>/dev/null)" || continue
+    head="$h"
     if [ -n "$(git -C "$d" status --porcelain=v1 --untracked-files=all 2>/dev/null | head -1)" ]; then
       h="$(probe_tree "$d")" || continue
     elif [ -n "$DEV_SHA" ] && git -C "$d" merge-base --is-ancestor "$h" "origin/$DEV" 2>/dev/null; then
@@ -116,7 +133,7 @@ peer_list() {    # [<KEY> to leave out] → `<key> <tree commit>` per open ticke
     elif [ "$(git -C "$d" rev-list --count "origin/$DEF..$h" 2>/dev/null)" = "0" ]; then
       continue   # no work of its own
     fi
-    [ -n "$h" ] && echo "$k $h"
+    [ -n "$h" ] && echo "$k $h $(own_base "$d" "$head")"
   done
 }
 
@@ -125,11 +142,11 @@ if [ "$MODE" = "allpeers" ]; then
   mapfile -t ALL < <(peer_list)
   pairs=0; red=0
   for ((i = 0; i < ${#ALL[@]}; i++)); do
-    read -r ka ta <<<"${ALL[i]}"
+    read -r ka ta ba <<<"${ALL[i]}"
     for ((j = i + 1; j < ${#ALL[@]}; j++)); do
-      read -r kb tb <<<"${ALL[j]}"
+      read -r kb tb bb <<<"${ALL[j]}"
       pairs=$((pairs + 1))
-      peer_probe "$REPO" "$ta" "$tb"
+      peer_probe "$REPO" "$ta" "$tb" "$ba" "$bb"
       if [ "$P_CODE" != "0" ] && [ "$P_CODE" != "1" ]; then
         red=$((red + 1)); echo "🟠 $ka × $kb — пробний мерж не вдався"
       elif [ "${#P_CONF[@]}" -gt 0 ]; then
@@ -208,7 +225,7 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   STATUS_HASH="$(git -C "$WT" status --porcelain=v1 -z --untracked-files=all 2>/dev/null | sha1sum | cut -c1-40)"
 
   # ── conflict forecast vs origin/dev — a read-only probe: a throwaway index, nothing in the tree moves ──
-  PROBE="$(probe_tree "$WT")"
+  PROBE="$(probe_tree "$WT")"; MY_BASE="$(own_base "$WT" "$HEAD_SHA")"
   if [ -n "$DEV_SHA" ]; then
     out="$([ -n "$PROBE" ] && merge_probe "$WT" "origin/$DEV" "$PROBE")"
     code="$(sed -n 's/^exit:\([0-9]*\)$/\1/p' <<<"$out" | tail -1)"
@@ -229,8 +246,8 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     mapfile -t NEIGHBOURS < <(peer_list "$KEY")
     OVERLAP_ONLY=(); PEER_RED=0
     for row in "${NEIGHBOURS[@]}"; do
-      read -r pk ptree <<<"$row"
-      peer_probe "$WT" "$PROBE" "$ptree"
+      read -r pk ptree pbase <<<"$row"
+      peer_probe "$WT" "$PROBE" "$ptree" "$MY_BASE" "$pbase"
       if [ "$P_CODE" != "0" ] && [ "$P_CODE" != "1" ]; then
         echo "🟠 сусід $pk — пробний мерж не вдався"; PEER_RED=1
       elif [ "${#P_CONF[@]}" -gt 0 ]; then

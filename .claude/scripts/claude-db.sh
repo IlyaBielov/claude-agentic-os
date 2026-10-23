@@ -225,8 +225,8 @@ case "$cmd" in
     RELS="renders,template,injects,imports"; MAX=6; shift 3
     while [ $# -gt 0 ]; do
       case "$1" in
-        --rel) RELS="${2:-}"; shift 2 ;;
-        --max) MAX="${2:-}"; shift 2 ;;
+        --rel|--max) [ $# -ge 2 ] || { echo "claude-db: path: $1 needs a value"; exit 2; }
+                     if [ "$1" = --rel ]; then RELS="$2"; else MAX="$2"; fi; shift 2 ;;
         *) echo "claude-db: path: unknown argument '$1'"; exit 2 ;;
       esac
     done

@@ -319,7 +319,7 @@ def parse_file(root, rel, text):
 # base stays as a parameter. Unresolved (a method parameter, a helper's argument) → base '' and the raw text.
 #   path  = the resolved path relative to the base ('/buy_boxes/${id}'), else the raw expression
 #   raw   = the first argument as written · base = the environment key ('' = an absolute or unknown URL)
-#   glob  = path with every ${…} as * (query string dropped) — what `contract` matches BE paths with
+#   glob  = path with every ${…} as {*} (query string dropped) — what `contract` matches BE {param} paths with
 
 def top_split(expr, sep):
     """expr split on `sep` outside strings, templates and brackets"""
@@ -349,8 +349,9 @@ def top_split(expr, sep):
     return [x.strip() for x in out]
 
 
-def eval_url(expr, lookup, depth=0):
-    """→ (base, path, ok): base an environment key or '', path the text after it; ok = nothing unknown in front"""
+def eval_url(expr, lookup, depth=0, rooted=True):
+    """→ (base, path, ok): base an environment key or '', path the text after it; ok = nothing unknown in front
+    (and, when `rooted`, the result starts at a base, '/' or 'http' — a later part of a URL need not)"""
     base, path, ok = '', '', True
     expr = re.sub(r'\s+as\s+\w+(?:\[\])?\s*$', '', expr.strip())
     for k, part in enumerate(top_split(expr, '+')):
@@ -363,10 +364,11 @@ def eval_url(expr, lookup, depth=0):
                 if body.startswith('${', i):
                     j = close_of(body, i + 1, '{', '}')
                     inner = body[i + 2:j]
-                    b, pth, good = eval_url(inner, lookup, depth + 1) if depth < 4 else ('', '', False)
-                    if good and (b or pth.startswith(('/', 'http'))) and not base and not path:
+                    head = not base and not path
+                    b, pth, good = eval_url(inner, lookup, depth + 1, rooted=head) if depth < 4 else ('', '', False)
+                    if good and (b or pth.startswith(('/', 'http'))) and head:
                         base, path = b, pth
-                    elif good and not b and pth and not pth.startswith('${'):
+                    elif good and not b and pth and not head:
                         path += pth
                     else:
                         if not base and not path:
@@ -379,7 +381,7 @@ def eval_url(expr, lookup, depth=0):
             if first: base = part.split('.')[1]
             else: path += '${' + part + '}'
         elif re.fullmatch(r'(?:this\.)?\w+', part) and depth < 4 and lookup(part) is not None:
-            b, pth, good = eval_url(lookup(part), lookup, depth + 1)
+            b, pth, good = eval_url(lookup(part), lookup, depth + 1, rooted=first)
             if first:
                 base, path, ok = b, pth, good
             else:
@@ -387,7 +389,7 @@ def eval_url(expr, lookup, depth=0):
         else:
             if first: ok = False
             path += '${' + part + '}'
-    if not base and not path.startswith(('/', 'http')):
+    if rooted and not base and not path.startswith(('/', 'http')):
         ok = False
     return base, path, ok
 
@@ -457,7 +459,8 @@ def http_rows(text, clean, masked, owner, rel):
         else:
             b, pth, ok = eval_url(raw, lookup)
         path = pth if ok else raw
-        glob = re.sub(r'\$\{[^}]*\}', '*', path.split('?')[0]).replace('[', '[[]') if ok else None
+        # ${x} ⇄ the BE's {x}: a parameter matches a parameter, never a literal segment (/cart/${id} ≠ /cart/summary)
+        glob = re.sub(r'\$\{[^}]*\}', '{*}', path.split('?')[0]).replace('[', '[[]') if ok else None
         rows.append((method.upper(), path, owner(p) or '', rel, line_of(text, p), raw, b if ok else '', glob))
 
     for m in RE_HTTP.finditer(clean):
@@ -470,9 +473,14 @@ def http_rows(text, clean, masked, owner, rel):
         args = first_args(m.end() - 1)
         k = API_SUB_ARG[m.group(1)]
         sub = args[k].strip() if len(args) > k else ''
-        if re.fullmatch(r'\w+', sub) and sub not in ('null', 'undefined'):          # a const like REFERRAL_API_V2_SUB
-            sub = (make_lookup(m.start())(sub) or '').strip()
-        add(m.group(1), m.start(), args, API_SUB.get(sub.strip('\'"` '), 'baseUrl'))
+        if sub in ('', 'null', 'undefined', 'true', 'false') or re.fullmatch(r'\d+', sub):   # getUrl: not a known sub → baseUrl
+            hint = 'baseUrl'
+        else:
+            if re.fullmatch(r'\w+', sub):                                    # a const like REFERRAL_API_V2_SUB
+                sub = (make_lookup(m.start())(sub) or '').strip()
+            lit = re.fullmatch(r'([\'"`])(\w*)\1', sub)
+            hint = API_SUB.get(lit.group(2), 'baseUrl') if lit else ''      # unreadable sub → base unknown, not legacy
+        add(m.group(1), m.start(), args, hint)
     return rows
 
 

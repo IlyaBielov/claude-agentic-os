@@ -18,9 +18,10 @@
 #   budgets (angular.json maximumWarning / maximumError raised or removed) · coverage (new exclude, a lower
 #   or removed threshold — angular.json or vitest / vite config). A direction it cannot tell → «(змінено)».
 #
-# Output: one `## round <N> · <ISO> · tree <id>` block appended to work/<KEY>/floor-guard.md, a line a finding:
-#   - <category> `file:line` — <the line, cut to 120 chars>
-# A run on the tree the last round already judged appends nothing (idempotent) and prints that round again.
+# Output: one `## round <N> · <ISO> · tree <id> · base <sha12> · <n>` block appended to work/<KEY>/floor-guard.md,
+# a line a finding:  - <category> `file:line` — <the line, cut to 120 chars>
+# A run with the same tree, merge-base and finding count as the last round appends nothing (idempotent) and
+# prints that round again; a moved origin/main or a changed guard on the same tree is a new round.
 # Last line: READY: floor clean · NEEDS-DECISION (floor: <n>) · ERROR: <why>. Exit 0 / 0 / 1.
 #
 # Env (the selftest): FLOOR_GUARD_WT = the tree instead of .worktrees/<KEY>, FLOOR_GUARD_OUT = the report file.
@@ -43,14 +44,14 @@ n="$(grep -c . <<<"$found")"
 
 mkdir -p "$(dirname "$OUT")" || { echo "ERROR: cannot create $(dirname "$OUT")"; exit 1; }
 last="$(grep -E '^## round [0-9]+ ' "$OUT" 2>/dev/null | tail -1)"
-if [ -n "$last" ] && [[ "$last" == *" · tree $TREE" ]]; then
+if [ -n "$last" ] && [[ "$last" == *" · tree $TREE · base ${MB:0:12} · $n" ]]; then
   echo "(the last round already judged tree ${TREE:0:12} — unchanged)"
   sed -n "/^$(sed 's/[][\.*^$/]/\\&/g' <<<"$last")\$/,\$p" "$OUT"
 else
   round=$(( $(grep -cE '^## round [0-9]+ ' "$OUT" 2>/dev/null || true) + 1 ))
   {
     [ -s "$OUT" ] && echo
-    echo "## round $round · $(date -u +%Y-%m-%dT%H:%M:%SZ) · tree $TREE"
+    echo "## round $round · $(date -u +%Y-%m-%dT%H:%M:%SZ) · tree $TREE · base ${MB:0:12} · $n"
     if [ "$n" -eq 0 ]; then echo "- (нічого не послаблено)"
     else
       while IFS=$'\t' read -r cat f line text; do

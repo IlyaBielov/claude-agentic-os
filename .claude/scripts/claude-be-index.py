@@ -205,7 +205,12 @@ def main():
         print(f"be-index: ⚠ {', '.join(reshaped)} changed shape — dropped and rebuilt; no earlier rows could be kept", file=sys.stderr)
     # BEGIN inside the script (executescript commits a pending transaction first): schema + per-service
     # replace + stamp commit together, or not at all
-    cur.executescript("BEGIN;" + "".join(f"DROP TABLE {t};" for t in reshaped) + BE_SCHEMA + CONTRACT_VIEW)
+    # an index built before raw / base / glob existed: add them (empty) so the view compiles; the next reseed fills them
+    fe_cols = [r[1] for r in cur.execute("PRAGMA table_info(api_endpoints)")]
+    add_cols = "".join(f"ALTER TABLE api_endpoints ADD COLUMN {c} TEXT;" for c in ("raw", "base", "glob") if fe_cols and c not in fe_cols)
+    if add_cols:
+        print("be-index: ⚠ api_endpoints predates the URL resolver — run claude-reseed.sh for FE↔BE pairs", file=sys.stderr)
+    cur.executescript("BEGIN;" + "".join(f"DROP TABLE {t};" for t in reshaped) + add_cols + BE_SCHEMA + CONTRACT_VIEW)
 
     # Compose-listed services that did not answer (neither `x` nor `xs`): name each one, keep its rows.
     prev = {r[0]: r[1] for r in cur.execute("SELECT name, endpoints FROM be_services")}

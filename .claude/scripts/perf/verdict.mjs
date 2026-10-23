@@ -8,11 +8,13 @@
 export const NOISE_MIN = 10;
 export const SRC = { bundle: 'bundle · prod build', lab: 'lab · dev serve' };
 
-export function verdict(before, after, { exact = false, band = NOISE_MIN } = {}) {
+// `abs`: the runs' own range in the metric's unit — a delta inside it is noise even when a percent cannot say so
+// (a median of 0 ms TBT before: any change is «+∞ %»)
+export function verdict(before, after, { exact = false, band = NOISE_MIN, abs = 0 } = {}) {
   if (before == null || after == null) return { v: null, pct: null, band };
   const pct = before ? ((after - before) / before) * 100 : (after === before ? 0 : Infinity);
   if (exact) return { v: after < before ? 'KEEP' : after > before ? 'WORSE' : 'NEUTRAL', pct, band: 0 };
-  if (Math.abs(pct) <= band) return { v: 'NEUTRAL', pct, band };
+  if (Math.abs(pct) <= band || Math.abs(after - before) <= abs) return { v: 'NEUTRAL', pct, band };
   return { v: after < before ? 'KEEP' : 'WORSE', pct, band };
 }
 
@@ -26,6 +28,13 @@ export function spreadPct(runs, key) {
 
 export const bandOf = (runsBefore, runsAfter, key) =>
   Math.max(NOISE_MIN, Math.round(spreadPct(runsBefore, key)), Math.round(spreadPct(runsAfter, key)));
+
+// the widest max − min of one metric over either label's runs (0 with fewer than two runs)
+export function rangeOf(runsBefore, runsAfter, key) {
+  const r = runs => { const v = (runs || []).map(x => x?.[key]).filter(x => typeof x === 'number');
+    return v.length < 2 ? 0 : Math.max(...v) - Math.min(...v); };
+  return Math.max(r(runsBefore), r(runsAfter));
+}
 
 export function tally(list) {
   const n = k => list.filter(x => x.v === k).length;

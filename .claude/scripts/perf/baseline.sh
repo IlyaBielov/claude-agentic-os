@@ -102,6 +102,10 @@ PY
       read -r PROJ CONF OUTP < <(build_config "$WT") || true
       DIST="$WT/${OUTP:-dist}"; LOGF="${XDG_RUNTIME_DIR:-/tmp}/istl-check/$KEY/build.log"
       WHAT="$KEY · tree ${tree:0:9}"
+      # a ticket cut from an older main carries main's own drift in the delta
+      BASE_SHA="$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["sha"])' "$BASE_JSON" 2>/dev/null)"
+      TMB="$(git -C "$WT" merge-base HEAD origin/main 2>/dev/null)"
+      [ -n "$TMB" ] && [ "$TMB" != "$BASE_SHA" ] && WHAT="$WHAT · база тікета ${TMB:0:9} ≠ baseline ${BASE_SHA:0:9}: частина різниці — рух main"
     fi
     [ -d "$DIST" ] && [ -s "$LOGF" ] || { echo "SKIP: no build output ($DIST) or log ($LOGF) — fe-check.sh ${KEY:-<KEY>} build"; exit 0; }
     b="$(measure "$DIST" "$LOGF")" || { echo "ERROR: bundle.mjs failed on $DIST"; exit 1; }

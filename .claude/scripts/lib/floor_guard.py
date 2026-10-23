@@ -66,14 +66,16 @@ def diff_lines(wt, base):
     added, removed, files = [], [], {}
     cur = old = None
     n = 0
+    header = False
     for line in out.splitlines():
         if line.startswith("diff --git "):
             cur = old = None
+            header = True
             continue
-        if line.startswith("--- "):
+        if header and line.startswith("--- "):
             old = line[6:] if line.startswith("--- a/") else None
             continue
-        if line.startswith("+++ "):
+        if header and line.startswith("+++ "):
             cur = line[6:] if line.startswith("+++ b/") else None
             if cur:
                 files[cur] = old or cur
@@ -81,6 +83,7 @@ def diff_lines(wt, base):
         m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
         if m:
             n = int(m.group(1))
+            header = False
             continue
         if line.startswith("+") and cur:
             added.append((cur, n, line[1:]))
@@ -221,7 +224,7 @@ def tsconfig_findings(f, old, new, text):
         for k, v in c.items():
             if LOOSE_KEY.match(k) and v is True and o.get(k) is not True:
                 out.append(("tsconfig", f, line_of(text, f'"{k}"'), f"{sect}.{k}: {json.dumps(o.get(k))} → true"))
-    if (old or {}).get("extends") != (new or {}).get("extends"):
+    if old and (old or {}).get("extends") != (new or {}).get("extends"):   # a new tsconfig has nothing to loosen
         out.append(("tsconfig", f, line_of(text, '"extends"'),
                     f"extends: {json.dumps((old or {}).get('extends'))} → {json.dumps((new or {}).get('extends'))} (змінено)"))
     return out
