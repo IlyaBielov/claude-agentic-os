@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# freshness.sh <KEY> [--fetch] [hot] — is everything the ticket stands on fresh? A fast probe (<10 s).
+# freshness.sh <KEY> [--fetch] [hot] | --all peers — is everything the ticket stands on fresh? A fast probe (<10 s).
 #
 # Rows (Ukrainian, one per input), then the gate as the LAST line:
 #   гілка        the ticket branch vs origin/main. ONE-BRANCH rule (worktree-setup.sh): a branch whose commits
 #                are already in dev is NOT stale by being behind main — it gets fix commits on top, never a rebase.
 #   конфлікти    the tree as it stands (uncommitted work included) merged into origin/dev in a THROWAWAY index
 #                (a read-only probe): the worktree's own index and files are never touched.
+#   сусіди       the same tree merged with every OTHER open ticket's tree (peer_list: a worktree of this repo whose
+#                work is not in origin/dev yet — a branch merged to dev drops out; a dirty one counts with its
+#                uncommitted work). WHY: the dev forecast cannot see two of OUR branches colliding — the conflict
+#                only shows up for whichever reaches dev second. 🟠 per neighbour with a real conflict (first 3 files),
+#                one 🔵 for files both changed without a conflict, 🟢 нема. Advice only: never NEEDS-DECISION — the
+#                merge commit in merge-to-dev.sh resolves it. Conflicts are git's (merge-tree), not the index's,
+#                and only on files BOTH changed (peer_probe: the rest is base drift, the dev row's business).
 #   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
 #   NEEDS-DECISION (stale-branch|dev-conflicts, …) — the ticket branch is behind origin/main and not shipped,
@@ -16,22 +23,29 @@
 # --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel, then the local
 #          main / dev fast-forwarded to them (lib/ff-refs.sh, its 🟠 lines become rows); a ref-lock
 #          collision with another session cannot happen: git_fetch queues them. Without it: the refs as last fetched.
+# --all peers  instead: every pair of open tickets (the same probe), one 🟠 per conflicting pair with its files in
+#          full, 🔵 per pair that only shares files; `READY: peers — <n> пар з конфліктом із <m> (<keys>)`. No cache.
 # hot      print instead the dev-only drift — files origin/dev changed since its merge-base with origin/main
 #          that still differ from origin/main — one per line (the planner's «гарячі файли»).
 #
 # Side effect: the HUD's cache `${XDG_RUNTIME_DIR:-/tmp}/istl-cache/freshness/<KEY>.json` (atomic tmp + mv):
-#   {"at","head","dev","status","behindMain","shipped","conflicts","error"} — the HUD reads it instead of
-#   running its own merge-tree probe.
+#   {"at","head","dev","status","behindMain","shipped","conflicts","error","peers":[{"key","conflicts","overlap"}]}
+#   — the HUD reads it instead of running its own merge-tree probe.
 set -uo pipefail
 
-KEY="${1:?usage: freshness.sh <KEY> [--fetch] [hot]}"
+USAGE="usage: freshness.sh <KEY> [--fetch] [hot] | freshness.sh --all peers"
+KEY="${1:?$USAGE}"
 shift
 FETCH=0; MODE=probe
+if [ "$KEY" = "--all" ]; then
+  [ "$*" = "peers" ] || { echo "ERROR: --all takes only 'peers' ($USAGE)"; exit 1; }
+  MODE=allpeers; KEY=""; set --
+fi
 for a in "$@"; do
   case "$a" in
     --fetch) FETCH=1 ;;
     hot) MODE=hot ;;
-    *) echo "ERROR: unknown argument '$a' (usage: freshness.sh <KEY> [--fetch] [hot])"; exit 1 ;;
+    *) echo "ERROR: unknown argument '$a' ($USAGE)"; exit 1 ;;
   esac
 done
 
@@ -45,6 +59,93 @@ DB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
 DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
 DEF="${DEF:-main}"
 DEV="${WORKTREE_DEV_BRANCH:-dev}"; DEV="${DEV#origin/}"
+DEV_SHA="$(git -C "$REPO" rev-parse --verify -q "origin/$DEV" 2>/dev/null || true)"
+
+probe_tree() {   # <worktree> → a commit of the tree as it stands (staged, unstaged, untracked), built in a THROWAWAY
+                 # index seeded from a copy of the real one (stat cache → no rehash of every file); the worktree's own
+                 # index and files are never touched — only a dangling commit lands in the object store
+  sh -c 'set -e
+idx=$(mktemp); trap "rm -f \"$idx\"" EXIT
+real=$(git -C "$1" rev-parse --path-format=absolute --git-path index)
+if [ -f "$real" ]; then cp "$real" "$idx"; else GIT_INDEX_FILE="$idx" git -C "$1" read-tree HEAD; fi
+export GIT_INDEX_FILE="$idx"
+git -C "$1" add -A
+git -C "$1" commit-tree "$(git -C "$1" write-tree)" -p HEAD -m freshness-probe' sh "$1" 2>/dev/null
+}
+
+merge_probe() {  # <dir> <a> <b> → merge-tree's output (tree id, conflicted paths), then `exit:<its code>`
+  git -C "$1" merge-tree --write-tree --name-only --no-messages "$2" "$3" 2>/dev/null
+  echo "exit:$?"
+}
+
+conflicts_of() { # <merge_probe output> → the conflicted paths, one per line
+  sed '/^exit:/,$d' <<<"$1" | sed '/^[[:space:]]*$/d' | tail -n +2
+}
+
+own_files() {    # <dir> <commit> → the files the commit changed since its merge-base with origin/main
+  local mb; mb="$(git -C "$1" merge-base "origin/$DEF" "$2" 2>/dev/null)" || return 0
+  git -C "$1" diff --name-only "$mb" "$2" 2>/dev/null
+}
+
+peer_probe() {   # <dir> <tree a> <tree b> → P_CODE (merge-tree's exit), P_SHARED (files both changed since their
+                 # merge-bases with origin/main), P_CONF (the conflicted paths among those shared files). A conflict on a
+                 # file only ONE of them changed is base drift — the older branch vs main moved since — and belongs to
+                 # that branch's dev forecast (`конфлікти`), not to the pair.
+  local out shared
+  out="$(merge_probe "$1" "$2" "$3")"
+  P_CODE="$(sed -n 's/^exit:\([0-9]*\)$/\1/p' <<<"$out" | tail -1)"
+  shared="$(comm -12 <(own_files "$1" "$2" | sort -u | sed '/^$/d') <(own_files "$1" "$3" | sort -u | sed '/^$/d'))"
+  P_SHARED="$(grep -c . <<<"$shared")"
+  P_CONF=()
+  [ "$P_CODE" = "1" ] && mapfile -t P_CONF < <(grep -Fxf <(sed '/^$/d' <<<"$shared") <(conflicts_of "$out") 2>/dev/null)
+  return 0
+}
+
+peer_list() {    # [<KEY> to leave out] → `<key> <tree commit>` per open ticket: a worktree of this FE repo with work
+                 # that is not in origin/dev yet — commits of its own (HEAD not an ancestor of origin/dev) or an
+                 # uncommitted tree; a dirty worktree is probed (its uncommitted work counts), a clean one is its HEAD
+  local d k h common; common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  for d in "$ROOT/.worktrees"/*/; do
+    k="$(basename "$d")"; [ "$k" = "${1:-}" ] && continue
+    [ "$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || continue
+    h="$(git -C "$d" rev-parse --verify -q HEAD 2>/dev/null)" || continue
+    if [ -n "$(git -C "$d" status --porcelain=v1 --untracked-files=all 2>/dev/null | head -1)" ]; then
+      h="$(probe_tree "$d")" || continue
+    elif [ -n "$DEV_SHA" ] && git -C "$d" merge-base --is-ancestor "$h" "origin/$DEV" 2>/dev/null; then
+      continue   # shipped, nothing left to merge (a fix commit on top makes it a neighbour again)
+    elif [ "$(git -C "$d" rev-list --count "origin/$DEF..$h" 2>/dev/null)" = "0" ]; then
+      continue   # no work of its own
+    fi
+    [ -n "$h" ] && echo "$k $h"
+  done
+}
+
+# ── --all peers: every pair of open tickets, the same probe as the `сусіди` row ──────────────────────
+if [ "$MODE" = "allpeers" ]; then
+  mapfile -t ALL < <(peer_list)
+  pairs=0; red=0
+  for ((i = 0; i < ${#ALL[@]}; i++)); do
+    read -r ka ta <<<"${ALL[i]}"
+    for ((j = i + 1; j < ${#ALL[@]}; j++)); do
+      read -r kb tb <<<"${ALL[j]}"
+      pairs=$((pairs + 1))
+      peer_probe "$REPO" "$ta" "$tb"
+      if [ "$P_CODE" != "0" ] && [ "$P_CODE" != "1" ]; then
+        red=$((red + 1)); echo "🟠 $ka × $kb — пробний мерж не вдався"
+      elif [ "${#P_CONF[@]}" -gt 0 ]; then
+        red=$((red + 1))
+        echo "🟠 $ka × $kb — ${#P_CONF[@]} конфл. (спільних файлів $P_SHARED)"
+        printf '     %s\n' "${P_CONF[@]}"
+      elif [ "$P_SHARED" -gt 0 ]; then
+        echo "🔵 $ka × $kb — $P_SHARED спільних, без конфлікту"
+      fi
+    done
+  done
+  [ "${#ALL[@]}" -lt 2 ] && echo "🟢 сусіди — відкритих гілок ${#ALL[@]}, пар нема"
+  echo
+  echo "READY: peers — $red пар з конфліктом із $pairs ($(printf '%s\n' "${ALL[@]%% *}" | paste -sd' ' -))"
+  exit 0
+fi
 
 fetch_repo() {   # <dir> <ref>… — git_fetch queues it behind any other fetch of that repo (lib/ff-refs.sh)
   local d="$1"; shift
@@ -79,7 +180,7 @@ if [ "$MODE" = "hot" ]; then
 fi
 
 DECIDE=()
-HEAD_SHA=""; DEV_SHA=""; STATUS_HASH=""; BEHIND=0; SHIPPED=false; CONFLICTS=(); ERR=""
+HEAD_SHA=""; DEV_SHA=""; STATUS_HASH=""; BEHIND=0; SHIPPED=false; CONFLICTS=(); ERR=""; PEERS=""
 DEV_SHA="$(git -C "$REPO" rev-parse --verify -q "origin/$DEV" 2>/dev/null || true)"
 [ -n "$FETCH_FAIL" ] && echo "🟠 fetch — не вдався ($FETCH_FAIL): дані з останнього fetch"
 # a checked-out branch behind has its own row below (main checkout · BE) — only the other 🟠 lines here
@@ -107,27 +208,45 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   STATUS_HASH="$(git -C "$WT" status --porcelain=v1 -z --untracked-files=all 2>/dev/null | sha1sum | cut -c1-40)"
 
   # ── conflict forecast vs origin/dev — a read-only probe: a throwaway index, nothing in the tree moves ──
+  PROBE="$(probe_tree "$WT")"
   if [ -n "$DEV_SHA" ]; then
-    out="$(sh -c 'set -e
-idx=$(mktemp); trap "rm -f \"$idx\"" EXIT
-export GIT_INDEX_FILE="$idx"
-git -C "$1" rev-parse --verify -q "$2" >/dev/null
-git -C "$1" read-tree HEAD
-git -C "$1" add -A
-c=$(git -C "$1" commit-tree "$(git -C "$1" write-tree)" -p HEAD -m freshness-probe)
-set +e
-git -C "$1" merge-tree --write-tree --name-only --no-messages "$2" "$c"
-echo "exit:$?"' sh "$WT" "origin/$DEV" 2>/dev/null)"
+    out="$([ -n "$PROBE" ] && merge_probe "$WT" "origin/$DEV" "$PROBE")"
     code="$(sed -n 's/^exit:\([0-9]*\)$/\1/p' <<<"$out" | tail -1)"
     if [ "$code" = "0" ]; then
       echo "🟢 конфлікти з origin/$DEV — немає"
     elif [ "$code" = "1" ]; then
-      mapfile -t CONFLICTS < <(sed '/^exit:/,$d' <<<"$out" | sed '/^[[:space:]]*$/d' | tail -n +2)
+      mapfile -t CONFLICTS < <(conflicts_of "$out")
       echo "🔴 конфлікти з origin/$DEV — ${#CONFLICTS[@]}: $(printf '%s\n' "${CONFLICTS[@]##*/}" | head -5 | paste -sd' ' -)$([ "${#CONFLICTS[@]}" -gt 5 ] && echo ' …')"
       DECIDE+=("dev-conflicts")
     else
       ERR="merge-tree probe failed"
       echo "🟠 конфлікти з origin/$DEV — пробний мерж не вдався"
+    fi
+  fi
+
+  # ── сусіди: the same tree vs every other open ticket's tree — advice only, the merge commit resolves it ──
+  if [ -n "$PROBE" ]; then
+    mapfile -t NEIGHBOURS < <(peer_list "$KEY")
+    OVERLAP_ONLY=(); PEER_RED=0
+    for row in "${NEIGHBOURS[@]}"; do
+      read -r pk ptree <<<"$row"
+      peer_probe "$WT" "$PROBE" "$ptree"
+      if [ "$P_CODE" != "0" ] && [ "$P_CODE" != "1" ]; then
+        echo "🟠 сусід $pk — пробний мерж не вдався"; PEER_RED=1
+      elif [ "${#P_CONF[@]}" -gt 0 ]; then
+        PEER_RED=1
+        echo "🟠 сусід $pk — ${#P_CONF[@]} конфл.: $(printf '%s\n' "${P_CONF[@]##*/}" | head -3 | paste -sd' ' -)$([ "${#P_CONF[@]}" -gt 3 ] && echo ' …') (merge-коміт у merge-to-dev.sh)"
+      elif [ "$P_SHARED" -gt 0 ]; then
+        OVERLAP_ONLY+=("$pk $P_SHARED")
+      fi
+      PEERS+="$pk"$'\t'"$(printf '%s\x1f' "${P_CONF[@]}")"$'\t'"$P_SHARED"$'\n'
+    done
+    if [ "${#NEIGHBOURS[@]}" -eq 0 ]; then
+      echo "🟢 сусіди — нема"
+    elif [ "${#OVERLAP_ONLY[@]}" -gt 0 ]; then
+      echo "🔵 сусіди — спільні файли без конфлікту: $(printf '%s\n' "${OVERLAP_ONLY[@]}" | sed 's/ / · /' | paste -sd',' - | sed 's/,/, /g')"
+    elif [ "$PEER_RED" = 0 ]; then
+      echo "🟢 сусіди — ${#NEIGHBOURS[@]}: спільних файлів нема"
     fi
   fi
 else
@@ -167,13 +286,16 @@ fi
 # ── the HUD's cache (atomic) ───────────────────────────────────────────────────────────────────────
 CACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/freshness"
 mkdir -p "$CACHE" 2>/dev/null && {
-  tmp="$(mktemp "$CACHE/.$KEY.XXXXXX")" && python3 -I - "$tmp" "$HEAD_SHA" "$DEV_SHA" "$STATUS_HASH" "$BEHIND" "$SHIPPED" "$ERR" "${CONFLICTS[@]}" <<'PY' && mv -f "$tmp" "$CACHE/$KEY.json" || rm -f "$tmp"
-import json, sys, time
+  tmp="$(mktemp "$CACHE/.$KEY.XXXXXX")" && FRESH_PEERS="$PEERS" python3 -I - "$tmp" "$HEAD_SHA" "$DEV_SHA" "$STATUS_HASH" "$BEHIND" "$SHIPPED" "$ERR" "${CONFLICTS[@]}" <<'PY' && mv -f "$tmp" "$CACHE/$KEY.json" || rm -f "$tmp"
+import json, os, sys, time
 out, head, dev, status, behind, shipped, err, *conflicts = sys.argv[1:]
 with open(out, "w") as f:
     json.dump({"at": int(time.time() * 1000), "head": head, "dev": dev, "status": status,
                "behindMain": int(behind) if behind.isdigit() else 0, "shipped": shipped == "true",
-               "conflicts": conflicts, "error": err or None}, f)
+               "conflicts": conflicts, "error": err or None,
+               # one per open neighbour: key, the paths a merge of the two trees conflicts on, the files both changed
+               "peers": [{"key": k, "conflicts": [c for c in cs.split("\x1f") if c], "overlap": int(n)}
+                         for k, cs, n in (l.split("\t") for l in os.environ.get("FRESH_PEERS", "").splitlines() if l)]}, f)
 PY
 }
 

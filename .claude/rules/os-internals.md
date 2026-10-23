@@ -92,10 +92,9 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
 
 - **`worktree-setup.sh <KEY> [slug]`** — `READY:` · `NEEDS-DECISION (…)` · `REFUSED:` (forbidden base) ·
   `ERROR:`. Its «Свіжість» block fast-forwards the main FE checkout and prints `freshness.sh`'s rows.
-- **`freshness.sh <KEY> [--fetch] [hot]`** — read-only, < 10 s: the branch vs origin/main (never
-  stale-by-behind once a commit is in dev), the conflict forecast vs origin/dev in a throwaway index, the
-  checkouts. `NEEDS-DECISION (stale-branch|dev-conflicts)` else 🟠 rows under `READY:`. `hot` = files changed
-  on dev and not in main.
+- **`freshness.sh <KEY> [--fetch] [hot] | --all peers`** — read-only, < 10 s: the branch vs origin/main, the
+  conflicts vs origin/dev and vs the other open tickets (`сусіди`, advice only), the checkouts.
+  `NEEDS-DECISION (stale-branch|dev-conflicts)` else `READY:`. `hot` = dev-only files; `--all peers` = all pairs.
 - **`sync-refs.sh`** · **`coderabbit.sh <KEY>`** — the local main / dev ff'd to origin (every fetch goes through
   `lib/ff-refs.sh` `git_fetch`, queued per repo) · CodeRabbit on the ticket's diff, once per full review round
   (unrefuted findings → `work/<KEY>/coderabbit.md`). Contracts in their headers.
