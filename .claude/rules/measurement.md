@@ -60,6 +60,8 @@ a prediction, not an AC — the AC is what the ticket says.
   (`perf/verdict.mjs`): bundle exact; lab NEUTRAL inside ±10 % or the runs' own spread — NEUTRAL is «в межах
   шуму», never a win, and WORSE is a fact the gate weighs, not an automatic FAIL. Its `**Вердикт:**` line leads.
   After touching `compare.mjs` / `verdict.mjs`: `bash .claude/scripts/lib/perf-compare-selftest.sh`.
+- Between tickets: `perf/baseline.sh` keeps origin/main's bundle (`.claude/perf-baseline.json`, the Check
+  stage's build config); `/dev-review` checks every ticket against it — no `measure: needed` required.
 - A role route that lands on `/auth/*` measured the login page: `perf.sh` fails the run (`✗ login rejected`)
   and `compare.md` marks the row `🔴 недійсне` — re-save the login, re-run; such a row is never reported
   (ISTL-7706 r4: the saved admin and wholesaler logins had died — a Log Out ends one — and «3p JS −76 %»

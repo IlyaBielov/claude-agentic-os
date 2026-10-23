@@ -158,6 +158,8 @@ teardown is destructive. `Поки що зупинитися` records nothing: a
      keeps the pushed branch (its PR lives on). `REFUSED:` → report; never `--force` without the person. QA's
      later comments bring it back with `e2e.sh setup <KEY>`.
    **NEVER touch `.claude/specs/` or `.claude/history/` here.**
+   - **(d) bundle baseline:** `bash .claude/scripts/perf/baseline.sh update` — `SKIP` while origin/main has not
+     moved since the last one; else one build of origin/main (~1–3 min) that the next tickets' Review compares with.
 6. **Report.** Not going on → a short report is the step's last text, no selector (nothing is left to launch,
    `rules/phase-report.md` § 1): lessons applied, `<capability path> +A ~M -R`, what was removed and the space
    reclaimed. Going on → launch per the pick.

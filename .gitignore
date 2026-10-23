@@ -49,3 +49,4 @@ __pycache__/
 # ── Precedent index — rebuilt by lib/precedent.py from history/ + specs/ ─────────────────────────────
 /.claude/precedent.db
 /.claude/precedent.db[-.]*
+/.claude/perf-baseline.json

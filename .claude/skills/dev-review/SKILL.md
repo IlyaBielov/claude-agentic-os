@@ -63,6 +63,8 @@ One parallel message:
   --keep-warm && bash .claude/scripts/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
   stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
   on round 1: a ✗ on env or hooks is the person's one-time step — say so; until then no authoring).
+- `bash .claude/scripts/perf/baseline.sh check <KEY>` — the Check stage's build vs origin/main's bundle; a `🟠`
+  (grew past min(1 %, 2 KB)) is one `Зверни увагу` line at the gate, never a fix item by itself.
 - `bash .claude/scripts/floor-guard.sh <KEY>` — a check loosened in code or config (eslint-disable, `any`, a raised
   budget …); `NEEDS-DECISION (floor: n)` goes to step 4.
 - Fix round: `bash .claude/scripts/fix-scope.sh <KEY>` — files moved outside the fix list and dropped
