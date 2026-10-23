@@ -114,8 +114,7 @@ contradicts a carried row → say so under `### Console / network`; the caller r
 - **Session hygiene:** ALWAYS `playwright-cli -s=<KEY> <cmd>`; never `close-all`/`kill-all`; close only
   your own (`-s=<KEY> close`). Reusing an open session is fine.
 - **Run every `playwright-cli` command from the WORKSPACE ROOT** (`/home/ilya/WebstormProjects/ispeedtolead`),
-  never from inside a worktree — the profile and where snapshots land: `.claude/rules/os-internals.md`
-  § Browser driving is `playwright-cli`.
+  never from inside a worktree (the profile and the snapshots resolve from there).
 - **Auth reuse — your own playwright-cli sessions** (the company suite logs in by itself):
   after a successful login,
   `playwright-cli -s=<KEY> state-save .claude/browser/.state/localhost-<port>/<role>.json` (mkdir the
@@ -139,7 +138,7 @@ contradicts a carried row → say so under `### Console / network`; the caller r
    `playwright-cli -s=<KEY> requests` (flag 4xx/5xx and failed calls; `request <n>` for details).
    Perf numbers are `perf.sh`'s (the caller's `compare.md`), never yours. A Lighthouse a11y row → the
    `chrome-devtools` MCP, `rules/measurement.md` § Diagnosis 1–2 and 5 (only nodes the diff changed count).
-5. Note anything visually or behaviorally off.
+5. Note anything visually or behaviorally off. **Film what you drive**: read `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/verify-media.md` first.
 5a. **Figma visual-fidelity check.** For a design/visual
    ticket, a `verify`-routed scenario's ONLY certification is here (`.claude/rules/figma.md` / `.claude/rules/tdd-bdd.md`).
    You have no Figma tools: the reference is the PNG the caller names from `work/<KEY>/design.md`, with
@@ -217,6 +216,7 @@ You OWN this file. Append one `## round <N>` block per run:
 ## round <N> · <ISO timestamp> · tree <the tree id the caller passed>   ← written by ac-ledger.sh in the ticket flow
 ### Acceptance criteria
 - [x] <criterion> — PASS: how verified (values typed, values observed, captured query string)
+  shot: screens/r<N>/row<k>-1.png — <що видно>
 - [ ] <criterion> — FAILED: what happened
   repro: `playwright-cli -s=<KEY>-fix goto <url>/route-a` → `playwright-cli -s=<KEY>-fix console error`; same for /route-b, /route-c
   expect: no NG02955 / NG02956 line on any of the three routes      ← only when deterministic (step 2)

@@ -9,7 +9,11 @@ export type Pr = {
 }
 
 // One test under a criterion, as ac-status.sh ticks it.
-export type AcTest = { name: string; state: string; route: string; headline: boolean; note: string }
+// A screenshot or a video verify took: its absolute path and what it shows ('' when verify gave no caption).
+export type AcMedia = { path: string; caption: string }
+
+// `shots` / `clips`: verify's screenshots and videos of it (absent in a board cached before them).
+export type AcTest = { name: string; state: string; route: string; headline: boolean; note: string; shots?: AcMedia[]; clips?: AcMedia[] }
 
 // One acceptance criterion: `title` the OS's short Ukrainian name, `text` the ticket's own wording,
 // `state` pass · likely · fail · partial · skipped · open · uncovered · deferred, `fate` why it is not this round.

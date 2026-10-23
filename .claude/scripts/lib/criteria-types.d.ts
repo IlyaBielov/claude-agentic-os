@@ -45,6 +45,9 @@ export type AcScenario = {
   home?: number
   /** An e2e row whose test the person put off (`verify·e2e (test deferred — user, <gate>)`): driven by hand meanwhile. */
   isTestDeferred?: boolean
+  /** Screenshots and videos verify took while proving it (`shot:` / `clip:` under its row), relative to work/<KEY>/. */
+  shots?: { path: string; caption: string }[]
+  clips?: { path: string; caption: string }[]
 }
 
 /** Where the criteria files disagree: what the pane and the gate must not paper over. */
@@ -87,3 +90,4 @@ export type AcItem = {
   /** The criterion's own unit run (work/<KEY>/ac-runs.md, fe-check.sh ac <n> / suite): green · red · green but a
    * file a row depends on moved since (`stale`, ac-status only). null without a run or without unit rows. Absent in older state. */
   unitRun?: { state: 'pass' | 'fail' | 'stale'; iso: string } | null
+}

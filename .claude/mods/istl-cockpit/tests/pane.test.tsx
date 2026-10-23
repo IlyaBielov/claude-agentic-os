@@ -17,6 +17,9 @@ const PANE = {
   },
 } as const
 
+// what board.sh answers; a test that needs another board swaps it and puts it back
+let boardJson = BOARD
+
 const NOW = () => Math.round(Date.now() / 1000)
 
 // The engine beneath the mod: a workspace with board.sh, a claims dir holding `claims`, a prompt box.
@@ -70,7 +73,7 @@ const engine = (
     const session = String(e.path).split('/').pop()!.replace('.json', '')
     return { value: JSON.stringify({ ...claims[session], session }) }
   })
-  on('process.run', (_, e) => e.argv[0] === 'gh' ? { value: { exitCode: 0, stdout: JSON.stringify(PR_REVIEWS[e.argv[3]] ?? {}), stderr: '' } } : ({ value: boardFails() ? { exitCode: 1, stdout: '', stderr: 'boom' } : { exitCode: 0, stdout: BOARD, stderr: '' } }))
+  on('process.run', (_, e) => e.argv[0] === 'gh' ? { value: { exitCode: 0, stdout: JSON.stringify(PR_REVIEWS[e.argv[3]] ?? {}), stderr: '' } } : ({ value: boardFails() ? { exitCode: 1, stdout: '', stderr: 'boom' } : { exitCode: 0, stdout: boardJson, stderr: '' } }))
   on('prompt.fill', (_, e) => { filled.push(e.text); return { isFilled: true } })
   on('ui.copy', (_, e) => { copied.push(e.text); return { isCopied: true } })
   on('clock.every', () => ({ value: { cancel: () => undefined } }))
@@ -352,4 +355,45 @@ test('a finished ticket stands under «Можна закрити» with the comm
   await ui.press({ key: 'close-ISTL-7710' })
   expect(filled).toEqual(['/dev-close ISTL-7710'])
   await ui.unmount()
+})
+
+test('the reader folds verify\'s screenshots and video under a criterion, one captioned link a line', async ($, on) => {
+  const W = '/ws/.claude/work/ISTL-7709/screens/r1'
+  const withMedia = JSON.parse(BOARD)
+  const t = withMedia.tickets.find((x: { key: string }) => x.key === 'ISTL-7709')
+  t.acs.items[0].tests[0] = {
+    ...t.acs.items[0].tests[0],
+    shots: [{ path: `${W}/row1-1.png`, caption: 'панель після «austin»' }, { path: `${W}/row1-2.png`, caption: '' }],
+    clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }],
+  }
+  // a take two tests share is listed once
+  t.acs.items[0].tests[1] = { ...t.acs.items[0].tests[1], clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }] }
+  boardJson = JSON.stringify(withMedia)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await cockpit.press({ key: 'ac-ISTL-7709' })
+    await cockpit.unmount()
+    await settle()
+
+    const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
+    const hrefs = async () => (await ui.findAll({ type: 'Link' })).map(l => String(l.props.href)).filter(h => h.startsWith('file://'))
+    // folded: the count only, no link yet
+    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▸')
+    expect(await hrefs()).toEqual([])
+    await ui.press({ key: 'media1' })
+    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▾')
+    // each test's shots, then its video; the take two tests share once
+    expect(await hrefs()).toEqual([`file://${W}/row1-1.png`, `file://${W}/row1-2.png`, `file://${W}/row1.webm`])
+    expect(await ui.find({ type: 'Text', text: /^панель після «austin»/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^набір «aus»→«austin»/ })).toBeDefined()
+    // no caption → the test's (retold) name
+    expect(await ui.find({ type: 'Text', text: /^CSS пілота не змінився/ })).toBeDefined()
+    // a criterion with no media has no fold
+    expect(await ui.find({ key: 'media2' })).toBeUndefined()
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
 })

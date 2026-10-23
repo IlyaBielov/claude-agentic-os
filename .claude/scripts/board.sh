@@ -160,13 +160,27 @@ def signature(t):
     except OSError:
         return ""
     stamp = ",".join(f"{n}:{os.stat(os.path.join(d, n)).st_mtime_ns}" for n in names)
+    # verify's media dirs too: a video lands after its `clip:` line, and a link is drawn only once its file exists
+    shots = os.path.join(d, "screens")
+    try:
+        stamp += "," + ",".join(f"{r}:{os.stat(os.path.join(shots, r)).st_mtime_ns}" for r in sorted(os.listdir(shots))
+                                if os.path.isdir(os.path.join(shots, r)))
+    except OSError:
+        pass
     return f"{stamp}|{t['git']['dirty']}/{t['git']['ahead']}"
 
-def slim(raw):
+# verify's screenshots and videos (`shot:` / `clip:` under a row), as absolute paths the pane links to;
+# a file gone (a pruned round, a teardown) is dropped, never linked
+def media(key, items):
+    out = [{"path": os.path.join(work, key, m.get("path", "")), "caption": m.get("caption", "")} for m in items or []]
+    return [m for m in out if os.path.isfile(m["path"])]
+
+def slim(raw, key):
     items = []
     for a in raw.get("items", []):
         tests = [{"name": s.get("name", ""), "state": s.get("state", ""), "route": s.get("route", ""),
-                  "headline": s.get("headline") is True, "note": s.get("note", "") if s.get("state") != "pass" else ""}
+                  "headline": s.get("headline") is True, "note": s.get("note", "") if s.get("state") != "pass" else "",
+                  "shots": media(key, s.get("shots")), "clips": media(key, s.get("clips"))}
                  for s in [*a.get("scenarios", []), *(a.get("children") or [])]]
         items.append({"n": a.get("n"), "title": a.get("title", ""), "text": a.get("text", ""),
                       "state": a.get("state", ""), "fate": a.get("fate", ""), "fateNote": a.get("fateNote", ""),
@@ -197,7 +211,7 @@ def criteria_of(t):
     try:
         out = subprocess.run(["bash", os.path.join(ws, ".claude", "scripts", "ac-status.sh"), t["key"], "--json"],
                              capture_output=True, text=True, timeout=30).stdout  # exit 1 = findings, JSON still printed
-        acs = slim(json.loads(out))
+        acs = slim(json.loads(out), t["key"])
     except (subprocess.TimeoutExpired, ValueError):
         return held.get("acs")       # a slow or broken run keeps the last good criteria, never «no criteria yet»
     tmp = f"{cache}.tmp.{os.getpid()}"

@@ -26,6 +26,7 @@ Gitignored, persist after merge.
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |
 | `session-trace.md`                 | `session-trace.sh` (`/dev-close`, `/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
+| `screens/r<N>/row<k>-<i>.png` · `row<k>.webm` | the verify agent | what verify saw per driven row (`rules/verify-media.md`), named under the row as `shot:` / `clip:`; the AC reader links them; not archived |
 | `screens/<what>.png`                | main loop         | a screenshot for a question to a person (`phase-report.md` § 3), linked by its full `file://` path; not archived — images stay out of history |
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,

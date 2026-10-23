@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import { notifications, notifyStart, notifyTurn, prNews, reviewNews, ringNews } from './notify'
-import type { Ac, AcPlain, AcTest, Board, Claim, Mine, Plain, Reviews, Ticket } from '../types'
+import type { Ac, AcMedia, AcPlain, AcTest, Board, Claim, Mine, Plain, Reviews, Ticket } from '../types'
 
 // The ticket cockpit: every .worktrees/<KEY>, drawn from .claude/scripts/board.sh (the status line's own
 // row program + ac-status.sh's criteria), so the pane, the status line and the gates never disagree.
@@ -79,7 +79,7 @@ const showDone = atom({ plugin: 'istl-cockpit', key: 'showDone' } as const, fals
 const mine = atom({ plugin: 'istl-cockpit', key: 'mine' } as const, null)
 const others = atom({ plugin: 'istl-cockpit', key: 'others' } as const, [])
 const reader = atom({ plugin: 'istl-cockpit', key: 'reader' } as const, null)
-// criteria whose tests the person opened one by one, as `<KEY>#<n>`
+// criteria whose tests (`<KEY>#<n>`) or verify media (`<KEY>#<n>:media`) the person opened one by one
 const openTests = atom({ plugin: 'istl-cockpit', key: 'openTests' } as const, [])
 const plain = atom({ plugin: 'istl-cockpit', key: 'plain' } as const, {})
 // per open PR: whom GitHub asks to review it and each reviewer's latest verdict (gh, at most every REVIEWS_S)
@@ -1197,6 +1197,28 @@ export const register: Register = on => {
       )
     }
 
+    // verify's screenshots and videos of a criterion's tests, in test order — each test's shots, then its video;
+    // a take two tests share is listed once. A file verify gave no caption is named by its test.
+    const mediaOf = (a: Ac, said: AcPlain | undefined) => {
+      const seen = new Set<string>()
+      const out: { kind: 'shot' | 'clip'; path: string; caption: string }[] = []
+      a.tests.forEach((s, i) => {
+        const add = (m: AcMedia, kind: 'shot' | 'clip') => {
+          if (seen.has(m.path)) return
+          seen.add(m.path)
+          out.push({ kind, path: m.path, caption: m.caption || said?.tests[i] || s.name })
+        }
+        for (const m of s.shots ?? []) add(m, 'shot')
+        for (const m of s.clips ?? []) add(m, 'clip')
+      })
+      return out
+    }
+    const MEDIA_ICON = { shot: ['▣', 'permission'], clip: ['▶', 'success'] } as const
+    // a path is a file URL segment by segment: a `#` or `?` in a name would end encodeURI's URL early
+    const fileUrl = (path: string) => `file://${path.split('/').map(encodeURIComponent).join('/')}`
+
+    const toggle = (id: string) => () => void update($, openTests, all => (all.includes(id) ? all.filter(x => x !== id) : [...all, id]))
+
     const criterion = (a: Ac) => {
       const fate = FATE[a.fate]
       const isDone = a.state === 'pass' || a.state === 'skipped'
@@ -1207,6 +1229,10 @@ export const register: Register = on => {
       const color = MARK_COLOR[a.state] ?? 'text'
       const said = toldOf(a.n)
       const dim = isDone || a.state === 'deferred'
+      const media = mediaOf(a, said)
+      const showMedia = media.length > 0 && opened.includes(`${id}:media`)
+      const shots = media.filter(m => m.kind === 'shot').length
+      const mediaCount = [shots > 0 ? `знімки ${shots}` : '', media.length > shots ? `відео ${media.length - shots}` : ''].filter(Boolean).join(' · ')
 
       return (
         <Box key={`ac${a.n}`} flexDirection="column">
@@ -1241,6 +1267,30 @@ export const register: Register = on => {
           )}
           {a.state !== 'deferred' && a.tests.length > 0 && (
             <Box flexDirection="column" paddingLeft={1} marginTop={1}>
+              {/* what verify saw, folded like the tests and a blank line above them; a click opens the file
+                  (JediTerm draws no pictures). A caption is a sentence: it wraps under itself, the icon in a gutter */}
+              {media.length > 0 && (
+                <Box flexDirection="column" marginBottom={1}>
+                  <Box>
+                    <Text color={MEDIA_ICON[shots > 0 ? 'shot' : 'clip'][1]}>{MEDIA_ICON[shots > 0 ? 'shot' : 'clip'][0]} </Text>
+                    <Button key={`media${a.n}`} plain dimColor label={`${mediaCount} ${showMedia ? '▾' : '▸'}`} onPress={toggle(`${id}:media`)} />
+                  </Box>
+                  {showMedia && (
+                    <Box flexDirection="column" paddingLeft={2}>
+                      {media.map((m, i) => (
+                        <Box key={`m${i}`}>
+                          <Text color={MEDIA_ICON[m.kind][1]}>{MEDIA_ICON[m.kind][0]} </Text>
+                          <Box width={Math.min(measure, width - 3 - 2 - 2)}>
+                            <Link href={fileUrl(m.path)}>
+                              <Text>{m.caption}</Text>
+                            </Link>
+                          </Box>
+                        </Box>
+                      ))}
+                    </Box>
+                  )}
+                </Box>
+              )}
               <Box>
                 <Text color={passed === a.tests.length ? 'success' : color}>{mark} </Text>
                 <Button
@@ -1248,7 +1298,7 @@ export const register: Register = on => {
                   plain
                   dimColor
                   label={`тести ${passed}/${a.tests.length} ${showAll ? '▾' : '▸'}`}
-                  onPress={() => void update($, openTests, all => (all.includes(id) ? all.filter(x => x !== id) : [...all, id]))}
+                  onPress={toggle(id)}
                 />
               </Box>
               {showAll && (

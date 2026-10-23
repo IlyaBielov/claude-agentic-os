@@ -265,6 +265,8 @@ export const planFates = (planMd: string, strict = false): Map<number, { fate: A
   return out
 }
 
+export type Media = { path: string; caption: string }
+
 export type VerifyRow = {
   name: string
   state: AcScenario['state']
@@ -274,6 +276,11 @@ export type VerifyRow = {
   aliases?: string[]
   /** `(AC6)` in a row's name: the criterion it says it proves. */
   acs?: number[]
+  /** `shot:` / `clip:` sub-lines: screenshots and videos verify took, relative to work/<KEY>/. */
+  shots?: Media[]
+  clips?: Media[]
+  /** `PASS (carried from round N …)` (ac-ledger's, `— by the caller` included): not driven this round, so its last media stand. */
+  carried?: boolean
 }
 
 const WORD: Record<string, AcScenario['state']> = {
@@ -336,6 +343,10 @@ export const verifyRows = (verifyMd: string): VerifyRow[] => {
         round: i,
         aliases: [...new Set([...(was?.aliases ?? []), name])],
         acs: [...new Set([...(was?.acs ?? []), ...acs])],
+        // a carried row still shows the pictures of the round that drove it; a re-driven one only its own —
+        // a FAILED re-check with no shot must not show the PASS picture of before
+        shots: row.shots ?? (row.carried ? was?.shots : undefined),
+        clips: row.clips ?? (row.carried ? was?.clips : undefined),
       })
     }
   })
@@ -352,9 +363,13 @@ const roundRows = (round: string): VerifyRow[] => {
   const at = new Map<string, number>()
   let isSection = false
   let isRows = false
+  // the row the sub-lines below belong to: the one last WRITTEN, which a numbered verdict puts back in its
+  // ⏳ row's place, so it is not always the last in `out`
+  let current: VerifyRow | undefined
   for (const line of round.split('\n')) {
     const h = /^(#{2,4}) (.*)$/.exec(line)
     if (h !== null) {
+      current = undefined
       const isMatch = isRowsHead(h[2] ?? '')
       // a #### under a rows section stays in it
       if ((h[1] ?? '').length < 4) isSection = isMatch
@@ -362,6 +377,16 @@ const roundRows = (round: string): VerifyRow[] => {
       continue
     }
     if (!isRows) continue
+    // `  shot: screens/r1/row3-1.png — <caption>` · `  clip: …webm — <caption>` under a row: what verify saw, for the person
+    const media = /^\s+(shot|clip):\s*(.+)$/.exec(line)
+    if (media !== null && current !== undefined) {
+      const field = media[1] === 'shot' ? 'shots' : 'clips'
+      // `path — caption`, one file a line; the path has no spaces (`row<k>-<i>.png`), so a hyphen or an en dash
+      // for the em dash still splits it
+      const said = /^`?(\S+?)`?(?:\s+[—–-]\s+(.*))?$/.exec((media[2] ?? '').trim())
+      if (said?.[1] !== undefined) current[field] = [...(current[field] ?? []), { path: said[1], caption: (said[2] ?? '').trim() }]
+      continue
+    }
     const m = /^- (?:\[([ xX])\]\s*)?((?:🟢|🔴|🟠|🟤|⏳|✅|❌|🟡)\s*)?(?:(\d+)\s+)?(.+?)(?:\s+—\s+(.*))?$/.exec(line)
     if (m === null) continue
     const rest = (m[5] ?? '').trim()
@@ -370,9 +395,11 @@ const roundRows = (round: string): VerifyRow[] => {
     const state: AcScenario['state'] =
       WORD[word] ?? (mark === '🔴' || mark === '❌' ? 'fail' : mark === '🟤' ? 'skipped' : mark === '🟠' ? 'partial'
         : m[1] === 'x' || m[1] === 'X' || mark === '🟢' || mark === '✅' ? 'pass' : 'open')
-    const row = { name: m[4] ?? '', state, note: rest.replace(/^[A-Z]+(?:\s*\([^)]*\))?\s*(?:with note)?\s*:?\s*/, '').trim() }
+    const row: VerifyRow = { name: m[4] ?? '', state, note: rest.replace(/^[A-Z]+(?:\s*\([^)]*\))?\s*(?:with note)?\s*:?\s*/, '').trim() }
+    if (/^[A-Z]+\s*\(carried\b/i.test(rest)) row.carried = true
     const n = m[3]
     const was = n === undefined ? undefined : at.get(n)
+    current = row
     if (was !== undefined) out[was] = row
     else {
       if (n !== undefined) at.set(n, out.length)
@@ -583,6 +610,9 @@ export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'p
     return {
       name: row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, ''),
       route: row.route, state, note: v?.note ?? runNote, reading: null, basis,
+      // pictures belong to the rows verify drives in the app, never to a unit row that shares the row's name
+      ...(v?.shots === undefined || row.route === 'unit' ? {} : { shots: v.shots }),
+      ...(v?.clips === undefined || row.route === 'unit' ? {} : { clips: v.clips }),
       origin: row.origin, why: row.origin === 'ticket' ? '' : row.why, headline: row.headline, target: row.target, parents: row.parents, key: row.name,
       isTestDeferred: row.isTestDeferred,
       home: homeOf(row, stands),
