@@ -19,7 +19,8 @@
 #            secret · debug (console.log|debug|trace, debugger — under src/, tests/, pages/ only: a CLI script under
 #            scripts/ logs on purpose) · focus (fdescribe / fit / .only, spec files) ·
 #            stub (`throw new Error('not implemented')` under src/ — the spec-author's compile-only stub left behind) ·
-#            key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
+#            fa-icon (a Font Awesome icon in src/ — FA leaves the app, its subset font draws a missing glyph as nothing;
+#            the hit names the <app-icon> to use) · key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
 #   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
 #   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at the end of /dev-implement): PASS on the very tree
@@ -341,6 +342,7 @@ TEXT = re.compile(r"\.(ts|js|mjs|cjs|html|scss|css|json)$")
 SECRET = re.compile(r"""(-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.|(api[_-]?key|secret|passw(or)?d|token|auth)["\x27]?\s*[:=]\s*["\x27][^"\x27\s]{12,}["\x27])""", re.I)
 DEBUG = re.compile(r"(\bconsole\.(log|debug|trace|dir)\s*\(|^\s*debugger\s*;?\s*$|\bdebugger;)")
 FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")   # test.fail is the e2e repo\x27s @known-bug convention: e2e-results.py records it red instead
+FA = re.compile(r"\bfa[srlbd]?\s+fa-([a-z0-9-]+)|\bfa-(?:solid|regular|light|brands)\s+fa-([a-z0-9-]+)")
 LOCAL = re.compile(r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?")
 KEYC = re.compile(r"((?<!:)//|/\*|^\s*\*|<!--).*\b" + re.escape(key) + r"\b") if key else None  # `https://…` is not a comment
 FAKE = re.compile(r"fake|mock|dummy|stub|test|example|placeholder|x{6,}", re.I)
@@ -365,6 +367,9 @@ for ln in sys.stdin:
         kind = "debug"
     elif not spec and f.startswith("src/") and re.search(r"throw new Error\(\s*[\x27\x22`]not implemented", t, re.I):
         kind = "stub"   # the spec-author\x27s compile-only stub, never replaced
+    elif not spec and f.startswith("src/") and f.endswith((".html", ".ts")) and FA.search(t):
+        kind = "fa-icon"   # Font Awesome leaves the app; its subset font draws a missing glyph as nothing (L-055)
+        m = FA.search(t); s = "%s → <app-icon name=\"%s\">" % (s[:80], m.group(1) or m.group(2))
     elif KEYC and KEYC.search(t):
         kind = "key-comment"
     elif LOCAL.search(t) and not spec and "environment" not in f.lower() and not f.endswith(".json"):
@@ -383,7 +388,7 @@ done)"
 NHITS=$(grep -c . <<<"$HITS" || true)
 echo "## scan (added lines vs merge-base)"
 if [ "$NHITS" -eq 0 ]; then
-  echo "  clean — no secret · debug · focus · stub · key-comment · localhost"
+  echo "  clean — no secret · debug · focus · stub · fa-icon · key-comment · localhost"
 else
   awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$HITS" | head -25
   [ "$NHITS" -gt 25 ] && echo "  … $((NHITS - 25)) more"

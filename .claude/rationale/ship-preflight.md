@@ -7,3 +7,6 @@ ISTL-7706 (2026-10-19/20): Dmytro's COMMENTED review «поки не мержи�
 
 ## L-035
 ISTL-7706: the plan's `checkout origin/main -- <file>` was refused by the dangerous-actions-blocker, and two implementers wrote `git show origin/main:<f> > <f>` instead — the same unchecked discard, past the hook. After an approved rebase, `/dev-push` knew only the plain push and the main loop handed the force-push to the person twice, though the hook allows `--force-with-lease`. `file-revert.sh` is the sanctioned revert (refuses over uncommitted edits); `--pre-push`'s READY names the exact push, lease included, and refuses a rebase after dev.
+
+## L-055
+ISTL-7858 (2026-10-23): Plan step 2 put the lock in the input as `<i class="fas fa-lock">`, copied from a neighbouring component. The self-hosted Font Awesome subset (`fa-solid-900.woff2`) has no `\f023`, so the icon was in the DOM at 14x14 and drew nothing; e2e READ-01 and the DOM check passed it, only verify's pixel look caught it — FAILED on both AC1 rows → a fix round (implement r2 + review r2, ~14 min). The person then said Font Awesome is not to be used in new code at all (it leaves the app in the icons ticket); no rule or scan held that. The `fa-icon` scan kind makes a new FA class in added `src/` lines a hit naming the `<app-icon>` to use, and Implement's Check fixes it itself before verify.

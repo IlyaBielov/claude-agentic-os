@@ -410,6 +410,17 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   if [[ ${#files[@]} -eq 0 ]]; then
     say "${c_dim}no $scope tests for $key — nothing to run${c_rst}"; say "PASS  $scope (no ticket tests)"; return 0
   fi
+  # a spec file is one proof unit (e2e_code_id hashes the whole file): with --grep, ids of a run file whose last
+  # ledger row is on another code id ride along, else editing one test voids its siblings' proof (L-058)
+  local led="$ROOT/.claude/work/$key/e2e-runs.tsv" sf rel cid stale
+  if [[ -n "$grep_re" && -f "$led" ]]; then
+    for sf in "${files[@]}"; do
+      rel="${sf#*tests/}"   # the ledger's spec column is relative to their testDir (./tests)
+      cid="$(e2e_code_id "$wt" "$rel" | cut -f1)" || continue
+      stale="$(awk -F'\t' -v s="$rel" -v c="$cid" '$5 == s { last[$1] = $6 } END { for (i in last) if (last[i] != c) print i }' "$led" | paste -sd'|')"
+      [[ -n "$stale" ]] && { grep_re="$grep_re|$stale"; say "  ${c_yel}↻${c_rst} + $stale — ${sf##*/} changed since their last run"; }
+    done
+  fi
 
   base="$(serve_url "$key")"
   art="$ART_ROOT/runs/$key"; mkdir -p "$art"
@@ -522,6 +533,14 @@ cmd_lint() {            # $1 = KEY
   held=$(git -C "$wt" diff origin/main -U0 -- '*.ts' | grep -E '^\+' | grep -E 'waitForTimeout\(|delay:[[:space:]]*[1-9][0-9]{2,}' | grep -v 'e2e-hold:' || true)
   [[ -z "$held" ]] || { printf '%s\n' "$held" | head -5; say "${c_red}FAIL${c_rst}  timing hold in the ticket's tests — await the state, or end the line with \`// e2e-hold: <why>\`"; return 1; }
   ( cd "$wt" && python3 "$wt/scripts/$ID_CHECK" --ci ) 2>&1 | tail -20 || { say "${c_red}FAIL${c_rst}  check_test_ids.py"; return 1; }
+  # uncommitted work (verify's edits, committed only at /dev-push): their pre-commit map check on a throwaway
+  # index of the whole working tree, so the hook's refusal shows before verify returns (L-058)
+  if [[ -n "$(git -C "$wt" status --porcelain)" ]]; then
+    local idx; idx="$(mktemp)"; cp "$(git -C "$wt" rev-parse --path-format=absolute --git-path index)" "$idx"
+    ( cd "$wt" && GIT_INDEX_FILE="$idx" git add -A && GIT_INDEX_FILE="$idx" python3 "$wt/scripts/$MAP_CHECK" --staged ) 2>&1 | tail -20 \
+      || { rm -f "$idx"; say "${c_red}FAIL${c_rst}  $MAP_CHECK --staged — their pre-commit hook refuses this commit"; return 1; }
+    rm -f "$idx"
+  fi
   if [[ "$(git -C "$wt" rev-list --count origin/main..HEAD)" != "0" ]]; then
     ci_range_gates "$wt" || return 1
     say "${c_grn}PASS${c_rst}  lint (tsc + eslint + test ids + map freshness and commit messages over origin/main..HEAD)"
@@ -596,6 +615,16 @@ cmd_pr() {              # $1 = KEY, $2 = title, $3 = body file
 
 # ---------------------------------------------------------------- doctor / install / report / prune
 
+login_lands() {   # $1 state file · $2 port → 0 when /leads opens off /auth/* with it (a revoked token passes any exp check)
+  ( cd "$E2E_REPO" && STATE="$1" PORT="$2" timeout 60 node -e '
+    const { chromium } = require("@playwright/test"); const fs = require("fs");
+    (async () => { const s = JSON.parse(fs.readFileSync(process.env.STATE, "utf8")); const o = `http://localhost:${process.env.PORT}`;
+      for (const x of s.origins || []) x.origin = o;
+      const b = await chromium.launch(); const p = await (await b.newContext({ storageState: s })).newPage();
+      await p.goto(o + "/leads", { waitUntil: "load" }).catch(() => {}); await p.waitForTimeout(3000);
+      const ok = !new URL(p.url()).pathname.startsWith("/auth"); await b.close(); process.exit(ok ? 0 : 1); })()' ) >/dev/null 2>&1
+}
+
 cmd_doctor() {          # $1 = KEY ("" = none)
   local ok=0 v
   say "${c_bld}e2e.sh doctor${c_rst}  ${c_dim}($E2E_REPO)${c_rst}"
@@ -624,6 +653,18 @@ cmd_doctor() {          # $1 = KEY ("" = none)
   if [[ -n "$1" ]]; then
     local port; port="$(port_of "$1")"
     if [[ -n "$port" ]] && port_listening "$port"; then say "  ${c_grn}✓${c_rst} serve       http://localhost:$port"
+      # every saved login of this port must open the app before verify leans on it: a dead one is replaced by the
+      # newest live state of the same role from another port, else ✗ now — not a mock mid-verify (L-056)
+      local st="$ROOT/.claude/browser/.state" f g role src
+      for f in "$st/localhost-$port"/*.json; do
+        [[ -f "$f" ]] || continue; role="$(basename "$f" .json)"
+        if login_lands "$f" "$port"; then say "  ${c_grn}✓${c_rst} login       $role"; continue; fi
+        src=""; for g in $(ls -t "$st"/localhost-*/"$role".json 2>/dev/null); do [[ "$g" != "$f" ]] && login_lands "$g" "$port" && { src="$g"; break; }; done
+        if [[ -n "$src" ]]; then cp "$f" "$f.dead"; python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1]))
+for o in s.get("origins",[]): o["origin"]=sys.argv[3]
+json.dump(s,open(sys.argv[2],"w"))' "$src" "$f" "http://localhost:$port"; say "  ${c_yel}↻${c_rst} login       $role — dead here, ported from ${src%/*}"
+        else say "  ${c_red}✗${c_rst} login       $role — dead on every port: the person logs in once (playwright-cli state-save)"; ok=1; fi
+      done
     else say "  ${c_red}✗${c_rst} serve       $1 not served — /dev-serve $1"; ok=1; fi
     if [[ -d "$(e2e_tree "$1")" ]]; then say "  ${c_grn}✓${c_rst} worktree    $(e2e_tree "$1")"
     else say "  ${c_dim}·${c_rst} worktree    none yet — e2e.sh setup $1"; fi

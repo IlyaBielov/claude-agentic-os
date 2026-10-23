@@ -23,3 +23,16 @@ planner's Do 2 (L-005, URL read ⇄ write), nor «a product decision is an Open 
 checks applied. Now one planner spawn returns the amendment line, its scenarios and Open questions. Not a script:
 a script can only see that the planner ran; which product questions an amendment opens and which entries reach it
 (URL, Enter, a saved filter) is a reading of the code and the ticket.
+
+## L-057 — a question about the screen carries a screenshot the person can open (ISTL-7858 retro-1)
+The person handed the priority-tooltip question to the BA as typed text (no `Спитати` option ever showed). The
+message had no screenshot and did not say where the sentence was; Natalia answered «можна скрін? щось не бачу це
+речення ніде». The main loop took a screenshot into the scratchpad — the person could not open that path — then
+copied it to `~/Downloads`; the Slack tool cannot attach files, so the person dragged it in by hand. ~5 min, and
+the answer came ~4 min later than it would have. § 3 now covers a typed «спитай X» too, and a question about
+something on screen carries a screenshot kept with the ticket in `.claude/work/<KEY>/screens/<what>.png` (the
+person's amendment at the gate: «давай їх збирати в work папці»), linked by its full `file://` path. Not a
+script: whether a question is about the screen is in its content, not in a line grep can find.
+Moved here in exchange (−143 B of the rule file): «Auto gates» came from the person on 2026-10-20 («гейти тільки
+коли справді незрозуміло»); the launch question's ≤ 90-character lines exist because longer `AskUserQuestion`
+calls failed to parse; a REFUSED from `state-log.sh` or the guard meant an older install without `auto`.

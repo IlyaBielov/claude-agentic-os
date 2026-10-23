@@ -303,3 +303,33 @@
 - урок: A fix round's drift is only files of the ticket's own diff (merge-base with origin/main to the worktree); what came in with origin/main does not count
 - зміна: script · `.claude/scripts/fix-scope.sh` — CHANGED keeps only files of the ticket's own diff (merge-base with origin/main → worktree, untracked included)
 - причина: bug
+
+## L-055 · system · ship-preflight · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A new Font Awesome icon in added src/ lines is a scan hit (fa-icon); Check replaces it with <app-icon> of the same glyph before verify
+- зміна: script · .claude/scripts/ship-preflight.sh — scan kind fa-icon (before key-comment) + .claude/workflows/implement-flow.js CHECK_PROMPT item 1 fixes a focus, key-comment or fa-icon hit · −2 B
+- причина: gap
+
+## L-056 · system · e2e · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: Before verify, e2e.sh doctor checks every saved login of the ticket's port opens the app; a dead one is replaced by the newest live state from another port, else a ✗ before verify
+- зміна: script · .claude/scripts/e2e.sh — cmd_doctor login_lands per saved state, a dead one ported from another port, ✗ when dead everywhere
+- причина: gap
+
+## L-057 · system · phase-report · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A question handed to a person about something on screen (a Спитати option or a typed «спитай X») carries a screenshot saved in .claude/work/<KEY>/screens/ and linked by its full file:// path; the person attaches it
+- зміна: consolidate · .claude/rules/phase-report.md — § 3 Спитати line names the screenshot in work/<KEY>/screens/ (file:// link, attached by the person); three historical parentheticals moved to rationale/phase-report.md (+ history.py KEEP screens/, rules/artifacts.md row)
+- причина: gap
+
+## L-058 · system · e2e · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: e2e.sh runs the e2e checks the push would fail already on verify's uncommitted tree, and a single-test rerun takes along same-file tests whose ledger proof is on an older code id
+- зміна: script · .claude/scripts/e2e.sh — cmd_lint runs map freshness --staged on a throwaway index of the uncommitted tree; cmd_run with --grep adds same-file ids whose last e2e-runs.tsv code id is stale
+- причина: bug
+
+## L-059 · system · scenarios-lint · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A unit Target that resolves to no spec file while exactly one longer *.spec.ts in the worktree ends with that name is a lint finding at the Plan gate
+- зміна: script · .claude/scripts/scenarios-lint.sh — new check 5b' after 5b: a shortened unit Target (resolved as lib/ac-specs.ts does) names the one full path
+- причина: gap

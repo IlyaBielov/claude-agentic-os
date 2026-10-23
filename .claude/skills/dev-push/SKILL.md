@@ -66,8 +66,8 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
 1. **Survey + scan — ONE call** (ticket flow), after step 0:
    `bash .claude/scripts/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
    origin/main, own commits already in origin/dev, foreign dev commits), `## tree` (staged / modified /
-   untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · key-comment ·
-   localhost — Implement's check cleared them, so a hit here means the tree moved), `## e2e` (the ticket's e2e
+   untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · fa-icon ·
+   key-comment · localhost — Implement's check cleared them, so a hit here means the tree moved), `## e2e` (the ticket's e2e
    worktree: changes, unpushed, its own focus / debug scan), `## ac` (`ac-status.sh --ship`: every
    criterion's ★ ran and passed on the tree being shipped), `## check` (`check.md`'s last round PASS on
    this very tree, else why not) and `## pr`
@@ -81,7 +81,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    step-4 gate with its push question alone (opening a PR is outward-facing), then step 7 · `READY: …` → step 3 ·
    `NEEDS-DECISION (…)` →
    each reason becomes a § 4 dispute at the step-4 gate (a `secret` hit → STOP, show the line, ask before
-   anything else; a `focus` / `debug` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended
+   anything else; a `focus` / `debug` / `fa-icon` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended
    line; foreign dev commits or a PR whose base is not dev → STOP and ask: git-flow rule 3; `ac: n
    headline(s) unproven` → ONE dispute, `header: "Докази"`, the `🔴 unproven-headline` lines in `preview`:
    `Довести` (re-drive those rows on this tree) · `Комітити з причиною` (the reason recorded as `note: ship gate: Докази — <why>`) ·

@@ -154,6 +154,20 @@ UNITP=$(awk -v f="$F" '
 ' "$F" 2>/dev/null)
 if [ -n "$UNITP" ]; then printf '%s\n' "$UNITP"; N=$((N+$(printf '%s\n' "$UNITP" | wc -l))); fi
 
+# ── 5b'. a unit Target resolves the way lib/ac-specs.ts resolves it: an abbreviated cell («…x.spec.ts», the bare tail of a
+# longer basename) finds no file, every Red-stage `ac <n>` reads «spec missing», and red-proof proves nothing (L-059)
+WT="$WS/.worktrees/$(basename "$(dirname "$F")")"
+if [ -d "$WT" ]; then
+  while IFS=$'\t' read -r ln tok; do
+    [ -n "$tok" ] || continue
+    base=${tok##*/}; base=${base#…}
+    [[ "$tok" == */* && "$tok" != *…* && -f "$WT/${tok#./}" ]] && continue
+    [ -n "$(git -C "$WT" ls-files --cached --others --exclude-standard -- "$base" "*/$base")" ] && continue
+    long=$(git -C "$WT" ls-files --cached --others --exclude-standard -- "*-$base" "*.$base" | sort -u)
+    [ "$(grep -c . <<<"$long")" -eq 1 ] && fail "$ln" "Target name shortened: «$tok» resolves to no spec file — name it in full: $long"
+  done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/{split($0,c,"|"); if (c[4]~/unit/ && c[4]!~/verify/ && match(c[5], /[^ `(]*\.spec\.ts/)) print NR "\t" substr(c[5], RSTART, RLENGTH)}' "$F")
+fi
+
 # ── 5c. a new e2e test's DOMAIN / GROUP is in the e2e repo's test-id registry — else verify must stop and the ★
 # never gets its test (agents/verify.md). A new vocabulary entry is the person's call at the Plan gate: the
 # row then says `new vocabulary — user` and verify adds it to the registry on the ticket's e2e branch.

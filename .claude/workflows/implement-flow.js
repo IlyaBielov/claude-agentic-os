@@ -364,8 +364,8 @@ const CHECK_PROMPT =
   `You are the Check agent (agents/implementer.md, Role 2). Ticket ${KEY}, worktree ${TREE}. Every criterion ` +
     'is green; now the round\'s one full check.\n' +
     (stepFix.length > 0 ? `An earlier check stopped on these — they are yours to fix first:\n${stepFix.join('\n')}\n` : '') +
-    `1. \`bash ${A.ws}/.claude/scripts/ship-preflight.sh ${KEY} --scan-only\`: remove a \`focus\` (fit / .only) or ` +
-    '`key-comment` hit yourself; list a `debug`, `localhost`, `secret` or `stub` hit in `scanAsk` and leave it.\n' +
+    `1. \`bash ${A.ws}/.claude/scripts/ship-preflight.sh ${KEY} --scan-only\`: fix a \`focus\`, \`key-comment\` or ` +
+    '`fa-icon` hit yourself; list a `debug`, `localhost`, `secret` or `stub` hit in `scanAsk` and leave it.\n' +
     `2. \`${FE_CHECK} fix gate\` — eslint --fix + prettier, then tsc → lint → the full suite → ng build; it appends the round ` +
     `to ${WORK}/check.md. ${ONE_CALL}\n` +
     `3. A red step: fix the real error (a type, a lint rule, a build error) in the ticket's code, then run the gate ` +

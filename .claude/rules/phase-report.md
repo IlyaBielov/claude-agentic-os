@@ -12,7 +12,7 @@ never a gate.
 
 - **Questions:** 0–3 disputes first (§ 3), the LAUNCH question last. The guard reads only the last
   question's answer.
-- **Launch question:** plain text, ≤ 900 characters, lines ≤ 90 (longer calls fail to parse):
+- **Launch question:** plain text, ≤ 900 characters, lines ≤ 90:
   ```
   ISTL-7698 · План готовий                       ← KEY · what happened, in words
 
@@ -70,7 +70,7 @@ After the six: `/dev-close` (🔒 the lessons, the spec diff and keep-or-clean i
 ⛔ An agent never writes `gate: approved` through `approve` on its own; a missing marker means the gate is
 presented again. The one exception is the auto gate below — `state-log.sh auto`, its own checked path.
 
-**Auto gates** (2026-10-20, user: «гейти тільки коли справді незрозуміло»). A Plan or Review gate with no
+**Auto gates**. A Plan or Review gate with no
 dispute left after § 3 is not shown: the phase prints its launch question as plain text (what the person would
 have read), records it and launches the next step in the same turn — the launch only after the `auto` call has
 returned, never in the same parallel message (the guard reads that line) —
@@ -79,7 +79,7 @@ returned, never in the same parallel message (the guard reads that line) —
   the machine, so that question is the person's one look at the round;
 - Review FAIL → the fix-list round, `auto review-fix "<n items>"` → `Skill(dev-implement, <KEY>)`; the script
   refuses a third in a row with no answer of the person's between → the selector.
-A REFUSED from `state-log.sh` or the guard (an older install) → the normal selector, nothing lost. A
+A REFUSED from `state-log.sh` or the guard → the normal selector, nothing lost. A
 dispute, a PARTIAL, a 🔴 the agent cannot settle, a coverage gap (a critic or finder that died twice) → the
 selector, as before.
 
@@ -115,8 +115,9 @@ lists what mattered under `Вирішено сам` (≤ 3 lines, the rest count
 - `options` = the recommended one first (`Рекомендую` + why) · the real alternative; `Обговорити` only when
   the choice needs explaining (free text always works); a compact before/after in `preview`;
 - nothing disputable → no dispute questions, `Спірного нема` in the launch question. Never pad;
-- an option handing the question to a person (`Спитати <who>`) carries the message in `preview` — the
-  reader's words, one example, the ticket link; picked → shown to send that turn + `note: wait: <who> since <ISO>`.
+- a question handed to a person (`Спитати <who>`, a typed «спитай X») carries the message in `preview` — the
+  reader's words, one example, the ticket link, a screenshot of what is on screen in `work/<KEY>/screens/`
+  as a full `file://` path (the person attaches it); picked → shown to send that turn + `note: wait: <who> since <ISO>`.
 
 Disputes and the launch go in ONE call. An answer against the first option is applied in the same turn and
 the launch picked with it still launches — unless the answer changes which launch options are right (the

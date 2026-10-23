@@ -148,7 +148,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   MODIFIED, ADDED already present) · `SKIP` · `ERROR`; `apply` → `APPLIED: …`.
 - **`ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh]`** — `/dev-push`'s survey in one
   read-only call: branch vs origin/main and origin/dev, the tree by area, a scan of ADDED lines (secret · debug
-  · focus · ticket-key comment · localhost), the e2e worktree, `## ac` (`ac-status.sh --ship`), `## check`
+  · focus · fa-icon · key-comment · localhost), the e2e worktree, `## ac` (`ac-status.sh --ship`), `## check`
   (`check.md`'s last round PASS on this very tree, else `/dev-push` runs `fe-check gate` once), the branch's
   PRs. `READY: …` · `READY: nothing to ship` · `NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate
   · `ERROR:`.
