@@ -98,7 +98,7 @@ expected; no up-front reverse-engineering.
 | `lead-hub-filters` | 8 | ISTL-7691 | 2026-10-12 |
 | `search-suggestions` | 18 | ISTL-7856 | 2026-10-22 |
 | `automatch-signup` | 22 | ISTL-7518 | 2026-08-28 |
-| `automatch-setup-wizard` | 12 | ISTL-7793 | 2026-10-22 |
+| `automatch-setup-wizard` | 16 | ISTL-7858 | 2026-10-23 |
 | `subscription2-edit-params` | 5 | ISTL-7386 | 2026-08-05 |
 | `closer-program-notification` | 10 | ISTL-7388 | 2026-09-10 |
 | `choose-lead-select` | 10 | ISTL-7629 | 2026-09-17 |

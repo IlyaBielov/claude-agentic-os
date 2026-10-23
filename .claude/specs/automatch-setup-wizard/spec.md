@@ -233,3 +233,107 @@ The program view page (`app-subscription2-view`, `/auto-match/<id>` without edit
 - Given програма `zips: ['90001', '  ']` · When блок Geo відкрито · Then рядок читається «Zips: 90001» (без коми й порожнього значення); Given `zips: ['  ']` · Then рядка Zips немає
 
 _Provenance:_ ISTL-7793 · `subscription2-view.component.spec.ts` · unit
+
+### Requirement: Locked lead price for a custom-price program
+The Price & Budget step SHALL, for a program with `use_custom_price: true` and `custom_price > 0`, show `custom_price` in a disabled Lead price input with a lock icon, title "Lead price" without the "(min. $…)" part and the helper "Your lead price is a custom rate set by our team, so it can't be changed here. Contact us if you have questions."; it SHALL apply no minimum, maximum or integer validation to that price, SHALL never autosave it, SHALL keep showing `custom_price` after any store update that carries a different `final_lead_price`; for a program without a custom price (`use_custom_price` false, or `custom_price` 0 / null) it SHALL behave as today.
+
+#### Scenario: Поле заблоковане на кастомній ціні
+- Given крок змонтовано на програмі `use_custom_price: true, custom_price: 100, base_lead_price: 150, budget: 1500` · When крок відрендерився · Then `[data-testid=automatch-lead-price-input]` має значення `100` і атрибут `disabled`, іконка замка в полі є, `store.userLeadPrice()` не змінено на 150 (підтягування до мінімуму не спрацювало)
+
+#### Scenario: Підпис і підказка для кастомної ціни
+- Given та сама програма · When крок відрендерився · Then `[data-testid=automatch-lead-price-title]` читається рівно «Lead price», тексту «min. $» на кроці немає, `[data-testid=automatch-lead-price-hint]` читається «Your lead price is a custom rate set by our team, so it can't be changed here. Contact us if you have questions.», а «Higher price = higher priority» на кроці відсутнє
+
+#### Scenario: Звичайна програма лишається як є
+- Given програма `use_custom_price: false, custom_price: 0, base_lead_price: 150, final_lead_price: 175` · When крок відрендерився · Then поле має значення `175` без `disabled` і без замка, title «Lead price (min. $150)», підказка «Higher price = higher priority on incoming leads. Applies across all selected counties.»; When користувач стирає поле і вводить посимвольно `1`, `2`, `0` та йде з поля · Then помилка «Minimum $150» і `updateSubscription` з `final_lead_price` не викликано
+
+#### Scenario: Мінімум не застосовується до заблокованої ціни
+- Given програма `use_custom_price: true, custom_price: 75, base_lead_price: 150, budget: 1500` · When крок відрендерився і `store.requestNextStep()` спрацював для кроку · Then помилки «Minimum $150» немає, `setCurrentStepError(null)` і `goToNextStep` викликано, `stepValidity['price-budget']` = true
+
+#### Scenario: Кастомна ціна рівно на мінімумі теж заблокована
+- Given програма `use_custom_price: true, custom_price: 150, base_lead_price: 150` · When крок відрендерився · Then поле `150` з `disabled` і замком, title «Lead price» без «(min.», `hasCustomPrice()` = true
+
+#### Scenario: Кастомна ціна понад максимум показується без помилки
+- Given програма `use_custom_price: true, custom_price: 100000, base_lead_price: 150, budget: 200000` · When крок відрендерився і `store.requestNextStep()` спрацював · Then поле показує `100000`, помилки «Maximum $99999» немає, `goToNextStep` викликано
+
+#### Scenario: Дробова кастомна ціна показується як є
+- Given програма `use_custom_price: true, custom_price: 123.23` · When крок відрендерився · Then поле показує `123.23`, помилки «Only whole numbers are allowed» немає, `displayPrice()` = 123.23
+
+#### Scenario: Нульова, null або вимкнена кастомна ціна не блокує
+- Given програма `use_custom_price: true, custom_price: 0` · When крок відрендерився · Then поле редаговане, title з мінімумом (`hasCustomPrice()` = false, як на картці ISTL-6977); Given `use_custom_price: true, custom_price: null` · Then те саме; Given `use_custom_price: false, custom_price: 100` · Then те саме, `lockedLeadPrice()` = null
+
+#### Scenario: Після збереження бюджету ціна й пріоритет лишаються кастомними
+- Given крок на locked-програмі `custom_price: 100, final_lead_price: 175` · When `updateSubscription` повертає програму з `final_lead_price: 175` і стор пише `userLeadPrice: 175` (`store.ts:381-387`) · Then поле має `100` і `disabled`, `currentLeadPrice()` = 100, `app-auto-match-subscription-priority` отримав `price` = 100, `store.displayPrice()` = 100
+
+#### Scenario: Браузер, заблоковане поле для програми з кастомною ціною
+- Given свіжий e2e-користувач із власною чернеткою (AL, Autauga), якій адмін-клієнт виставив `use_custom_price: true, custom_price: 100` · When користувач відкриває `/auto-match/<id>?step=budget&edit=true` · Then поле Lead price показує `100`, воно `disabled`, замок видно, title «Lead price» без «min.», підказка про custom rate видна, у Setup Summary Lead price читається «$100»
+
+#### Scenario: Вигляд за мокапом
+- Given той самий екран на десктопі · When порівняти з `attachments/34242_image-20261022-070040.png` · Then сіре поле з «$ 100» і замком праворуч, підказка двома рядками під title, поле й блок Priority на одній лінії, висота поля як у редагованого (сусідній стан того самого слоту)
+
+_Provenance:_ ISTL-7858 · `auto-match-subscription-price-budget.component.spec.ts` · unit · ISTL-7858 · `with-pricing.feature.spec.ts` · unit · ISTL-7858 · `UI-AUTOMATCH-READ-01` · e2e · ISTL-7858 · verify · running app `/auto-match/<id>?step=budget&edit=true` @ `attachments/34242_image-20261022-070040.png`
+
+### Requirement: Priority next to the locked price
+The priority block next to the locked Lead price SHALL be computed from `custom_price` with the same thresholds as for an editable price (≤ `fpm_priority_low` → low, ≤ `fpm_priority_high` → medium, else high); for a locked price below the program's `base_lead_price` it SHALL show Low, not none. Its tooltip SHALL read «Your priority level depends on your lead price compared to other buyers in the same target areas. A higher price gives you higher priority on incoming leads.» for every user — the «Raise your lead price…» sentence is removed.
+
+#### Scenario: Пороги пріоритету як у звичайного користувача
+- Given `AutoMatchSubscriptionPriorityComponent` зі стором `minLeadPrice 50, lowPriorityPrice 200, highPriorityPrice 302` · When `price` = 100 · Then `value()` = `low`, елемент `role="status"` має `aria-label` «Priority level: low»; When `price` = 200 · Then `low`; When 201 · Then `medium`; When 302 · Then `medium`; When 303 · Then `high`
+
+#### Scenario: Звичайна ціна нижче мінімуму далі дає none
+- Given той самий компонент, стор без кастомної ціни (`hasCustomPrice()` = false), `minLeadPrice 150` · When `price` = 100 · Then `value()` = `none`
+
+#### Scenario: Заблокована ціна нижче мінімуму показує Low
+- Given стор із locked-програмою (`hasCustomPrice()` = true, `minLeadPrice 150`, `lowPriorityPrice 200`) · When `price` = 75 · Then `value()` = `low`, `aria-label` «Priority level: low»; When `price` = 100 · Then `low`
+
+#### Scenario: Тултіп пріоритету без поради підняти ціну
+- Given `AutoMatchSubscriptionPriorityComponent` (будь-яка програма, з кастомною ціною чи без) · When компонент відрендерився · Then `tooltipText` = «Your priority level depends on your lead price compared to other buyers in the same target areas. A higher price gives you higher priority on incoming leads.» і не містить «Raise your lead price»
+
+#### Scenario: Крок передає кастомну ціну в пріоритет
+- Given крок на програмі `custom_price: 100, final_lead_price: 175` · When крок відрендерився · Then `currentLeadPrice()` = 100 і `app-auto-match-subscription-priority` отримав `price` = 100 (не 175)
+
+#### Scenario: Браузер, Low поруч із заблокованими $100
+- Given програма з браузерного сценарію вище на dev (`fpm_priority_low 200`) · When крок відкрито · Then блок Priority поруч із полем читається «Low» і має `aria-label` «Priority level: low» (за відповіддю «формула як є»: `custom_price` виставляється рівним `base_lead_price` з `getSubscriptionById`, очікування рахується з нього і порогів)
+
+_Provenance:_ ISTL-7858 · `auto-match-subscription-price-budget.component.spec.ts` · unit · ISTL-7858 · `auto-match-subscription-priority.component.spec.ts` · unit · ISTL-7858 · `UI-AUTOMATCH-READ-02` · e2e
+
+### Requirement: Locked price does not block the setup
+The step SHALL keep Monthly budget and Weekend lead delivery editable on a custom-price program, SHALL compare the budget against `custom_price` (not the minimum) for the "exceeds monthly budget" rule, SHALL let Continue pass with the locked price, SHALL send no lead price (`user_lead_price`), `custom_price` or `use_custom_price` from the step before Continue, SHALL send the launch PATCH with the seller's saved price (`user_lead_price`) and no custom-price keys, and the Setup Summary SHALL show the same price with Leads/month = trunc(budget / custom_price).
+
+#### Scenario: Continue з заблокованою ціною проходить
+- Given крок на програмі `custom_price: 100, budget: 1500` · When `store.requestNextStep()` спрацював для кроку · Then `setCurrentStepError(null)` і `goToNextStep()` викликано один раз, `currentStepErrorMessage()` null
+
+#### Scenario: Бюджет вводиться посимвольно і зберігається, ціна не надсилається
+- Given той самий крок, `minBudget 100` · When користувач стирає поле бюджету і вводить посимвольно `2`, `0`, `0`, `0` (кожна цифра — `inputChange`) і минає debounce 400 мс · Then `updateSubscription` викликано рівно один раз з `data: [{ key: 'budget', value: 2000 }]` без `recalculatePrice`, жоден виклик не містить ключів `final_lead_price`, `custom_price`, `use_custom_price`; When стор отримав програму з `budget: 2000` · Then `totalLeadsPerMonth()` = 20
+
+#### Scenario: Тогл вихідних редагований на locked-програмі
+- Given той самий крок, `isWeekend()` = false, `accept_leads_on_weekend: false` · When користувач вмикає тогл Weekend lead delivery · Then тогл не `disabled`, `updateSubscription` викликано з `[{ key: 'accept_leads_on_weekend', value: true }]`, поле Lead price далі `100` і `disabled`
+
+#### Scenario: Зведення показує ту саму ціну і Leads/month
+- Given стор із `subscription: { use_custom_price: true, custom_price: 100, budget: 1500, final_lead_price: 175 }` і `finalLeadPrice: 175` · When читаємо computed · Then `displayPrice()` = 100, `totalLeadsPerMonth()` = 15, `hasCustomPrice()` = true, `lockedLeadPrice()` = 100; Given `use_custom_price: false` · Then `displayPrice()` = 175, `lockedLeadPrice()` = null
+
+#### Scenario: Бюджет порівнюється з кастомною ціною, а не з мінімумом
+- Given крок на програмі `custom_price: 100, base_lead_price: 150, budget: 120, minBudget 100` · When `store.requestNextStep()` · Then `goToNextStep` викликано (120 ≥ 100; порівняння з мінімумом 150 заблокувало б); Given `budget: 100` · Then проходить (рівно ціна); Given `budget: 90` · Then `setCurrentStepError` з «Lead price exceeds monthly budget. Set a lower price or a higher budget to start getting leads.», `goToNextStep` не викликано; Given `budget: 99` · Then помилка бюджету «Minimum $100», `goToNextStep` не викликано
+
+#### Scenario: Кастомна ціна вище бюджету й далі блокує
+- Given крок на програмі `custom_price: 2000, budget: 1500` · When `store.requestNextStep()` · Then `setCurrentStepError` з «Lead price exceeds monthly budget…», `goToNextStep` не викликано
+
+#### Scenario: Запуск із заблокованою ціною шле збережену ціну продавця без кастомних ключів
+- Given `AutoMatchSubscriptionSaveButtonComponent` зі стором `subscription: { use_custom_price: true, custom_price: 100, final_lead_price: 175 }`, `userLeadPriceForApi()` = 175, `displayPrice()` = 100 · When confirm-діалог закрито підтверджено для картки `card_1` · Then діалог отримав `leadPrice: 100`, `activateSubscription` викликано один раз з `{ key: 'user_lead_price', value: 175 }`, `stripe_card`, `active: true`, `reset: true` і без ключів `custom_price` / `use_custom_price`
+
+#### Scenario: Браузер, зміна бюджету, вихідні, Continue, запуск, картка $100
+- Given програма з кастомною ціною $100 з браузерного сценарію AC1, користувач на кроці Price & Budget · When стирає Monthly budget і вводить посимвольно `1`, `5`, `0`, `0`, вмикає Weekend lead delivery, тисне Continue, вводить тестову картку, підтверджує запуск · Then серед PATCH-ів до кліку Continue є тіла з `budget: 1500` і `accept_leads_on_weekend: true`, і жоден із них не містить `final_lead_price` / `custom_price` / `use_custom_price`; PATCH запуску (тіло з `active: true`) не містить `custom_price` / `use_custom_price`; Leads/month у зведенні «15», confirm-діалог показує «$100», після запуску активна картка програми показує Lead price «$100»; `GET /api/subscriptions/id/<id>` повертає `custom_price: 100, use_custom_price: true, budget: 1500, accept_leads_on_weekend: true`
+
+_Provenance:_ ISTL-7858 · `auto-match-subscription-price-budget.component.spec.ts` · unit · ISTL-7858 · `auto-match-subscription-save-button.component.spec.ts` · unit · ISTL-7858 · `with-pricing.feature.spec.ts` · unit · ISTL-7858 · `UI-AUTOMATCH-FLOW-02` · e2e
+
+### Requirement: Admin change of the custom price shows on the next open
+When the loaded program carries a different `custom_price`, the step SHALL show the new value locked; when it no longer carries a custom price, the step SHALL show the editable Lead price input with the "(min. $<minLeadPrice>)" title, the regular helper, the minimum validator and the pull-up to the minimum.
+
+#### Scenario: Змінена адміном кастомна ціна показується заблокованою
+- Given крок змонтовано на locked-програмі (`custom_price: 100, budget: 1500`) · When стор отримує ту саму програму з `custom_price: 120` · Then поле має `120` і `disabled`, замок є, `currentLeadPrice()` = 120, пріоритет отримав `price` = 120, `totalLeadsPerMonth()` = 12
+
+#### Scenario: Після зняття кастомної ціни поле редаговане з мінімумом
+- Given крок змонтовано на locked-програмі (`custom_price: 100, base_lead_price: 150, final_lead_price: 175`) · When стор отримує ту саму програму з `use_custom_price: false` · Then поле без `disabled` і без замка, значення `175`, title «Lead price (min. $150)», підказка «Higher price = higher priority…»; When користувач стирає поле і вводить посимвольно `1`, `2`, `0` та йде з поля · Then помилка «Minimum $150»
+
+#### Scenario: Браузер, після зміни і зняття адміном
+- Given програма з браузерного сценарію AC1, якій адмін-клієнт виставив `custom_price: 120` · When користувач знову відкриває `/auto-match/<id>?step=budget&edit=true` · Then поле показує `120`, `disabled`, замок видно; Given адмін-клієнт виставив `use_custom_price: false` · When користувач знову відкриває той самий URL · Then поле Lead price редаговане (без `disabled`, без замка), title містить «(min. $» з `base_lead_price` програми, підказка «Higher price = higher priority» видна, тексту «custom rate» немає
+
+_Provenance:_ ISTL-7858 · `auto-match-subscription-price-budget.component.spec.ts` · unit · ISTL-7858 · `UI-AUTOMATCH-UPDATE-06` · e2e
