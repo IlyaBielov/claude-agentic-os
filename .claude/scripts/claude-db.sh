@@ -18,6 +18,9 @@
 #   claude-db.sh be-schema <name>     # a BE DTO/schema's fields (+ which service)
 #   claude-db.sh be-trace <path|op>   # an endpoint's FULL shape: method/path + request DTO fields + response DTO fields
 #   claude-db.sh contract [--drift]   # FE http calls ↔ BE endpoints; --drift = only FE calls with NO BE match
+#   claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]
+#                                     # the shortest chain of edges A → B (else B → A, marked), each edge with
+#                                     #   its file; A / B = a class, a selector or a route URL ('/leads/42')
 #   claude-db.sh precedent "<text>" [--k 5]  # past tickets / living-spec requirements / lessons like this text
 #   claude-db.sh precedent --key <KEY>        #   … like that ticket's title + description + AC (itself excluded)
 #   claude-db.sh precedent-index              # rebuild .claude/precedent.db (FTS5; a query rebuilds it by itself
@@ -210,6 +213,72 @@ case "$cmd" in
     else
       q "SELECT fe_method, fe_path, be_service, be_path FROM contract ORDER BY (be_path IS NULL), fe_service LIMIT 80;"
     fi ;;
+  path)
+    # BFS by node distance in one recursive CTE (UNION dedupes (node, depth), so a cycle cannot loop and the
+    # work stays nodes × depth, never paths), then a walk back from B over predecessors one step closer to A
+    PA="${2:-}"; PB="${3:-}"
+    [ -n "$PA" ] && [ -n "$PB" ] || { echo "usage: claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]"; exit 2; }
+    RELS="renders,template,injects,imports"; MAX=6; shift 3
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --rel) RELS="${2:-}"; shift 2 ;;
+        --max) MAX="${2:-}"; shift 2 ;;
+        *) echo "claude-db: path: unknown argument '$1'"; exit 2 ;;
+      esac
+    done
+    [[ "$MAX" =~ ^[0-9]+$ ]] && [ "$MAX" -ge 1 ] && [ "$MAX" -le 12 ] || { echo "claude-db: path: --max must be 1..12"; exit 2; }
+    RL=""
+    for r in ${RELS//,/ }; do
+      case "$r" in renders|template|injects|imports) RL+="${RL:+,}'$r'" ;; *) echo "claude-db: path: unknown rel '$r' (renders|template|injects|imports)"; exit 2 ;; esac
+    done
+    [ -n "$RL" ] || { echo "claude-db: path: --rel is empty"; exit 2; }
+    resolve() {   # <term> → node names: a URL → its route node(s), a selector → its class, else the term itself
+      local t="${1//\'/\'\'}" u out
+      if [[ "$t" == /* ]]; then
+        u="${t%/}"; [ -z "$u" ] && u="/"
+        out="$(qs "SELECT DISTINCT src FROM edges WHERE rel='renders' AND src='$u'")"
+        [ -n "$out" ] || out="$(qs "SELECT DISTINCT r.full_path FROM routes r JOIN edges e ON e.src = r.full_path AND e.rel = 'renders'
+                                    WHERE '$u' GLOB r.url_glob AND r.full_path NOT LIKE '%**'
+                                      AND length(r.full_path)-length(replace(r.full_path,'/','')) = length('$u')-length(replace('$u','/',''))")"
+      else
+        ALTS=("$t"); out="$(names)"
+      fi
+      printf '%s\n' "${out:-$1}"
+    }
+    vals() { local o="" n; while IFS= read -r n; do [ -n "$n" ] && o+="${o:+,}('${n//\'/\'\'}')"; done <<<"$1"; echo "$o"; }
+    inl() { local o="" n; while IFS= read -r n; do [ -n "$n" ] && o+="${o:+,}'${n//\'/\'\'}'"; done <<<"$1"; echo "$o"; }
+    fw() {        # <start nodes> → the CTE `fw(node, d)`: every node reachable in ≤ MAX steps, at its least depth
+      echo "WITH RECURSIVE r(node, d) AS (SELECT column1, 0 FROM (VALUES $(vals "$1"))
+              UNION SELECT e.dst, r.d + 1 FROM r JOIN edges e ON e.src = r.node WHERE r.d < $MAX AND e.rel IN ($RL)),
+            fw AS (SELECT node, MIN(d) d FROM r GROUP BY node)"
+    }
+    walk() {      # <from nodes> <to nodes> → the path's edges, one `src|rel|dst|file` line each, A first; none → nothing
+      local cte hit cur d prev
+      cte="$(fw "$1")"
+      hit="$(qs "$cte SELECT node || '|' || d FROM fw WHERE node IN ($(inl "$2")) ORDER BY d, node LIMIT 1")"
+      [ -n "$hit" ] || return 0
+      cur="${hit%|*}"; d="${hit##*|}"
+      [ "$d" = 0 ] && { echo "$cur|=|$cur|"; return 0; }
+      local lines=()
+      while [ "$d" -gt 0 ]; do
+        prev="$(qs "$cte SELECT e.src || '|' || e.rel || '|' || e.dst || '|' || e.file FROM edges e JOIN fw ON fw.node = e.src AND fw.d = $((d - 1))
+                    WHERE e.dst = '${cur//\'/\'\'}' AND e.rel IN ($RL) ORDER BY e.src, e.rel LIMIT 1")"
+        [ -n "$prev" ] || return 0
+        lines=("$prev" "${lines[@]}")
+        cur="${prev%%|*}"; d=$((d - 1))
+      done
+      printf '%s\n' "${lines[@]}"
+    }
+    NA="$(resolve "$PA")"; NB="$(resolve "$PB")"
+    banner
+    out="$(walk "$NA" "$NB")"; dir=""
+    [ -n "$out" ] || { out="$(walk "$NB" "$NA")"; [ -n "$out" ] && dir="# зворотний напрям: $PB → $PA (від $PA до $PB шляху нема)"; }
+    if [ -z "$out" ]; then echo "(no path ≤ $MAX)"; exit 0; fi
+    [ -n "$dir" ] && echo "$dir"
+    chain="$(head -1 <<<"$out" | cut -d'|' -f1)"
+    while IFS='|' read -r s r d f; do [ "$r" = "=" ] || chain+=" —$r→ $d"; done <<<"$out"
+    echo "$chain"
+    while IFS='|' read -r s r d f; do [ "$r" = "=" ] || echo "  $s —$r→ $d   $f"; done <<<"$out" ;;
   sql)
     [ -n "$RAW" ] || { echo "usage: claude-db.sh sql \"SELECT ...\""; exit 2; }
     q "$RAW" ;;
