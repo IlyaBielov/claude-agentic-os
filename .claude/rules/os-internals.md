@@ -204,7 +204,7 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
 - **playwright-cli**: profile `.claude/browser/cli.config.json` (`PLAYWRIGHT_MCP_CONFIG` in
   `settings.local.json`); snapshots in `.claude/browser/.artifacts/cli/`, logins in `.claude/browser/.state/`;
   `e2e.sh prune` is the housekeeping.
-- **`project.db`** indexes `origin/main` (FE) + the running backend's OpenAPI (no-op while the BE is down);
+- **`project.db`** indexes `origin/main` (FE) + the v2 gateway's OpenAPI (local :3001, else remote dev);
   the ticket's own changes are not in it (grep the worktree, or `claude-reseed.sh --repo <worktree>` +
   `CLAUDE_DB=<db>`). Refresh: `claude-reseed.sh` + `claude-be-index.sh` (`/dev-research`, `/dev-plan` do it).
 - **The WebStorm MCP** needs WebStorm open; ⛔ `.worktrees/**` is excluded on purpose (inotify) — an empty

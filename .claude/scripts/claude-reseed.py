@@ -41,8 +41,20 @@ RE_EXP_CONST  = re.compile(r'^[ \t]*export\s+(?:const|let)\s+(\w+)', re.M)
 RE_EXP_TYPE   = re.compile(r'^[ \t]*export\s+type\s+(\w+)', re.M)
 RE_TOPLEVEL   = re.compile(r'^(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:class|const|let|function|async\s+function)\s+(\w+)', re.M)
 # any HttpClient-looking member (http / httpClient / _http / apiHttp …); the URL is the first argument —
-# a literal, a template string, or an expression like `this.url + '/all'` (kept, quotes dropped).
-RE_HTTP       = re.compile(r'\.(?:_?http\w*|\w*Http\w*)\.(get|post|put|patch|delete|head|options)\s*(?:<[^()]*?>)?\s*\(\s*([^,)]+(?:\([^()]*\))?[^,)]*)')
+# a literal, a template string, or an expression like `this.url + '/all'` (resolved by http_rows).
+RE_HTTP       = re.compile(r'\.(?:_?http\w*|\w*Http\w*)\.(get|post|put|patch|delete|head|options)\s*(?:<[^()]*?>)?\s*\(')
+# ApiService (core/services/api.service.ts) wraps HttpClient: a subclass calls this.get('/x', opts, sub) and the
+# base is environment[API_SUB[sub]] — ~80 % of the FE's calls go this way, invisible to RE_HTTP
+RE_API_CALL   = re.compile(r'\bthis\.(get|post|put|patch|delete)\s*(?:<[^()]*?>)?\s*\(')
+RE_EXTENDS    = re.compile(r'\bclass\s+(\w+)(?:\s*<[^{]*?>)?\s+extends\s+(\w+)')
+API_BASE      = 'ApiService'
+API_SUB       = {'data': 'dataUrl', 'msg': 'msgUrl', 'export': 'export', 'ds': 'dealSpeed', 'v2': 'baseUrlV2'}
+API_SUB_ARG   = {'get': 2, 'delete': 2, 'post': 3, 'put': 3, 'patch': 3}     # index of the `sub` argument
+RE_FIELD      = re.compile(r'^[ \t]*(?:(?:private|public|protected|readonly|static|override)\s+)*(\w+)\s*(?::[^=;\n]+)?=\s*([^;]+);', re.M)
+RE_THIS_SET   = re.compile(r'\bthis\.(\w+)\s*=\s*([^;=][^;]*);')
+RE_MOD_CONST  = re.compile(r'^(?:export\s+)?const\s+(\w+)\s*(?::[^=;\n]+)?=\s*([^;]+);', re.M)
+RE_EXP_CONST_VAL = re.compile(r'^export\s+const\s+(\w+)\s*(?::[^=;\n]+)?=\s*([^;]+);', re.M)
+EXPORTED_CONSTS = {}   # name → expression of every `export const` in the tree (None = two files disagree); main() fills it
 RE_ARRAY_KEY  = re.compile(r'\b(imports|declarations)\s*:\s*\[')
 RE_TPL_URL    = re.compile(r"templateUrl\s*:\s*['\"]([^'\"]+)['\"]")
 RE_TPL_INLINE = re.compile(r'\btemplate\s*:\s*`')
@@ -76,7 +88,7 @@ CREATE TABLE enums(name TEXT, file TEXT, line INT);
 CREATE TABLE stores(name TEXT, file TEXT, line INT);
 CREATE TABLE exports(name TEXT, kind TEXT, file TEXT, line INT);
 CREATE TABLE routes(path TEXT, full_path TEXT, component TEXT, loader TEXT, lazy INT, file TEXT, line INT, url_glob TEXT);
-CREATE TABLE api_endpoints(method TEXT, path TEXT, service TEXT, file TEXT, line INT);
+CREATE TABLE api_endpoints(method TEXT, path TEXT, service TEXT, file TEXT, line INT, raw TEXT, base TEXT, glob TEXT);
 CREATE TABLE edges(src TEXT, src_kind TEXT, rel TEXT, dst TEXT, dst_kind TEXT, file TEXT, dst_file TEXT);
 CREATE INDEX ix_comp_name ON components(name);
 CREATE INDEX ix_comp_sel  ON components(selector);
@@ -286,9 +298,7 @@ def parse_file(root, rel, text):
         if d in NOT_DI or d == o: continue
         rows['edges'].append((o, kind_of.get(o, 'class'), 'injects', d, 'symbol', rel))
 
-    for m in RE_HTTP.finditer(clean):
-        url = re.sub(r'\s*\+\s*', '+', re.sub(r'[`\'"]', '', m.group(2))).strip()
-        rows['api_endpoints'].append((m.group(1).upper(), url, owner(m.start()) or '', rel, line_of(text, m.start())))
+    rows['api_endpoints'] += http_rows(text, clean, masked, owner, rel)
 
     for m in RE_IMPORT_FROM.finditer(clean):
         for nm in re.findall(r'(\w+)(?:\s+as\s+\w+)?', m.group(1)):
@@ -300,6 +310,170 @@ def parse_file(root, rel, text):
 
     parse_routes(text, clean, masked, info)
     return rows, info
+
+
+# ── HTTP calls: the URL each one hits, as <environment base> + <path> ────────────────────────────────
+# A call's URL is rarely a literal: `this.url` / `url` / `${V2}/x` / an ApiService `this.get('/x', …, 'v2')`.
+# The expression is resolved inside its file — a local const of the enclosing method, a class field or a
+# `this.x =` assignment, a module const — down to `environment.<key>` + literal text. `${expr}` that is not a
+# base stays as a parameter. Unresolved (a method parameter, a helper's argument) → base '' and the raw text.
+#   path  = the resolved path relative to the base ('/buy_boxes/${id}'), else the raw expression
+#   raw   = the first argument as written · base = the environment key ('' = an absolute or unknown URL)
+#   glob  = path with every ${…} as * (query string dropped) — what `contract` matches BE paths with
+
+def top_split(expr, sep):
+    """expr split on `sep` outside strings, templates and brackets"""
+    out, depth, cur, i, q = [], 0, [], 0, None
+    while i < len(expr):
+        c = expr[i]
+        if q:
+            cur.append(c)
+            if c == '\\' and i + 1 < len(expr):
+                cur.append(expr[i + 1]); i += 2; continue
+            if q == '`' and expr.startswith('${', i):
+                j = close_of(expr, i + 1, '{', '}')
+                cur.append(expr[i + 1:j + 1]); i = j + 1; continue
+            if c == q: q = None
+        elif c in '\'"`':
+            q = c; cur.append(c)
+        elif c in '([{':
+            depth += 1; cur.append(c)
+        elif c in ')]}':
+            depth -= 1; cur.append(c)
+        elif c == sep and depth == 0:
+            out.append(''.join(cur)); cur = []
+        else:
+            cur.append(c)
+        i += 1
+    out.append(''.join(cur))
+    return [x.strip() for x in out]
+
+
+def eval_url(expr, lookup, depth=0):
+    """→ (base, path, ok): base an environment key or '', path the text after it; ok = nothing unknown in front"""
+    base, path, ok = '', '', True
+    expr = re.sub(r'\s+as\s+\w+(?:\[\])?\s*$', '', expr.strip())
+    for k, part in enumerate(top_split(expr, '+')):
+        first = k == 0 and not base and not path
+        if len(part) >= 2 and part[0] in '\'"' and part[-1] == part[0]:
+            path += part[1:-1]
+        elif len(part) >= 2 and part[0] == '`' and part[-1] == '`':
+            body, i = part[1:-1], 0
+            while i < len(body):
+                if body.startswith('${', i):
+                    j = close_of(body, i + 1, '{', '}')
+                    inner = body[i + 2:j]
+                    b, pth, good = eval_url(inner, lookup, depth + 1) if depth < 4 else ('', '', False)
+                    if good and (b or pth.startswith(('/', 'http'))) and not base and not path:
+                        base, path = b, pth
+                    elif good and not b and pth and not pth.startswith('${'):
+                        path += pth
+                    else:
+                        if not base and not path:
+                            ok = False
+                        path += '${' + inner.strip() + '}'
+                    i = j + 1
+                else:
+                    path += body[i]; i += 1
+        elif re.fullmatch(r'environment\.(\w+)', part):
+            if first: base = part.split('.')[1]
+            else: path += '${' + part + '}'
+        elif re.fullmatch(r'(?:this\.)?\w+', part) and depth < 4 and lookup(part) is not None:
+            b, pth, good = eval_url(lookup(part), lookup, depth + 1)
+            if first:
+                base, path, ok = b, pth, good
+            else:
+                path += pth if good and not b else '${' + part + '}'
+        else:
+            if first: ok = False
+            path += '${' + part + '}'
+    if not base and not path.startswith(('/', 'http')):
+        ok = False
+    return base, path, ok
+
+
+def http_rows(text, clean, masked, owner, rel):
+    rows = []
+    classes = []            # (name, extends, body start, body end)
+    for m in RE_EXTENDS.finditer(clean):
+        b = masked.find('{', m.end())
+        if b > 0: classes.append((m.group(1), m.group(2), b, close_of(masked, b, '{', '}')))
+    for m in re.finditer(r'\bclass\s+(\w+)', clean):
+        if not any(c[0] == m.group(1) for c in classes):
+            b = masked.find('{', m.end())
+            if b > 0: classes.append((m.group(1), '', b, close_of(masked, b, '{', '}')))
+    mod_consts = {m.group(1): m.group(2) for m in RE_MOD_CONST.finditer(clean)}
+    imported = ' '.join(m.group(1) for m in RE_IMPORT_FROM.finditer(clean))   # names this file imports
+
+    def class_at(p):
+        for c in classes:
+            if c[2] < p < c[3]: return c
+        return None
+
+    def method_start(c, p):
+        """the start of the method body enclosing p (a brace pair directly inside the class body)"""
+        i, depth, start = c[2] + 1, 0, c[2]
+        while i < p:
+            ch = masked[i]
+            if ch == '{':
+                if depth == 0: start = i
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+            i += 1
+        return start
+
+    def make_lookup(p):
+        c = class_at(p)
+        fields = {}
+        if c:
+            body = clean[c[2]:c[3]]
+            for m in RE_FIELD.finditer(body): fields.setdefault(m.group(1), m.group(2))
+            for m in RE_THIS_SET.finditer(body): fields.setdefault(m.group(1), m.group(2))
+        lo = method_start(c, p) if c else 0
+        local = {}
+        for m in re.finditer(r'\b(?:const|let|var)\s+(\w+)\s*(?::[^=;\n]+)?=\s*([^;]+);', clean[lo:p]):
+            local[m.group(1)] = m.group(2)                                    # the nearest one wins
+        def lookup(name):
+            if name.startswith('this.'): return fields.get(name[5:])
+            if name in local: return local[name]
+            if name in mod_consts: return mod_consts[name]
+            return EXPORTED_CONSTS.get(name) if re.search(r'\b' + name + r'\b', imported) else None
+        return lookup
+
+    def first_args(open_idx):
+        end = close_of(masked, open_idx, '(', ')')
+        return top_split(clean[open_idx + 1:end], ',')
+
+    def add(method, p, args, base_hint=None):
+        if not args or not args[0]: return
+        raw = re.sub(r'\s+', ' ', args[0])
+        lookup = make_lookup(p)
+        if base_hint is not None:
+            b, pth, ok = eval_url(raw, lookup)
+            if ok and not b and pth.startswith('/'): b = base_hint
+            elif ok and not b and pth.startswith('http'): b = ''
+            elif not ok: b = ''
+        else:
+            b, pth, ok = eval_url(raw, lookup)
+        path = pth if ok else raw
+        glob = re.sub(r'\$\{[^}]*\}', '*', path.split('?')[0]).replace('[', '[[]') if ok else None
+        rows.append((method.upper(), path, owner(p) or '', rel, line_of(text, p), raw, b if ok else '', glob))
+
+    for m in RE_HTTP.finditer(clean):
+        c = class_at(m.start())
+        if c and c[0] == API_BASE: continue                 # the wrapper itself: its calls are its subclasses'
+        add(m.group(1), m.start(), first_args(m.end() - 1))
+    for m in RE_API_CALL.finditer(clean):
+        c = class_at(m.start())
+        if not c or c[1] != API_BASE: continue
+        args = first_args(m.end() - 1)
+        k = API_SUB_ARG[m.group(1)]
+        sub = args[k].strip() if len(args) > k else ''
+        if re.fullmatch(r'\w+', sub) and sub not in ('null', 'undefined'):          # a const like REFERRAL_API_V2_SUB
+            sub = (make_lookup(m.start())(sub) or '').strip()
+        add(m.group(1), m.start(), args, API_SUB.get(sub.strip('\'"` '), 'baseUrl'))
+    return rows
 
 
 def parse_routes(text, clean, masked, info):
@@ -452,6 +626,14 @@ def iter_ts(root):
                 yield os.path.relpath(os.path.join(dp, fn), root)
 
 
+def contract_view():
+    """the `contract` view's SQL — owned by claude-be-index.py (CONTRACT_VIEW), read from there"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('be_index', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude-be-index.py'))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod.CONTRACT_VIEW
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--db', required=True); ap.add_argument('--root', required=True)
@@ -465,8 +647,15 @@ def main():
     con = sqlite3.connect(tmp); cur = con.cursor()
     cur.executescript(SCHEMA)
 
+    files = sorted(iter_ts(root))
+    for rel in files:                          # pre-pass: exported consts, so a URL built from an imported one resolves
+        try: t = open(os.path.join(root, rel), encoding='utf-8', errors='replace').read()
+        except OSError: continue
+        for m in RE_EXP_CONST_VAL.finditer(mask(t)[0]):
+            n, v = m.group(1), m.group(2).strip()
+            EXPORTED_CONSTS[n] = v if EXPORTED_CONSTS.get(n, v) == v else None
     parsed = {}
-    for rel in sorted(iter_ts(root)):
+    for rel in files:
         try: raw = open(os.path.join(root, rel), 'rb').read()
         except OSError: continue
         rows, info = parse_file(root, rel, raw.decode('utf-8', 'replace'))
@@ -572,8 +761,10 @@ def main():
             if typ == 'table' and name.startswith('be_'):
                 cur.execute(sql); cur.execute(f"INSERT INTO {name} SELECT * FROM old.{name}")
         for typ, name, sql in old:
-            if (typ == 'index' and name.startswith('ix_be_')) or (typ == 'view' and name == 'contract'):
+            if typ == 'index' and name.startswith('ix_be_'):
                 cur.execute(sql)
+        if any(n == 'be_endpoints' for _, n, _ in old):
+            cur.executescript(contract_view())
         cur.execute("INSERT OR REPLACE INTO meta SELECT key, value FROM old.meta WHERE key LIKE 'be!_%' ESCAPE '!'")
         con.commit(); cur.execute("DETACH DATABASE old")
     con.close()

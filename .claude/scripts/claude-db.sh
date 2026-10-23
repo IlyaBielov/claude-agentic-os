@@ -12,12 +12,12 @@
 #   claude-db.sh service <name>       # file:line + what it injects + who injects it + its HTTP calls
 #   claude-db.sh uses <Symbol|sel>    # reverse deps: who injects / imports / renders it in a template / routes to it
 #   claude-db.sh route <url|fragment> # '/leads/42' → the route that matches it; 'leads' → routes containing it
-#   claude-db.sh endpoints [substr]   # FE-side HTTP calls (method · url · calling symbol)
+#   claude-db.sh endpoints [substr]   # FE-side HTTP calls (method · environment base · resolved path · caller)
 #   claude-db.sh be-stats             # BE (live-OpenAPI) index: per-service endpoint/schema counts + freshness
 #   claude-db.sh be-endpoints [substr]# BE endpoints the backend actually EXPOSES (method/path/service)
 #   claude-db.sh be-schema <name>     # a BE DTO/schema's fields (+ which service)
 #   claude-db.sh be-trace <path|op>   # an endpoint's FULL shape: method/path + request DTO fields + response DTO fields
-#   claude-db.sh contract [--drift]   # FE http calls ↔ BE endpoints; --drift = only FE calls with NO BE match
+#   claude-db.sh contract [--drift]   # FE v2 calls ↔ BE endpoints; --drift = only v2 calls with NO BE match
 #   claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]
 #                                     # the shortest chain of edges A → B (else B → A, marked), each edge with
 #                                     #   its file; A / B = a class, a selector or a route URL ('/leads/42')
@@ -131,7 +131,7 @@ case "$cmd" in
       N=$(qs "SELECT name FROM services WHERE $W")
       echo "-- injects --";     qs "SELECT COALESCE(group_concat(dst, ', '), '(none)') FROM edges WHERE src='$N' AND rel='injects';"
       echo "-- injected by --"; q "SELECT src AS injected_by, src_kind, file FROM edges WHERE dst='$N' AND rel='injects' ORDER BY src LIMIT 80;"
-      echo "-- http calls --";  q "SELECT method, path, line FROM api_endpoints WHERE service='$N' LIMIT 60;"
+      echo "-- http calls --";  q "SELECT method, base, path, line FROM api_endpoints WHERE service='$N' LIMIT 60;"
     fi ;;
   uses|impact)
     [ -n "$arg" ] || { echo "usage: claude-db.sh uses <Symbol|selector>"; exit 2; }
@@ -176,11 +176,11 @@ case "$cmd" in
     fi ;;
   endpoints|api)
     banner
-    if [ -n "$arg" ]; then q "SELECT method, path, service, file, line FROM api_endpoints WHERE $(likeany path) OR $(likeany service) LIMIT 80;"
-    else echo "# $(qs 'SELECT COUNT(*) FROM api_endpoints') calls (first 80)"; q "SELECT method, path, service, file FROM api_endpoints LIMIT 80;"; fi ;;
+    if [ -n "$arg" ]; then q "SELECT method, base, path, service, file, line FROM api_endpoints WHERE $(likeany path) OR $(likeany raw) OR $(likeany service) LIMIT 80;"
+    else echo "# $(qs 'SELECT COUNT(*) FROM api_endpoints') calls (first 80) — base = the environment key the path is relative to; '' = unresolved (raw)"; q "SELECT method, base, path, service, file FROM api_endpoints LIMIT 80;"; fi ;;
   be-stats)
     _besync=$(qs "SELECT value FROM meta WHERE key='be_synced_at'" 2>/dev/null || echo '')
-    if [ -z "$_besync" ]; then echo "# no BE index yet — run  bash .claude/scripts/claude-be-index.sh  (needs local BE up)"; exit 0; fi
+    if [ -z "$_besync" ]; then echo "# no BE index yet — run  bash .claude/scripts/claude-be-index.sh  (local :3001, else remote dev — WARP on)"; exit 0; fi
     echo "# BE index (live OpenAPI) · synced $_besync"
     _bestale=$(qs "SELECT value FROM meta WHERE key='be_stale_services'" 2>/dev/null || echo '')
     [ -n "$_bestale" ] && echo "# ⚠ stale (OpenAPI didn't answer at that sync — rows kept from an earlier one): $_bestale"
@@ -207,11 +207,15 @@ case "$cmd" in
         LIMIT 20;" ;;
   contract)
     banner
+    # only v2 calls can pair (the BE index is the v2 gateway's OpenAPI); legacy-base calls are counted, not listed
+    echo "# $(qs "SELECT COUNT(*) || ' v2 calls · ' || SUM(n) || ' paired' FROM (SELECT MAX(be_path IS NOT NULL) n FROM contract WHERE fe_base='baseUrlV2' GROUP BY fe_file, fe_line, fe_method)") · $(qs "SELECT COUNT(*) FROM api_endpoints WHERE base NOT IN ('baseUrlV2','')") on legacy bases (no OpenAPI) · $(qs "SELECT COUNT(*) FROM api_endpoints WHERE base=''") unresolved/absolute"
     if [ "$arg" = "--drift" ]; then
-      echo "-- FE http calls with NO matching BE endpoint (review: may be parameterised/variable paths) --"
-      q "SELECT fe_method, fe_path, fe_service, fe_file FROM contract WHERE be_path IS NULL ORDER BY fe_service LIMIT 80;"
+      echo "-- FE v2 calls with NO matching BE endpoint --"
+      q "SELECT fe_method, fe_path, fe_service, fe_file, fe_line FROM contract c WHERE fe_base='baseUrlV2' AND be_path IS NULL
+           AND NOT EXISTS (SELECT 1 FROM contract d WHERE d.fe_file=c.fe_file AND d.fe_line=c.fe_line AND d.be_path IS NOT NULL)
+         ORDER BY fe_service LIMIT 80;"
     else
-      q "SELECT fe_method, fe_path, be_service, be_path FROM contract ORDER BY (be_path IS NULL), fe_service LIMIT 80;"
+      q "SELECT fe_method, fe_path, be_service, be_path FROM contract WHERE fe_base='baseUrlV2' ORDER BY (be_path IS NULL), fe_service LIMIT 80;"
     fi ;;
   path)
     # BFS by node distance in one recursive CTE (UNION dedupes (node, depth), so a cycle cannot loop and the
