@@ -45,3 +45,7 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+
+# ── Precedent index — rebuilt by lib/precedent.py from history/ + specs/ ─────────────────────────────
+/.claude/precedent.db
+/.claude/precedent.db[-.]*

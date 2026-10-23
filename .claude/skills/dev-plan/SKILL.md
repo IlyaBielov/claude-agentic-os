@@ -40,6 +40,8 @@ First `bash .claude/scripts/claude-reseed.sh` — a no-op when the index is curr
   points at (unknown yet → no `--cap`: every applied `brief` lesson), and `bash .claude/scripts/history.sh
   show <KEY>` — a return retro of THIS ticket (frontmatter without `kind: session`) means a fix round; the
   newest such `retro-<n>.md` path goes to the planner. Only session retros → not a fix round.
+- **Precedent:** `bash .claude/scripts/claude-db.sh precedent --key <KEY>` — past tickets, requirements and
+  lessons like this one, by content; the lines above `READY:` are the `precedent` arg (`(0 збігів)` → omit).
 - **Dev drift:** `bash .claude/scripts/freshness.sh <KEY> hot` — files `origin/dev` changed that main lacks;
   the planner intersects them with its file list (the `hot` arg; empty → omit).
 - A fix round / re-plan with a diff in the worktree: the `SPEC … ← reason` lines of
@@ -64,7 +66,7 @@ ISTL-7689 that each cost a round (`history/<KEY>/retro-1.md`).
 
 `args`: `key` · `ws` (workspace root) · `work` (absolute `work/<KEY>`) · `worktree` (absolute
 `.worktrees/<KEY>` — cut from `origin/main`, the code before this round) · `map` (step 1, when reused) ·
-`hot` (step 1) · `plannerPrompt`:
+`hot` · `precedent` (step 1) · `plannerPrompt`:
 
 "Read `work/<KEY>/research.md` FIRST — ONE file, in order: `digest` (the ticket's oriented summary — що
 просять · PR-и · рішення · передісторія, the orientation the human approved) · `user-context` (the

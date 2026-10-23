@@ -18,6 +18,10 @@
 #   claude-db.sh be-schema <name>     # a BE DTO/schema's fields (+ which service)
 #   claude-db.sh be-trace <path|op>   # an endpoint's FULL shape: method/path + request DTO fields + response DTO fields
 #   claude-db.sh contract [--drift]   # FE http calls ↔ BE endpoints; --drift = only FE calls with NO BE match
+#   claude-db.sh precedent "<text>" [--k 5]  # past tickets / living-spec requirements / lessons like this text
+#   claude-db.sh precedent --key <KEY>        #   … like that ticket's title + description + AC (itself excluded)
+#   claude-db.sh precedent-index              # rebuild .claude/precedent.db (FTS5; a query rebuilds it by itself
+#                                             #   when history/ or specs/ moved) — lib/precedent.py has the WHY
 #   claude-db.sh sql "<SELECT ...>"   # raw read-only SQL; tables: components services pipes directives guards
 #                                     #   interceptors interfaces enums stores exports routes api_endpoints edges
 #                                     #   (+ views symbols, pages); edges.rel ∈ injects|imports|template|renders
@@ -25,6 +29,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="${SCRIPT_DIR%/.claude/scripts}"
+# precedent lives in its own db (lib/precedent.py) — answered before project.db is even looked for
+case "${1:-}" in
+  precedent)
+    shift
+    if [ "${1:-}" = "--key" ]; then shift; exec python3 -I "$SCRIPT_DIR/lib/precedent.py" key "$@"; fi
+    exec python3 -I "$SCRIPT_DIR/lib/precedent.py" query "$@" ;;
+  precedent-index) exec python3 -I "$SCRIPT_DIR/lib/precedent.py" index ;;
+esac
 DB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
 command -v sqlite3 >/dev/null 2>&1 || { echo "claude-db: sqlite3 not installed" >&2; exit 1; }
 [ -f "$DB" ] || { echo "claude-db: no index at $DB — run  bash .claude/scripts/claude-reseed.sh" >&2; exit 1; }

@@ -20,6 +20,8 @@ export const meta = {
 //        research.md's analysis rows); without it the scout runs in Facts, in parallel with the readers,
 //   specs: optional — the living-spec dir (default <ws>/.claude/specs; a backtest passes a snapshot),
 //   hot: optional — `freshness.sh <KEY> hot` output (files dev changed that main lacks),
+//   precedent: optional — `claude-db.sh precedent --key <KEY>` output (similar past tickets, living-spec
+//        requirements and lessons, by content — FTS5 over history/ + specs/),
 //   plannerModel / plannerEffort: optional — a planner model / effort override,
 //   lane: optional — 'S' (/dev-plan step 2's S-lane, 2026-10-16 user): Facts + ONE planner, no blind
 //        questions, no Critique, no Revise — the plan returns with empty disputes and markdown saying so,
@@ -541,6 +543,8 @@ const planText = await agent(
   `before inventing new spec files or fakes:\n${unitMap || '(not mapped — find them yourself)'}\n\n` +
   `E2E tests that reach that code (Page Objects, UI specs with ids, the id vocabulary, the API client to ` +
   `arrange data) — your verify·e2e Targets and ### e2e to check start here:\n${e2eMap || '(not mapped — read e2e-tests yourself)'}\n` +
+  (A.precedent ? `\nSimilar past work (claude-db.sh precedent, by content — read a cited file only when it bears ` +
+    `on this ticket; it is context, never a decision to copy):\n${A.precedent}\n` : '') +
   (A.hot ? `\nFiles origin/dev changed that main lacks (freshness.sh hot) — intersect with your file list, ` +
     `each hit goes into ### Risks with the dev-side change named:\n${A.hot}\n` : '') +
   (S_LANE
