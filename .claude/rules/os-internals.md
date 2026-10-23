@@ -33,11 +33,9 @@ call. A script's full usage and the WHY of each rule live in its header — this
   (the warm runner, after touching `lib/fe-warm.*`) · `bash .claude/scripts/lib/limits-selftest.sh` (the heavy
   lock, `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I
   .claude/scripts/lib/spec-sync-selftest.py` (after touching `spec-sync.sh` / `spec_sync.py`).
-- **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only
-  when the panel, run BLIND on the archived round's input (`prepare` builds it), now writes what the escape
-  needed (`grade` → `BACKTEST c/t`). Never runs the panel itself (~7 agents, ~26 min).
-- **spec-coverage** — prose (living spec) vs proof (e2e) vs unit specs per capability (`--cap <c>`);
-  `e2e-coverage.py` resolves each Provenance test id against the e2e repo. A priority list.
+- **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
+  the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
+- **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.
 - **scenarios-lint** — malformed delta headings (spec-sync drops those requirements SILENTLY), phantom
   MODIFIED / REMOVED, scenario-less requirements, unit rows without a spec (`same spec` inherits the row
   above). Run at the Plan gate. ⚠ awk programs: the system awk is mawk — no `\b`.
@@ -134,6 +132,8 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   detached origin/main tree under the same ng-test + heavy locks as fe-check — `PROVED` · `PROVES-DEPENDENCY`
   (red only because it does not compile without the ticket's files — a dispute) · `PROVES-NOTHING` (passes on
   origin/main, or the static lint) · `ERROR`; verdicts cached under `work/<KEY>/prove-new.cache/`.
+- **`floor-guard.sh <KEY>`** — a check loosened in code / configs (specs are spec-tamper's): `READY: floor clean` ·
+  `NEEDS-DECISION (floor: n)` → Review-gate disputes. Selftest: `lib/floor-guard-selftest.sh`.
 - **`fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]`** — the review gate's scope
   answer on a FIX round, from files: what moved since the tree the round's source judged vs what the open
   `fix-list.md` round cites; on a round `from review` also whether every 🔴 and `**failing input:**` was
@@ -174,8 +174,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
 - **`file-revert.sh <KEY> <path>…`** — the sanctioned «this file leaves the diff» (a plan step or a gate): files
   back to origin/main, REFUSED over any uncommitted edit; never `checkout <ref> -- <f>` / `git show … > <f>`.
 - **`perf/perf.sh` · `perf/cdt-prep.sh` · `design-tokens.sh` · `scenarios-lint.sh` · `ac-status.sh` · `spec-coverage.sh` ·
-  `claude-db.sh` · `gb.sh` · `dev-impact.sh` · `session-trace.sh` · `lib/deps-store.sh`** — see their headers;
-  the skill or rule that runs each one owns its usage.
+  `claude-db.sh` · `gb.sh` · `dev-impact.sh` · `session-trace.sh` · `lib/deps-store.sh`** — see their headers.
 
 ## Models & the review panel
 

@@ -16,6 +16,7 @@ Gitignored, persist after merge.
 | `plan.md § Brief`                  | main loop         | rules + scout `### Index` for writing agents   |
 | `specs.red.md`                     | the spec-author (`implement-flow.js` Red) | the RED specs and their red run, as a report |
 | `specs.red/` · `spec-tamper.md`    | `spec-tamper.sh`  | frozen RED spec files · the diff against them  |
+| `floor-guard.md`                   | `floor-guard.sh`  | checks the code / configs loosened, a round per tree |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame; the verify agent's only Figma reference |
 | `verify.md` / `design-feedback.md` | the verify agent (`/dev-review`) | the review gate · a FAIL's fix-list round · spec-sync's test ids |
 | `fix-list.md`                      | the review gate's `Виправити` (or push's check) | the open fix round's scope, items prefixed `AC<n> ·`; read by `/dev-implement` |

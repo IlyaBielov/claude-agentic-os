@@ -63,6 +63,8 @@ One parallel message:
   --keep-warm && bash .claude/scripts/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
   stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
   on round 1: a ✗ on env or hooks is the person's one-time step — say so; until then no authoring).
+- `bash .claude/scripts/floor-guard.sh <KEY>` — a check loosened in code or config (eslint-disable, `any`, a raised
+  budget …); `NEEDS-DECISION (floor: n)` goes to step 4.
 - Fix round: `bash .claude/scripts/fix-scope.sh <KEY>` — files moved outside the fix list and dropped
   failing inputs go to step 4, which settles them.
 
@@ -163,6 +165,9 @@ loops anyway; the proof waits for the round with zero 🔴); it still cannot run
      tries once more; still stopped → a DISPUTE `Відкласти тест` · `Прийняти ручну перевірку` — a hand read as a
      criterion's only proof is the person's, `rules/verify-design.md`), a carried row verify contradicts
      (re-driven), a red-proof missing at a PASS (the break-it run, as `Довести зараз` below);
+   - floor-guard's findings are the person's, never settled here: a DISPUTE «послаблено перевірку — так задумано?»
+     (`Залишити` · `Прибрати → fix item`), the finding's line in `preview`; more than § 3's three → the riskiest
+     asked, the rest named in it;
    - fix-scope's `DROPPED` / `REPRO-DROPPED` → carried into the round; its `DRIFT` (files the fix moved outside its
      items) → a fix item reverting a change no item asked for, or one line when it is part of the fix; Implement's
      `unit-red: regression not written` → one `🔵` line (the reviewer traced the input); a fix direction other than the reviewer's
