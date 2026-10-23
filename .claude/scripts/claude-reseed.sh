@@ -51,7 +51,7 @@ git -C "$FE" rev-parse --git-dir >/dev/null 2>&1 || { echo "reseed: $FE is not a
 exec 9>"$(lock_path project-db)"; flock 9      # one writer of project.db at a time (claude-be-index.sh takes it too)
 
 if [ "$FETCH" = 1 ]; then
-  git -C "$FE" fetch -q origin main 2>/dev/null || echo "reseed: ▲ fetch failed — indexing the last fetched origin/main" >&2
+  . "$SCRIPT_DIR/lib/ff-refs.sh"; git_fetch "$FE" -q origin main 2>/dev/null || echo "reseed: ▲ fetch failed — indexing the last fetched origin/main" >&2
 fi
 SHA="$(git -C "$FE" rev-parse --verify -q origin/main)" || { echo "reseed: no origin/main ref in $FE" >&2; exit 1; }
 meta() { sqlite3 "$DB" "SELECT value FROM meta WHERE key='$1'" 2>/dev/null || true; }

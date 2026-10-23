@@ -1,6 +1,6 @@
 {
   "env": {
-    "PLAYWRIGHT_MCP_CONFIG": "/home/ilya/WebstormProjects/ispeedtolead/.claude/e2e/cli.config.json"
+    "PLAYWRIGHT_MCP_CONFIG": "/home/ilya/WebstormProjects/ispeedtolead/.claude/browser/cli.config.json"
   },
   "permissions": {
     "allow": [
@@ -16,12 +16,10 @@
       "WebFetch(domain:angular.dev)",
       "WebFetch(domain:vitest.dev)",
       "WebFetch(domain:claude.ai)",
-      "Read(//home/ilya/**)",
+      "Read(//home/ilya/WebstormProjects/**)",
+      "Read(//home/ilya/.claude/**)",
       "Skill(artifact-design)",
       "Artifact",
-      "mcp__claude_ai_Figma__get_screenshot",
-      "mcp__claude_ai_Figma__get_metadata",
-      "Bash(npm install:*)",
       "Bash(npm ci *)",
       "Bash(npm run *)",
       "Bash(npm view *)",
@@ -30,8 +28,10 @@
       "Bash(npx ng *)",
       "Bash(npx eslint *)",
       "Bash(npx playwright *)",
-      "Bash(gh pr *)",
-      "Bash(gh api *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -41,11 +41,8 @@
       "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/*)",
       "Bash(bash .claude/skills/angular-unit-testing/scripts/*)",
       "Bash(bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/*)",
-      "Bash(bash /tmp/claude-1000/*)",
       "Bash(bash -n *)",
       "Bash(node --check *)",
-      "Bash(node -e *)",
-      "Bash(python3 -c *)",
       "Bash(chmod +x .claude/*)",
       "Bash(chmod +x /home/ilya/WebstormProjects/ispeedtolead/.claude/*)",
       "Bash(echo *)",
@@ -54,7 +51,6 @@
       "Bash(command -v *)",
       "Bash(jobs -l)",
       "Bash(lsof *)",
-      "Bash(claude mcp *)",
       "Bash(curl -s http://localhost:*)",
       "Bash(pkill -f 'ng test')",
       "Bash(pkill -9 -f 'ng test')",
@@ -67,7 +63,6 @@
       "mcp__claude_ai_Slack__slack_search_public_and_private",
       "Bash(gh run *)",
       "mcp__mongodb__find",
-      "mcp__mongodb__insert-many",
       "mcp__webstorm__search_symbol",
       "mcp__webstorm__get_symbol_info",
       "mcp__webstorm__analyze_calls",
@@ -82,7 +77,29 @@
       "mcp__webstorm__get_project_modules",
       "mcp__webstorm__get_project_dependencies",
       "mcp__webstorm__get_run_configurations",
-      "mcp__webstorm__git_status"
+      "mcp__webstorm__git_status",
+      "mcp__chrome-devtools__new_page",
+      "mcp__chrome-devtools__navigate_page",
+      "mcp__chrome-devtools__list_pages",
+      "mcp__chrome-devtools__select_page",
+      "mcp__chrome-devtools__close_page",
+      "mcp__chrome-devtools__wait_for",
+      "mcp__chrome-devtools__handle_dialog",
+      "mcp__chrome-devtools__emulate",
+      "mcp__chrome-devtools__evaluate_script",
+      "mcp__chrome-devtools__performance_start_trace",
+      "mcp__chrome-devtools__performance_stop_trace",
+      "mcp__chrome-devtools__performance_analyze_insight",
+      "mcp__chrome-devtools__lighthouse_audit",
+      "mcp__chrome-devtools__list_network_requests",
+      "mcp__chrome-devtools__get_network_request",
+      "mcp__chrome-devtools__list_console_messages",
+      "mcp__chrome-devtools__get_console_message",
+      "mcp__chrome-devtools__take_heapsnapshot",
+      "mcp__chrome-devtools__compare_heapsnapshots",
+      "mcp__chrome-devtools__get_heapsnapshot_summary",
+      "mcp__chrome-devtools__get_heapsnapshot_retaining_paths",
+      "mcp__chrome-devtools__close_heapsnapshot"
     ],
     "deny": [
       "Bash(cat *.jira-creds*)",
@@ -137,7 +154,7 @@
         ]
       },
       {
-        "matcher": "Read|Grep|Bash",
+        "matcher": "Read|Grep|Bash|mcp__webstorm__read_file|mcp__webstorm__search_text|mcp__webstorm__search_regex|mcp__webstorm__search_file",
         "hooks": [
           {
             "type": "command",
@@ -151,6 +168,15 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/phase-launch-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/path-guard.sh"
           }
         ]
       }
@@ -168,7 +194,7 @@
     ],
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
@@ -179,7 +205,6 @@
     ],
     "SessionEnd": [
       {
-        "matcher": "prompt_input_exit|logout|clear|other",
         "hooks": [
           {
             "type": "command",
@@ -197,6 +222,16 @@
     "refreshInterval": 1
   },
   "enabledPlugins": {
-    "cc-plugin-diff@builtin": false
-  }
+    "cc-plugin-diff@builtin": false,
+    "istl-cockpit@istl-mods": true
+  },
+  "extraKnownMarketplaces": {
+    "istl-mods": {
+      "source": {
+        "source": "directory",
+        "path": "/home/ilya/WebstormProjects/ispeedtolead/.claude/mods"
+      }
+    }
+  },
+  "spinnerTipsEnabled": true
 }

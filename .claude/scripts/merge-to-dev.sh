@@ -3,6 +3,7 @@
 #                 [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]...
 #                 [--rm <path|@list>]... [--apply <path>=<file>]...
 # merge-to-dev.sh <KEY | feature-branch> --format-dev <path|@list>... [--push]
+# merge-to-dev.sh <KEY | feature-branch> --pr-state
 #
 # Professional, SAFE feature→dev merge for the Agentic OS. Merges are the project's chronic pain
 # point (dev-side *-old renames, dependency/lock-file migrations, AB-duplicated cards), so this tool
@@ -41,16 +42,25 @@
 #      pushes. Never a fix commit on the feature branch, never a second branch: the feature branch
 #      stays untouched (STRONG RULE above) and dev receives ONE merge commit that is green.
 #      `--abandon` drops the kept worktree; `--skip-tests` is the documented escape hatch (say why).
-#      Deps for the merged tree: a checkout/worktree with the SAME package-lock is symlinked; else
-#      `npm ci --force` once, cached under .worktrees/.merge/.deps/<lock-sha>/ for later merges.
+#      Deps for the merged tree: a hardlink clone from the shared deps store .worktrees/.deps/
+#      (lib/deps-store.sh); a lock no worktree holds yet is `npm ci --force`'d once and stored.
+#   ── WHAT THE GATE NEEDS, PRINTED (2026-10-15 — every /dev-merge run dug these out by hand):
+#      after a push, the PR's state from GitHub as one `PR #<n> MERGED <at> <url>` line plus the
+#      `RECORD: merge done: …` text for state.md (gh polled ≤ MERGE_PR_WAIT s, default 30 — GitHub marks a PR
+#      merged a few seconds after the push; gh missing or offline → a line, never a failure). `--pr-state`
+#      prints the same line on its own. On a conflict stop (exit 3) every file that needs a human is
+#      exported to .worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks} with a one-line
+#      summary per file (hunks, conflicted lines, a rename / delete on either side), so the conflict
+#      selector is built from files instead of `git show :1:/:2:/:3:` by hand. A clean run, a push and
+#      --abandon drop that dir.
 #   ── PARALLEL-SAFE: a per-KEY flock serializes runs on one ticket (all modes build its merge
-#      worktree); a shared flock guards the deps cache. Different tickets merge concurrently.
+#      worktree); the deps store takes its own per-lock flock. Different tickets merge concurrently.
 #
 # Default = DRY-RUN (analyze + report). `--verify` = dry-run + build the merge + run the merged-tree
 # checks, no push (the worktree is kept, green or red, so `--push --continue` can ship it without a
 # rebuild). `--push` performs the merge (with the safe auto-resolves), verifies, pushes dev.
 # Exit: 0 clean/auto-resolvable(dry) · green(--verify) · pushed(--push) · 2 usage · 3 NEEDS-DECISION
-#       · 4 RED MERGED TREE (merge worktree kept — fix in place, then `--push --continue`)
+#       · 4 RED MERGED TREE (merge worktree kept — fix in place, `--verify --continue`, the Merge gate again, then `--push --continue`)
 #       · 5 DEPS FAILED — node_modules for the merged tree could not be installed (npm ci / no lock);
 #         nothing was verified or pushed, the merge worktree is kept — fix npm, then `--push --continue`.
 set -uo pipefail
@@ -58,6 +68,7 @@ set -uo pipefail
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/lib/ws.sh"
 . "$SDIR/lib/git-branch.sh"
+. "$SDIR/lib/deps-store.sh"
 ROOT="$(ws_root)"
 LOCK_NAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml'
 CONFLICT_RE='^(<{7} |={7}$|>{7} )'   # real conflict markers only — the repo legitimately has ======= lines
@@ -82,6 +93,8 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 # --rm <path>  (repeatable): HUMAN-APPROVED per-file resolution — DELETE that exact conflicting path in
 #   the merge (the modify/delete case where the agreed outcome is "the file goes": dev deleted/moved it
 #   and the feature's edit is ported elsewhere or dropped). Same contract: listed paths only.
+#   Both are kept in work/<KEY>/merge/ with the dev / feature blobs they were decided against, and a later
+#   build re-applies them without the flag while both blobs are unchanged (L-038); a moved side → stops again.
 # --apply <path>=<file>  (repeatable): HUMAN-APPROVED content for a path that merged WITHOUT a conflict
 #   but whose auto-union is semantically wrong (e.g. both sides registered the same route). The file's
 #   content replaces that path INSIDE the merge commit (clean merge → amended in; conflicted merge →
@@ -94,7 +107,7 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 # LIST FORM: --take-dev, --take-feature, --rm and --format-dev also accept `@<file>` — a newline-separated list of
 #   repo-relative paths (blank lines and `#` comments ignored). A sweep-scale merge decides hundreds
 #   of paths by one rule, and 300 repeated flags on a command line is how a typo silently drops one.
-ARG=""; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
+ARG=""; DO_PRSTATE=0; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
 
 # read_list <@file|path> — echo one path per line (expands the @file form)
 read_list() {
@@ -125,6 +138,7 @@ apply_provided() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --push) DO_PUSH=1 ;;
+    --pr-state) DO_PRSTATE=1 ;;
     --verify) DO_VERIFY=1 ;;
     --continue) DO_CONTINUE=1 ;;
     --abandon) DO_ABANDON=1 ;;
@@ -154,6 +168,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push]"
 [ "$DO_PUSH" -eq 1 ] && [ "$DO_VERIFY" -eq 1 ] && die "--push and --verify are exclusive (--push already verifies)"
+[ "$DO_PRSTATE" -eq 1 ] && [ $(( DO_PUSH + DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} + ${#FORMAT_PATHS[@]} )) -gt 0 ] && die "--pr-state only reads the PR's state — it takes no other mode or resolution flag"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_ABANDON" -eq 1 ] && die "--continue and --abandon are exclusive"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_PUSH" -eq 0 ] && [ "$DO_VERIFY" -eq 0 ] && die "--continue needs --push (ship the fixed merge) or --verify (re-check it)"
 # the resolution flags BUILD a merge; --continue reuses a built one — they would be silently ignored there
@@ -183,27 +198,33 @@ MERGE_ROOT="$ROOT/.worktrees/.merge"
 MERGE_DIR="$MERGE_ROOT/$SLUG"
 LOG="$MERGE_ROOT/$SLUG.log"
 GREEN_MARK="$MERGE_ROOT/$SLUG.green"
+# the retry this run should print: before the Merge gate (a dry-run / --verify) nothing pushes — --verify --continue
+if [ "$DO_PUSH" -eq 1 ]; then NEXTC="--push --continue"; else NEXTC="--verify --continue"; fi
+CONFLICTS="$MERGE_ROOT/$SLUG.conflicts"   # exit-3 export (export_conflicts); survives the worktree's removal
 
 # ── Locks: parallel sessions may run this for several tickets at once ──────────────────────────
 # fd 8 = per-KEY, held for the whole run: every mode (dry-run included) builds and drops
 # .worktrees/.merge/<KEY>/, so two runs on one KEY would clobber each other's merge worktree, green
-# mark and push. Different KEYs never wait on each other here. fd 9 = the shared deps cache
-# (ensure_deps / prune_deps). A push that loses the race to another KEY's push is rejected by origin
+# mark and push. Different KEYs never wait on each other here. The deps store locks per lock key
+# (lib/deps-store.sh). A push that loses the race to another KEY's push is rejected by origin
 # and stops (exit 3) — that is the contract, so pushes need no lock of their own.
-exec 8>"$(lock_path "merge-$SLUG")"
-if ! flock -n 8; then
-  echo "   another merge-to-dev run holds $SLUG — waiting for it (≤ 15 min) …" >&2
-  flock -w 900 8 || die "timed out waiting for the $SLUG merge lock — another session is still merging it"
+# --pr-state builds nothing, so it never waits behind another session's merge of the same KEY.
+if [ "$DO_PRSTATE" -eq 0 ]; then
+  exec 8>"$(lock_path "merge-$SLUG")"
+  if ! flock -n 8; then
+    echo "   another merge-to-dev run holds $SLUG — waiting for it (≤ 15 min) …" >&2
+    flock -w 900 8 || die "timed out waiting for the $SLUG merge lock — another session is still merging it"
+  fi
 fi
 
 discard_merge_worktree() {
   git -C "$REPO" worktree remove --force "$MERGE_DIR" >/dev/null 2>&1 || true
-  rm -rf "$MERGE_DIR" 2>/dev/null; rm -f "$GREEN_MARK" "$LOG" "$LOG".* 2>/dev/null
+  rm -rf "$MERGE_DIR" 2>/dev/null; rm -f "$GREEN_MARK" "$MERGE_ROOT/$SLUG.red" "$LOG" "$LOG".* 2>/dev/null
   git -C "$REPO" worktree prune >/dev/null 2>&1 || true
 }
 if [ "$DO_ABANDON" -eq 1 ]; then
-  [ -e "$MERGE_DIR" ] || { echo "nothing to abandon — no merge worktree at $MERGE_DIR"; exit 0; }
-  discard_merge_worktree; echo "🟤 abandoned the kept merge worktree $MERGE_DIR (origin/$DEV and the feature branch untouched)."; exit 0
+  [ -e "$MERGE_DIR" ] || { rm -rf "$CONFLICTS"; echo "nothing to abandon — no merge worktree at $MERGE_DIR"; exit 0; }
+  discard_merge_worktree; rm -rf "$CONFLICTS"; echo "🟤 abandoned the kept merge worktree $MERGE_DIR (origin/$DEV and the feature branch untouched)."; exit 0
 fi
 
 # ── Resolve the feature branch (KEY → its origin branch under any prefix, else ARG is a branch name) ─
@@ -214,8 +235,9 @@ if [[ "$ARG" =~ ^[A-Z]+-[0-9]+$ ]]; then
   HEADS_RAW="$(key_heads "$REPO" "$KEY")" || die "cannot reach origin — cannot resolve $KEY's feature branch without remote truth (check network / VPN / access, then re-run)"
   HEADS=(); [ -z "$HEADS_RAW" ] || mapfile -t HEADS <<<"$HEADS_RAW"
   REFSPECS=(); for b in ${HEADS[@]+"${HEADS[@]}"}; do REFSPECS+=("+refs/heads/$b:refs/remotes/origin/$b"); done
-  git -C "$REPO" fetch origin "$DEV" "$MAIN" ${REFSPECS[@]+"${REFSPECS[@]}"} --quiet 2>/dev/null \
-    || git -C "$REPO" fetch origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  git_fetch "$REPO" origin "$DEV" "$MAIN" ${REFSPECS[@]+"${REFSPECS[@]}"} --quiet 2>/dev/null \
+    || git_fetch "$REPO" origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  ff_local_refs "$REPO" "$MAIN" "$DEV" >/dev/null
   # a branch whose work is already in main is finished (same rule as worktree-setup.sh) — not a candidate
   CANDS=(); RELEASED=()
   for b in ${HEADS[@]+"${HEADS[@]}"}; do
@@ -229,71 +251,107 @@ if [[ "$ARG" =~ ^[A-Z]+-[0-9]+$ ]]; then
   [ "${#CANDS[@]}" -eq 1 ] || { printf '🟠 NEEDS-DECISION: multiple feature branches for %s — pick one and pass it explicitly:\n' "$KEY" >&2; printf '     %s\n' "${CANDS[@]}" >&2; exit 3; }
   FEATURE="${CANDS[0]}"
 else
-  git -C "$REPO" fetch origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  git_fetch "$REPO" origin "$DEV" --quiet || die "cannot fetch origin/$DEV"
+  ff_local_refs "$REPO" "$DEV" >/dev/null
   FEATURE="$ARG"
-  git -C "$REPO" fetch origin "$FEATURE" --quiet 2>/dev/null || true
+  git_fetch "$REPO" origin "$FEATURE" --quiet 2>/dev/null || true
   git -C "$REPO" show-ref --verify --quiet "refs/remotes/origin/$FEATURE" || stop "no origin/$FEATURE — push the feature branch first, or check the name."
 fi
 [ "$FEATURE" != "$DEV" ] || stop "source and target are both '$DEV' — nothing to do."
 [[ "$FEATURE" =~ $INTEG_RE ]] && stop "'$FEATURE' is an integration branch — this tool only merges a FEATURE into '$DEV', never the reverse."
+
+# ── the Merge gate is the person's (rules/phase-report.md § 2): a ticket's merge push needs it recorded ───────
+# A dry-run / --verify prints the --push line to run next; an over-eager agent following it would merge with no
+# pick. So --push refuses unless `merge` is held (the «Merge → dev» pick, `approve merge --next-round`), and the
+# feature branch on origin must be the tree check.md last judged PASS. A branch with no work/<KEY>/state.md
+# (ad hoc, outside the ticket flow) is the caller's call.
+if [ "$DO_PUSH" -eq 1 ]; then   # --format-dev --push too: it pushes to dev as well
+  GKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+  GWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$GKEY}"   # the canonical path: state-log.sh refuses any other spelling
+  if [ -n "$GKEY" ] && [ -f "$GWORK/state.md" ]; then
+    GST="$(bash "$SDIR/state-log.sh" "$GWORK/state.md" status merge 2>/dev/null | tail -n 1)"
+    [ "$GST" = held ] || stop "the Merge gate of $GKEY is not recorded (merge: ${GST:-unknown}) — --push runs only after the person's «Merge → dev» pick (/dev-merge step 2)."
+    # a held gate the person withdrew (`note: merge gate: Стоп …`, fixes folded in after it) is no licence
+    GLAST="$(grep -E '^(merge gate: approved|note: merge gate: (Стоп|abandoned|fixes folded))' "$GWORK/state.md" | tail -n 1)"
+    [[ "$GLAST" == "merge gate: approved"* ]] || stop "the Merge gate of $GKEY was withdrawn after it was given (${GLAST:0:80}) — present the gate again (/dev-merge step 2)."
+    # a RED merged tree (exit 4) took fixes: they ship only on an approval given AFTER the last fold (the person saw them)
+    if [ -e "$MERGE_ROOT/$SLUG.red" ]; then
+      GAT="$(date -d "$(awk '{print $4}' <<<"$GLAST")" +%s 2>/dev/null || echo 0)"
+      [ "$GAT" -gt "$(stat -c %Y "$MERGE_ROOT/$SLUG.red")" ] \
+        || stop "the merged tree went RED and fixes were folded in after the Merge gate was given — show the fix diff at the gate again (dev-merge step 3, 4c), then --push --continue."
+    fi
+    GCH="$(grep '^## round ' "$GWORK/check.md" 2>/dev/null | tail -n 1)"
+    if [ -n "$GCH" ] && [ "${#FORMAT_PATHS[@]}" -eq 0 ]; then
+      GCT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$GCH" | tail -n 1 | cut -c6-)"
+      GFT="$(git -C "$REPO" rev-parse "origin/$FEATURE^{tree}" 2>/dev/null)"
+      [ "${GCH##* · }" = PASS ] && [ "$GCT" = "$GFT" ] \
+        || stop "origin/$FEATURE (tree ${GFT:0:12}) is not the tree check.md last judged PASS (${GCH#\#\# }) — /dev-push re-checks what is pushed."
+    fi
+  fi
+fi
 
 DEV_SHA="$(git -C "$REPO" rev-parse "origin/$DEV" | cut -c1-12)"
 FEA_SHA="$(git -C "$REPO" rev-parse "origin/$FEATURE" | cut -c1-12)"
 echo "repo:     $REPO"
 echo "merge:    origin/$FEATURE ($FEA_SHA)  →  origin/$DEV ($DEV_SHA)"
 
+# pr_state <wait-s> — one line: `PR #<n> <STATE> <mergedAt|-> <url>` for the feature branch, polling gh until
+# the PR reads MERGED or <wait-s> pass (a bounded loop over gh's own output — nothing else to wait on).
+# gh missing / offline / no PR → a line that says so; it never fails the run.
+PR_NUM=""
+pr_state() {
+  # The budget is wall-clock (SECONDS), gh calls included: each call gets at most what is left (≥ 5 s,
+  # ≤ 20 s), so an offline / hanging gh costs ≈ the budget, not budget + 20 s per poll (review 2026-10-15).
+  local wait="${1:-0}" js line="" err left rc deadline=$((SECONDS + ${1:-0}))
+  command -v gh >/dev/null 2>&1 || { echo "PR: unknown — gh is not installed (check by hand: gh pr view $FEATURE --json state,mergedAt)"; return 0; }
+  err="$(mktemp)"
+  while :; do
+    left=$((deadline - SECONDS)); [ "$left" -gt 20 ] && left=20; [ "$left" -lt 5 ] && left=5
+    js="$(cd "$REPO" && timeout "$left" gh pr view "$FEATURE" --json number,state,mergedAt,url 2>"$err")"; rc=$?
+    [ "$rc" -eq 0 ] || js=""
+    [ "$rc" -eq 124 ] && echo "gh timed out after ${left} s" > "$err"
+    if [ -n "$js" ]; then
+      line="$(python3 -c 'import json,sys; d=json.load(sys.stdin); print("PR #%s %s %s %s" % (d.get("number"), d.get("state"), d.get("mergedAt") or "-", d.get("url") or ""))' <<<"$js" 2>/dev/null)"
+    fi
+    case "$line" in "PR #"*" MERGED "*) break ;; esac
+    [ $((deadline - SECONDS)) -gt 5 ] || break
+    sleep 5
+  done
+  if [ -z "$line" ]; then
+    echo "PR: unknown — gh: $(head -1 "$err" | cut -c1-140 | grep . || echo 'no output')"
+  else
+    case "$line" in
+      *" MERGED "*) echo "$line" ;;
+      *) if [ "$wait" -gt 0 ]; then echo "$line   ▲ GitHub has not marked it merged after ${wait} s — it usually does within a minute: merge-to-dev.sh $ARG --pr-state"
+         else echo "$line"; fi ;;
+    esac
+  fi
+  rm -f "$err"
+}
+if [ "$DO_PRSTATE" -eq 1 ]; then pr_state "${MERGE_PR_WAIT:-0}"; exit 0; fi   # MERGE_PR_WAIT=<s> → poll like the push does
+
 # ── Merge worktree (kept while red), deps cache, merged-tree verification ───────────────────────
 # (MERGE_DIR is derived from ARG above; a branch-name ARG and its resolved FEATURE are the same name.)
 if [ -e "$MERGE_DIR" ] && [ "$DO_CONTINUE" -eq 0 ]; then
-  stop "a kept merge worktree exists at $MERGE_DIR (red or --verify'd earlier). Re-run with --push --continue to fold its fixes in and ship, or --abandon to drop it. Not discarding it silently."
+  stop "a kept merge worktree exists at $MERGE_DIR (red or --verify'd earlier). Re-run with --continue (--verify before the Merge gate, --push after it) to fold its fixes in, or --abandon to drop it. Not discarding it silently."
 fi
 
 strip_ansi() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
 
-deps_locked() {   # run "$@" holding the shared deps-cache lock (fd 9) — the npm ci → mv into .deps/ and the prune race otherwise
+# node_modules for the merged tree: a hardlink clone from the shared deps store (lib/deps-store.sh) —
+# the lock dev + feature produce is usually one some worktree already holds; else `npm ci --force` once
+# in the merge worktree, published into the store for every later merge and worktree. A merge worktree
+# kept from before the store may still carry a node_modules symlink — a dangling one is dropped.
+ensure_deps() {
+  [ -L "$SCRATCH/node_modules" ] && [ ! -e "$SCRATCH/node_modules" ] && rm -f "$SCRATCH/node_modules"
+  if [ -L "$SCRATCH/node_modules" ] || deps_current "$SCRATCH"; then return 0; fi
   local rc=0
-  exec 9>"$(lock_path merge-deps)"
-  flock -w 1800 9 || { echo "   🔴 timed out waiting for the shared deps-cache lock (another merge is installing)"; exec 9>&-; return 1; }
-  "$@" || rc=$?
-  exec 9>&-
-  return "$rc"
-}
-
-ensure_deps() { deps_locked _ensure_deps; }
-
-_ensure_deps() {   # node_modules for the merged tree: symlink a checkout with the SAME lock, else npm ci (cached by lock sha)
-  [ -L "$SCRATCH/node_modules" ] && [ ! -e "$SCRATCH/node_modules" ] && rm -f "$SCRATCH/node_modules"   # pruned/moved target
-  [ -e "$SCRATCH/node_modules" ] && return 0
-  local lock="$SCRATCH/package-lock.json" sha cache src
-  [ -f "$lock" ] || { echo "   🔴 no package-lock.json in the merged tree — cannot install deps"; return 1; }
-  sha="$(sha256sum "$lock" | cut -c1-16)"
-  cache="$MERGE_ROOT/.deps/$sha/node_modules"
-  if [ -d "$cache" ]; then
-    ln -s "$cache" "$SCRATCH/node_modules"; touch "$MERGE_ROOT/.deps/$sha"; echo "   deps: cached node_modules for lock $sha"; return 0
-  fi
-  for src in "$REPO" "$ROOT"/.worktrees/*; do
-    [ -d "$src/node_modules" ] && [ -f "$src/package-lock.json" ] || continue
-    if [ "$(sha256sum "$src/package-lock.json" | cut -c1-16)" = "$sha" ]; then
-      ln -s "$src/node_modules" "$SCRATCH/node_modules"; echo "   deps: reusing $src/node_modules (same lock $sha)"; return 0
-    fi
-  done
-  echo "   deps: no checkout shares lock $sha — npm ci --force in the merge worktree (once; cached for later merges) …"
-  ( cd "$SCRATCH" && npm ci --force --no-audit --no-fund ) >"$LOG.npm" 2>&1 || { echo "   🔴 npm ci failed — see $LOG.npm"; return 1; }
-  mkdir -p "$(dirname "$cache")" && mv "$SCRATCH/node_modules" "$cache" && ln -s "$cache" "$SCRATCH/node_modules" \
-    || { echo "   🔴 could not move node_modules into the deps cache $cache"; return 1; }
-}
-
-prune_deps() {   # keep the newest 2 lock caches; never one a merge worktree still links
-  local keep=() d t n=0
-  for d in "$MERGE_ROOT"/*/node_modules; do
-    [ -L "$d" ] && t="$(readlink -f "$d" 2>/dev/null)" && keep+=("${t%/node_modules}")
-  done
-  while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    n=$((n + 1)); [ "$n" -le 2 ] && continue
-    printf '%s\n' "${keep[@]:-}" | grep -qxF "$d" && continue
-    rm -rf "$d" && echo "   deps: pruned old cache ${d##*/}"
-  done < <(ls -1dt "$MERGE_ROOT"/.deps/*/ 2>/dev/null | sed 's#/$##')
+  deps_link "$SCRATCH" "$LOG.npm" | sed 's/^/   deps: /' ; rc=${PIPESTATUS[0]}
+  case "$rc" in
+    0) return 0 ;;
+    2) echo "   🔴 no package-lock.json in the merged tree — cannot install deps"; return 1 ;;
+    *) echo "   🔴 deps failed (npm ci or the store clone) — see $LOG.npm and the lines above"; return 1 ;;
+  esac
 }
 
 run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first parent = origin/$DEV — dev-ci runs
@@ -307,7 +365,7 @@ run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first
   if [ "$rc" -ne 0 ]; then
     echo "🔴 eslint FAILED on the $n file(s) the merge changed — dev-ci's lint job would go red:"
     strip_ansi <"$LOG.lint" | grep -E '^/|error' | sed "s#$SCRATCH/##" | head -30 | sed 's/^/   /'
-    echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --push --continue"
+    [ "${#FORMAT_PATHS[@]}" -gt 0 ] || echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --verify --continue (a red tree's fixes are re-gated before any push)"
     rm -f "$LOG.lint"; return 1
   fi
   rm -f "$LOG.lint"
@@ -315,7 +373,7 @@ run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first
 }
 
 run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
-  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci …"
+  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci + the feature's scripts/check-* …"
   ensure_deps || return 2
   : >"$LOG"
   local cfg rc i red=0 cfgs=() pids=()
@@ -348,6 +406,20 @@ run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test 
     return 1
   fi
   echo "   unit suite: green"
+  # the feature's own guards outside build and tests (scripts/check-* it added or changed): a leftover the
+  # build tolerates (a removed input still written as a static attribute, an orphaned symbol) shows only here
+  local mb g grc
+  mb="$(git -C "$REPO" merge-base "origin/$DEV" "origin/$FEATURE" 2>/dev/null)"
+  while read -r g; do
+    [ -n "$g" ] && [ -f "$SCRATCH/$g" ] || continue
+    case "$g" in *.sh) ( cd "$SCRATCH" && bash "$g" ) ;; *) ( cd "$SCRATCH" && node "$g" ) ;; esac >"$LOG.guard" 2>&1; grc=$?
+    cat "$LOG.guard" >>"$LOG"
+    if [ "$grc" -ne 0 ]; then
+      echo "🔴 $g FAILED on the merged tree (exit $grc) — the feature's own guard:"
+      strip_ansi <"$LOG.guard" | tail -15 | sed 's/^/   /'; rm -f "$LOG.guard"; return 1
+    fi
+    echo "   $g: clean"; rm -f "$LOG.guard"
+  done < <([ -n "$mb" ] && git -C "$REPO" diff --name-only --diff-filter=AM "$mb" "origin/$FEATURE" -- 'scripts/check-*.mjs' 'scripts/check-*.js' 'scripts/check-*.sh')
 }
 
 keep_deps_failed() {   # exit 5 — no node_modules for the merged tree; nothing verified, nothing pushed
@@ -355,17 +427,18 @@ keep_deps_failed() {   # exit 5 — no node_modules for the merged tree; nothing
   echo
   echo "🔴 DEPS FAILED — node_modules for the merged tree could not be installed (log: $LOG.npm). Nothing verified, nothing pushed."
   echo "   merge worktree kept: $SCRATCH. Fix npm (network/registry/lock), then:"
-  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --push --continue   · or --abandon to drop it"
+  echo "     bash .claude/scripts/merge-to-dev.sh $ARG $NEXTC   · or --abandon to drop it"
   exit 5
 }
 
 keep_red() {   # exit 4 — the merge worktree stays for the fix-IN-THE-MERGE loop
-  trap - EXIT; rm -f "$GREEN_MARK" 2>/dev/null
+  trap - EXIT; rm -f "$GREEN_MARK" 2>/dev/null; : > "$MERGE_ROOT/$SLUG.red"
   echo
   echo "🔴 MERGED TREE IS RED — nothing pushed. origin/$DEV untouched, origin/$FEATURE untouched."
   echo "   merge worktree kept: $SCRATCH   (HEAD = the merge commit; parents origin/$DEV + origin/$FEATURE)"
   echo "   Fix the failures IN THAT WORKTREE (spec fixtures/stubs, drift between the two sides) — no commit needed, then:"
-  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --push --continue   → folds the fixes into the merge commit, re-verifies, pushes"
+  echo "     bash .claude/scripts/merge-to-dev.sh $ARG --verify --continue → folds the fixes into the merge commit, re-verifies, pushes NOTHING"
+  echo "     then the Merge gate again with the fix diff (the person approved fixing, not pushing new code) → --push --continue"
   echo "     bash .claude/scripts/merge-to-dev.sh $ARG --abandon           → drop the worktree, nothing merged"
   exit 4
 }
@@ -375,6 +448,12 @@ do_push() {   # $1 = "lock" when package-lock.json was regenerated
   echo "→ pushing merge to origin/$DEV …"
   git -C "$SCRATCH" push origin "HEAD:$DEV" 2>&1 | sed 's/^/   /' \
     || stop "push to origin/$DEV rejected (dev advanced mid-merge). Re-run — it re-checks against the new tip."
+  rm -rf "$CONFLICTS"
+  echo "→ confirming the PR on GitHub (≤ ${MERGE_PR_WAIT:-30} s) …"
+  local prl; prl="$(pr_state "${MERGE_PR_WAIT:-30}")"   # captured, not piped: a pipe would run it in a subshell
+  sed 's/^/   /' <<<"$prl"
+  PR_NUM="$(sed -nE 's/^PR #([0-9]+) .*/\1/p' <<<"$prl")"
+  echo "   RECORD: merge done: $(date -u +%Y-%m-%dT%H:%M:%SZ) · agents:0 · PR #${PR_NUM:-?} → dev $NEW_SHA"
   if [ "${1:-}" = "lock" ]; then
     echo "🟢 merged: origin/$DEV  $DEV_SHA → $NEW_SHA   (feature $FEA_SHA folded in; package-lock.json regenerated; merged tree verified)."
     echo "   ▲ lock was auto-regenerated — worth a CI/dep sanity check. GitHub will mark the PR merged shortly."
@@ -394,7 +473,7 @@ verify_then_ship() {   # $1 = "lock" | "" — the ONE exit for every successfull
     [ "$rc" -eq 2 ] && keep_deps_failed
     [ "$rc" -eq 0 ] || keep_red
     printf '%s' "$head" >"$GREEN_MARK"
-    deps_locked prune_deps
+    deps_prune >/dev/null 2>&1 || true
   fi
   if [ "$DO_PUSH" -eq 1 ]; then do_push "${1:-}"; trap - EXIT; discard_merge_worktree; exit 0; fi
   trap - EXIT
@@ -407,12 +486,18 @@ if [ "$DO_CONTINUE" -eq 1 ]; then
   [ -e "$MERGE_DIR/.git" ] || die "--continue: no kept merge worktree at $MERGE_DIR — run without --continue"
   SCRATCH="$MERGE_DIR"
   # every exit short of a successful push keeps the worktree — it may hold the user's hand fixes
-  kept_note() { echo "   ▲ merge worktree kept at $MERGE_DIR (your fixes are intact) — retry: merge-to-dev.sh $ARG --push --continue · drop: --abandon" >&2; }
+  kept_note() { echo "   ▲ merge worktree kept at $MERGE_DIR (your fixes are intact) — retry: merge-to-dev.sh $ARG $NEXTC · drop: --abandon" >&2; }
   trap kept_note EXIT
   P1="$(git -C "$SCRATCH" rev-parse -q --verify HEAD^1 2>/dev/null)"; P2="$(git -C "$SCRATCH" rev-parse -q --verify HEAD^2 2>/dev/null)"
   [ -n "$P2" ] || die "--continue: HEAD in $MERGE_DIR is not a merge commit — --abandon and re-run"
   [ "$P1" = "$(git -C "$REPO" rev-parse "origin/$DEV")" ] || stop "origin/$DEV advanced since this merge was built ($(cut -c1-12 <<<"$P1") → $DEV_SHA). Copy your fix out of $MERGE_DIR if you need it, then --abandon and re-run --push."
   [ "$P2" = "$(git -C "$REPO" rev-parse "origin/$FEATURE")" ] || stop "origin/$FEATURE advanced since this merge was built — --abandon and re-run --push."
+  # fixes for a RED merged tree are folded and verified first (--verify --continue), and the person sees them at
+  # the Merge gate again — a --push here would ship code nobody approved (dev-merge step 3, exit 4)
+  if [ "$DO_PUSH" -eq 1 ] && [ -e "$MERGE_ROOT/$SLUG.red" ] && [ -n "$(git -C "$SCRATCH" status --porcelain)" ]; then
+    trap - EXIT
+    stop "the merged tree was RED and holds unfolded fixes — fold them with --verify --continue, show the diff at the Merge gate, then --push --continue."
+  fi
   if [ -n "$(git -C "$SCRATCH" status --porcelain)" ]; then
     # only the files being folded in are checked — the repo legitimately contains ======= lines elsewhere
     while IFS= read -r cf; do
@@ -426,6 +511,7 @@ if [ "$DO_CONTINUE" -eq 1 ]; then
     git -C "$SCRATCH" add -A -- . && git -C "$SCRATCH" rm -rq --cached --ignore-unmatch -- node_modules \
       && git -C "$SCRATCH" -c core.hooksPath=/dev/null commit -q --amend --no-edit || die "could not amend the merge commit"
     rm -f "$GREEN_MARK" 2>/dev/null
+    [ ! -e "$MERGE_ROOT/$SLUG.red" ] || touch "$MERGE_ROOT/$SLUG.red"   # the fold time: an older approval never covers it
   else
     echo "   no working-tree changes in $MERGE_DIR since the last run."
   fi
@@ -480,6 +566,8 @@ EOF
   git -C "$SCRATCH" push origin "HEAD:$DEV" 2>&1 | sed 's/^/   /'
   [ "${PIPESTATUS[0]}" -eq 0 ] || stop "push to origin/$DEV rejected (dev advanced). Re-run — it re-formats against the new tip."
   echo "🟢 formatted: origin/$DEV  $DEV_SHA → $NEW_SHA   ([$FK] style(merge), ${#FORMAT_PATHS[@]} file(s), eslint clean)."
+  # the held gate this push spent pairs with a done, or it would license the next push unasked
+  echo "   RECORD: merge done: $(date -u +%Y-%m-%dT%H:%M:%SZ) · agents:0 · format-dev → dev $NEW_SHA"
   exit 0
 fi
 
@@ -496,6 +584,7 @@ fi
 # We do a REAL merge (not just merge-tree) so we can categorize conflicts precisely and, for lock
 # files, regenerate. Aggressive rename detection makes dev-side renames auto-resolve.
 SCRATCH="$MERGE_DIR"; mkdir -p "$MERGE_ROOT"
+rm -rf "$CONFLICTS"   # a fresh analysis — an export from an earlier run describes a dev that has moved
 cleanup() { discard_merge_worktree; }   # dry-run / conflict paths drop it; keep_red / --verify disarm this trap
 trap cleanup EXIT
 git -C "$REPO" worktree add --detach "$SCRATCH" "origin/$DEV" >/dev/null 2>&1 || die "could not create the merge worktree at $SCRATCH (origin/$DEV)"
@@ -582,6 +671,42 @@ for rp in "${RM_PATHS[@]}"; do
   fi
 done
 
+# Approved --resolve / --rm outlive the run (L-038): a merge held at the gate overnight is rebuilt by another
+# session whose scratchpad never had the resolved file. work/<KEY>/merge/<path>.{approved|rm} + <path>.sides
+# (the dev and feature blobs it was decided against); re-applied only while both blobs are unchanged.
+AKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+AWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$AKEY}"
+APPROVED_DIR=""; [ -n "$AKEY" ] && [ -f "$AWORK/state.md" ] && APPROVED_DIR="$AWORK/merge"
+side_blobs() {   # <path> → "<dev blob|-> <feature blob|->"
+  printf '%s %s' "$(git -C "$REPO" rev-parse -q --verify "origin/$DEV:$1" 2>/dev/null || echo -)" \
+                 "$(git -C "$REPO" rev-parse -q --verify "origin/$FEATURE:$1" 2>/dev/null || echo -)"
+}
+if [ -n "$APPROVED_DIR" ]; then
+  for i in "${!RESOLVED_RS[@]}"; do
+    f="${RESOLVED_RS[$i]}"; mkdir -p "$(dirname "$APPROVED_DIR/$f")"
+    cp "${RESOLVED_RS_FILES[$i]}" "$APPROVED_DIR/$f.approved" && rm -f "$APPROVED_DIR/$f.rm"
+    printf '%s %s\n' "$(side_blobs "$f")" "$(date -Iseconds)" >"$APPROVED_DIR/$f.sides"
+  done
+  for f in "${RESOLVED_RM[@]}"; do
+    mkdir -p "$(dirname "$APPROVED_DIR/$f")"; : >"$APPROVED_DIR/$f.rm"; rm -f "$APPROVED_DIR/$f.approved"
+    printf '%s %s\n' "$(side_blobs "$f")" "$(date -Iseconds)" >"$APPROVED_DIR/$f.sides"
+  done
+  if [ -d "$APPROVED_DIR" ]; then
+    while IFS= read -r sf; do
+      f="${sf#"$APPROVED_DIR"/}"; f="${f%.sides}"
+      read -r sdev sfeat sat <"$sf" || continue
+      [ "$sdev $sfeat" = "$(side_blobs "$f")" ] || { echo "  ▲ note: approved resolution of $f ($sat) is stale — a side changed since; decide it again." >&2; continue; }
+      if [ -e "$APPROVED_DIR/$f.rm" ]; then
+        { take_out RENAME "$f" || take_out CONTENT "$f"; } || continue
+        RESOLVED_RM+=("$f"); echo "  🟢 RM (approved $sat, sides unchanged): $f" >&2
+      elif [ -s "$APPROVED_DIR/$f.approved" ]; then
+        { take_out CONTENT "$f" || take_out MANIFEST "$f" || take_out RENAME "$f"; } || continue
+        RESOLVED_RS+=("$f"); RESOLVED_RS_FILES+=("$APPROVED_DIR/$f.approved"); echo "  🟢 RESOLVE (approved $sat, sides unchanged): $f" >&2
+      fi
+    done < <(find "$APPROVED_DIR" -type f -name '*.sides' | sort)
+  fi
+fi
+
 # package-lock is auto-resolvable ONLY if package.json itself merged cleanly (not in MANIFEST).
 LOCK_RESOLVABLE=0
 { [ "${#LOCKS[@]}" -eq 1 ] && [ "${LOCKS[0]}" = "package-lock.json" ] && [ "${#MANIFEST[@]}" -eq 0 ]; } && LOCK_RESOLVABLE=1
@@ -602,9 +727,67 @@ report_categories() {
   fi
   [ "${#MANIFEST[@]}" -gt 0 ] && { echo "  🔴 MANIFEST (package.json — union the deps WITH the user, then lock regenerates):" >&2; printf '       • %s\n' "${MANIFEST[@]}" >&2; }
   [ "${#RENAME[@]}"   -gt 0 ] && { echo "  🔴 RENAME / modify-delete (git couldn't follow a dev-side rename — needs you to point at the moved file):" >&2; printf '       • %s\n' "${RENAME[@]}" >&2; }
-  [ "${#CONTENT[@]}"  -gt 0 ] && { echo "  🔴 CONTENT (same lines changed both sides — your decision):" >&2; printf '       • %s\n' "${CONTENT[@]}" >&2; }
+  if [ "${#CONTENT[@]}" -gt 0 ]; then
+    echo "  🔴 CONTENT (same lines changed both sides — your decision):" >&2
+    for f in "${CONTENT[@]}"; do
+      # the branch's OWN commits dev lacks (first-parent, merges excluded): none → its side came in via a merge (main)
+      own=$(git -C "$REPO" log --first-parent --no-merges --format=%h "origin/$DEV..origin/$FEATURE" -- "$f" | wc -l)
+      if [ "$own" -eq 0 ]; then printf '       • %s  ↳ no own commit of the branch touches it — --take-dev candidate\n' "$f" >&2
+      else printf '       • %s  ↳ %s own commit(s) touch it\n' "$f" "$own" >&2; fi
+      # a template conflict: a method the feature side calls that dev's own .ts no longer has → --take-feature won't build
+      if [[ "$f" == *.component.html ]] && git -C "$REPO" cat-file -e "origin/$DEV:${f%.html}.ts" 2>/dev/null; then
+        miss=$(git -C "$REPO" diff "$(git -C "$REPO" merge-base "origin/$DEV" "origin/$FEATURE")" "origin/$FEATURE" -- "$f" \
+          | grep '^+' | grep -oP '(?<![\w$.])[a-zA-Z_]\w*(?=\()' | sort -u \
+          | while read -r m; do git -C "$REPO" show "origin/$DEV:${f%.html}.ts" | grep -qw "$m" || echo "$m()"; done | paste -sd' ' -)
+        [ -z "$miss" ] || printf '         ↳ 🔴 --take-feature breaks the build: %s not in dev'"'"'s %s\n' "$miss" "${f##*/}" | sed 's/\.html$/.ts/' >&2
+      fi
+    done
+  fi
   [ "${#OTHER_LOCKS[@]}" -gt 0 ] && { echo "  🔴   of which LOCK files NOT auto-resolvable (only the root package-lock.json is regenerated):" >&2; printf '       • %s\n' "${OTHER_LOCKS[@]}" >&2; }
   return 0
+}
+
+# export_conflicts — every path that still needs a human → $CONFLICTS/<path>.{base,dev,feature,merged,hunks}
+# (index stages 1/2/3 of the merge worktree = merge-base / dev / feature; a stage that is missing = that
+# side deleted the path) and one summary line per path on stderr. Called right before the exit-3 stop,
+# while the merge worktree still exists; the export outlives it (the cleanup trap removes only the tree).
+export_conflicts() {
+  local files=("${CONTENT[@]}" "${MANIFEST[@]}" "${RENAME[@]}") f st have hunks clines side dren fren mb
+  [ "$LOCK_RESOLVABLE" -eq 1 ] || files+=("${LOCKS[@]}")
+  [ "${#files[@]}" -gt 0 ] || return 0
+  rm -rf "$CONFLICTS"; mkdir -p "$CONFLICTS" || return 0
+  mb="$(git -C "$REPO" merge-base "origin/$DEV" "origin/$FEATURE" 2>/dev/null)"
+  # renames / deletes since the merge-base, per side: "<status>\t<old>[\t<new>]"
+  dren="$(git -C "$REPO" diff --name-status -M25% --diff-filter=RD "$mb" "origin/$DEV" 2>/dev/null)"
+  fren="$(git -C "$REPO" diff --name-status -M25% --diff-filter=RD "$mb" "origin/$FEATURE" 2>/dev/null)"
+  echo >&2
+  echo "    Conflict export → $CONFLICTS/   (per file: <path>.base · .dev · .feature · .merged · .hunks)" >&2
+  for f in "${files[@]}"; do
+    mkdir -p "$(dirname "$CONFLICTS/$f")"
+    have="$(git -C "$SCRATCH" ls-files -u -- "$f" | awk '{print $3}' | sort -u | tr -d '\n')"
+    for st in 1:base 2:dev 3:feature; do
+      [[ "$have" == *"${st%%:*}"* ]] && git -C "$SCRATCH" show ":${st%%:*}:$f" >"$CONFLICTS/$f.${st#*:}" 2>/dev/null
+    done
+    [ -f "$SCRATCH/$f" ] && cp "$SCRATCH/$f" "$CONFLICTS/$f.merged"
+    git -C "$SCRATCH" --no-pager diff --no-color -- "$f" >"$CONFLICTS/$f.hunks" 2>/dev/null
+    hunks=0; clines=0
+    if [ -f "$SCRATCH/$f" ]; then
+      hunks="$(grep -cE '^<{7}( |$)' "$SCRATCH/$f" 2>/dev/null)"; hunks="${hunks:-0}"
+      clines="$(awk '/^<<<<<<<( |$)/{c=1;next} /^>>>>>>>( |$)/{c=0;next} c && !/^=======$/ && !/^[|][|][|][|][|][|][|]/{n++} END{print n+0}' "$SCRATCH/$f")"
+    fi
+    side=""
+    [[ "$have" == *2* ]] || side="dev deleted it"
+    [[ "$have" == *3* ]] || side="${side:+$side · }the feature deleted it"
+    st="$(awk -F'\t' -v p="$f" '$1 ~ /^R/ && $3 == p {print "dev renamed it from " $2; exit} $1 ~ /^R/ && $2 == p {print "dev renamed it to " $3; exit}' <<<"$dren")"
+    [ -n "$st" ] && side="${side:+$side · }$st"
+    st="$(awk -F'\t' -v p="$f" '$1 ~ /^R/ && ($2 == p || $3 == p) {print "the feature renamed it (" $2 " → " $3 ")"; exit}' <<<"$fren")"
+    [ -n "$st" ] && side="${side:+$side · }$st"
+    if [ "$hunks" -gt 0 ]; then
+      printf '       • %s — %s hunk(s), %s conflicted line(s)%s\n' "$f" "$hunks" "$clines" "${side:+ · $side}" >&2
+    else
+      printf '       • %s — no markers (modify/delete or rename)%s\n' "$f" "${side:+ · $side}" >&2
+    fi
+  done
 }
 
 # ── DRY-RUN: report + abort ─────────────────────────────────────────────────────────────────────
@@ -621,6 +804,7 @@ if [ "$DO_PUSH" -eq 0 ] && [ "$DO_VERIFY" -eq 0 ]; then
     echo >&2; echo "🟢 Every conflict is covered (human-approved resolutions and/or lock regeneration). Re-run with --push to merge." >&2
     exit 0
   fi
+  export_conflicts
   echo >&2; echo "    → $HUMAN file(s) need a human decision. Resolve WITH the user (author rebases the feature onto latest" >&2
   echo "      origin/main + re-push, then re-run; or resolve together). NEVER dev-into-feature." >&2
   exit 3
@@ -677,6 +861,7 @@ fi
 # ── --push: auto-resolve lock only; STOP if anything else conflicts ──────────────────────────────
 if [ "$HUMAN" -gt 0 ]; then
   report_categories
+  export_conflicts
   stop "$HUMAN non-mechanical conflict(s) — not auto-resolving. Bring these to the user (see categories above)."
 fi
 # Only lock conflicts remain, and package.json is clean → regenerate the lock from the merged package.json.

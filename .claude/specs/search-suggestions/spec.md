@@ -91,8 +91,9 @@ The dropdown SHALL show an "Instant Results" header above the suggestions and a 
 _Provenance:_ ISTL-7398 · `istl-search.component.spec.ts` · unit
 
 ### Requirement: Dropdown visual design
-The dropdown SHALL match Figma node `57818:17717`: detached panel (4px below the input, radius 12, 1px soft-200 border, 0 8px 32px shadow), 56px rows, combined value SemiBold vs single Medium, red count pill (`#FCE6E6`/`#D90000`) on combined vs neutral pill on singles, first separator `soft-200` and subsequent separators `neutral-100`, neutral header/footer bands; when the content exceeds the viewport-derived cap the panel SHALL scroll vertically inside its rounded frame with the header and footer staying in flow, and when the content fits it SHALL render with no scrollbar, exactly as before.
-_Was: the panel grew to its content height with `overflow: hidden` and no cap, so a tall panel ran below the viewport and relied on page scroll._
+The dropdown SHALL match Figma node `57818:17717`: detached panel (4px below the input, radius 12, 1px soft-200 border, 0 8px 32px shadow), 56px rows, combined value SemiBold vs single Medium, red count pill (`#FCE6E6`/`#D90000`) on combined vs neutral pill on singles, first separator `soft-200` and subsequent separators `neutral-100`, neutral header/footer bands; when the content exceeds the viewport-derived cap the panel SHALL scroll vertically inside its rounded frame with the header and footer staying in flow, and when the content fits it SHALL render with no scrollbar; the panel enter animation SHALL last 100 ms and the leave 80 ms, rows SHALL render with no enter animation.
+
+_Was: panel enter 200 ms / leave 150 ms, rows cascaded in at 140 ms with a 16 ms stagger; "A capped panel keeps the design chrome" asserted the enter-leave animation unchanged against the pre-ISTL-7632 render._
 
 #### Scenario: Multi-category dropdown matches the mockup
 - Given a query that parses into 3+ categories on dev data
@@ -105,18 +106,17 @@ _Was: the panel grew to its content height with `overflow: hidden` and no cap, s
 - Then only the header, one 56px row, and the footer render (node `57818:16029`) with no combined row and no dark separator
 
 #### Scenario: A capped panel keeps the design chrome
-- Given a panel whose content exceeds the cap at 1366x768
-- When it opens and is scrolled
-- Then the scrollbar sits inside the 12px-radius frame, border/shadow/enter-leave animation are unchanged, rows keep their 56px/44px heights and ellipsis, and the same panel at 1920x1080 (content fits) shows no scrollbar and matches node `57818:17717` pixel-for-pixel with the pre-fix render
+- Given a panel whose content exceeds the cap at 1366x768 · When it opens and is scrolled · Then the scrollbar sits inside the 12px-radius frame, border/shadow are unchanged, the panel enter is the single 100 ms animation, rows keep their 56px/44px heights and ellipsis, and the same panel at 1920x1080 (content fits) shows no scrollbar and matches node `57818:17717`
 
-_Provenance:_ ISTL-7398 · verify · Figma nodes `57818:17717` / `57818:16029`, leads list `/leads` · ISTL-7632 · verify · `/leads` @ 1366x768 and 1920x1080
+_Provenance:_ ISTL-7398 · verify · Figma nodes `57818:17717` / `57818:16029`, leads list `/leads` · ISTL-7632 · verify · `/leads` @ 1366x768 and 1920x1080 · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-04` · e2e
 
 ### Requirement: Query pipeline and keyboard interaction (pre-existing, preserved)
-The search input SHALL debounce suggestion requests by ≥250ms with stale-request cancellation, SHALL support ArrowUp/ArrowDown row navigation and Escape-to-close, and on Enter with no active row SHALL apply the open dropdown's Combined suggestion when one is present for the CURRENT text on the lead search (a `recentsKey` host) — never on other hosts — otherwise run a search with the typed text.
-_Was: Enter with no active row always ran a normal search with the typed text, even when a Combined row was showing._
+The search input SHALL issue the suggestions request immediately on input (no debounce) with stale-request cancellation and de-duplication of a repeated trimmed text, SHALL support ArrowUp/ArrowDown row navigation and Escape-to-close, and on Enter SHALL apply an active suggestion row only when the rows belong to the CURRENT text (no request pending), SHALL always apply an active recent row, and with no active row SHALL apply the open dropdown's Combined suggestion when one is present for the CURRENT text on the lead search (a `recentsKey` host) — never on other hosts — otherwise run a search with the typed text (also when the open panel shows only Recent Searches).
 
-#### Scenario: Debounced, cancelable fetch
-- Given the user types a multi-attribute query quickly · When they pause typing · Then exactly one suggestions request for the final text is in flight (earlier ones cancelled) and the dropdown reflects that response
+_Was: the request was held by a ≥250 ms debounce before being sent (the scenario "Debounced, cancelable fetch" is replaced by "Immediate, cancelable fetch" below; "A whitespace-only edit is not a new query" and "A programmatic value write supersedes the pending request for the old text" no longer wait for a debounce); an active suggestion row was applied on Enter unconditionally (the rows of a previous query were cleared on every keystroke, so none could be active)._
+
+#### Scenario: Immediate, cancelable fetch
+- Given користувач швидко набирає багатослівний запит · When кожне натискання · Then запит для нового тексту стартує одразу, попередній у польоті скасовується (`switchMap`), і панель відбиває відповідь на останній текст; повернення тексту до останнього розвʼязаного запиту скасовує проміжний запит без нового звернення
 
 #### Scenario: Enter with no active row applies the Combined suggestion
 - Given the dropdown is open with `{ type: 'combined', display: 'Illinois, Vacant' }` first and single rows after it, and no row is active · When the user presses Enter · Then the input value becomes "Illinois, Vacant", `searchClick` emits "Illinois, Vacant" exactly once, "Illinois, Vacant" is stored in recent searches, and the dropdown closes
@@ -143,7 +143,7 @@ _Was: Enter with no active row always ran a normal search with the typed text, e
 - Given the dropdown is open with a Combined row for "illinois vacant" and the request for an intermediate text has not yet resolved (the last RESOLVED query is still "illinois vacant"; once the intermediate response lands it becomes the cached query and this scenario no longer applies) · When the user edits the text and corrects it back to "illinois vacant" · Then the cached rows for that query render again without a new request, the panel is not marked loading, no row is highlighted (`aria-activedescendant` absent), and a bare Enter applies "Illinois, Vacant"
 
 #### Scenario: A whitespace-only edit is not a new query
-- Given the dropdown is open with rows for "illinois vacant" · When the user appends or removes trailing whitespace and the debounce elapses · Then no additional suggestions request is issued, the rows and Recent Searches stay rendered, and a bare Enter still applies the Combined row
+- Given the dropdown is open with rows for "illinois vacant" · When the user appends or removes trailing whitespace · Then no additional suggestions request is issued, the rows and Recent Searches stay rendered, and a bare Enter still applies the Combined row
 
 #### Scenario: Enter on a non-lead-search host never applies a Combined row
 - Given `istl-search` is mounted without `recentsKey` (mobile select filter, auto-match user search) and the response happens to carry a `type: 'combined'` row · When the user presses Enter with no active row · Then `searchClick` emits the typed text verbatim and the input value is unchanged
@@ -152,16 +152,17 @@ _Was: Enter with no active row always ran a normal search with the typed text, e
 - Given the dropdown is open with a Combined row for "illinois vacant" · When the host writes a different value programmatically (`setValue`/`patchValue`, no `input` event) · Then the previous query's rows are gone (`[role=option]` count 0, `combinedSuggestion()` null, no active row) so a pointer click can no longer apply them; a programmatic write of the SAME trimmed text as the cached query keeps the cached rows
 
 #### Scenario: A programmatic value write supersedes the pending request for the old text
-- Given the user typed "illinois vacan" and its debounced suggestions request has not resolved yet · When the host writes "texas" programmatically (no `input` event) and the old response then arrives · Then the old rows are not rendered under the new text (`[role=option]` count 0, `combinedSuggestion()` null) — the write re-keys the pipeline so the stale response is dropped
+- Given the user typed "illinois vacan" and its suggestions request has not resolved yet · When the host writes "texas" programmatically (no `input` event) and the old response then arrives · Then the old rows are not rendered under the new text (`[role=option]` count 0, `combinedSuggestion()` null) — the write re-keys the pipeline so the stale response is dropped
 
 #### Scenario: A late response for an earlier query never drives the implicit Combined on Enter
-- Given the user typed "illinois vacant" then appended "x" before the "illinois vacant" response arrived, and that response arrives (rows rendered, panel open) · When the user presses Enter with no active row · Then `searchClick` emits "illinois vacantx" verbatim (the Combined row belongs to a different text than the input holds) and the input is unchanged
+- Given користувач набрав "illinois vacant", потім дописав "x" до відповіді на "illinois vacant"; запит для "illinois vacant" скасовано, запит для "illinois vacantx" у польоті · When Enter без активного рядка · Then `searchClick` емітить "illinois vacantx" verbatim, поле не змінюється; відповідь, що прийшла б на скасований запит, нічого не рендерить
 
-_Provenance:_ ISTL-7398 · `istl-search.component.spec.ts` · unit (12 of 14 scenarios) · verify · leads list `/leads` + `/auto-match` (rounds 1–7, 2026-09-07..09) for "Debounced, cancelable fetch" · "Keyboard navigation still works after the redesign" · "Escape closes the panel but keeps the typed text"
+_Provenance:_ ISTL-7398 · `istl-search.component.spec.ts` · unit (12 of 14 scenarios) · verify · leads list `/leads` + `/auto-match` (rounds 1–7, 2026-09-07..09) for "Debounced, cancelable fetch" · "Keyboard navigation still works after the redesign" · "Escape closes the panel but keeps the typed text" · ISTL-7856 · `istl-search.component.spec.ts` · unit · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-06` · e2e
 
 ### Requirement: The lead search SHALL remember recent searches for that search box only
-The lead search SHALL remember recent searches for that search box only, and SHALL show the Recent Searches section only when the input is empty or live suggestions are also showing — never as the sole content of the panel for a typed query.
-_Was: Recent Searches rendered whenever history existed and the panel was open, so a typed query with zero suggestions opened a Recent-Searches-only panel and Arrow/Enter ran a history entry instead of the typed text._
+The lead search SHALL remember recent searches for that search box only, and SHALL show the Recent Searches section whenever the panel is open and history exists: on an empty focus, right after the Clear button emptied the input (focus kept in the input), while a typed query is loading, alongside live suggestions, and as the panel's only content when the typed query's response carries no suggestions or its request failed; a typed query with no suggestions on a host with no history opens no panel. Over a Recent-only panel Enter with no active row SHALL search the typed text, and ArrowDown SHALL walk into the recent rows.
+
+_Was: the section showed only when the input was empty or live suggestions were also showing — never as the sole content of the panel for a typed query, and it was hidden the whole time a typed query was loading, so the panel unmounted on every keystroke and re-mounted on the response (the scenario "A typed query with no suggestions opens no panel" is replaced by "A typed query with no suggestions shows Recent Searches" below, "History stays hidden while a typed query is loading" by "History stays visible while a typed query is loading", and "Clearing the text brings history back" keeps its name with a new Given — the panel is already showing Recent Searches; decided by the reporter, Slack DM 2026-10-22); the Clear button closed the panel and let focus fall to the body (`clear()` called `closeSuggestions()`, `istl-search.component.ts:431-437`)._
 
 #### Scenario: A run search is remembered
 - Given the lead search box · When the user runs a search (Enter, the Search button, or picking a suggestion) · Then that text is stored newest-first, de-duplicated case-insensitively, capped at 5
@@ -169,17 +170,26 @@ _Was: Recent Searches rendered whenever history existed and the panel was open, 
 #### Scenario: Recent searches are shown on an empty focus
 - Given stored history · When the user focuses the empty input · Then the panel opens showing only `RECENT SEARCHES` — no `INSTANT RESULTS` header
 
-#### Scenario: A typed query with no suggestions opens no panel
-- Given stored history and the input holds "zzzznonmatch" · When the suggestions response is `{ items: [] }` · Then no panel renders (neither `RECENT SEARCHES` nor `INSTANT RESULTS`), `aria-expanded` is false, ArrowDown highlights nothing, and Enter emits "zzzznonmatch"
+#### Scenario: A typed query with no suggestions shows Recent Searches
+- Given збережена історія і поле містить "zzzznonmatch" · When відповідь на підказки — `{ items: [] }` · Then панель відкрита лише з `RECENT SEARCHES` (без `INSTANT RESULTS`), `aria-expanded` = `true`, рядків підказок немає · When Enter без активного рядка · Then `searchClick` емітить "zzzznonmatch", панель закрита · When натомість ArrowDown, потім Enter · Then перший recent-рядок підсвічений (`aria-activedescendant` вказує на нього) і Enter застосовує його
 
-#### Scenario: History stays hidden while a typed query is loading
-- Given stored history and the input holds "aus" · When the suggestions request is in flight and has not responded · Then no panel renders; once the response delivers ≥1 suggestion, `INSTANT RESULTS` and `RECENT SEARCHES` both render
+#### Scenario: History stays visible while a typed query is loading
+- Given збережена історія, панель відкрита з рядками для "au" · When користувач вводить наступний символ і запит у польоті · Then панель показує і рядки "au", і Recent Searches; коли відповідь приносить ≥1 підказку — рендеряться нові рядки під `INSTANT RESULTS` і `RECENT SEARCHES` під ними, панель не перемонтована
+
+#### Scenario: Focus into a typed query shows history at once
+- Given збережена історія і поле містить "aus" без кешу · When поле отримує фокус і запит у польоті · Then панель відкрита одразу лише з `RECENT SEARCHES`; відповідь з рядками додає `INSTANT RESULTS` над ними, порожня відповідь лишає панель з `RECENT SEARCHES`
+
+#### Scenario: A failed request shows Recent Searches like an empty response
+- Given збережена історія, панель відкрита з рядками і підсвіченим рядком · When запит для нового тексту "boom" завершується помилкою · Then рядків підказок немає, підсвітки немає, панель показує лише `RECENT SEARCHES`; наступна успішна відповідь знову рендерить рядки (стрім живий)
+
+#### Scenario: The Clear button keeps focus and brings history back
+- Given збережена історія, фокус у полі з текстом "aus" (панель відкрита з рядками або закрита після Escape) · When клік по кнопці × (`aria-label="Clear"`) · Then поле порожнє, `document.activeElement` — поле пошуку, панель показує лише `RECENT SEARCHES` (без `INSTANT RESULTS`), запиту до `/lead-suggestions` немає · When історії немає (або хост без `recentsKey`) · Then поле порожнє, фокус у полі, панелі немає
 
 #### Scenario: History accompanies live suggestions
 - Given stored history · When a typed query returns ≥1 suggestion · Then the panel shows the suggestion rows under `INSTANT RESULTS` and the history rows under `RECENT SEARCHES`, and ArrowDown walks suggestions first, then history
 
 #### Scenario: Clearing the text brings history back
-- Given stored history and a typed query whose response was `{ items: [] }` (no panel) · When the user deletes the text so the input is empty · Then the panel opens showing only `RECENT SEARCHES`
+- Given збережена історія і набраний запит, чия відповідь була `{ items: [] }` (панель показує лише `RECENT SEARCHES`) · When користувач видаляє текст, і поле стає порожнім · Then панель — той самий вузол, далі показує лише `RECENT SEARCHES`, підсвітки немає
 
 #### Scenario: Selecting a recent search runs it
 - Given a recent row · When the user clicks it or highlights it with the arrows and presses Enter · Then the input takes that text, the panel closes, and the search runs
@@ -196,7 +206,7 @@ _Was: Recent Searches rendered whenever history existed and the panel was open, 
 #### Scenario: History does not survive a logout
 - Given stored history · When the user logs out · Then every recent-search namespace is removed from local storage
 
-_Provenance:_ ISTL-7398 · `istl-search.component.spec.ts` · unit (10 of 11 scenarios) · verify · leads list `/leads` + `/auto-match` (rounds 1–7, 2026-09-07..09) for "History does not survive a logout" — ⚠ "History does not survive a logout" still NOT PROVEN at runtime (see scope note)
+_Provenance:_ ISTL-7398 · `istl-search.component.spec.ts` · unit (10 of 11 scenarios) · verify · leads list `/leads` + `/auto-match` (rounds 1–7, 2026-09-07..09) for "History does not survive a logout" — ⚠ "History does not survive a logout" still NOT PROVEN at runtime (see scope note) · ISTL-7856 · `istl-search.component.spec.ts` · unit · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-02` · e2e
 
 ### Requirement: The dropdown SHALL distinguish a pointer highlight from a keyboard selection
 
@@ -328,3 +338,107 @@ When ArrowDown/ArrowUp moves the active row, the search input SHALL scroll that 
 - Then the element whose id equals the input's `aria-activedescendant` (the recent row) was scrolled into view with `{ block: 'nearest' }`, and hovering a suggestion row afterwards triggers no further scroll
 
 _Provenance:_ ISTL-7632 · `istl-search.component.spec.ts` · unit
+
+### Requirement: The suggestions panel stays open and updates in place while the user types
+The lead-search suggestions panel SHALL stay mounted while the input keeps focus and there is content to show (suggestion rows, or stored history on a `recentsKey` host), SHALL keep the previous query's rows and the Recent Searches section on screen until the next response arrives and then swap the rows in place without re-running the panel enter animation, SHALL keep showing the Recent Searches section when the response for the typed text carries no suggestions, SHALL never apply a previous query's row on Enter while the current text's response is pending, and SHALL close only when focus leaves the search control, on Escape, or when a suggestion, a recent search or a search is applied.
+
+#### Scenario: Набір над відкритою панеллю не перемонтовує її
+- Given панель відкрита з рядками для "aus" і фокус в полі · When користувач дописує "t", "i", "n" по одному символу і відповідь для кожного тексту ще не прийшла · Then після КОЖНОГО натискання елемент `[data-testid="search-suggestions"]` — той самий DOM-вузол, `aria-expanded` лишається `true`, рядки "aus" (`[role=option]`, той самий текст) видимі, клас `istl-search__suggestions--enter` повторно не зʼявляється
+
+#### Scenario: Нова відповідь міняє рядки на місці
+- Given панель показує рядки для "aus" і запит "aust" у польоті · When приходить відповідь для "aust" · Then `[role=option]` містить рівно нові items, панель не перемонтована, підсвітки немає (`aria-activedescendant` відсутній), bare Enter застосовує Combined із НОВОЇ відповіді
+
+#### Scenario: Enter під час підміни шукає набраний текст
+- Given панель показує Combined "Illinois, Vacant" для "illinois vacant", користувач дописав "x" і відповідь для "illinois vacantx" ще не прийшла (рядки старого запиту ще на екрані) · When Enter без активного рядка · Then `searchClick` емітить "illinois vacantx", поле не змінюється, у Recent нічого зі старого запиту не записано
+
+#### Scenario: ArrowDown + Enter під час завантаження не застосовує рядок попереднього запиту
+- Given панель показує рядки для "illinois vacant" (Combined "Illinois, Vacant"), користувач дописав "x" і відповідь для "illinois vacantx" у польоті · When ArrowDown (підсвічує перший старий рядок), потім Enter · Then `searchClick` емітить "illinois vacantx" verbatim, `control.value` лишається "illinois vacantx", панель закрита, у Recent записано лише "illinois vacantx" · When натомість ArrowDown іде на recent-рядок і Enter · Then recent-рядок застосовується, як і сьогодні (recent завжди актуальні)
+
+#### Scenario: Історія лишається поруч із рядками під час завантаження
+- Given збережена історія, панель показує рядки для "aus" і секцію Recent Searches · When користувач дописує символ і запит у польоті · Then секція Recent Searches не зникає, її рядки — ті самі DOM-вузли, панель лишається відкритою
+
+#### Scenario: Перший символ над відкритою історією не закриває панель
+- Given збережена історія, поле порожнє, панель відкрита з Recent Searches · When користувач вводить "a" і запит у польоті · Then панель — той самий вузол, Recent Searches видимі, над ними заголовок `INSTANT RESULTS` і 3 skeleton-рядки (Amendment 2026-10-22) · When відповідь приносить рядки · Then обидві секції на місці, панель не перемонтована
+
+#### Scenario: Набір не закриває панель, а Escape, втрата фокуса і застосування закривають
+- Given панель відкрита з рядками · When користувач дописує 3 символи по одному · Then панель на екрані після кожного · When Escape · Then панель закрита, текст у полі лишається · When панель знову відкрита і фокус іде за межі контролу (клік поза ним) · Then панель закрита · When панель знову відкрита і користувач клікає рядок підказки · Then панель закрита і запит лідів несе display цього рядка
+
+#### Scenario: Порожня відповідь для нового тексту не перемонтовує панель
+- Given збережена історія, панель показує рядки для "aus" і секцію Recent Searches · When відповідь для "ausz" — `{ items: [] }` · Then `[data-testid="search-suggestions"]` — той самий DOM-вузол, рядків підказок немає, заголовка `INSTANT RESULTS` немає, Recent Searches видимі, `aria-expanded` = `true` · When користувач дописує "z" ("auszz") і запит у польоті · Then той самий вузол, Recent Searches видимі, панель не блимає · When відповідь для "auszz" приносить рядки · Then рядки зʼявляються на місці під `INSTANT RESULTS`, Recent Searches під ними, панель не перемонтована
+
+#### Scenario: Порожня відповідь без історії закриває панель один раз
+- Given історії немає (або хост без `recentsKey`), панель показує рядки для "aus" · When відповідь для "ausz" — `{ items: [] }` · Then панель відсутня, `aria-expanded` = `false`, Enter емітить "ausz" · When користувач дописує "z" ("auszz") і запит у польоті · Then панель лишається закритою · When відповідь для "auszz" приносить рядки · Then панель монтується один раз
+
+#### Scenario: A typed text with no rows yet shows skeleton rows at once
+- Given the field is focused on a lead-search host and no suggestion rows are shown for the text · When the user types a text whose suggestions are not cached and the request is in flight · Then the panel opens at once with the «Instant Results» header and 3 skeleton rows (Recent Searches below them when history exists), and when the response arrives the rows replace the skeleton in the same panel with no close and no enter animation; an empty response removes the skeleton (Recent stays, or the panel closes once with no history); a panel already showing rows for the previous text keeps them instead of a skeleton
+
+#### Scenario: A highlighted recent row is tinted across its full width
+- Given the Recent Searches section is shown · When a recent row is hovered or keyboard-active · Then the tint covers the whole row to the panel's right edge including the remove button, and the remove button is a white chip on the tinted row
+
+#### Scenario: Typing does not re-run the lead search; blur, Escape or apply runs it
+- Given the lead feed with the classic search box · When the user types a text and pauses for any time with focus in the field · Then no lead list request is sent for the typed text; and when the user then leaves the field, presses Escape, presses Enter, clicks the Search button, picks a suggestion or a recent search, the lead list is searched once with the applied text; leaving or Escape with the text equal to the already applied search sends no request; and when the user clicks the × clear button over an applied search, the text is cleared and the lead list is searched once with no text at once (the `search` URL param removed), focus stays in the field
+
+_Provenance:_ ISTL-7856 · `filters-search.component.spec.ts` · unit · ISTL-7856 · `istl-search.component.spec.ts` · unit · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-01` · e2e · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-02` · e2e · ISTL-7856 · verify · `:4206/leads` Recent-only panel
+
+### Requirement: Suggestions for a query already fetched in the session are served from memory
+The suggestions service SHALL keep an in-memory cache of responses keyed by the current user (id and premium state) and the trimmed query, SHALL answer a repeated query synchronously without an HTTP request, SHALL not cache a failed request, SHALL keep at most 50 entries (least recently used evicted) until the page reloads, and the search input SHALL issue the request for a new text immediately on input, without a debounce, and SHALL not issue a second request on focus while the same text is already in flight.
+
+#### Scenario: Повторний запит не йде в мережу
+- Given `getSuggestions('aus')` вже відповів `{ items: [Austin, TX] }` через один GET `/search/lead-suggestions?q=aus` · When `getSuggestions('aus')` викликано знову · Then спостережуваний емітить ті самі items синхронно і `HttpTestingController.expectNone` для `/search/lead-suggestions`
+
+#### Scenario: Пробіли по краях не створюють окремого запису
+- Given "aus" закешовано · When викликано `getSuggestions(' aus ')` · Then GET не надсилається, відповідь та сама (збігається з `@Trim()` на BE)
+
+#### Scenario: Помилка не кешується
+- Given перший `getSuggestions('boom')` завершився 500 · When `getSuggestions('boom')` викликано знову · Then надсилається новий GET
+
+#### Scenario: Кеш належить користувачу
+- Given гість отримав рядки для "aus" · When `UserStore.user()` стає залогіненим користувачем і `getSuggestions('aus')` викликано · Then надсилається новий GET (ключ змінився), а після повернення до гостя "aus" знову з кешу · When у залогіненого `isPremiumSubscriber()` перемикається з false на true і `getSuggestions('aus')` викликано · Then надсилається новий GET
+
+#### Scenario: Кеш обмежений 50 записами
+- Given 50 різних запитів закешовано · When кешується 51-й · Then повтор найстарішого з 50 надсилає новий GET, повтор 51-го — ні
+
+#### Scenario: Повторне звернення оновлює місце запису в черзі витіснення
+- Given 50 різних запитів закешовано, `q1` — найдавніший · When `getSuggestions('q1')` викликано знову (хіт), а потім кешується новий 51-й запит · Then витіснено `q2` (його повтор надсилає новий GET), а повтор `q1` досі без GET
+
+#### Scenario: Backspace до вже баченого запиту показує рядки одразу
+- Given користувач набрав "aus" (1 запит), потім "aust" (2 запити), обидві відповіді прийшли · When Backspace повертає текст до "aus" · Then третього запиту до `/lead-suggestions` немає (лічильник за `q=aus` лишається 1), рядки "aus" видимі не пізніше ніж за 100 мс після keystroke
+
+#### Scenario: Запит для нового тексту стартує одразу і рядки зʼявляються одразу після відповіді
+- Given панель відкрита · When користувач набирає новий символ · Then (keystroke → старт запиту `/lead-suggestions?q=<текст>`) + (`route.fulfill` → рядки видимі) у сумі ≤ 100 мс за мітками `performance.now()` у сторінці (ціль — ≤ ~50 мс на кожен інтервал)
+
+#### Scenario: Ввід без debounce викликає сервіс синхронно
+- Given поле порожнє · When подія `input` з текстом "aus" · Then `getSuggestions` викликано рівно раз із "aus" без очікування таймера; `input` із "aus " (лише пробіл) не додає виклику
+
+#### Scenario: Фокус не дублює запит, що вже у польоті
+- Given хост записав "aus" програмно і запит для "aus" ще не відповів · When поле отримує фокус · Then `getSuggestions` викликано рівно раз; коли відповідь приходить — рядки рендеряться
+
+_Provenance:_ ISTL-7856 · `istl-search.component.spec.ts` · unit · ISTL-7856 · `search-suggestions.service.spec.ts` · unit · ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-03` · e2e
+
+### Requirement: Panel motion is short and plays once per open
+The suggestions panel SHALL animate in for at most 100 ms each time it mounts (a panel re-opened after Escape, a focus loss, an apply, or an empty response on a host with no history mounts again and animates once) and out for at most 80 ms when it unmounts; suggestion rows and recent rows SHALL have no enter animation and no cascade delay on any update, and the recent-row leave animation SHALL play only when a row is removed or the history is cleared.
+
+#### Scenario: Перше відкриття анімується не довше 100 мс
+- Given панель щойно змонтувалась · When читаємо `panel.getAnimations()` · Then рівно одна анімація з `effect.getTiming().duration` ≤ 100
+
+#### Scenario: Повторне відкриття після закриття анімується знову, один раз
+- Given панель відкрита з рядками · When Escape, потім користувач дописує символ і приходить відповідь з рядками · Then панель змонтована знову з рівно однією enter-анімацією ≤ 100 мс · When клік поза контролом (панель закрилась), потім фокус у поле з тим самим текстом · Then панель змонтована знову з рівно однією enter-анімацією ≤ 100 мс, запиту в мережу немає (кеш)
+
+#### Scenario: Оновлення рядків не запускає анімацій
+- Given панель відкрита з рядками і секцією Recent Searches · When користувач дописує символ і приходить нова відповідь · Then `panel.getAnimations()` порожній, для кожного `[data-testid="search-suggestion-item"]` і кожного `[data-testid="recent-search-item"]` `getAnimations()` порожній, recent-рядки — ті самі DOM-вузли
+
+#### Scenario: Згортання recent-рядка лишається тільки на Remove
+- Given панель відкрита з історією · When клік по Remove одного recent-рядка · Then цей рядок має рівно одну анімацію (`recent-row-leave`, ≤ 160 мс), решта рядків і панель — без анімацій
+
+#### Scenario: Reduced motion лишається без анімацій
+- Given `prefers-reduced-motion: reduce` · When панель відкривається · Then анімацій немає (як до тікета)
+
+_Provenance:_ ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-04` · e2e · ISTL-7856 · verify · running app `/leads` @ 1366×768, `playwright-cli -s=ISTL-7856` з `emulateMedia({reducedMotion:'reduce'})`; Figma `57818:17717` як орієнтир
+
+### Requirement: The phone layout gets the same instant panel
+On a phone-width viewport (simple mode) the same panel SHALL stay open across key-by-key typing, swap rows in place, serve cached queries without a request, apply a row on tap and close on a tap outside the control, with no extra delay against desktop.
+
+#### Scenario: Телефонний вʼюпорт повторює десктопний потік
+- Given `/leads` у 375×667 з `hasTouch` · When той самий потік: "aus" → "t" → Backspace, посимвольно · Then панель не перемонтовується після кожного натискання, Backspace не робить запиту, рядки видимі ≤ 100 мс після відповіді · When тап по рядку підказки · Then панель закрита і фід запитано з display рядка · When панель знову відкрита і тап поза контролом · Then панель закрита
+
+_Provenance:_ ISTL-7856 · `UI-LEAD_AUTOCOMPLETE-FLOW-05` · e2e

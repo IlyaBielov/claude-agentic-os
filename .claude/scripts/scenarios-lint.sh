@@ -2,10 +2,10 @@
 # scenarios-lint.sh — mechanically validate a ticket's scenario DELTA before it costs anything.
 #
 # Every property below is decidable by string matching, so it costs no LLM turn. The ones that matter
-# most: a delta heading `/dev-spec-sync` cannot parse (`## ADDED`, `## ADDED Requirements (continued)`)
+# most: a delta heading `/dev-close` cannot parse (`## ADDED`, `## ADDED Requirements (continued)`)
 # drops its requirements SILENTLY at merge-back, and a phantom MODIFIED/REMOVED makes spec-sync STOP.
 #
-# Run it at the Plan gate (step 3), not at Review. Costs 0 tokens.
+# Run it at the Plan gate (step 2), not at Review. Costs 0 tokens.
 #
 # Usage: scenarios-lint.sh <KEY | path/to/scenarios.md> [--spec <living spec path>]
 # Exit: 0 = clean, 1 = findings. Every finding names the exact line.
@@ -25,8 +25,10 @@ fail() { N=$((N+1)); printf '%s:%s  %s\n' "$F" "$1" "$2"; }
 # ── 1. capability declaration ───────────────────────────────────────────────
 CAP=$(grep -m1 -oP 'Capability:\s*\**\s*\K[a-z0-9-]+' "$F" || true)
 if [ -z "$CAP" ]; then
-  fail 1 "no 'Capability: <kebab-name>' declaration — /dev-spec-sync cannot tell which living spec this delta targets"
+  fail 1 "no 'Capability: <kebab-name>' declaration — /dev-close cannot tell which living spec this delta targets"
 fi
+
+CAPS=(); while IFS= read -r c; do CAPS+=("$c"); done < <(grep -oP '^\*\*Capability:\s*\K[a-z0-9-]+' "$F")
 
 SPEC=""
 if [ -n "$SPEC_OVERRIDE" ]; then SPEC="$SPEC_OVERRIDE"
@@ -45,7 +47,7 @@ while IFS=: read -r ln text; do
 done < <(grep -n "^## " "$F")
 
 grep -qE "^## (ADDED|MODIFIED|REMOVED) Requirements$" "$F" || \
-  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-spec-sync has nothing to fold in (tdd-bdd.md requires the delta shape)"
+  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-close has nothing to fold in (tdd-bdd.md requires the delta shape)"
 
 # ── 3. requirement blocks + their scenarios ────────────────────────────────
 SECTION=""
@@ -55,10 +57,24 @@ flush_req() {
   [ -n "$CUR_REQ" ] || return 0
   [ "$CUR_SCEN" -gt 0 ] || [ "$SECTION" = "REMOVED" ] || \
     fail "$CUR_LN" "requirement '$CUR_REQ' has no '#### Scenario:' block — a requirement with no Given/When/Then example certifies nothing (tdd-bdd.md)"
+  # MODIFIED replaces the living block by name: every living scenario is restated verbatim or named in _Was:_
+  if [ "$SECTION" = "MODIFIED" ] && [ -n "$SPEC" ] && [ -f "$SPEC" ]; then
+    local d t
+    d=$(awk -v s="$CUR_LN" 'NR>s && /^###? /{exit} NR>=s' "$F")
+    while IFS= read -r t; do
+      [ -n "$t" ] || continue
+      grep -qxF "#### Scenario: $t" <<<"$d" || grep '^_Was:' <<<"$d" | grep -qF "$t" || \
+        fail "$CUR_LN" "MODIFIED '$CUR_REQ' drops the living scenario '$t' — spec-sync replaces the whole block: restate it verbatim, or name it in _Was:_ when that behavior is gone"
+    done < <(W="### Requirement: $CUR_REQ" awk '$0==ENVIRON["W"]{f=1;next} f&&/^###? /{exit} f&&sub(/^#### Scenario: /,""){sub(/[[:space:]]+$/,""); print}' "$SPEC")
+  fi
 }
 while IFS= read -r line; do
   ln=${line%%:*}; text=${line#*:}
   case "$text" in
+    "**Capability: "*)   # a multi-capability delta: each block is checked against ITS living spec
+      flush_req; CUR_REQ=""; SECTION=""
+      c=$(grep -oP '^\*\*Capability:\s*\K[a-z0-9-]+' <<<"$text")
+      [ -n "$SPEC_OVERRIDE" ] || SPEC="$WS/.claude/specs/$c/spec.md" ;;
     "## ADDED Requirements")    flush_req; CUR_REQ=""; SECTION=ADDED ;;
     "## MODIFIED Requirements") flush_req; CUR_REQ=""; SECTION=MODIFIED ;;
     "## REMOVED Requirements")  flush_req; CUR_REQ=""; SECTION=REMOVED ;;
@@ -76,16 +92,20 @@ while IFS= read -r line; do
           # whole-line match: `Foo` must not pass because the spec has `Foo bar`
           WANT="### Requirement: $CUR_REQ" awk 'BEGIN{w=ENVIRON["WANT"]; sub(/[[:space:]]+$/,"",w)}
             {sub(/[[:space:]]+$/,"")} $0==w{f=1; exit} END{exit !f}' "$SPEC" || \
-            fail "$ln" "PHANTOM $SECTION: '$CUR_REQ' does not exist in the living spec ($SPEC) — /dev-spec-sync will STOP on this. Either fix the name to match exactly, or move it to '## ADDED Requirements'"
+            fail "$ln" "PHANTOM $SECTION: '$CUR_REQ' does not exist in the living spec ($SPEC) — /dev-close will STOP on this. Either fix the name to match exactly, or move it to '## ADDED Requirements'"
         elif [ -n "$SPEC" ]; then
           fail "$ln" "$SECTION '$CUR_REQ' but the living spec $SPEC does not exist — a fresh capability has nothing to modify or remove; everything must be ADDED"
         fi
+      elif [ "$SECTION" = "ADDED" ] && [ -n "$SPEC" ] && [ -f "$SPEC" ]; then
+        WANT="### Requirement: $CUR_REQ" awk 'BEGIN{w=ENVIRON["WANT"]; sub(/[[:space:]]+$/,"",w)}
+          {sub(/[[:space:]]+$/,"")} $0==w{f=1; exit} END{exit !f}' "$SPEC" && \
+          fail "$ln" "ADDED '$CUR_REQ' already exists in the living spec ($SPEC) — /dev-close REFUSES it. Move it to '## MODIFIED Requirements' (restating the scenarios that still hold)"
       fi ;;
     "#### Scenario: "*) CUR_SCEN=$((CUR_SCEN+1)) ;;
     "## "*) flush_req; CUR_REQ=""; SECTION="" ;;   # any other `## ` (e.g. `## Spec map`) ends the delta section
     "### "*) [ -n "$SECTION" ] && fail "$ln" "'$text' is a '###' heading that is not '### Requirement: <Name>' — spec-sync only recognises requirement blocks at this level" ;;
   esac
-done < <(grep -n "^#\{2,4\} " "$F")
+done < <(grep -nE '^#{2,4} |^\*\*Capability: ' "$F")
 flush_req
 
 # ── 4. scenarios must actually be Given/When/Then ──────────────────────────
@@ -97,13 +117,114 @@ GWT=$(awk -v f="$F" '
 ' "$F" 2>/dev/null)
 if [ -n "$GWT" ]; then printf '%s\n' "$GWT"; N=$((N+$(printf '%s\n' "$GWT" | wc -l))); fi
 
+# ── 4b. a scenario name holds no " — ": verify.md rows are `<name> — <verdict>` and ac-status
+# (criteria.ts) split at the FIRST " — " → the row names nothing, the scenario reads unjudged (ISTL-7793)
+DASH=$(awk -v f="$F" '/^#### Scenario: .* — /{ printf "%s:%d  scenario \"%s\" holds \" — \" — verify rows split at the first \" — \"; write \"Browser: …\" instead\n", f, NR, substr($0,16) }' "$F" 2>/dev/null)
+if [ -n "$DASH" ]; then printf '%s\n' "$DASH"; N=$((N+$(printf '%s\n' "$DASH" | wc -l))); fi
+
+# ── 5. every spec-map row names the files it depends on ────────────────────
+# `ac-ledger.sh` re-opens a verify row only when a file in its `Files` cell changed; an empty cell (or
+# no column) makes every later round re-drive it. Counted from the end of the row: a `|` inside a
+# backticked command shifts the cells before it.
+FILES=$(awk -v f="$F" '
+  /^## Spec [Mm]ap/ { inmap=1; next }
+  inmap && /^##? / { inmap=0 }
+  !inmap || !/^\|/ { next }
+  /^\|[[:space:]]*Requirement/ { n=split($0, h, "|"); col=0; for (i=1;i<=n;i++) { hc=h[i]; gsub(/^[ \t]+|[ \t]+$/, "", hc); if (tolower(hc) ~ /^files?$/) col=i }
+                                 if (col==0) printf "%s:%d  spec map has no Files column — ac-ledger.sh re-drives every verify row on any change (agents/planner.md)\n", f, NR
+                                 fromEnd=n-col; next }
+  /^\|[-:| ]+$/ || col==0 { next }
+  { m=split($0, c, "|"); cell=c[m-fromEnd]; name=c[2]; route=c[4]; gsub(/^[ \t]+|[ \t]+$/, "", cell); gsub(/^[ \t]+|[ \t]+$/, "", name)
+    if (route ~ /^[ \t]*[—–-]*[ \t]*$/) next
+    if (cell == "" || cell ~ /^[—–-]+$/) printf "%s:%d  spec-map row \"%s\" has an empty Files cell — name the globs its behavior depends on\n", f, NR, name }
+' "$F" 2>/dev/null)
+if [ -n "$FILES" ]; then printf '%s\n' "$FILES"; N=$((N+$(printf '%s\n' "$FILES" | wc -l))); fi
+
+# ── 5b. a unit row names its spec file: lib/ac-specs.ts finds a criterion's specs by the Target cell, and a unit
+# row with no `*.spec.ts` there (and no `same spec`) leaves the criterion with nothing to run — `fe-check ac <n>`
+# then holds it red as «spec missing» forever (round-4 audit, 2026-10-17)
+UNITP=$(awk -v f="$F" '
+  /^## Spec [Mm]ap/ { inmap=1; next }
+  inmap && /^##? / { inmap=0 }
+  !inmap || !/^\|/ || /^\|[[:space:]]*Requirement/ || /^\|[-:| ]+$/ { next }
+  { m=split($0, c, "|"); route=c[4]; target=c[5]; name=c[2]; gsub(/^[ \t]+|[ \t]+$/, "", name)
+    if (route !~ /unit/ || route ~ /verify/) next
+    if (target !~ /\.spec\.ts/ && target !~ /^[ \t`]*same([^[:alnum:]_]|$)/) printf "%s:%d  unit row \"%s\" names no *.spec.ts in its Target cell — fe-check ac <n> cannot find its test\n", f, NR, name
+    else if (tolower(target) ~ /existing/ && tolower(target) !~ /\(existing/ && tolower(target) !~ /new (block|`?it`?|test)/) printf "%s:%d  unit row \"%s\" reuses a test but lacks the marker — write `(existing, green)` after the path (lib/ac-specs.ts reads only that)\n", f, NR, name }
+' "$F" 2>/dev/null)
+if [ -n "$UNITP" ]; then printf '%s\n' "$UNITP"; N=$((N+$(printf '%s\n' "$UNITP" | wc -l))); fi
+
+# ── 5b'. a unit Target resolves the way lib/ac-specs.ts resolves it: an abbreviated cell («…x.spec.ts», the bare tail of a
+# longer basename) finds no file, every Red-stage `ac <n>` reads «spec missing», and red-proof proves nothing (L-059)
+WT="$WS/.worktrees/$(basename "$(dirname "$F")")"
+if [ -d "$WT" ]; then
+  while IFS=$'\t' read -r ln tok; do
+    [ -n "$tok" ] || continue
+    base=${tok##*/}; base=${base#…}
+    [[ "$tok" == */* && "$tok" != *…* && -f "$WT/${tok#./}" ]] && continue
+    [ -n "$(git -C "$WT" ls-files --cached --others --exclude-standard -- "$base" "*/$base")" ] && continue
+    long=$(git -C "$WT" ls-files --cached --others --exclude-standard -- "*-$base" "*.$base" | sort -u)
+    [ "$(grep -c . <<<"$long")" -eq 1 ] && fail "$ln" "Target name shortened: «$tok» resolves to no spec file — name it in full: $long"
+  done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/{split($0,c,"|"); if (c[4]~/unit/ && c[4]!~/verify/ && match(c[5], /[^ `(]*\.spec\.ts/)) print NR "\t" substr(c[5], RSTART, RLENGTH)}' "$F")
+fi
+
+# ── 5c. a new e2e test's DOMAIN / GROUP is in the e2e repo's test-id registry — else verify must stop and the ★
+# never gets its test (agents/verify.md). A new vocabulary entry is the person's call at the Plan gate: the
+# row then says `new vocabulary — user` and verify adds it to the registry on the ticket's e2e branch.
+# The ticket's own e2e branch may already carry the approved entry: its registry counts too.
+REGF=test-id-registry.json   # the e2e repo's vocabulary file, under its scripts dir
+REG="$WS/e2e-tests/scripts/$REGF"
+TKEY="$(basename "$(dirname "$F")")"
+if [ -f "$REG" ]; then
+  VOC=$(python3 -I - "$F" "$REG" "$WS/e2e-tests/.worktrees/$TKEY/scripts/$REGF" <<'PYEOF'
+import json, os, re, sys
+dom, grp = set(), set()
+for r in sys.argv[2:]:
+    if os.path.isfile(r):
+        reg = json.load(open(r, encoding="utf-8"))
+        dom |= set(reg.get("domains") or []); grp |= set(reg.get("groups") or [])
+for n, l in enumerate(open(sys.argv[1], encoding="utf-8"), 1):
+    if not l.startswith("|"):
+        continue
+    for m in re.finditer(r"\b(?:[Nn]ew|NEW)\s+(?:e2e\s+test\s+)?`?(UI|API|INT)-([A-Z0-9_]+)-([A-Z0-9_]+)\b", l):
+        if re.match(r"[^|;]{0,40}?new vocabulary", l[m.end():]):   # the gate's marker right after THIS id
+            continue
+        miss = [x for x, ok in ((m.group(2), m.group(2) in dom), (m.group(3), m.group(3) in grp)) if not ok]
+        if miss:
+            print(f"{sys.argv[1]}:{n}  new e2e test {m.group(1)}-{m.group(2)}-{m.group(3)}: {', '.join(miss)} not in the e2e test-id registry — pick an existing DOMAIN/GROUP, or ask at the Plan gate and mark the row `new vocabulary — user`")
+PYEOF
+)
+  if [ -n "$VOC" ]; then printf '%s\n' "$VOC"; N=$((N+$(printf '%s\n' "$VOC" | wc -l))); fi
+fi
+
+# ── 6. a spec another capability's living spec cites, with no block for that capability ──
+# A shared guard / util is owned by the capability whose spec proves it; the planner maps ONE capability
+# by feature folder and a gate answer can widen the change without the planner (ISTL-7691: credentialGuard).
+declare -A DECL; for c in "${CAPS[@]}"; do DECL[$c]=1; done
+while IFS= read -r b; do
+  for s in $(grep -l "_Provenance:_.*\`$b\`" "$WS"/.claude/specs/*/spec.md 2>/dev/null); do
+    c=$(basename "$(dirname "$s")")
+    [ -n "${DECL[$c]:-}" ] || grep -qE "^Also touches: .*\b$c\b" "$F" || {
+      fail 1 "UNDECLARED? \`$b\` is cited by the living spec of '$c' — add a '**Capability: $c**' block with the MODIFIED requirement, or a line 'Also touches: $c — <why no requirement of it changes>'"; DECL[$c]=1; }
+  done
+done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/' "$F" | grep -oE '[A-Za-z0-9._-]+\.spec\.ts' | sort -u)
+
 # ── report ────────────────────────────────────────────────────────────────
 REQ=$(grep -c "^### Requirement: " "$F" || true)
 SCN=$(grep -c "^#### Scenario: " "$F" || true)
 echo "---"
-echo "capability=${CAP:-<none>} spec=${SPEC:-<none>}$([ -n "$SPEC" ] && [ ! -f "$SPEC" ] && echo ' (absent — fresh seed)')"
+# one line per capability: SPEC is re-pointed per block above, so a single `capability= spec=` line paired
+# the first capability with the LAST block's spec (ISTL-7711: dependency-hygiene → coupon-club-landing)
+if [ -n "$SPEC_OVERRIDE" ] || [ "${#CAPS[@]}" -le 1 ]; then
+  echo "capability=${CAP:-<none>} spec=${SPEC:-<none>}$([ -n "$SPEC" ] && [ ! -f "$SPEC" ] && echo ' (absent — fresh seed)')"
+else
+  for c in "${CAPS[@]}"; do
+    s="$WS/.claude/specs/$c/spec.md"
+    echo "capability=$c spec=$s$([ ! -f "$s" ] && echo ' (absent — fresh seed)')"
+  done
+fi
 echo "requirements=$REQ scenarios=$SCN findings=$N"
 [ "$N" -eq 0 ] && { echo "CLEAN"; exit 0; }
 echo "FINDINGS=$N — fix these at the Plan gate; every one of them is either dropped silently at"
-echo "/dev-spec-sync or becomes a BLOCKING review finding at step 7."
+echo "/dev-close or becomes a BLOCKING finding at Review."
 exit 1

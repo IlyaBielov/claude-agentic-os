@@ -130,30 +130,66 @@ The issues and issue-messages services SHALL send `company=<active company id>` 
 _Provenance:_ ISTL-7689 · `issues.service.spec.ts`, `issue-messages.service.spec.ts` · unit · verify · `/issues`
 
 ### Requirement: Company ticket renders as the member's own
-The issue view SHALL treat a ticket whose `company` equals the active company as the member's own ticket, and SHALL allow replies to every member except an observer.
+The issue view SHALL treat a ticket whose `company` equals the active company as the member's own ticket, SHALL allow replies to every member except an observer, and SHALL NOT offer the reply field to a support user who may list tickets but not update them on a ticket that is neither theirs nor their company's (the BE refuses only that post).
+
+_Was: only the observer role was refused; a support user with `issues_list` but without `issues_update` still got a reply box whose post the BE answers with 403._
+
 #### Scenario: Member of the ticket's company
 - Given issue `{ user: Owner, company: C }` viewed by the buyer with active company C · When `isMyIssue()` · Then true (chat header reads "Chat with support")
+
 #### Scenario: Other company
 - Given issue company D, active company C, user ≠ creator · When `isMyIssue()` · Then false
+
 #### Scenario: Reply allowed / refused by role
 - Given a company-C ticket · When `canReply()` for role buyer, for role observer, and for a personal ticket with no company · Then true, false, true
+
 #### Scenario: Observer has no reply box
 - Given a company observer opens a company ticket · When the chat renders · Then `issue-reply-form` is absent and messages still render
 
-_Provenance:_ ISTL-7689 · `issue-view.store.spec.ts` · unit · verify · `/issue/:id`
+#### Scenario: Read-only support has no reply box
+- Given a user whose credentials include `issues_list` but not `issues_update`, who is not the ticket's owner and has no active company (`isMyIssue()` false) · When `canReply()` on a company ticket and on a personal ticket · Then false for both
+
+#### Scenario: Read-only support keeps the box on their own ticket
+- Given credentials include `issues_list` but not `issues_update` · When `canReply()` on the user's own personal ticket, and as a buyer of company C with C active on a company-C ticket · Then true for both (the BE accepts both posts)
+
+#### Scenario: Company role not loaded yet gives no reply box
+- Given a company-C ticket viewed by a member with C active whose company role is still `null` (company users not loaded) · When `canReply()` · Then false; once the role resolves to `buyer` · Then true, and to `observer` · Then false
+
+#### Scenario: Support who can update keeps the box
+- Given credentials include both `issues_list` and `issues_update` · When `canReply()` · Then true
+
+#### Scenario: Ordinary user without support credentials keeps the box
+- Given credentials without `issues_list` · When `canReply()` on a personal ticket · Then true
+
+_Provenance:_ ISTL-7689 · `issue-view.store.spec.ts` · unit · ISTL-7689 · verify · running app with a mocked user credentials on `/issue/:id`, `/issue/:id` as `ilya-company-user` set to observer, or already covered by the living spec
 
 ### Requirement: Teammate replies carry the company and show their author
-A reply in a company ticket SHALL post `company`, and the messenger SHALL place messages by sender type and label a teammate's message with its author.
+A reply in a company ticket SHALL post `company`, and the messenger SHALL place messages by sender type, and label every non-admin message written by someone other than the ticket owner with its author, whoever views the ticket (one rule for members and support — BA decision 2026-10-15, Natalia Dirieieva, following Vladimir Timonin's BE handoff).
+
+_Was: the label was computed only when the viewer's active company equalled the ticket's company, so a support user (no active company) never saw an author; and a member saw names on everyone's messages but their own, so a Buyer saw the Owner's name above the Owner's messages._
+
 #### Scenario: Reply payload
 - Given a company-C ticket · When `sendMessage('hi')`, `sendMessageWithFiles`, `uploadFiles` run · Then each `IssueMessagesService.create` payload contains `{ key: 'issue' }`, the message/attachments, and `{ key: 'company', value: C }`; on a personal ticket no `company` entry
+
 #### Scenario: Message sides by sender type
 - Given `isMyIssue()` true and messages `[admin, user]` (by `is_from_admin`) · When `messageRows()` · Then isMy = [false, true]; given `isMyIssue()` false (admin view) → [true, false]
-#### Scenario: Teammate's message shows its author
-- Given a company ticket viewed by the buyer, a message from the Owner (`is_from_admin` false, `user._id` ≠ buyer) and one from the buyer · When `messageRows()` · Then the Owner's row has `authorName` "Owner Name", the buyer's row has null, and an admin message has null
+
+#### Scenario: A member sees the same labels as support
+- Given a company ticket (`issue.user` = Owner) viewed by the buyer (`isMyIssue()` true), a message from the Owner, one from the buyer and one from an admin · When `messageRows()` · Then the Owner's row has null, the buyer's own row has `authorName` "Buyer Person", and the admin's row has null
+
+#### Scenario: Support sees which teammate wrote
+- Given a company ticket (`issue.company` = C, `issue.user` = Owner) viewed by support with no active company (`isMyIssue()` false), messages from the buyer teammate, from the Owner and from an admin · When `messageRows()` · Then the buyer's row has `authorName` "Buyer Person", the Owner's row has null and the admin's row has null
+
+#### Scenario: Support on a personal ticket sees no author
+- Given a ticket with no `company` viewed by support · When `messageRows()` · Then every `authorName` is null
+
+#### Scenario: Support's reply payload is not widened
+- Given support with no active company on a company-C ticket · When `sendMessage('hi')` runs · Then the payload has no `company` entry (the label rule did not change `companyId`)
+
 #### Scenario: Buyer replies in the running app
 - Given the buyer opens the company ticket · When they send "test reply" · Then it appears on their side after the send; the Owner sees it with the buyer's name on reload
 
-_Provenance:_ ISTL-7689 · `issue-view-messenger.store.spec.ts` · unit · verify · `/issue/:id`
+_Provenance:_ ISTL-7689 · `issue-view-messenger.store.spec.ts` · unit · ISTL-7689 · verify · running app as a user with `issues_update` opening a company ticket, `/issue/:id`
 
 ### Requirement: Admin sees company attribution
 The issue view SHALL render a "Company:" line with the company name and the Owner's email whenever `company_attribution` is present, as text, and the admin issues list SHALL show a Company column with the same values; personal tickets show neither.

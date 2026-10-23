@@ -52,7 +52,7 @@ PRTMP=""; PR_BG=""
 if [ "$USE_GH" = "1" ] && command -v gh >/dev/null 2>&1; then
   PRTMP="$(mktemp)"; trap 'rm -f "$PRTMP"' EXIT
   ( cd "$REPO" && timeout 25 gh pr list --search "$KEY" --state all --limit 20 \
-      --json number,state,title,headRefName,baseRefName,url,updatedAt >"$PRTMP" 2>/dev/null || true ) &
+      --json number,state,title,headRefName,baseRefName,url,updatedAt,reviews >"$PRTMP" 2>/dev/null || true ) &
   PR_BG=$!
 fi
 
@@ -149,18 +149,32 @@ if [ -n "$PR_BG" ]; then
   wait "$PR_BG" 2>/dev/null || true
   PRJSON="$(cat "$PRTMP" 2>/dev/null || true)"
   if [ -n "$PRJSON" ] && [ "$PRJSON" != "[]" ]; then
-    while IFS=$'\t' read -r num st title head base url upd; do
+    while IFS=$'\t' read -r num st title head base url upd revs; do
       [ -n "$num" ] || continue
       line="- **#$num** \`$st\` \`$head\` → \`$base\` · $title · оновлено ${upd:0:10} · $url"
       if printf '%s\n%s\n' "$head" "$title" | grep -qiE "$KMRE"; then
+        # a human review under its PR (L-034: a COMMENTED «поки не мержити» moves no reviewDecision — research
+        # read the PR by hand to find it); bots skipped. `reviews`, latest per author: `latestReviews` drops COMMENTED
+        [ -n "$revs" ] && line="$line"$'\n'"${revs//$'\x1f'/$'\n'}"
         PR_LINES+=("$line"); PR_COUNT=$((PR_COUNT + 1))
       else
         PR_LOOSE+=("$line")
       fi
     done < <(printf '%s' "$PRJSON" | python3 -c '
-import json,sys
+import json,re,sys
+BOT = re.compile(r"(\[bot\]|-bot|^coderabbit|^github-actions|^dependabot|^copilot|^sonarcloud|^codecov)", re.I)
 for p in json.load(sys.stdin):
-    print("\t".join(str(p.get(k,"")) for k in ("number","state","title","headRefName","baseRefName","url","updatedAt")))
+    last = {}
+    for r in p.get("reviews") or []:
+        a = r.get("author") or {}
+        if a.get("login") and not a.get("is_bot") and not BOT.search(a["login"]) and r.get("state") != "PENDING":
+            last[a["login"]] = r
+    revs = []
+    for r in last.values():
+        a = r["author"]
+        body = " ".join((r.get("body") or "").split())[:120]
+        revs.append("  - 💬 %s %s %s — «%s»" % (a["login"], r.get("state", ""), (r.get("submittedAt") or "")[:10], body))
+    print("\t".join([str(p.get(k,"")).replace("\t", " ") for k in ("number","state","title","headRefName","baseRefName","url","updatedAt")] + ["\x1f".join(revs)]))
 ' 2>/dev/null || true)
   fi
 else

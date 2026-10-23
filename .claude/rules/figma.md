@@ -38,7 +38,8 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 - **Map design variables to OUR tokens, don't hardcode.** Pull them with `get_variable_defs` and resolve
   them with `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>` — the FE's global
   CSS custom properties are named after the design system (`text/main-900` → `var(--text-main-900)`),
-  and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all.
+  and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all;
+  a single value resolves with `design-tokens.sh resolve <worktree> <figma-var|#hex>…`.
   Raw hex / absolute positioning from the reference is a fallback for *intent* only — lean on the screenshot, then express it in our tokens
   and layout primitives. Hardcoded colors/spacing that duplicate an existing token = review finding;
   `review-bundle.sh` runs `design-tokens.sh audit` over the diff (`evidence/hexAudit.md`) so the
@@ -59,7 +60,7 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 
 ## Verify = the certification for visual fidelity (see `tdd-bdd.md`)
 A unit spec cannot certify Figma match (jsdom doesn't evaluate CSS). Visual/`verify`-routed scenarios
-prove out at step 6 (Verify): `/dev-e2e` hands the **verify** agent the cached frames from
+prove out at Review's browser verify: `/dev-review` hands the **verify** agent the cached frames from
 `work/<KEY>/design.md` (PNG path + breakpoint + size + token table); the agent sets the viewport to the
 frame's width, screenshots the running app, `Read`s both images and compares — spacing, color, type,
 layout — reporting deviations as FAILED criteria, not asides. A breakpoint with no frame is judged

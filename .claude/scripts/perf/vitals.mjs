@@ -2,7 +2,7 @@
 // Mobile (Pixel 7 emulation, CPU throttled ×4), fresh context per run, 13 s settle. Navigates only.
 import fs from 'fs';
 import { createRequire } from 'module';
-const ROOT = new URL('../../e2e/package.json', import.meta.url).pathname;
+const ROOT = new URL('../../../e2e-tests/package.json', import.meta.url).pathname; // Playwright from the company e2e repo's checkout
 const { chromium, devices } = createRequire(ROOT)('playwright');
 
 const [BASE, ROUTES, STATES, RUNS = '3'] = process.argv.slice(2);
@@ -50,7 +50,9 @@ for (const { role, path } of routes) {
     const v = runs.map(r => r[k]).filter(x => x !== null).sort((a, b) => a - b);
     return [k, v.length ? v[Math.floor((v.length - 1) / 2)] : null];
   }));
-  out.push({ role, path, finalPath: runs[0].finalPath, median, runs });
+  // a role that lands on /auth/* measured the login page, not the route: its saved state is dead (a Log Out ends it)
+  const loginLost = role !== 'guest' && runs.some(r => r.finalPath.startsWith('/auth/'));
+  out.push({ role, path, finalPath: runs[0].finalPath, loginLost, median, runs });
   console.error(`  ${role} ${path}: FCP ${median.fcpMs} ms · LCP ${median.lcpMs} ms · TBT ${median.tbtMs} ms · 3p JS ${median.thirdPartyJsKB} KB`);
 }
 await browser.close();

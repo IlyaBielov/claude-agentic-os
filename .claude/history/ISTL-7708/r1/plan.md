@@ -1,0 +1,91 @@
+## Plan: ISTL-7708 · One icon system — round 1 (step 1 of 6: single sprite `icons.svg` + `app-icon` without `file`)
+
+### Scope
+- Files to modify:
+  - `src/app/shared/ui/icon/icon.component.ts` (drop `file`, sprite URL via a content-hashed import, no `?ts=` constant) · `icon.component.html` (inner `<svg>` becomes `aria-hidden="true" focusable="false"` — Decision 3) · **new** `icon.component.spec.ts` · **new** `src/app/shared/ui/icon/svg-url.d.ts` (`declare module '*.svg'`)
+  - `angular.json` — one build-option addition: `"loader": { ".svg": "file" }` (top-level `options`, not per configuration; the 10 `budgets`/`assets` blocks stay byte-identical — `bundle-budgets` living spec)
+  - `src/assets/icons/icons.svg` (the merged, svgo-optimized sprite) · **delete** the 13 others (`menu-icons`, `lead-item-icons`, `deal-predictor-icons` (dead — zero static or dynamic reference, 32 KB), `lucide-icons`, `coupon-club-quiz`, `filters-more`, `header-icons`, `base-icons`, `coupon-club-icons`, `automatch-icons`, `auto-match-subscription-items`, `filters-icons`, `ic-icons`)
+  - **new** `scripts/check-icons.mjs` (node stdlib only, like `scripts/font-preload.mjs`; no npm-script, no devDependency)
+  - ~130 templates with a static `file="…"` on `<app-icon>` (scout: 218 lines; the 23 `file="icons"` ones are pure deletions) + the one inline-template case `src/app/shared/ui/table/components/istl-table-icon-button/istl-table-icon-button.component.ts:37`
+  - the 8 dynamic `[file]` sites and the TS configs feeding them: `shared/ui/tab-group/tab-group.component.html:11` + `tab/tab.component.ts:13` (`iconFile` input — no host sets it, safe to delete) · `pages/profile/components/control-center-nav/control-center-nav.component.{ts:22,66-101,html:23}` · `pages/profile/pages/notifications/components/recipient-list/recipient-list.config.ts:9,24,69,85` + `recipient-list.component.{ts:72,html:90,99}` + `recipient-row/recipient-row.component.{ts:44,html:2}` + `add-recipient-form/add-recipient-form.component.html:3` · `pages/leads/leads-list/leads-auto-match-banner/leads-auto-match-banner.component.{ts:21,102-117,html:63}` · `pages/auto-match-subscription/enums/billing-info-texts.ts:3,19-29` (`icon: {file,name}` → `icon: string`) + `auto-match-subscription-billing-banner.component.html:44` + `auto-match-subscription-billing-info.component.html:32`
+  - `pages/leads/leads-list/partnership-manager-banner/partnership-manager-banner.component.html:39-83` (3 raw `<svg><use xlink:href="/assets/icons/lucide-icons.svg#…">` → `<app-icon>`; `__help-icon` class moves to the host) · `partnership-manager-banner.component.scss:118-121` (unchanged rule, now on the host)
+  - `shared/components/shopping-cart/leads-minicart/leads-minicart.component.html:30-49` (inlined cart → `<app-icon name="cart">`, comment removed)
+  - `core/components/sidebar/sidebar-menu/sidebar-menu.component.spec.ts:114-123` (URL assertion)
+  - `pages/coupon-club-quiz/quiz-step.model.ts:43` (comment names `coupon-club-quiz.svg`)
+- Files to read for context: `scripts/font-preload.mjs` (post-build script shape) · `tsconfig.app.json:10` (`include: src/**/*.d.ts`, `strictTemplates: false`) · `src/index.html:8` (`<base href="/">`) · `app.module.ts:52-57` (service worker is a disabled tombstone → no SW caching to lean on; the sprite URL is the only cache-bust) · `ngsw-config.json:35` (`/**/*.svg` — inert) · `modules/search-filters/search-filters.component.spec.ts:95-104` (a fake `app-icon` still declaring `file` — harmless, left alone) · `pages/game-mode/game-mode-crm/game-mode-crm.component.spec.ts:279` (stub without `file`)
+- Acceptance criteria:
+  - AC1 «0 `file=` в app-icon, один файл в assets/icons, 0 посилань на видалені спрайти» → this round: three greps as `check` rows; the `[file]` sweep + 13 deletions
+  - AC2 «Набір іконок 120–180 КБ» → this round: dedupe + dead `deal-predictor-icons` + svgo over the merged file; `ls -l` check
+  - AC3 «Один запит icons.svg за сесію, жодної порожньої іконки» → this round: e2e `/leads → /auto-match → admin` with request count + every `<use>` fragment resolvable; `/game-mode` leg by hand
+  - AC4 «Скрипт: кожен name= має символ, кожен символ використаний» → this round: `scripts/check-icons.mjs` (pulled forward from step 6, where the ticket lists it as optional — the merge is unsafe without it; Open question 1)
+  - AC5 «0 app-svg-icons, папки svg-icons немає» → later: step 2
+  - AC6 «0 mat-icon, без Material+Icons в index.html» → later: step 3
+  - AC7 «Lighthouse /leads без fonts.googleapis.com/icon» → later: step 3
+  - AC8 «0 FA-класів поза *-old, assets/fontawesome видалено» → later: steps 4–5
+  - AC9 «Жодного FA-запиту в Network» → later: step 5
+  - AC10 «Мапа fa-* → символ закомічена» → later: step 4
+  - AC11 «Чанки filters/comping/subscription2 менші» → later: step 2 (sprites are static assets — step 1 moves no bytes out of any chunk)
+  - AC12 «Lint-правило на `<svg>` і `file=`, записане в CLAUDE.md» → later: step 6
+  - AC13 «Smoke: кожна іконка на ключових сторінках рендериться» → this round: the sprite-backed pages of the list (header, sidebar, filters, lead card, coupon club, AutoMatch, profile, my-leads, lessons, properties, game-mode, admin users/leads/orders/settings/lead-hub/closer-program) via an e2e route walk + hand check; the mat-icon / FA pages (password eye toggle, issue-create categories, clipboard-copy, admin settings icons) are re-smoked in steps 3–5
+  - AC14 «lint, test (sidebar-menu spec), build:prod зелені» → this round: `fe-check.sh ISTL-7708 lint tsc suite` + `npm run build:prod`
+- Out of scope: steps 2–6 (app-svg-icons, mat-icon, FontAwesome, admin codemod, ESLint rule, CLAUDE.md); the 203 inline `<svg>` elements (incl. the 4th help-item svg in the partnership banner if it is inline rather than `<use>`); `index.html:74-89` (FA/Material links); every file on the ISTL-7705 / ISTL-7715 lists is touched only for the mechanical `file=` removal — no other edit there; `package.json` (no svgo devDependency, no npm script — Decision/Risk); `environment.*.ts` (not needed under Decision 1); the `search-filters.component.spec.ts` fake's unused `file` input.
+
+### Steps
+1. `scripts/check-icons.mjs` — **new**. Node stdlib: parse every `src/assets/icons/*.svg` → `{file, id, viewBox, normalizedBody}`; collect icon names from `src/app/**/*.{html,ts}` (`name="…"`, `[name]="'…'"`, and any string literal that equals a symbol id — covers `step.icon`, `card.iconName`, `config().icon`, `RECIPIENT_LIST_CONFIGS`, quiz models); print (a) unresolved names, (b) unused symbols, (c) duplicate ids grouped by identical / different drawing. Exit 1 on any of a/b/c. Run it on the untouched tree first: its output IS the merge worklist for step 2 (and the AC4 evidence afterwards).
+2. `src/assets/icons/icons.svg` — build the merged sprite by the canonical rule of Decision 2: bare id = the `lucide-icons.svg` drawing when it exists, else the drawing with the most consumers; a duplicate with the same viewBox and the same normalized body is dropped; a visibly different drawing is kept under `<id>-<source-stem>` (`cart-menu`, `cart-header`, `close-filters-more`, `svg-info-lead-item`, `plus-coupon-club`, …) and its consumers re-pointed in step 5. Drop the 9 `deal-predictor-icons` symbols (no consumer). Expected ids ≈ 300 (360 − 9 dead − ~45 identical dupes).
+3. svgo — one-off `npx svgo@3` (no devDependency; `package.json` is a shared hot file per the Slack plan): `preset-default` with `cleanupIds: false` (ids are the public API), `removeViewBox: false`, `removeUnknownsAndDefaults` off for `fill="none"` / `currentColor` / `opacity`; `floatPrecision` 2 only if the file is still > 180 KB. Re-run step 1 after: 0 unresolved, 0 duplicates. Record the byte size.
+4. `angular.json` + `svg-url.d.ts` + `icon.component.ts/html` — `"loader": {".svg": "file"}`; `import spriteUrl from '../../../../assets/icons/icons.svg'` (or the `@assets` alias if one exists); `url = computed(() => `${spriteUrl}#${this.name()}`)`; delete `file` and `ICONS_TS`; add `aria-hidden="true" focusable="false"` on the inner `<svg>` (Decision 3). Write `icon.component.spec.ts` (spec-author, RED first).
+5. Template sweep — remove every static `file="…"` (218 lines incl. `istl-table-icon-button.component.ts:37`), the 8 `[file]` bindings and their TS plumbing (`iconFile` fields/inputs, `icon.file`), re-point the consumers whose id was renamed in step 2 (the list comes from step 1's "different drawing" group: e.g. `balance.component.html:65` / `lock-lead-button.component.html:11` keep the `icons.svg` cart drawing → `cart-…`; `filters-more.component.html:20` keeps its 7.5×7.5 close; `lead-item-provider.component.html:31` keeps the 12×12 `svg-info`).
+6. `partnership-manager-banner.component.html` → three `<app-icon name="settings|file-text|target" [size]="16" class="partnership-manager-banner__help-icon" />` (host keeps `aria-hidden` semantics via Decision 3; the unit spec at `:116-118` queries `svg[aria-hidden]` and stays green) · `leads-minicart.component.html:30-49` → `<app-icon name="cart" [size]="24" />` with the header drawing as the bare `cart` (its path `M7.31768 6.42598H20.9129…` is the header-icons one — the comment says so) · `sidebar-menu.component.spec.ts:120-122` → `` `${spriteUrl}#issue-create` `` · `quiz-step.model.ts:43` comment.
+7. Delete the 13 sprite files; `grep -rn "assets/icons/" src` must show only the import in `icon.component.ts`; `npm run build:prod` → confirm `dist/stl/browser/media/icons-<hash>.svg` is emitted once and the main chunk references it; `fe-check.sh ISTL-7708 lint tsc suite`.
+
+### Decisions
+- **Cache-busting = content hash through the Angular `file` loader**, chose `import spriteUrl from '…/icons.svg'` + `angular.json` `loader` over the ticket's `?v=<version>` from `environment.*.ts`: the hash changes exactly when the sprite changes, nobody has to remember a bump (the minicart inlining at `:30` exists because `?ts=` was not bumped), `outputHashing: all` already hashes `media/*` in all 10 configs (fonts prove it), no DevOps · B would add a literal to 12 environment files, hand-bumped, and keep `/assets/icons/icons.svg` as the runtime URL. Cost of A: the `src/assets` glob still copies an unhashed, never-fetched `assets/icons/icons.svg` into dist (~150 KB of dist, 0 requests) — excluding it means editing 10 `assets` arrays, which ISTL-7707 also edits; left as is.
+- **Duplicated ids: preserve every visible glyph (dedupe by content, rename the rest) over "unify to Lucide everywhere"** — same viewBox + same normalized body → one symbol; a visibly different drawing keeps living under `<id>-<source-stem>` and its consumers are re-pointed, so no page changes its glyph and the smoke is a regression check, not a design review (there is no mockup and no designer answer) · unifying would change glyphs on header, sidebar, filters-more, lead card, coupon-club quiz and needs a design sign-off; it stays available later as a one-line rename per id.
+- **`app-icon`'s inner `<svg>` is decorative by default (`aria-hidden="true" focusable="false"`)** over leaving a11y untouched and re-pointing the banner spec's locator from `svg` to `app-icon`: no `<app-icon>` in the app carries `aria-label` or `role` (grep: 0), icon-only buttons label the button (`accessibility.md`), and it keeps `partnership-manager-banner.component.spec.ts:116-118` green through the raw-svg → app-icon conversion while taking ~440 anonymous `<svg>` nodes out of the AT tree · the alternative edits a living-spec-backed spec's locator and leaves the a11y surface as is.
+
+### Risks
+- Size target: today 376,526 B / 14 files; `menu-icons.svg` alone is 135 KB for 74 symbols (editor paths). Dedupe (~45 identical copies) −~15 KB, dead `deal-predictor-icons` −32 KB, svgo on editor paths typically −40–60 % → estimate 150–200 KB. If the file lands > 180 KB after `floatPrecision: 2`, the verify gate sees the number; the ticket's own fallback (a second `admin-icons.svg`) belongs to step 5, not this round → report, do not split now.
+- A leftover **static** `file="x"` on `<app-icon>` does NOT fail the build (a plain attribute on a component is legal; only `[file]` property bindings raise NG8002) → the AC1 grep is the only guard; `check-icons.mjs` and the grep run before the build, not after.
+- `loader: file` URL shape (`media/icons-<hash>.svg`, relative, resolved by `<base href="/">`) must be confirmed on the first `build:prod` and in Vitest (the unit-test builder bundles through the same loader) → step 7's check; if the loader does not emit a hashed file, fall back to Decision 1's alternative inside the same round (one file + 12 environment literals).
+- The sweep touches ~140 files that ISTL-7705 / ISTL-7715 / ISTL-6970 also edit → conflicts in `dev`, not here; the edits are mechanical one-line deletions, trivially re-applied by `merge-to-dev.sh`. Merge fast (ISTL-7717 waits on this ticket).
+- svgo can alter rendering (`fill="none"` defaults, `opacity`, `stroke-linecap`) → keep the conservative plugin set in step 3 and spot-check the renamed/merged families by hand (AC13 rows).
+- The 4th partnership-banner help item (`:74-83`) may be an inline `<svg>` rather than a `<use>` → stays inline (out of scope), the other three convert; the unit spec counts `svg` nodes with `aria-hidden`, which both shapes satisfy under Decision 3.
+- DB: no data dependency — a pure asset/template ticket; no `stl-dev` query made.
+- Dev-serve: ~140 changed templates after implement → restart the serve before verify (ENOSPC/stale-bundle trap).
+
+### Уроки
+- немає
+
+### Measurement
+measure: needed — the ticket is a size/requests optimization and the same branch carries five more rounds; a `before` on the untouched tree is the baseline all six compare against
+modules: vitals, net
+routes: wholesaler /leads, guest /, guest /auth/login (control)
+expect: LCP / TBT on /leads within the ±15 % noise band (never worse — header/sidebar icons now come from one hashed file instead of 4–5 un-hashed ones); `net` 3p KB unchanged (0 delta) and 0 console errors (no 404 on a deleted sprite); the sprite byte size and request count are proven by the AC2 `check` and AC3 e2e rows, not by perf.sh
+
+### e2e at risk
+All 8 UI specs are `affected` candidates (the diff touches header, sidebar, leads, auto-match, coupon-club and registration templates); none is meant to change:
+- `pages/common/app-password-straightness.ts:26,31,36` — locates `app-icon` and reads its `name` attribute (`password-straightness-good|bad`); `name` is untouched → regression guard (`tests/ISTL/UI/Registration/registration.spec.ts`).
+- `pages/main-menu/main.menu.ts:27-34` — class-based sidebar locators (`sidebar-more`, `sidebar--open`), no icon selector → must not break (`Log in - Log out.spec.ts`, `lead-feed-smoke.spec.ts`).
+- `pages/lead-feed/leads-feed.page.ts`, `pages/auto-match/auto-match.page.ts`, `pages/coupon-club/coupon-club.page.ts`, `pages/users/users.page.ts` — no `svg`/`icon` selector (grep: 0) → regression guards only.
+
+Сценарії і spec map → work/ISTL-7708/scenarios.md
+
+### Open questions (block implementation until answered)
+- [x] (plan gate 2026-10-14: write it now, committed) AC4's `scripts/check-icons.mjs` in this round (recommended — the merge of 360 symbols with 31 duplicated ids is blind without it, and it is the AC4 evidence; the ticket lists it under step 6 as optional) or only as a throw-away helper, with AC4 deferred to step 6?
+- [x] (plan gate 2026-10-14: LEADFEED domain) Headline e2e ids under the existing `LEADFEED` domain (`UI-LEADFEED-PERF-01/02`, `UI-LEADFEED-PAGE-01` — recommended, no vocabulary change) or a new `ICONS` domain in `test-id-registry.json` (a vocabulary change QA must accept)?
+- [x] (plan gate 2026-10-14: one-off npx, package.json untouched) svgo as a one-off `npx svgo@3` run with the optimized output committed (recommended — keeps `package.json` untouched, it is a hot shared file per the 29.09 Slack plan) or as a devDependency + npm script so step 2–5 re-optimize the same way?
+
+## Brief
+- **Orientation:** `work/ISTL-7708/research.md` — `digest` = what the human approved at Research · `user-context` = standing decisions (this round = step 1 only; start without waiting for ISTL-7705/7715, their files untouched beyond the mechanical `file=` removal).
+- **Binding rules:** `tdd-bdd.md` · `verify-design.md` · `angular-conventions.md` · `typescript.md` · `async-signals.md` · `component-patterns.md` · `naming-structure.md` · `accessibility.md` · `scss-bem.md` · `figma.md` · `measurement.md` (`angular.json`) · `e2e-repo.md` (the headline e2e rows).
+
+### Index
+- `src/app/shared/ui/icon/icon.component.ts:4` `ICONS_TS = '20261006'` · `:5` selector `app-icon`, OnPush · `:9` `file = input<string>('icons')` · `:10` `name = input.required<string>()` · `:11` `size = input<number>(24)` · `:13` `url = computed(…/assets/icons/${file}.svg?ts=…#${name})`
+- `src/app/shared/ui/icon/icon.component.html:1-2` `<svg [attr.width]><use [attr.xlink:href]="url()"/>` · `icon.component.scss:1` · no spec file
+- `claude-db.sh uses IconComponent` (origin/main): 387 refs — imports 193 · template 194
+- Dynamic `[file]`: `shared/ui/tab-group/tab-group.component.html:11` · `pages/auto-match-subscription/components/auto-match-subscription-billing-banner/…html:44` · `…/auto-match-subscription-billing-info/…html:32` · `pages/profile/components/control-center-nav/control-center-nav.component.html:23` · `pages/profile/pages/notifications/components/recipient-list/recipient-list.component.html:99` · `…/recipient-row/recipient-row.component.html:2` · `…/add-recipient-form/add-recipient-form.component.html:3` · `pages/leads/leads-list/leads-auto-match-banner/leads-auto-match-banner.component.html:63`
+- Raw sprite refs: `leads-minicart.component.html:30-31` · `partnership-manager-banner.component.html:45,57,69` · `sidebar-menu.component.spec.ts:120-122` · `coupon-club-quiz/quiz-step.model.ts:43`
+- `angular.json:184`, `:232` — `"src/assets"` copied whole, no per-icon entry
+- Sprites `src/assets/icons/*.svg`: 14 files, 376,526 B, 360 symbols, 31 duplicated ids
+- Specs touching icons: `search-filters.component.spec.ts` · `game-mode-crm.component.spec.ts` · `ai-search-input.component.spec.ts` · `sidebar-menu.component.spec.ts`

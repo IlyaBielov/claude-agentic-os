@@ -1,0 +1,335 @@
+# Уроки Agentic OS
+
+Кожен урок — висновок ретро (`/dev-retro`) з повернутого тікета, затверджений на гейті. Пише лише
+`history.sh lessons add|set`. Заголовок: `## L-<nnn> · <клас> · <scope: capability | glob | *> · <статус>`.
+Статуси: proposed (запропоновано) · applied (діє) · rejected (відхилено) · retired (прибрано).
+`brief`-уроки читає planner через `plan.md § Brief`; урок, що правив файл системи, живе в тому файлі.
+
+## L-001 · system · scenarios-lint · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: A spec-map spec cited by another capability's living spec needs that capability's block or an Also touches line; lint checks each Capability block against its own spec
+- зміна: script · .claude/scripts/scenarios-lint.sh — per-block capability parsing + § 6 UNDECLARED? via provenance
+
+## L-002 · system · dev-implement · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: With no RED baseline, freeze the specs (spec-tamper snapshot) before the implementer, so the gate shows only this round's spec changes
+- зміна: skill · .claude/skills/dev-implement/SKILL.md § 1 — No RED baseline paragraph
+
+## L-003 · system · merge-to-dev · applied
+- з: ISTL-7691 retro-1 · 2026-10-12
+- урок: For each CONTENT conflict with dev, print whether the branch's own commits touch the file and mark --take-dev candidates
+- зміна: script · .claude/scripts/merge-to-dev.sh § report_categories — own-commit count per CONTENT file
+
+## L-004 · system · lead-hub-filters · applied
+- з: ISTL-7691 retro-2 · 2026-10-12
+- урок: Removing an opt-out input that kept a shared component from navigating also drops the host's own constructor/ngOnInit redirects; inventory them, move them to canActivate, add a paired-negative row
+- зміна: agent · .claude/agents/planner.md § Do 2 — Removal inventory: opt-out inputs + host navigations
+
+## L-005 · system · search-filters · applied
+- з: ISTL-7691 retro-2 · 2026-10-12
+- урок: When code starts WRITING query params it only read before, every key it reads (aliases, legacy, retired) gets a scenario for the URL after the first write and after one ×
+- зміна: agent · .claude/agents/planner.md § Do 2 — new URL read ⇄ write bullet
+
+## L-006 · system · * · applied
+- з: ISTL-7691 retro-3 · 2026-10-12
+- урок: A return's fix round sweeps every producer of the broken input and every destination it reaches; each destination that mounts the same component/flow gets the return's scenario as its own row, or a Decisions entry
+- зміна: agent · .claude/agents/planner.md § Do 8 — new paragraph «Sweep the trigger, not the mechanism»
+
+## L-007 · system · agent · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: A choice for the person is never a Risk: BE merged on dev but missing locally becomes an Open question (sync or mock), sync recommended
+- зміна: agent · .claude/agents/planner.md § Hard rules 3 + § Open questions — how to write them (sync-or-mock); critic § Lesson checks
+
+## L-008 · system · script · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: A scenario name holds no em-dash separator: verify rows are name — verdict, so lint refuses it at Plan
+- зміна: script · scripts/scenarios-lint.sh § 4b — refuse ' — ' in #### Scenario names
+
+## L-009 · system · script · applied
+- з: ISTL-7793 retro-1 · 2026-10-14
+- урок: On a re-merged branch, ac-ledger unmapped counts only commits not yet in origin/dev
+- зміна: script · scripts/lib/ac-ledger.ts § unmapped — range origin/dev..HEAD
+
+## L-010 · system · * · applied
+- з: ISTL-7787 retro-1 · 2026-10-14
+- урок: a typing scenario is driven one character at a time; setting the whole value proves only the paste path
+- зміна: agent · .claude/agents/spec-author.md — Do 2: Typing is key by key
+
+## L-011 · system · * · applied
+- з: ISTL-7787 retro-1 · 2026-10-14
+- урок: a mirrored boundary whose branch the diff adds is introduced; on a snapped scale near-inside is a raw value that lands on the boundary, and its Then names the payload
+- зміна: rule · .claude/rules/verify-design.md — Technique per shape
+
+## L-012 · tech · e2e · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: A known BE time-of-day gate is checked by the runner before the run: specs seeding a published lead are ENV-SKIPped by name while no US publish window is open
+- зміна: script · .claude/scripts/e2e.sh § cmd_run — publish-window gate
+
+## L-013 · system · plan · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: Every rule the Plan gate checks by script is also written in the planner's instructions: no invented AC numbers, Also touches for specs other living specs cite
+- зміна: agent · .claude/agents/planner.md § Hard rules 7 + § Spec map — AC numbering, Also touches; critic § Lesson checks
+
+## L-014 · system · verify · applied
+- з: ISTL-7684 retro-1 · 2026-10-14
+- урок: When verify authoring edits an existing e2e file, own re-runs before the gate and the gate names the edited files with their users' tally
+- зміна: skill · .claude/skills/dev-e2e/SKILL.md § 4 — re-run own after an edited existing file
+
+## L-015 · system · planner · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: A scope cut is never the default on an unproven premise: a disproven premise re-asks with the AC in this round; a measured mismatch is diagnosed before it decides scope
+- зміна: agent · .claude/agents/planner.md — paragraph under ### Open questions
+
+## L-016 · system · planner · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: A changed shared method lists every caller on origin/main (a unit row with its input) or the change is opt-in
+- зміна: agent · .claude/agents/planner.md § Do 2 — Changed shared method → every caller
+
+## L-017 · system · dev-hud · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: The AC parser judges only by evidence that can exist at that step: unjudged only after a verify round begun after the latest plan; every-commit ticks on ship done
+- зміна: script · .claude/skills/dev-hud/hooks/criteria.ts — shippedGreen + isVerifyAfterPlan
+
+## L-018 · system · verify · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: Mock before you skip: a write/event the agent may not cause is proven via page.route or an injected transport event; 🟤 only when no mock reaches the Then
+- зміна: agent · .claude/agents/verify.md — Mock before you skip
+
+## L-019 · system · ac-ledger · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: After a rebase only files of the ticket's own diff (merge-base → tree) re-drive a verify row
+- зміна: script · .claude/scripts/lib/ac-ledger.ts § changedSince — ownFiles filter
+
+## L-020 · system · claude-db · applied
+- з: ISTL-7706 retro-1 · 2026-10-14
+- урок: An unindexed name is never reported as unused: uses shows its text call sites on origin/main
+- зміна: script · .claude/scripts/claude-db.sh § uses — git grep fallback
+
+## L-021 · system · * · applied
+- з: ISTL-7787 retro-2 · 2026-10-14
+- урок: scan-jira also lists human reviews and comments on the ticket's PR after the ship, and research A4 runs it for a returning ticket
+- зміна: script · .claude/scripts/history.py § cmd_scan_jira — PR reviews/comments via gh api; skills/dev-research/SKILL.md § A4 — Pass B runs scan-jira --key
+
+## L-022 · system · * · proposed
+- з: ISTL-7787 retro-2 · 2026-10-14
+- урок: A hook's python body lives in a quoted heredoc (read -r -d '' PY <<'PY'), never in python3 -c '…', so an apostrophe cannot break a fail-closed hook
+- зміна: hook · .claude/hooks/path-guard.sh § judge body (also secrets-read-blocker, spec-nudge, session-handoff-end) — applies only on the user's own typed words
+
+## L-023 · system · planner · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: A departure from a ticket people's user-visible rule (description, AC, BE handoff, QA) is an Open question to the reporter, ticket rule recommended, with a per-viewer example — never a Decision
+- зміна: agent · .claude/agents/planner.md § Hard rules 4 + § Open questions — people's rule never a Decision; critic § Lesson checks
+
+## L-024 · system · planner · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: A Decision or Open question resting on BE behavior cites the BE guard file:line, or says the premise is unproven
+- зміна: agent · .claude/agents/planner.md § Do 2 Premises — BE premises
+
+## L-025 · system · phase-report · applied
+- з: ISTL-7689 retro-1 · 2026-10-15
+- урок: Обговорити re-presents the same selector with the question rewritten as an example, consequences and who decides — never a prose answer
+- зміна: rule · .claude/rules/phase-report.md § After the answer step 2
+
+## L-026 · system · rule · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: An option that hands a question to a person carries the ready message in preview; picked → the text is shown to send that turn and note: wait is recorded
+- зміна: rule · rules/phase-report.md § 3 — Спитати <who> carries the message · −11 B
+- причина: gap
+
+## L-027 · system · skill · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: A repo the push gate did not ask about is not pushed: the e2e branch leaves only on an explicit e2e answer (push gate Q3 or the merge gate's PR тестів)
+- зміна: skill · skills/dev-push/SKILL.md § 4/§ 6 — Q3 e2e at the push gate, no backup push · −3 B
+- причина: gap
+
+## L-028 · system · script · applied
+- з: ISTL-7787 retro-3 · 2026-10-19
+- урок: A cosmetic scan hit (ticket-key comment) on a line already in origin/dev is not reported: editing shipped code only risks a dev conflict
+- зміна: script · scripts/ship-preflight.sh § scan — filter after scan_added
+- причина: gap
+
+## L-029 · tech · fe-check · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: tsc pass flags TS6133/6138 (declared, never read) in diff-modified files as 🟠, never a failure
+- зміна: script · .claude/scripts/fe-check.sh — --noUnusedLocals on the app pass, unused hits advisory
+- причина: gap
+
+## L-030 · system · merge · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: a *.component.html CONTENT conflict names every method the feature side calls that dev's .ts no longer has, before the gate (extends L-003)
+- зміна: script · .claude/scripts/merge-to-dev.sh — report_categories consequence line
+- причина: gap
+
+## L-031 · system · spec · applied
+- з: ISTL-7711 retro-1 · 2026-10-19
+- урок: scenarios-lint fails a MODIFIED block that neither restates a living scenario verbatim nor names it in _Was:_
+- зміна: script · .claude/scripts/scenarios-lint.sh — flush_req completeness check · consolidate planner.md · −201 B
+- причина: gap
+
+## L-032 · system · merge · applied
+- з: ISTL-7708 retro-1 · 2026-10-19
+- урок: On the merged tree run the feature's own guard scripts (scripts/check-* the branch added or changed); a non-zero exit makes the tree red
+- зміна: script · .claude/scripts/merge-to-dev.sh — run_checks runs the feature's scripts/check-*
+- причина: gap
+
+## L-033 · system · specs · applied
+- з: ISTL-7708 retro-1 · 2026-10-19
+- урок: A removed input/output is asserted with componentRef.setInput -> NG0303, never with a host-template binding
+- зміна: agent · .claude/agents/spec-author.md — Do 3 rule line, ISTL-7787 story and two remarks to rationale · −18 B
+- причина: gap
+
+## L-034 · system · ship · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: A human review or comment on the open PR newer than our last push is a red line in every script that reads the PR (push, research) and NEEDS-DECISION before pushing over it
+- зміна: script · ship-preflight.sh § pr + git-context.sh § PR + history.py show --brief live-shipped
+- причина: bug
+
+## L-035 · system · git · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: An approved git rewrite (a file back to origin/main, a push after an approved rebase) runs through a script that checks safety itself; an agent neither bypasses the hook nor hands the command to the person
+- зміна: script · new file-revert.sh + ship-preflight.sh --pre-push push: line + dev-push/SKILL.md § 6 · −75 B
+- причина: gap
+
+## L-036 · system · verify · applied
+- з: ISTL-7706 retro-2 · 2026-10-20
+- урок: A ★ e2e proof is the e2e.sh run log tied to the test's own spec file plus the shared support code; editing another spec does not void it, and a PASS row without a cited id takes the Target ids
+- зміна: script · e2e.sh e2e_code_id + lib/e2e-results.py + lib/ac-status.ts --ship
+- причина: gap
+
+## L-037 · system · plan · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: A change that loads or starts code sooner or elsewhere gets a critic question on that code's module-scope side effects and what the page still fetches then
+- зміна: agent · .claude/agents/plan-critic.md — questions mode: «what runs sooner»; intro to rationale · −58 B
+- причина: gap
+
+## L-038 · system · merge · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: A human-approved conflict resolution (--resolve/--rm) persists in work/<KEY>/merge/ and is re-applied while both sides of the file are unchanged
+- зміна: script · .claude/scripts/merge-to-dev.sh — persist approved --resolve/--rm with side blobs, re-apply when unchanged
+- причина: gap
+
+## L-039 · tech · angular · applied
+- з: ISTL-7710 retro-1 · 2026-10-20
+- урок: @defer code-splits only in a standalone host; an NgModule-declared host lazy-loads via import() + ngComponentOutlet
+- зміна: rule · .claude/rules/component-patterns.md — @defer line rewritten, intro line dropped · −36 B
+- причина: gap
+
+## L-040 · system · plan · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: After the gap merger a false premise belongs to the planner again (the merger's person-if-any-copy rule must not undo it)
+- зміна: script · .claude/workflows/plan-panel.js — re-own false-premise gaps after the merge
+- причина: bug
+
+## L-041 · system · implement · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: The Red stage gets every unit row without a test (ac-specs ! / ? lines) of every criterion by name, not only the own rows
+- зміна: script · .claude/workflows/implement-flow.js + .claude/skills/dev-implement/SKILL.md — missing arg · −40 B
+- причина: gap
+
+## L-042 · system · implement · applied
+- з: ISTL-7708 retro-2 · 2026-10-20
+- урок: In an open fix round a criterion's specs are its spec map plus the sibling specs of the files its items name
+- зміна: script · .claude/scripts/lib/ac-specs.ts — fix-round sibling specs
+- причина: gap
+
+## L-043 · system · implement · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: After a suite FAIL in the same implement round, a changed non-test file turns the gate red (FAIL after-red): the Check agent fixes types, lint and build, never behavior
+- зміна: script · .claude/scripts/fe-check.sh — after-red check before the gate steps
+- причина: adherence
+
+## L-044 · system · review · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: A fix direction a project rule forbids is caught by fix-scope.sh before the round starts; the main loop adds departs (agent: <rule> — <how>)
+- зміна: script · .claude/scripts/fix-scope.sh — RULE_FIX table, RULE-FIX → NEEDS-DECISION
+- причина: adherence
+
+## L-045 · system · implement · applied
+- з: ISTL-7793 retro-2 · 2026-10-21
+- урок: A state a round adds (flag, optimistic copy, listener) is checked by the impl-critic for a reset on success, on error, on a second action while set, and on another route
+- зміна: consolidate · .claude/agents/implementer.md → .claude/agents/impl-critic.md — state lifecycle line moves to the critic · −16 B
+- причина: adherence
+
+## L-046 · system · fix-scope · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: A fix direction that tells two writers apart by time or task order (setTimeout, MessageChannel, afterNextRender, Date.now windows) stops before the round; the initiator signals explicitly
+- зміна: script · .claude/scripts/fix-scope.sh — RULE_FIX row for timing/task-order fixes
+- причина: gap
+
+## L-047 · system · implement · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: A fix item with repro: gets the serve port's saved login in the implementer prompt; an answer with no playwright-cli output in evidence is a gap, not a critic's judgment
+- зміна: script · .claude/workflows/implement-flow.js — login recipe in the FIX prompt + unproven-repro guard before critique · consolidate .claude/agents/implementer.md repro paragraph · −160 B
+- причина: gap
+
+## L-048 · system · e2e · applied
+- з: ISTL-7787 retro-4 · 2026-10-22
+- урок: An added e2e line that waits out app timing (waitForTimeout, a click held >=100 ms) fails e2e.sh lint unless it ends with // e2e-hold: <why>
+- зміна: script · .claude/scripts/e2e.sh — cmd_lint timing-hold check
+- причина: adherence
+
+## L-049 · system · fe-check · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A red test in a spec file several criteria share counts against a criterion only when it belongs to one of that criterion's own scenarios; the rest is judged by the suite at Check
+- зміна: script · `.claude/scripts/fe-check.sh` — ac <n> keeps a shared red spec only when one of AC<n>'s scenarios went red (red-scenarios.py owns), the rest prints as red elsewhere
+- причина: bug
+
+## L-050 · system · phase-report · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A behavioral amendment mid-round is written by a planner spawn, so its Do 2 checklist and Open questions apply to what the person added mid-round too
+- зміна: rule · `.claude/rules/phase-report.md` — § 4 an amendment is one planner spawn (plan.md ### Amendments, scenarios, Open questions), not the main loop · −25 B
+- причина: adherence
+
+## L-051 · system · plan-critic · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: For a removed or loosened condition the inventory walks every transition that reads it (open, update, close, clear, navigate), and each gets a scenario, a Decision or a paired negative
+- зміна: consolidate · `.claude/agents/plan-critic.md` — § Lesson checks the L-004 line names the transitions to walk instead of examples · −110 B
+- причина: adherence
+
+## L-052 · system · implement-flow · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A stillRed spec whose file or source sibling the plan names in Scope/Steps or a MODIFIED/REMOVED Target is rewritten in-flow by a spec-author and Check runs again; only the rest reaches the selector
+- зміна: script · `.claude/workflows/implement-flow.js` — § Check rewrites stillRed specs the plan names (spec-author, no freeze), re-runs the gate, returns them in outdated; dev-implement SKILL § Stopped 2 bullet dropped
+- причина: gap
+
+## L-053 · system · criteria · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: An every-commit criterion is green once the last check.md round is PASS on the current tree, and a verify row that names another scenario of the map belongs to that scenario
+- зміна: script · `.claude/scripts/lib/criteria.ts` — checkedGreen ticks every-commit on a PASS check.md round on the current tree; looseRow leaves a row naming another scenario to it (+ lib/ac-status.ts)
+- причина: bug
+
+## L-054 · system · fix-scope · applied
+- з: ISTL-7856 retro-1 · 2026-10-22
+- урок: A fix round's drift is only files of the ticket's own diff (merge-base with origin/main to the worktree); what came in with origin/main does not count
+- зміна: script · `.claude/scripts/fix-scope.sh` — CHANGED keeps only files of the ticket's own diff (merge-base with origin/main → worktree, untracked included)
+- причина: bug
+
+## L-055 · system · ship-preflight · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A new Font Awesome icon in added src/ lines is a scan hit (fa-icon); Check replaces it with <app-icon> of the same glyph before verify
+- зміна: script · .claude/scripts/ship-preflight.sh — scan kind fa-icon (before key-comment) + .claude/workflows/implement-flow.js CHECK_PROMPT item 1 fixes a focus, key-comment or fa-icon hit · −2 B
+- причина: gap
+
+## L-056 · system · e2e · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: Before verify, e2e.sh doctor checks every saved login of the ticket's port opens the app; a dead one is replaced by the newest live state from another port, else a ✗ before verify
+- зміна: script · .claude/scripts/e2e.sh — cmd_doctor login_lands per saved state, a dead one ported from another port, ✗ when dead everywhere
+- причина: gap
+
+## L-057 · system · phase-report · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A question handed to a person about something on screen (a Спитати option or a typed «спитай X») carries a screenshot saved in .claude/work/<KEY>/screens/ and linked by its full file:// path; the person attaches it
+- зміна: consolidate · .claude/rules/phase-report.md — § 3 Спитати line names the screenshot in work/<KEY>/screens/ (file:// link, attached by the person); three historical parentheticals moved to rationale/phase-report.md (+ history.py KEEP screens/, rules/artifacts.md row)
+- причина: gap
+
+## L-058 · system · e2e · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: e2e.sh runs the e2e checks the push would fail already on verify's uncommitted tree, and a single-test rerun takes along same-file tests whose ledger proof is on an older code id
+- зміна: script · .claude/scripts/e2e.sh — cmd_lint runs map freshness --staged on a throwaway index of the uncommitted tree; cmd_run with --grep adds same-file ids whose last e2e-runs.tsv code id is stale
+- причина: bug
+
+## L-059 · system · scenarios-lint · applied
+- з: ISTL-7858 retro-1 · 2026-10-23
+- урок: A unit Target that resolves to no spec file while exactly one longer *.spec.ts in the worktree ends with that name is a lint finding at the Plan gate
+- зміна: script · .claude/scripts/scenarios-lint.sh — new check 5b' after 5b: a shortened unit Target (resolved as lib/ac-specs.ts does) names the one full path
+- причина: gap

@@ -43,11 +43,11 @@ if (( DO_BE )); then
   fi
   # 3) whatever still holds :3000 — but ONLY if it's the BE repo, never a foreign process.
   if port_listening "$BE_PORT"; then
-    if port_owned_by "$BE_PORT" "$BE_DIR"; then
-      fuser -k "$BE_PORT/tcp" >/dev/null 2>&1 && killed=1
-    else
-      echo "⚠ :$BE_PORT held by a FOREIGN process (pid $(port_pid "$BE_PORT"), cwd $(pid_cwd "$(port_pid "$BE_PORT")")) — NOT killing it."
-    fi
+    case "$(port_owner "$BE_PORT" "$BE_DIR")" in
+      ours) fuser -k "$BE_PORT/tcp" >/dev/null 2>&1 && killed=1 ;;
+      foreign|unreadable) pp="$(port_pid "$BE_PORT")"; echo "⚠ :$BE_PORT held by a FOREIGN process (pid ${pp:-unreadable}, cwd $(pid_cwd "$pp")) — NOT killing it." ;;
+      *) ;;                                                                     # nobody owns it any more
+    esac
   fi
   rm -f "$BE_PID"
   # 4) honest re-probe.
@@ -85,6 +85,7 @@ if (( DO_MONO )); then
   if [ -d "$MONO_DIR" ]; then
     echo "→ monorepo: npm stop (docker compose down)"
     ( cd "$MONO_DIR" && npm stop >>"$MONO_LOG" 2>&1 ) 8>&- || true
+    rm -f "$MONO_SEL"
     # Honest re-probe — `npm stop` may use a narrower compose-file set than `npm start`, so don't
     # claim success blindly; report what's still listening.
     if port_listening "$MONO_PORT"; then

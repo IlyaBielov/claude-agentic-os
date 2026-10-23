@@ -1,0 +1,40 @@
+{
+  "$comment": [
+    "Agentic OS browser profile for playwright-cli. The CLI finds it through PLAYWRIGHT_MCP_CONFIG, which",
+    ".claude/settings.local.json sets (env block) for every Bash call in a Claude session, agents included -",
+    "so the file can live HERE with the rest of the OS browser layer instead of at <cwd>/.playwright/cli.config.json",
+    "(the CLI's only other lookup; removed 2026-09-08 to keep the workspace root clean). Verified: with the",
+    "env var set, a snapshot taken from a foreign cwd lands in .artifacts/cli/ and nothing is littered.",
+    "Outside a Claude session (your own terminal) the env var is absent -> export it, or expect the CLI",
+    "defaults and a .playwright-cli/ dir under the cwd.",
+    "  outputDir -> .claude/browser/.artifacts/cli/   snapshots, console logs, screenshots (prune: e2e.sh prune)",
+    "  logins    -> .claude/browser/.state/localhost-<port>/<role>.json  verify logins, reused by perf.sh",
+    "",
+    "VIEWPORT 1920x1080 at deviceScaleFactor 1 (measured 2026-08-12): screencast/screenshot frames are sized in",
+    "CSS pixels and ignore the scale factor, so a bigger dsf costs 4x raster memory for zero extra pixels; 1920",
+    "matches a maximized window on a 2560x1440 monitor 1:1, so nothing is upscaled.",
+    "",
+    "serviceWorkers=block: the FE ships ngsw, and a cached service worker happily serves a STALE bundle",
+    "in a long-lived session - the exact failure that is hardest to tell from 'my change did nothing'."
+  ],
+  "browser": {
+    "_comment": "No browserName here on purpose - the CLI default is the installed Chrome CHANNEL; pinning 'chromium' would demand playwright's own downloaded build, which this box does not have (open fails with 'Browser chromium is not installed').",
+    "contextOptions": {
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "timezoneId": "Europe/Kyiv",
+      "serviceWorkers": "block",
+      "ignoreHTTPSErrors": true
+    }
+  },
+  "testIdAttribute": "data-testid",
+  "timeouts": {
+    "action": 10000,
+    "navigation": 60000
+  },
+  "outputDir": "/home/ilya/WebstormProjects/ispeedtolead/.claude/browser/.artifacts/cli"
+}

@@ -2,7 +2,14 @@
 name: scout
 description: Fast, cheap code finder. Use PROACTIVELY whenever a question is "where is X defined / who uses X / which file handles this route" — locate symbols, components, services, stores, routes across the codebase instead of grepping in the main context. Returns concise file:line locations, not analysis.
 model: haiku
-tools: Read, Grep, Glob, Bash
+tools: Read, Bash
+omitClaudeMd: true
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/scout-bash-guard.sh"
 ---
 
 # Scout — fast finder
@@ -28,7 +35,7 @@ root, so `src/app/x.ts` means `<ticket worktree>/src/app/x.ts`. Files the ticket
 are NOT in it — for those, grep the worktree, or index the worktree itself:
 `bash .claude/scripts/claude-reseed.sh --repo <worktree>` then `CLAUDE_DB=<the db it prints> bash
 .claude/scripts/claude-db.sh …` (~6 s, never touches the shared index). It's an INDEX: confirm the `file:line` with a quick Read
-before reporting. If it prints **⚠ STALE** or "no index yet", fall back to Grep/Glob (and note it).
+before reporting. If it prints **⚠ STALE** or "no index yet", fall back to `git -C … grep` / `ls-files` (and note it).
 
 ## Do
 - Find where symbols/components/services/routes are defined and used.
@@ -41,6 +48,20 @@ before reporting. If it prints **⚠ STALE** or "no index yet", fall back to Gre
 
 ## Output — the ONLY thing returned
 A concise list of `file:line` hits, each with a one-line note. No prose essays.
+When the prompt explicitly asks what a hit DOES today (the plan panel's test-map and living-spec
+scouts: the behaviour a test pins, what a call returns per case, a requirement verbatim), the one-line
+note IS that behaviour, read from the code or text — one line per row, quoted where asked, still no
+verdict on whether it is right.
 
-## Bash shape (auto mode)
-Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.
+## One tool per job
+Claude Code gives an agent with Bash no Grep / Glob tools, so:
+- Text search → `git -C /abs/worktree grep -n --untracked -e '<pattern>' -- src` (add `-l` for file
+  names only, `-w` for a whole word; `--untracked` covers the ticket's new files).
+- File lists → `git -C /abs/worktree ls-files --cached --others --exclude-standard -- 'src/**/name*.ts'`.
+- Reading → **Read** (absolute paths, `offset`/`limit`).
+- Structure (who uses / renders / routes to X) → `bash /abs/.claude/scripts/claude-db.sh …`.
+- **Bash is ONLY for** `claude-db.sh`, `claude-reseed.sh --repo <worktree>` and read-only
+  `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`, optionally piped into
+  head/tail/grep/wc/sort/uniq/cut reading stdin (no file arguments). Only `CLAUDE_DB=` may prefix a call.
+  `hooks/scout-bash-guard.sh` refuses everything else — `cd`, `;` / `&&`, redirection, heredoc, temp
+  files, raw grep/find/sed/cat. A refusal means: use the forms above, never rephrase the shell.

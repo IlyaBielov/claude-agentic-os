@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""claude-be-index.py — index the LOCAL backend's live API contract into .claude/project.db.
+"""claude-be-index.py — index the backend's live API contract into .claude/project.db.
 
-Unlike the FE index (regex over source), the BE index is pulled from the RUNNING monorepo's OpenAPI
-specs — each NestJS microservice serves an authoritative spec at :3001/api/v2/<service>/doc-json. So this
-only works when the local BE is up (/dev-be-serve). Authoritative > parsed: no guessing routes/DTOs.
+Unlike the FE index (regex over source), the BE index is pulled from a RUNNING monorepo's OpenAPI
+specs — each NestJS microservice serves an authoritative spec at <gateway>/api/v2/<service>/doc-json: the
+local :3001 (/dev-be-serve) or, with --base, remote dev (claude-be-index.sh picks). Authoritative > parsed.
 
 Service discovery (no swagger container needed): candidate paths come from FILES in the monorepo checkout —
 docker-compose.yml's swagger URLS block (knows path ≠ name, e.g. order-service → /orders), then
@@ -23,10 +23,10 @@ plus a drop-and-rebuild: one crashed container (auto-connect-service, Exited 1) 
 the index, so `be-endpoints` / `contract` reported its endpoints as missing — drift that wasn't real.
 Every other service is replaced by what answered now; a service no longer compose-listed is dropped.
 The be_* tables are only dropped when their column set changed (then nothing can be kept, and it says so).
-Plus a `contract` VIEW linking FE api_endpoints ↔ be_endpoints (best-effort path-suffix match) so drift
-("FE calls a path no BE service serves") is one query away.
+Plus the `contract` VIEW (CONTRACT_VIEW below) linking FE api_endpoints ↔ be_endpoints, so drift ("FE calls a
+v2 path no BE service serves") is one query away.
 
-  claude-be-index.py --db <path> --port <gateway port> --mono-dir <monorepo checkout>
+  claude-be-index.py --db <path> [--port <local gateway port> | --base <…/api/v2 URL>] --mono-dir <monorepo checkout>
 """
 import argparse, json, os, re, sqlite3, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -35,7 +35,7 @@ BE_SCHEMA = """
 -- Defensive: the FE reseed normally creates these, but be-index must work on a fresh db too (the
 -- contract view references api_endpoints, and we stamp meta). Same column shapes as claude-reseed.py.
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS api_endpoints(method TEXT, path TEXT, service TEXT, file TEXT, line INT);
+CREATE TABLE IF NOT EXISTS api_endpoints(method TEXT, path TEXT, service TEXT, file TEXT, line INT, raw TEXT, base TEXT, glob TEXT);
 -- be_* are refreshed per service AFTER the fetch, in one transaction (main() deletes the rows it replaces).
 -- A changed column set is handled by BE_DROP below, not here. The `contract` view survives either way.
 CREATE TABLE IF NOT EXISTS be_services(name TEXT PRIMARY KEY, endpoints INT, schemas INT);
@@ -44,15 +44,22 @@ CREATE TABLE IF NOT EXISTS be_schemas(service TEXT, name TEXT, props TEXT);
 CREATE INDEX IF NOT EXISTS ix_be_ep_path ON be_endpoints(path);
 CREATE INDEX IF NOT EXISTS ix_be_ep_svc  ON be_endpoints(service);
 CREATE INDEX IF NOT EXISTS ix_be_sc_name ON be_schemas(name);
--- FE→BE contract: match a FE http call to a BE endpoint whose path is a suffix of the FE literal
--- (FE paths often start with `${this.baseUrl}` etc; BE paths are absolute like /auth/login). Best-effort:
--- parameterised BE paths ({id}) won't match FE `${id}` calls, so treat MISSES as "review", not proof.
-CREATE VIEW IF NOT EXISTS contract AS
-  SELECT f.method AS fe_method, f.path AS fe_path, f.service AS fe_service, f.file AS fe_file,
-         b.service AS be_service, b.path AS be_path
+"""
+# FE→BE contract — ONE definition, also used by claude-reseed.py when it carries the BE layer over. The FE side
+# is resolved by claude-reseed.py (api_endpoints.base + path relative to it, glob = path with ${…} as *); the BE
+# side is the v2 gateway's OpenAPI (paths like /user/profile/{id}, relative to /api/v2). So: a call on
+# environment.baseUrlV2 matches by path or glob ({id} ⇄ ${id}); a legacy call (baseUrl, dataUrl …) never pairs
+# with a v2 endpoint — the legacy BE has no OpenAPI here, its calls are «no pair» by design, not drift.
+CONTRACT_VIEW = """
+DROP VIEW IF EXISTS contract;
+CREATE VIEW contract AS
+  SELECT f.method AS fe_method, f.path AS fe_path, f.base AS fe_base, f.service AS fe_service, f.file AS fe_file,
+         f.line AS fe_line, b.service AS be_service, b.path AS be_path
   FROM api_endpoints f
   LEFT JOIN be_endpoints b
-    ON UPPER(f.method) = b.method AND (f.path = b.path OR f.path LIKE '%' || b.path);
+    ON UPPER(f.method) = b.method AND f.base = 'baseUrlV2'
+   AND (b.path = f.path OR (b.path GLOB f.glob     -- GLOB's * crosses '/': the segment counts must agree too
+        AND length(b.path) - length(replace(b.path, '/', '')) = length(f.glob) - length(replace(f.glob, '/', ''))));
 """
 METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 # The column sets BE_SCHEMA creates. An existing table with a different set is dropped (rows can't be
@@ -67,9 +74,13 @@ BE_COLS = {
 CORE = ["auth", "user", "lead", "orders", "cart", "niche", "search", "setting", "partner", "popup", "auto-connect"]
 
 
+# remote dev sits behind Cloudflare, which answers Python-urllib's default User-Agent with 403
+UA = {"User-Agent": "istl-be-index/1"}
+
+
 def gateway_up(base):  # any HTTP answer (even 404) = up; refused / timeout = down
     try:
-        urllib.request.urlopen(base, timeout=3).close()
+        urllib.request.urlopen(urllib.request.Request(base, headers=UA), timeout=3).close()
         return True
     except urllib.error.HTTPError:
         return True
@@ -102,7 +113,7 @@ def candidates(mono):
 
 def fetch(url):  # 200 + JSON → spec; anything else → None (a 404 candidate is normal, so stay quiet)
     try:
-        with urllib.request.urlopen(url, timeout=8) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=8) as r:
             if r.status != 200:
                 return None
             return json.loads(r.read().decode("utf-8", "replace"))
@@ -158,11 +169,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", required=True)
     ap.add_argument("--port", default="3001")
+    ap.add_argument("--base", default="")   # a full …/api/v2 URL (remote dev) instead of the local gateway
     ap.add_argument("--mono-dir", required=True)
     a = ap.parse_args()
-    base = f"http://localhost:{a.port}/api/v2"
+    base = a.base.rstrip("/") or f"http://localhost:{a.port}/api/v2"
+    where = base if a.base else f":{a.port}"
     if not gateway_up(base):
-        print(f"be-index: local BE (:{a.port}) is down — bring it up with /dev-be-serve, then re-run.", file=sys.stderr)
+        print(f"be-index: {where} does not answer — the local BE: /dev-be-serve · remote dev: WARP on? — then re-run.", file=sys.stderr)
         return
 
     cands, compose, disabled = candidates(a.mono_dir)
@@ -176,7 +189,7 @@ def main():
         if k not in seen:
             seen[k] = c; specs.append((u, s))
     if not specs:
-        print(f"be-index: no OpenAPI specs answered on :{a.port} out of {len(cands)} candidate service path(s) (BE up but no /doc-json?)", file=sys.stderr)
+        print(f"be-index: no OpenAPI specs answered on {where} out of {len(cands)} candidate service path(s) (BE up but no /doc-json?)", file=sys.stderr)
         return   # the existing BE layer and its be_synced_at stay as they were
     specs.sort(key=lambda t: t[0])
     print(f"be-index: {len(specs)}/{len(cands)} candidate service path(s) answered — indexing live OpenAPI", flush=True)
@@ -192,7 +205,12 @@ def main():
         print(f"be-index: ⚠ {', '.join(reshaped)} changed shape — dropped and rebuilt; no earlier rows could be kept", file=sys.stderr)
     # BEGIN inside the script (executescript commits a pending transaction first): schema + per-service
     # replace + stamp commit together, or not at all
-    cur.executescript("BEGIN;" + "".join(f"DROP TABLE {t};" for t in reshaped) + BE_SCHEMA)
+    # an index built before raw / base / glob existed: add them (empty) so the view compiles; the next reseed fills them
+    fe_cols = [r[1] for r in cur.execute("PRAGMA table_info(api_endpoints)")]
+    add_cols = "".join(f"ALTER TABLE api_endpoints ADD COLUMN {c} TEXT;" for c in ("raw", "base", "glob") if fe_cols and c not in fe_cols)
+    if add_cols:
+        print("be-index: ⚠ api_endpoints predates the URL resolver — run claude-reseed.sh for FE↔BE pairs", file=sys.stderr)
+    cur.executescript("BEGIN;" + "".join(f"DROP TABLE {t};" for t in reshaped) + add_cols + BE_SCHEMA + CONTRACT_VIEW)
 
     # Compose-listed services that did not answer (neither `x` nor `xs`): name each one, keep its rows.
     prev = {r[0]: r[1] for r in cur.execute("SELECT name, endpoints FROM be_services")}
@@ -207,7 +225,7 @@ def main():
         else:
             stale_msgs.append(f"  ⚠ {c}: OpenAPI did not answer ({why}) — no earlier rows to keep, not in the index")
     if stale_msgs:
-        print(f"be-index: {len(stale_msgs)} compose-listed service(s) without a live spec on :{a.port}:", file=sys.stderr)
+        print(f"be-index: {len(stale_msgs)} compose-listed service(s) without a live spec on {where}:", file=sys.stderr)
         for m in stale_msgs:
             print(m, file=sys.stderr)
     # Replace everything that is not a kept stale service (answered ones are re-inserted below).
@@ -247,7 +265,7 @@ def main():
 
     n_keep_ep = cur.execute(f"SELECT COUNT(*) FROM be_endpoints WHERE service IN ({marks})", sorted(keep)).fetchone()[0] if keep else 0
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    for k, v in (("be_synced_at", now), ("be_source", "openapi-live"),
+    for k, v in (("be_synced_at", now), ("be_source", f"openapi-live {where}"),
                  ("be_service_count", str(n_svc + len(keep))), ("be_endpoint_count", str(n_ep + n_keep_ep)),
                  ("be_stale_services", ",".join(sorted(keep)))):
         cur.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (k, v))

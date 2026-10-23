@@ -9,137 +9,51 @@ paths:
 
 # `state.md` grammar + the state machine
 
-Moved out of the resident `rules/phase-report.md` (2026-10-05): `state-log.sh` enforces this grammar
-mechanically, so every session paying ~2k tokens for it bought nothing. Loads when the state scripts
-or a `state.md` are touched; phase skills cite it by section for the line they write.
+`work/<KEY>/state.md` is an append-only phase log, one line per event, local ISO-8601 with seconds,
+written only by `bash .claude/scripts/state-log.sh` (it refuses any other form; `hooks/path-guard.sh`
+refuses every other writer). `statusline.sh`, `phase-times.sh` and the session-handoff hook read it.
 
-## `work/<KEY>/state.md` — the AUTHORITATIVE grammar
+## Lines
 
-APPEND-ONLY phase log, one line per event, NO comments, local ISO-8601 timestamps WITH seconds
-(`2026-07-08T16:52:55+03:00`), written only by `state-log.sh` (which refuses any other form). The
-session-handoff hook shows the last phase line (or a newer `note: … NEXT: …`); `statusline.sh`,
-`state-log.sh` and `phase-times.sh` read the tokens; the resume rule trusts a phase's cached work only
-if its round is `approved` (gated) or its `done` exists (ungated) — § The state machine.
-
-**Run-start line** — `bash .claude/scripts/state-log.sh <KEY> start`, written by `/dev-research` at the
-start of a run AND as the very first action of any other phase command that is the first one run for
-that KEY in this session (a resumed session entering at `/dev-implement` writes it too). EXACTLY this
-bare form, no phase word in it (the statusline ranks lines by grepping phase words, so a token here
-would fake the phase); it anchors phase-duration math and marks resume boundaries so idle time is never
-counted as work (`phase-times.sh` also flags any gap > 8 h as idle, the net for a missed one):
 ```
-run start: <ISO>
-```
-
-**Phase-start line** — `bash .claude/scripts/state-log.sh <KEY> begin <token>`, the first action of every
-phase command (after its `start` and its `approve <prev> --if-pending`). The board — status line and the
-`dev-diff` pane — shows that step as the one in flight until its `done` / `skipped`; it has no round
-effect, and a repeat while it is already the last phase line appends nothing:
-```
-<token> started: <ISO>
-```
-
-**Per-phase line** — one per completed phase, in order; `agents:<n>` = subagent/workflow spawns that
-phase (cheap cost telemetry):
-```
-<token> done: <ISO> · agents:<n>
-```
-Tokens are FROZEN and machine-read — display labels moved, tokens did not:
-`research · analyze · workspace · plan · certify · implement · verify · review · ship · report-back · merge`
-- `certify` → the "Specs" step (`/dev-specs`) · `ship` → "Commit & PR" (`/dev-push`) ·
-  `report-back` → "FE-Impact" (`/dev-impact`) · `analyze` → logged by `/dev-plan`'s scout pre-pass;
-  the board (status line, `dev-diff` pane) shows it as Plan in flight, never 🔒 · `merge` → step 10 (`/dev-merge`, added 2026-08-31). Write EXACTLY
-  `merge done:` / `merge gate:` — loose prose like "merged to dev" is deliberately unmatched.
-
-Variants:
-```
-research done: <ISO> · agents:<n>[ · captions:<n>]        # captions:<n> only when jira-captions ran (its report's count)
-certify skipped (<reason>): <ISO>                          # zero unit-routed scenarios — e.g. (0 unit scenarios)
-verify done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>   # written BEFORE the selector, PASS and FAIL alike
-verify skipped (<reason>): <ISO>                           # all-unit ticket skipping runtime verify for cause (🟠)
-ship done: <ISO> · agents:<n> · PR #<n>                    # PR number REQUIRED — the status line reads it here
-report-back skipped (<reason>): <ISO>                      # (no team impact) · (upload declined)
-merge done: <ISO> · agents:<n> · PR #<n> → dev <sha>       # after the push; the sha is the new origin/dev
-```
-A `skipped` line ends that round with no gate: the status line shows 🟤, `approve` answers `SKIPPED`.
-
-**Note line** — free text, never a phase, gate or PR signal; the gate-answer notes (§ After the answer)
-and `/dev-exit`'s resume line, which MUST carry the next action:
-```
-note: <token> gate: <option label> — <notes>
-note: <status> · NEXT: <command>                           # /dev-exit; the only place `NEXT` may appear
-```
-
-**Gate line** — appended when a human 🔒 gate is cleared (gated: research-conditional, plan, certify,
-implement, verify, review, ship, report-back, merge):
-```
-<token> gate: approved <ISO>
-```
-
-**Merge-back marker** — appended by `/dev-spec-sync` once the delta is folded into the living spec
-(makes re-sync idempotent; the sweep skips a ticket that has it):
-```
+run start: <ISO>                                     # state-log.sh <KEY> start — first phase command of a session for the KEY
+<token> started: <ISO>                               # state-log.sh <KEY> begin <token> — every phase's first action
+<token> done: <ISO> · agents:<n>                     # state-log.sh <KEY> line "…" — before the selector
+<token> gate: approved <ISO>                         # state-log.sh <KEY> approve <token> — only on the person's answer
+<token> gate: approved <ISO> · auto — <why>          # state-log.sh <KEY> auto plan|review — no dispute left (phase-report § 2)
+review gate: auto-fix <ISO> — <why>                  # state-log.sh <KEY> auto review-fix — a FAIL looped back unasked (≤ 2 in a row)
+<token> skipped (<reason>): <ISO>
+note: <free text>                                    # never a phase, gate or PR signal
+note: <status> · NEXT: <command>                     # /dev-exit's resume line
 spec-sync done: <ISO>
 ```
 
-## The state machine — one rule per phase (state-log.sh = statusline.sh = phase-times.sh)
+Tokens the six steps write:
 
-Round semantics are ONE program, `scripts/lib/state-machine.awk`, run by both `state-log.sh`
-(`approve` / `status`) and `statusline.sh` (the 🔒), so the status line and a resume cannot disagree:
-- `<t> done…` opens a round of `t`; `<t> gate: approved` pairs with the open, unpaired round;
-  `<t> skipped (…)` ends the round with no gate.
-- **ship / merge only:** the human approves BEFORE the outward action, so their gate line normally
-  PRECEDES the round's `done`; such a gate is *held* and pairs with the next `done`. Any other token's
-  gate with no open round is stray (`approve` refuses it).
-- A `done` / `skipped` of a board phase (plan … merge) closes every LATER token's round (a loop-back
-  voids what came after it); research / analyze / workspace re-runs are refreshes and close nothing.
-- `state-log.sh <KEY> status` → per token `none · pending · approved · held · skipped · closed`;
-  🔒 on the status line = the last token line is a `done` whose round is `pending`.
-
-| # | Token | `done` (or `skipped`) is written | `approve` is written |
+| Step | Token | `done` | Gate |
 |---|---|---|---|
-| 1 | `research` | end of the run, before the (conditional) selector | on the answer, only when a gate was presented |
-| 2 | `workspace` | after `READY:` | never (ungated) |
-| – | `analyze` | after `/dev-plan`'s scout pre-pass | never (ungated) |
-| 3 | `plan` | before the selector | on the answer · else `--if-pending` by `/dev-specs`, or by `/dev-implement` on a 0-unit plan |
-| 4 | `certify` | before the selector · 0 unit scenarios → `certify skipped (0 unit scenarios): <ISO>`, written by whichever of `/dev-specs` / `/dev-implement` runs first, right after the plan approval | on the answer · else `--if-pending` by `/dev-implement` |
-| 5 | `implement` | before the selector | on the answer · else `--if-pending` by `/dev-e2e` |
-| 6 | `verify` | `verify done (PASS\|FAIL, n/m runtime)` before the selector, both verdicts · or `verify skipped (<reason>)` | on `Прийняти → /dev-review` (PASS) · `Виправити → /dev-implement` (FAIL); other options → note · else `--if-pending` by `/dev-review`, PASS only |
-| 7 | `review` | before the selector | on the answer · else `--if-pending` by `/dev-push` |
-| 8 | `ship` | AFTER push + PR (`· PR #n`) | right after the Push + PR answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY`; commit-only writes neither |
-| 9 | `report-back` | before the selector · or `report-back skipped (no team impact\|upload declined)` | on `Завантажити в Jira`, before the upload · else `--if-pending` by `/dev-merge` |
-| 10 | `merge` | AFTER the verified push (`· PR #n → dev <sha>`) | right after the `Merge → dev` answer, BEFORE the push (gate precedes done) — `approve <token> --next-round`, so a later round gets its own gate and a stray duplicate approve stays `ALREADY` |
+| 1 `/dev-research` | `research` | end of the run · `research done (no gate): …` when nothing needs the person | conditional |
+| 2 `/dev-plan` | `plan` | before the selector | 🔒 · auto when no dispute is left |
+| 3 `/dev-implement` | `implement` | `implement done (clean): <ISO> · agents:<n>` — always clean: done is fe-check's verdict, and the line lets `phase-launch-guard.sh` pass the chain into Review | — |
+| 4 `/dev-review` | `review` | `review done (PASS\|FAIL, <n>/<m> runtime): <ISO> · agents:<n>` before the selector | 🔒 · auto when no dispute is left |
+| 5 `/dev-push` | `ship` · `report-back` | `ship done: … · PR #<n>` after the push · `report-back done` / `report-back skipped (<reason>)` | 🔒 (ship: before the push) |
+| 6 `/dev-merge` | `merge` | `merge done: … · PR #<n> → dev <sha>` after the push | 🔒 (before the push) |
+| – `/dev-close` | `retro` · `spec-sync done` | `retro done` before the selector · `spec-sync done` after the spec is written | 🔒 |
 
-`spec-sync done: <ISO>` follows the merge, outside the 10.
+Legacy tokens (`analyze` `workspace` `certify` `check` `verify`) stay valid so older files parse; no
+step writes them any more.
 
-**Resuming:** there is no `--from=` flag — run that step's command. Every step is an entry point and
-re-presents its own gate if the `gate: approved` line is missing:
-`1 /dev-research · 2 /dev-workspace · 3 /dev-plan · 4 /dev-specs · 5 /dev-implement · 6 /dev-e2e ·
-7 /dev-review · 8 /dev-push · 9 /dev-impact · 10 /dev-merge`.
+## The state machine — `scripts/lib/state-machine.awk`
 
-Example of a real file (follows the table exactly; the second `run start` is a resumed session):
-```
-run start: 2026-07-08T16:38:00+03:00
-research done: 2026-07-08T16:40:02+03:00 · agents:0
-workspace done: 2026-07-08T16:45:30+03:00 · agents:0
-analyze done: 2026-07-08T16:47:11+03:00 · agents:1
-plan done: 2026-07-08T16:52:55+03:00 · agents:1
-plan gate: approved 2026-07-08T17:01:12+03:00
-certify done: 2026-07-08T17:20:44+03:00 · agents:1
-certify gate: approved 2026-07-08T17:25:00+03:00
-implement done: 2026-07-08T18:03:19+03:00 · agents:1
-implement gate: approved 2026-07-08T18:05:00+03:00
-verify done (PASS, 3/3 runtime): 2026-07-08T18:28:10+03:00 · agents:1
-verify gate: approved 2026-07-08T18:30:00+03:00
-review done: 2026-07-08T18:40:51+03:00 · agents:7
-review gate: approved 2026-07-08T19:02:00+03:00
-ship gate: approved 2026-07-08T19:12:40+03:00
-ship done: 2026-07-08T19:15:33+03:00 · agents:1 · PR #673
-report-back done: 2026-07-08T19:24:10+03:00 · agents:0
-report-back gate: approved 2026-07-08T19:26:30+03:00
-note: CI pending on PR #673 · NEXT: /dev-merge ISTL-1234
-run start: 2026-07-09T10:00:00+03:00
-merge gate: approved 2026-07-09T10:02:00+03:00
-merge done: 2026-07-09T10:04:12+03:00 · agents:0 · PR #673 → dev 4f2c9e1
-spec-sync done: 2026-07-10T09:30:00+03:00
-```
+One program, run by `state-log.sh` (`approve` / `status`) and `statusline.sh` (the 🔒), so the board
+and a resume never disagree:
+- `<t> done…` opens a round; `<t> gate: approved` pairs with the open round; `skipped` ends it with no gate;
+  `review gate: auto-fix` closes the review round (a FAIL looped back unasked — the next step is `/dev-implement`).
+- ship / merge: the person approves BEFORE the outward action, so the gate is *held* and pairs with the
+  next `done` (`approve <t> --next-round`).
+- A `done` of a board phase closes every later token's round — a loop-back voids what came after it.
+- `status` per token: `none · pending · approved · held · skipped · ungated · closed`; 🔒 on the status
+  line = the last token line is a gated `done` whose round is `pending`.
+
+**Resuming:** run the step's command. A gated step whose `gate: approved` is missing presents its gate
+again; an artifact on disk is not a cleared gate.

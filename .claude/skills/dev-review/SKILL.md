@@ -1,117 +1,231 @@
 ---
 name: dev-review
-description: Step 7 of 10 — adversarial review of the ticket's diff via the review panel (or a single reviewer on a trivial diff), looping at most 2 rounds behind a human gate. Also usable standalone on any diff scope outside the ticket flow. Read-only; reports findings, fixes nothing. Invoke explicitly as /dev-review; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 4 of 6 (Review) — the code review panel (or one reviewer on a small or fix-delta diff) runs in parallel with the browser verify (the verify agent + the ticket's e2e tests); one 🔒 gate judges both when something is left to ask, else an auto gate goes on. A 🔴 finding or a FAILED row writes a fix-list round and goes back to /dev-implement. Also usable standalone on any diff (`--staged`, `--range`), then it only reports. Invoke explicitly as /dev-review; launch from the user's pick or from /dev-implement's hand-off (phase-launch-guard.sh).
 argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
 ---
 
-# /dev-review — step 7 of 10  🔒 GATE
+# /dev-review — step 4 of 6  🔒 GATE
 
-Inside the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract,
-STOP rule. Standalone (no KEY, or a cwd diff) it just reports.
+`rules/phase-report.md` binds in the ticket flow. Writer ≠ certifier: the reviewer and the verify agent
+are separate invocations from whoever wrote the code. Neither runs tsc, lint or the suite — Implement's
+check did (`check.md`). Every path handed to an agent or a workflow is absolute.
 
-**Review runs AFTER Verify** (swapped 2026-08-31). Runtime evidence exists by the time the panel
-looks at the diff, so its findings are grounded instead of speculative — and the strongest check in
-the system is the last thing before the push gate. The cost: a blocking finding sends the work back
-to step 5 and invalidates the verify run too, so on the re-loop re-run only the verify scenarios the
-fix actually touches (`/dev-e2e <KEY>` step 3b maps the changed files to rows), not the whole pass.
+**Standalone** (no KEY, `--staged`, `--range a..b`): `review-bundle.sh <repo> <base>` (no outdir — use the
+printed `BUNDLE=`), then step 2a on that scope; report the findings ranked, no gate, no state, no `Далі`.
 
-Runs in MAIN context. Spawns the `reviewer` agent (opus, adversarial, read-only) on a
-diff scope — writer ≠ certifier: if Claude wrote the code in this session, the review
-still goes to the SEPARATE reviewer invocation, never self-reviewed inline.
+**Precondition first** (before anything is written): an `implement done` line (clean, or an older
+flow's plain one) newer than any `implement started`, and `check.md`'s last round `PASS` on the tree as it
+stands — else `fe-check.sh <KEY> gate` once (a ticket from the older flow may predate check.md). Not met →
+a `Далі` selector offering `→ /dev-implement` and stop.
+**Auto-fix re-entry** (checked first): the KEY's last phase line is `review gate: auto-fix …` — its fix-list round is
+written and `/dev-implement` never started (a refused launch, a closed session) → re-run nothing, write nothing: a
+`Далі` selector `Виправити → /dev-implement` · `Поки що зупинитися`.
+**Gate re-entry** (checked before `begin`, which would open a new round): the last line that is neither a
+`note:` nor `run start:` of
+`state.md` is `review done (…)`, `state-log.sh <KEY> status review` is `pending`, `review-bundle.sh --check
+<abs work/<KEY>/review-bundle>` says `FRESH` and `verify.md`'s last round has a `### Verdict` that is not
+`PARTIAL` → re-run nothing: hold step 3.4 again from `review.md`'s and `verify.md`'s last rounds (its auto gate when
+nothing is left to ask, else the selector).
+**First action:** `state-log.sh <KEY> start` (first phase command for the KEY in this session) ·
+`state-log.sh <KEY> begin review`. Implement has no gate, so nothing is approved here.
 
+**Round type.**
+- **Proof round** — launched by push's `Довести` (the last `note:` line starts `note: ship gate:` and names
+  `Довести` — the dispute's note or the launch pick's) and
+  the code has not moved since the last review round (`review-bundle.sh --check` → `FRESH`): no code review.
+  For each criterion `ac-status.sh <KEY> --ship` names in a `🔴 unproven-headline` line whose ★ is
+  e2e / check / accepted manual (a unit ★ is push's `fe-check suite`, not a browser row), write its ★
+  scenario title VERBATIM from the spec map (the script's line is shortened) one per line to
+  `work/<KEY>/prove.txt` and pass `--drive <abs prove.txt>` to `ac-ledger.sh plan` and `open`; the verify
+  agent gets `author: yes` and `final-eligible: yes` for those rows (no code changes in a proof round; each
+  row ends `PASS (e2e: <id>)` or FAILED). Then step 3.
+- **Fix round** when `review.md` already has a round and the last `fix-list.md` round, `from review` or
+  `from push`, is
+  `closed: implement done …` after it — the code moved only by those items (a `from check` retry before
+  any review is still the first code: a full round).
+- **Verify-only round** — launched by `Перевірити ще раз` (the last note `note: review gate: Перевірити ще
+  раз`), `verify.md`'s last round `PARTIAL` and the bundle `FRESH`: no code review — `review.md`'s last round
+  stands (step 3.2 appends nothing); only the ⏳ rows are driven, by the agent of that round (below). Then step 3.
+- Anything else (no review yet, a returning ticket's new plan) → **full round**.
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve verify --if-pending` — running this command IS the user's approval of step 6 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine). Ticket flow only. Exception: a `pending` round whose
-last `verify done` is `FAIL` is never approved here — STOP and re-present the verify gate (its loop-back
-is `/dev-implement`); `verify skipped` answers `SKIP` and the review proceeds. (c) Proceeding → `bash .claude/scripts/state-log.sh <KEY> begin review` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line).
+## 1 — Facts
 
-## Scope resolution
-- `$0` = ticket KEY → review the worktree `.worktrees/<KEY>` diff vs `origin/main`.
-- No args → the repo the user is in (cwd): working tree + staged vs `origin/main`.
-- `--staged` → staged changes only. `--range a..b` → that commit range.
-- Diff too big to paste? Don't paste it — give the reviewer the repo path + base ref and let it run `git diff` itself (it has Bash).
+One parallel message:
+- `bash .claude/scripts/review-bundle.sh <abs worktree> origin/main <abs ws>/.claude/work/<KEY>/review-bundle
+  specsRed=<abs specs.red.md> scenarios=<abs scenarios.md> specTamper=<abs spec-tamper.md>` (each only if
+  it exists) — keep its lines: `BUNDLE=` · `FILES= LINES=` · `EXTS=` · `TREE=`.
+- `bash .claude/scripts/ac-ledger.sh <KEY> plan` — which runtime rows this round drives (DRIVE), carries
+  (CARRY) or skips. `NEEDS-DECISION (round N has no verdict yet …)` → that round's verify agent is
+  resumed (`SendMessage`), no new round, no `open`; an agent this session cannot reach (a new session, a
+  killed agent) → ONE fresh `verify` agent on the same round: «continue round N of verify.md — its rows stand;
+  drive only the rows with no verdict or ⏳, then write `### Verdict`».
+- `bash .claude/scripts/be-status.sh` · a fresh serve: `bash .claude/scripts/worktree-stop.sh <KEY>
+  --keep-warm && bash .claude/scripts/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
+  stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
+  on round 1: a ✗ on env or hooks is the person's one-time step — say so; until then no authoring).
+- `bash .claude/scripts/perf/baseline.sh check <KEY>` — the Check stage's build vs origin/main's bundle; a `🟠`
+  (grew past min(1 %, 2 KB)) is one `Зверни увагу` line at the gate, never a fix item by itself.
+- `bash .claude/scripts/floor-guard.sh <KEY>` — a check loosened in code or config (eslint-disable, `any`, a raised
+  budget …); `NEEDS-DECISION (floor: n)` goes to step 4.
+- Fix round: `bash .claude/scripts/fix-scope.sh <KEY>` — files moved outside the fix list and dropped
+  failing inputs go to step 4, which settles them.
 
-## Steps
-1. Resolve scope; `git fetch origin main --quiet` first so the base is fresh. If the diff is empty → report and stop.
-1b. **Build the review bundle — ALWAYS, and AGAIN at the start of every review round.** This is the
-   deterministic pre-compute the panel reads instead of re-deriving; it costs ~0 tokens (five short
-   stdout lines) and is what keeps a review off the 1.2M-token path:
-   ```
-   bash .claude/scripts/review-bundle.sh <worktree> <base> .claude/work/<KEY>/review-bundle \
-     verify=<abs work/<KEY>/verify.md, if it exists> \
-     specsRed=<abs work/<KEY>/specs.red.md, if it exists> \
-     scenarios=<abs work/<KEY>/scenarios.md, if it exists> \
-     specTamper=<abs work/<KEY>/spec-tamper.md, if it exists>
-   ```
-   Run `bash .claude/scripts/spec-tamper.sh <KEY> check` first, so `spec-tamper.md` describes the tree
-   being bundled (it rewrites the file every run).
-   No work dir (standalone/cwd mode)? Drop the outdir arg — each run then gets its own fresh
-   `mktemp -d` dir under `${TMPDIR:-/tmp}/review-bundle/<repo>.XXXXXX`, so never guess the path: use the
-   printed `BUNDLE=` line (every later step — the panel's `bundle` arg, `--check` — takes exactly that).
-   It **refuses** an outdir inside the worktree (an untracked bundle there would land in the next diff)
-   and refuses a base ref it can't resolve. It rebuilds from scratch every run, so a **round-2 review
-   after fixes MUST re-run it** — a stale bundle would review the pre-fix code and green a real bug.
-   Keep its five output lines: `BUNDLE=` · `FILES= LINES= [SKIPPED=]` (one line) · `EXTS=` · `RULES=` · `EVIDENCE=`.
-   `SKIPPED=` counts machine-written files (lockfiles, minified, sourcemaps) left out of `diff.patch`;
-   `MANIFEST.md` names them and the freshness stamp still covers them.
-2. Pick the engine by diff size:
-   - **Non-trivial diff (multiple files / real logic) → the review PANEL** (default). Call it by
-     script path — `Workflow({ scriptPath: '.claude/workflows/review-panel.js', args: { bundle: '<the BUNDLE= line from step 1b>', worktree: '<abs repo path>', base: '<base ref>', extensions: '<the EXTS= line>', hasVerify: <true iff EVIDENCE= listed verify>, hasSpecsRed: <true iff it listed specsRed>, hasSpecTamper: <true iff it listed specTamper>, hasScenarios: <true iff it listed scenarios>, capabilitySpec: '<ABS .claude/specs/<capability>/spec.md from the scenarios.md Capability line — pass even if the file does not exist yet>', scope: '<one-line what-changed>' } })`.
-     `bundle` is REQUIRED and the workflow throws without it — that is deliberate: the pre-compute is
-     the optimization, so a caller that skips it must be told, not silently charged. Every path arg is
-     embedded into a headless agent prompt, so all of them must be ABSOLUTE.
-     It fans out one finder per dimension (correctness · rxjs-signals · security · a11y ·
-     rules-conformance · ui-parity · spec-quality · spec-tamper · spec-delta — the last two only when
-     the bundle carries `specsRed` / `scenarios`), then runs ONE refuter over the **blocking +
-     security** findings and returns `{ markdown, blocking, total, unrefuted, refutedCount, preExisting, findings, preExistingFindings }`.
-     Reading the result: `blocking` findings were confirmed by an independent refuter; the
-     `unrefuted` non-blocking ones were NOT adversarially checked (measured: refuting them cost ~246k
-     tokens per refutation for a 12% kill rate), so judge those yourself at the gate. A
-     **coverage gap means that dimension is UNREVIEWED, never clean.**
-     Invoking it here is the explicit opt-in (this skill instructs the call). It runs headless — you
-     present its result; there is no gate INSIDE the workflow.
-   - **Trivial diff (a file or two, no real logic) → a single `reviewer`** invocation (cheaper): repo path, base ref, diff scope, and — if `work/<KEY>/` exists — pointers to `ticket.md`/`research.md`/`plan.md` for intent AND to `specs.red.md` + `scenarios.md` so it runs the spec-tamper + delta-conformance checks (`rules/tdd-bdd.md`) itself. When `EVIDENCE=` lists `hexAudit`, hand it `<BUNDLE>/evidence/hexAudit.md` too: a new hex literal that duplicates an existing CSS token is a 🟡 finding (`rules/figma.md` § Tokens). Findings with severity 🔴/🟠/🟡 + file:line + concrete fix.
-2b. **Freshness — after the panel returns, before you present anything.**
-   `bash .claude/scripts/review-bundle.sh --check <BUNDLE>`. A bundle is a SNAPSHOT — deliberately,
-   so every finder judges byte-identical code. But you share these worktrees with parallel sessions:
-   on 2026-09-01 a real `console.log` finding was fixed 55 seconds INTO a run, and the panel still
-   reported it as live. `STALE` means the worktree moved under the review — say so in the report,
-   and re-bundle + re-run before any finding is treated as actionable.
-3. Save the report (the panel's `markdown`, or the reviewer's output) to `work/<KEY>/review.md` when the work dir exists (append a `## round N` header — keep history through review rounds); otherwise just present it.
-4. Present findings ranked, most severe first. Recommend, don't act: fixing is the user's call.
-5. **In the ticket flow only — the loop and the gate.** Blocking findings → back to `/dev-implement <KEY>`
-   with the specific findings; **cap 2 rounds**, then escalate to the user rather than looping again.
-   **Convergence (`rules/phase-report.md` § Loop budget).** Non-blocking findings are recorded, not
-   looped: the gate recommends fixing one only when it is a correctness defect with a user-reachable
-   failing input. Review round ≥ 2 reviews the FIX DELTA only (`git diff-tree <prev-tree> <this-tree>`,
-   ONE `reviewer`, not the panel): it raises only blocking findings the delta caused; anything else
-   goes under `### Noted` and never becomes a fix-list item. The round count across ALL sources
-   (`grep -c '^## round' work/<KEY>/fix-list.md` — verify, scope and review loop-backs alike) goes in
-   the launch question; from 3 on, `Прийняти` is the recommended option. A fix round that changed
-   only comments / formatting / types skips both the verify re-run and the re-review.
-   "With the specific findings" means ON DISK: every pick that launches `/dev-implement` first appends a
-   round to `work/<KEY>/fix-list.md` (`## round N — from review · <ISO>`), one `- ` item per finding to
-   fix — the blocking ones, plus each non-blocking or 🟣 pre-existing one the user chose to fix in a
-   dispute answer — with severity, `file:line`, the defect and the proposed fix, copied from
-   `review.md`. The implementer's fix round is scoped to exactly that list; a new session reads it there.
-   At that escalation — round 2 still has a blocking finding on the SAME defect, and a spec
-   reproduces it — the finding's dispute question offers `Порівняти 3 варіанти`
-   (`/dev-best-of-n <KEY> fix`, conditions in that skill's § `fix`), instead of a third serial round.
-   🔒 **GATE:** show the round's findings alongside the step-6 verify verdict and let the user decide to
-   proceed — the `review` selector (`AskUserQuestion`, `rules/phase-report.md § The selector`; blocking/non-blocking counts, the
-   top findings one line each and the verify verdict IN the question, `review.md` by path). BEFORE that
-   `AskUserQuestion` call write `bash .claude/scripts/state-log.sh <KEY> line "review done: <ISO> · agents:<n>"`
-   (the status line shows the 🔒 while the user reads). A blocking finding the refuter disputed, a non-blocking
-   one left unfixed, or a dead finder is a § 4 dispute question first. 🟣 pre-existing findings (bugs the
-   diff did not cause) are ONE dispute question, `header: "Старі баги"`: `Відкинути` · `Виправити в цьому
-   тікеті → /dev-implement`; there is no third way, no follow-up ticket. Answer: `Прийняти → /dev-push --push` →
-   `bash .claude/scripts/state-log.sh <KEY> approve review` + launch · `Виправити → /dev-implement` (note + launch) /
-   `Ще один раунд` → `… line "note: review gate: <option> — <notes>"`, the gate stays 🔒 (a new round writes
-   a new `review done`). Options: `rules/phase-report.md § The selector`.
-   If the user instead just runs `/dev-push`, its first action clears it (`approve review --if-pending`).
-   `▸ Next: /dev-push <KEY> --push` — the launch label carries `--push` because step 8 IS commit + push + PR
-   (a bare `/dev-push` commits and stops); `/dev-push`'s own Q2 stays the second confirmation, and
-   `phase-launch-guard.sh` refuses a flag the picked label does not name.
+Then: `bash .claude/scripts/ac-ledger.sh <KEY> open [same flags]` (the round header + carried rows into
+`verify.md`). `plan.md` says `measure: needed` → once the serve answers, `perf.sh <KEY> after --only
+<modules>` + `perf.sh <KEY> compare`, BEFORE step 2 starts anything (a suite next to it is noise).
+From the spec map and the e2e worktree (the ledger does not say): which DRIVE rows already have a test
+(`e2e-wait:`) and which `verify·e2e` rows still have none.
 
-## Reliability rules
-- Reviewer is read-only — it must never edit; if it reports it "fixed" something, treat that as a reviewer bug and say so.
-- Zero findings from a large diff is suspicious — say the review may need a second pass with a narrower scope, don't declare victory.
+## 2 — Review ∥ Verify (one message, everything in the background)
+
+**a. Code review.**
+- Full round, `FILES > 4` or `LINES > 200` → the panel:
+  `Workflow({ scriptPath: '<ws>/.claude/workflows/review-panel.js', args: { bundle, worktree, base: 'origin/main',
+  extensions: <EXTS>, hasSpecsRed, hasSpecTamper, hasScenarios, capabilitySpec: <abs .claude/specs/<cap>/spec.md>,
+  ticket: <abs work/<KEY>/ticket.md>, plan: <abs work/<KEY>/plan.md>, key: '<KEY>', scope: '<one line>' } })` (the
+  `requirements` finder checks every criterion of the round is implemented). A dead finder = that dimension unreviewed, never clean.
+  With `key` CodeRabbit is one more finder inside it: its critical / major go to the same refuter, a defect both
+  raised is ONE finding tagged `[<dimension>, coderabbit]`, and a SKIP / ERROR / INCOMPLETE is a coverage gap.
+- Small full round, or any fix round → ONE `reviewer`: the repo, `origin/main`, the bundle, and
+  `ticket.md` / `plan.md` / `scenarios.md` / `specs.red.md` / `spec-tamper.md`. A fix round names the
+  delta `git -C <worktree> diff <prev TREE> <this TREE>` and FIRST traces every `failing-input` line of
+  the fix round through the new code (`### Repro re-check`: fixed · still failing · cannot tell); it
+  raises only blocking findings the delta caused.
+- Small full round of a ticket (the single reviewer — never a fix round, reviews are rate-limited; never
+  `--staged` / `--range`) → CodeRabbit beside it, ONE Bash call
+  with `run_in_background: true`: `bash <abs ws>/.claude/scripts/coderabbit.sh <KEY>` (2–15 min; writes
+  `work/<KEY>/coderabbit.md`). `SKIP:` = not reviewed (one `🟤` line at the gate, never «clean»); `· ORG …` = the free limits applied (one `🟠` line).
+
+**b. Verify** (only when the ledger has DRIVE rows or a `verify·e2e` row has no test), once the restarted
+serve answers (`STARTING:` → wait for the port with the Monitor tool, an `until curl -s …` loop):
+- the round's e2e run, ONE Bash call with `run_in_background: true`:
+  ```bash
+  L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
+  K=<abs ws>/.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$K")
+  { bash <abs ws>/.claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}"; echo "ticket rc=$?"; } >"$L/verify-e2e.log" 2>&1
+  sed 's/\x1b\[[0-9;]*m//g' "$L/verify-e2e.log" | grep -E '^ticket rc=|^(PASS|FAIL|WAITING)|CACHED|passed|failed|flaky|no ticket tests|nothing planned|✘' | tail -40
+  ```
+- the `verify` agent, leg 1 (`agents/verify.md` § two legs): the serve URL, the KEY (its
+  `playwright-cli -s=<KEY>` session), the abs `verify.md` path, the round number + tree, the DRIVE list
+  verbatim, the e2e worktree, `suite: running`, which backends are up, `e2e-wait:`, the `design.md`
+  frames when the file exists, and the logins: the main loop reads `.claude/rules/dev-db.md` § How
+  verify/testing uses the DB, picks the `ilya-*` account per role the rows need and the values they
+  expect, and passes them (the agent never reads credentials files).
+- When the suite AND leg 1 have both returned → ONE `SendMessage` to the same agent (leg 2): the run
+  summary, `author: yes|no` (yes when a proven `verify·e2e` row has no test and doctor was ✓),
+  `red-proof: AC<n>` — the criterion of the map's first e2e ★ (verify defaults to AC1, whose ★ may be a unit
+  one), `final-eligible: yes|no` — yes only when the code review of this round has already returned with zero
+  🔴 (wait for it before leg 2 when every row passed: the red-proof is spent once, on code that ships).
+  A `PARTIAL` leg is resumed, never respawned — unless the agent is unreachable (step 1, the lost-agent case).
+  `NEEDS-CONTEXT: serve starting` → wait for the port in the main loop (`Monitor`, an `until curl -s
+  http://localhost:<port>` loop), then resume the agent with `SendMessage` «serve is up».
+- After leg 2, one parallel message: `e2e.sh lint <KEY>` (a FAIL goes back to the agent) ·
+  `e2e.sh status <KEY>` · `ac-status.sh <KEY>` (verify-side findings go back to the agent once). Leg 2
+  edited a Page Object or helper → `e2e.sh run own --key <KEY>` once more: its users re-run.
+- Its `known-red:` lines are appended to `work/<KEY>/e2e-known-red.txt` — each NEW one is a gate dispute
+  (`Відомий червоний` · `Регресія`): a regression filed as known-red is never run again.
+
+Nothing to drive and nothing to author → no agent; the ledger's carried rows stand, and the main loop
+writes `### Verdict: PASS (0 driven, <n> carried)` under the round. Except the red-proof: the map has an
+e2e ★ and no round of `verify.md` holds a `red-proof:` line yet (round 1 had a 🔴, so it was never
+final-eligible) → once this round's code review returned zero 🔴, ONE verify agent runs only the
+break-it-confirm-RED (`final-eligible: yes`, `red-proof: AC<n>` as in leg 2, nothing to drive, `suite: none — red-proof only: e2e.sh run
+<the ★'s spec file> --key <KEY>`) and appends its line to the round. Still no
+`red-proof:` at a PASS gate → `Довести зараз` without asking (below), never silence (a FAIL gate
+loops anyway; the proof waits for the round with zero 🔴); it still cannot run → one `🟠` line.
+
+## 3 — 🔒 GATE
+
+1. `bash .claude/scripts/review-bundle.sh --check <BUNDLE>` — `STALE` → re-bundle and re-run the review
+   before any finding counts. A single-reviewer round's CodeRabbit run still going → wait for its notification
+   (its last line, READY / SKIP / ERROR) before the selector: a gate shown without it could approve a
+   `critical` it never offered. `INCOMPLETE` / `SKIP` / `ERROR` → one `🟠` / `🟤` line, never «clean».
+2. Append the review to `work/<KEY>/review.md`: `## round N · <ISO> · tree <TREE> · <panel|reviewer>`.
+3. AFTER step 4's settling (it moves findings both ways): `state-log.sh <KEY> line "review done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>"` — FAIL when a
+   row FAILED, a confirmed 🔴 finding is open, a blocker sits under `⚠ Unverified blocking` (the refuter returned no
+   verdict — open until fixed or the step-4 reviewer refutes it), or verify ended `PARTIAL` (⏳ rows never driven are no PASS;
+   resume the agent first when you can). `/dev-push` refuses to approve a FAIL round.
+4. **Settle before asking** (`rules/phase-report.md` § 3 — the main loop decides; each call one `Вирішено сам`
+   line when it matters, else counted):
+   - a blocker the refuter disputed — read both reasonings and the code; real → it stays 🔴, else it stays refuted;
+   - each blocker under `⚠ Unverified blocking` — ONE `reviewer` judges them all («refute or confirm each, a
+     concrete failing input or the rule it breaks»); refuted → under the fix-list round (or, on a PASS, in
+     `review.md`) `  - resolved at gate (agent: reviewer refuted — <why>) \`<file:line>\``; confirmed → 🔴;
+   - a non-blocking correctness finding with a user-reachable failing input in code this ticket wrote → 🔴, it goes
+     into the fix round; 🟣 pre-existing bugs → left alone (memory: minimal scope), one line;
+   - a dead finder → that dimension once more as ONE `reviewer`; dead again → one `🟠` line, never «clean»;
+   - spec-tamper and Implement's `unit-red:` / `spec-tamper:` fields — `CHANGED` with no assertion lost, `PROVES-
+     DEPENDENCY` («red only because it does not compile …»), a `PROVES-NOTHING` on a «guard», `🟠 ADDED` on a first
+     round → `spec-tamper.sh <KEY> accept`, one `🔵` line; a weakened assertion (`TAMPERED?` with one lost) or
+     `UNPROVEN` with no «red scenarios on origin/main» line naming the criterion's own scenario → a fix-list item
+     `- AC<n> · 🔴 red: \`<spec>\` — <why>` (the spec-author rewrites it) on a round that FAILs anyway; on a PASS
+     round accept it with one `🟠` line (another loop for a test of code that works is not worth it);
+   - Implement's other fields (scan left, not fixed, drift, unmapped, dev-conflicts) and its `critic:` notes → the
+     main loop acts on each it can (a scan hit: fix item; drift the plan never named: fix item reverting it, or
+     one line when it is harmless); dev-conflicts are `/dev-merge`'s, one line;
+   - e2e: a changed existing test (STALE), an `unplanned:` spec, `authoring stopped` on a ★ row (the verify agent
+     tries once more; still stopped → a DISPUTE `Відкласти тест` · `Прийняти ручну перевірку` — a hand read as a
+     criterion's only proof is the person's, `rules/verify-design.md`), a carried row verify contradicts
+     (re-driven), a red-proof missing at a PASS (the break-it run, as `Довести зараз` below);
+   - floor-guard's findings are the person's, never settled here: a DISPUTE «послаблено перевірку — так задумано?»
+     (`Залишити` · `Прибрати → fix item`), the finding's line in `preview`; more than § 3's three → the riskiest
+     asked, the rest named in it;
+   - fix-scope's `DROPPED` / `REPRO-DROPPED` → carried into the round; its `DRIFT` (files the fix moved outside its
+     items) → a fix item reverting a change no item asked for, or one line when it is part of the fix; Implement's
+     `unit-red: regression not written` → one `🔵` line (the reviewer traced the input); a fix direction other than the reviewer's
+     `**fix:**` → `  - departs (agent: <why>): <how>`; a single-reviewer round's CodeRabbit `critical` / `major`
+     the reviewer did not raise → the main loop reads the code: real → a fix-list item `— CodeRabbit: <title>`,
+     else counted.
+   **Auto gate** (`rules/phase-report.md` § 2) — no dispute is left, the verdict is not PARTIAL and no coverage gap
+   stands (a finder dead twice, any CodeRabbit verdict other than `READY` — panel or single reviewer, an Implement
+   `critic: AC<n> UNCHECKED`): print the launch question as
+   plain text, then — PASS → `state-log.sh <KEY> auto review "PASS · 0 disputes"` and `Skill(dev-push, <KEY> --push)`
+   (its own push question is the person's look at the round); FAIL → the fix-list round (step 5 `Виправити` — the
+   round only: no `note: review gate:` line, nobody picked anything, and that line would reset the cap) and
+   `fix-scope.sh <KEY>` `READY:` / `SKIP:`, `state-log.sh <KEY> auto review-fix "<n> items"` and
+   `Skill(dev-implement, <KEY>)` — each `Skill` only after its `state-log.sh auto` call has returned, never in the
+   same parallel message (the guard reads that line). A REFUSED (the third fix round in a row, an older guard) or a fix-scope
+   `NEEDS-DECISION` → the selector below.
+   **The selector** — ONE `AskUserQuestion` call (`rules/phase-report.md` § 1), `header: "Рев'ю"`. Disputes
+   (≤ 3, the rest named) only for what is left: a result that cannot meet a rule the ticket's people wrote
+   (a size, a limit, a «unchanged») · a behavior the ticket and Slack leave open · a scope move · a person's
+   action (a login, a hand-sent push, a question to PM / BE) · a new e2e `known-red:` line (`Відомий червоний` ·
+   `Регресія` — a regression filed as known-red is never run again). Non-blocking findings — CodeRabbit's `minor`
+   and below too — are counted and stay in `review.md` / `coderabbit.md`.
+   The launch question: the per-AC table from `ac-status.sh`, blocking / non-blocking counts, the top
+   findings one line each, new e2e test ids, the review URL to look at
+   (`Подивитися: http://localhost:<port>/<route>`).
+   Options: PASS (nothing 🔴, no FAILED row, not PARTIAL) → `Прийняти → /dev-push --push` (its own push
+   question stays the second confirmation) · `Виправити → /dev-implement` · `Поки що зупинитися`. FAIL →
+   ONLY `Виправити → /dev-implement` · `Поки що зупинитися` — a FAIL is never accepted into a push. A
+   PARTIAL with no 🔴 and no FAILED row → `Перевірити ще раз → /dev-review` (a verify-only round: the ⏳ rows)
+   · `Поки що зупинитися`. A 🔴 the person rejects in its dispute no longer counts: when nothing else
+   fails, write a fresh `review done (PASS, …)` line, `closed: resolved at gate <ISO>` under the fix-list round
+   written for the FAIL, then present the gate again with the PASS options.
+5. **Answers.**
+   - A spec-tamper dispute answered «keep the change» → `bash .claude/scripts/spec-tamper.sh <KEY> accept
+     <worktree-relative paths>`, so later rounds compare against the accepted text.
+   - The red-proof (step 4, no question): `Довести зараз` → `note: review: Довести зараз`, ONE verify agent for
+     the break-it-confirm-RED alone (as in step 2b's red-proof case), its line appended to the round, before the
+     selector; a person who answers «без red-proof» in free text → `note: review gate: Без red-proof`.
+   - `Прийняти` → `state-log.sh <KEY> approve review` + launch.
+   - `Виправити` (a loop-back: it approves nothing). On a FAIL the round below is written BEFORE the selector —
+     step 4 already settled what goes in it — and `fix-scope.sh <KEY>` runs on it there: a `NEEDS-DECISION` line
+     step 4 cannot settle is a dispute of the same call, its answer amends the round (`(user: …)`), and the pick
+     only records `note: review gate: Виправити` and launches. On a PASS (the person wants a finding fixed) it is
+     written after the pick. The round, in `work/<KEY>/fix-list.md`:
+     `## round N — from review · <ISO>`, one item per 🔴 finding, `⚠ Unverified blocking` finding the person did
+     not reject, FAILED row, and each finding the person
+     chose to fix (that item ending ` (user: <label>)`) — `- AC<n> · <severity> <file:line> — <what is
+     wrong> — fix: <how>` (the AC whose spec-map `Files` cover the file, else `own`); a FAILED row as
+     `- AC<n> · 🔴 FAILED «<row title>» — <observed vs expected>`; the step-4 items; in the ticket's order; under each item its failing input pasted from `fix-scope.sh <KEY> --emit-repros`, a FAILED
+     row's `repro:` / `expect:` lines verbatim, a new unit test the fix needs (the finding asks for one, or a unit test can
+     pin the bug) as `  - red-spec: <the behavior the test pins>` — the workflow has the spec-author write it red BEFORE
+     the fix, never the implementer — and a different fix direction as
+     `  - departs (user: <label>): …` (the main loop's own call: `(agent: <why>)`). A 🔴 the person rejected at this gate → `  - resolved at gate (user:
+     <answer>) \`<file:line>\`` under the round; a failing input they waived → `  - failing-input-waived
+     \`<file:line>\` (user: <answer>)` — so `fix-scope.sh` never asks it again; every `resolved at gate (agent: …)` line
+     step 4 wrote for this review round (in `review.md` on a PASS) is copied under the round too. Then `state-log.sh <KEY> line
+     "note: review gate: Виправити"`, then `bash .claude/scripts/fix-scope.sh <KEY>` on the round just written:
+     `NEEDS-DECISION` (a dropped failing input, a `departs` never asked, a nits-only round) → those disputes now,
+     the round amended, before the launch; `READY:` / `SKIP:` → launch.

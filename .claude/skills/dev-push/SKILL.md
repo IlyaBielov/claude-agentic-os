@@ -1,13 +1,13 @@
 ---
 name: dev-push
-description: "Step 8 of 10 (Commit & PR) — lint-parity + full-suite ∥ e2e pre-flight, convention-correct commits ([KEY] type(scope): summary) grouped logically, then push and open the PR against dev. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick (phase-launch-guard.sh)."
+description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — plus the ticket's commit in the company e2e repo — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick or Review's auto gate (rules/phase-report.md § 2, phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
-# /dev-push — step 8 of 10 (Commit & PR)  🔒 GATE
+# /dev-push — step 5 of 6 (Push)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
-rule. Standalone (no KEY / no work dir) it skips steps 0 and 7 (no state.md).
+rule. Standalone (no KEY / no work dir) it skips steps 0, 7 and 8 (no state.md).
 
 Runs in MAIN context, inside the repo/worktree where the work happened (a ticket
 worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other repos.
@@ -29,79 +29,114 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 - No AI attribution lines (no Co-Authored-By), no emojis.
 
 
-**First action.** (a) if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line); (b) clear the previous gate: `bash .claude/scripts/state-log.sh <KEY> approve review --if-pending` — running this command IS the user's approval of step 7 (it appends only while that round is `pending`; `SKIP:` / `SKIPPED` = nothing to clear; `rules/state-machine.md` § The state machine); (c) `bash .claude/scripts/state-log.sh <KEY> begin ship` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line). Ticket flow only.
+**First action** (ticket flow only): `state-log.sh <KEY> start` (first phase command for the KEY in this
+session) · then the newest of `grep -E '^(review|verify) done' .claude/work/<KEY>/state.md | tail -n 1` (an
+older-flow ticket ends in `verify done`) — a `FAIL` verdict whose round is still `pending` is never approved here: a launch call `header: "Рев'ю"`, the failing rows and
+blockers from `review.md` in the question, `Виправити → /dev-implement` (the fix-list round first, as at the
+review gate) · `Рев'ю ще раз → /dev-review` · `Поки що зупинитися` · otherwise
+`state-log.sh <KEY> approve review --if-pending` (running this command IS the review approval) ·
+`state-log.sh <KEY> begin ship`.
 
 ## Steps
-0. **Pre-flight (ticket flow only) — the gates CI will apply anyway, all BEFORE the commit gate.**
-   Order: (a) → (b) → (c) ∥ (d). (b) rewrites files, so it runs before anything reads them; (c) and (d)
-   are independent and run at the same time.
+**Already pushed?** When `git -C <worktree> status --porcelain` is empty and the branch has no unpushed
+commit (a re-entry for FE-Impact, `/dev-merge`'s `FE-Impact → /dev-push`), skip step 0 — a fast-forward
+check of a pushed branch can only report a divergence nobody may rebase now — and start at step 1.
+
+0. **Pre-flight (ticket flow only).** tsc · lint · the suite · the build ran once at Implement
+   (`check.md`) and the browser verify at Review; this step checks that they judged the tree it ships
+   (step 1's `## check` and `## ac`). (a) then (b).
    - (a) **Freshness:** `bash .claude/scripts/worktree-setup.sh <KEY>` — `READY:` proceed ·
      `NEEDS-DECISION` STOP and ask. It only fast-forwards (uncommitted changes ride along unless the
      incoming commits touch them → `skipped-dirty`, files named) or stops; it never rebases. Divergence
      is resolved by a human-approved rebase only, never by merging the base in.
      Note `git -C <worktree> rev-parse origin/main` — step 6 skips the second setup run when it has not moved.
-   - (b) **Lint-parity** (Angular ticket worktree; skip silently elsewhere) — so the PR's CI «Lint & Test» job
-     doesn't go red (whole-file lint vs `origin/dev`, plus prettier; there is no per-edit lint hook).
-     **Auto-fix first, STOP only on residue.** It runs here, before the commit,
-     so its fixes are part of what step 3 groups and the gate shows — no amend after the gate:
-     ```bash
-     W=<workspace>/.worktrees/<KEY>   # every git names the worktree: a bare git from the root hits the Agentic OS repo
-     git -C "$W" fetch origin dev
-     FILES=$( { git -C "$W" diff --name-only origin/dev...HEAD; git -C "$W" diff --name-only HEAD; git -C "$W" ls-files --others --exclude-standard; } \
-       | grep -E '\.(ts|html|scss)$' | grep -v '\.d\.ts$' | sort -u | while read -r f; do [ -f "$W/$f" ] && echo "$f"; done)
-     if [ -n "$FILES" ]; then ( cd "$W"
-       ./node_modules/.bin/eslint --fix $FILES
-       ./node_modules/.bin/prettier --write $FILES
-       ./node_modules/.bin/eslint $FILES && ./node_modules/.bin/prettier --check $FILES )   # re-check: residue is non-auto-fixable
-     fi
-     ```
-     Re-check red → STOP and surface (pre-existing debt in a touched file → decide with the user: scoped
-     `eslint-disable-next-line` or a repo config fix; a real error → fix first). Base is `origin/dev` (CI's
-     base), not the worktree's `origin/main`.
-   - (c) **FULL unit suite ∥ WHOLE e2e suite, diffed — ONE Bash call with `run_in_background: true`**,
-     two jobs + `wait` (the e2e half takes minutes — longer than a foreground call's 600 s cap —
-     so the harness notifies on exit instead; never a foreground `sleep`/poll). Logs under
-     `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/`, print only the summaries:
-     ```bash
-     L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
-     ( cd <worktree> && npx ng test --no-watch ) >"$L/ship-suite.log" 2>&1 & S=$!
-     bash .claude/scripts/e2e.sh run --all --key <KEY> --diff >"$L/ship-e2e.log" 2>&1 & E=$!
-     wait $S; echo "suite rc=$?"; wait $E; echo "e2e rc=$?"; grep -E '^DIFF|NEW|KNOWN|PASS|FAIL|ERROR' "$L/ship-e2e.log" | tail -40
-     ```
-     - The **full** suite, **not** just the affected specs: the implementer only ran what it touched, so a
-       changed shared service can break a spec nothing re-ran. Green gates the ship; red → back to
-       `/dev-implement <KEY>`. Never push red.
-     - The **whole e2e suite** is the local stand-in for a CI gate, since nothing else re-runs it — every
-       capability, not just the ticket's: a shared component breaks its neighbours' flows. It includes
-       this ticket's pending tests (`--key`). `--diff` judges each red against the per-test history:
-       - `rc=0`, `DIFF new-red=0` → no red is this ticket's doing; each `🟠 KNOWN` red (red on another tree
-         too, with its age) goes into the gate question as one line, never silently dropped.
-       - `rc=1` → a `🔴 NEW` red: re-run that capability ALONE once
-         (`e2e.sh run <capability> --key <KEY>` — the parallel unit suite loads the CPU; a timing flake
-         must not read as a regression); still red → `/dev-e2e heal <capability>` before shipping. A NEW
-         red in the ticket's own pending test is a FAILED verify row → back to `/dev-implement`.
-       - `rc=3` → `ERROR`, no test result (backend / serve / creds): fix the environment, never ship on it.
-   - (d) **Reviewed = shipped**, a parallel tool call in the same message as (c):
+     Then `bash .claude/scripts/freshness.sh <KEY>` (the setup run just fetched): the conflict forecast vs
+     `origin/dev` on the tree about to ship, plus the reference trees. `READY:` → proceed ·
+     `NEEDS-DECISION (dev-conflicts)` → a dispute at the ship gate naming the files (resolved in the merge
+     commit at `/dev-merge`, never by merging dev in) · `NEEDS-DECISION (stale-branch)` → STOP and ask.
+   - (b) **Reviewed = shipped:**
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
-     after the step-7 review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
-     Its `CHANGED_SINCE_REVIEW:` files become a § 4 dispute question at the step-4 gate, `header: "Рев'ю"`:
-     `Комітити як є` · `Спершу рев'ю → stop, ▸ /dev-review <KEY>`; recommend the first only when the moved
-     files are lint-parity / formatting output. No bundle (review skipped, standalone) → say so and move on.
-1. **Survey.** `git -C <worktree> status --porcelain` + `git -C <worktree> diff` (and `--staged`). If clean → report and stop.
+     after Review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
+     Every runtime file in `CHANGED_SINCE_REVIEW:` becomes a § 4 dispute question at the step-4 gate (a file the
+     check's `fix` reformatted included — a whole-file exemption would hide an edit made in it), `header: "Рев'ю"`:
+     `Комітити як є` · `Спершу рев'ю` (then a separate launch call `Рев'ю → /dev-review` · `Поки що
+     зупинитися` — a dispute label never launches). No bundle (review skipped, standalone) → say so and move on.
+     Step 1's `review: n runtime file(s) changed after the code review` reason is this same dispute, from the script.
+1. **Survey + scan — ONE call** (ticket flow), after step 0:
+   `bash .claude/scripts/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
+   origin/main, own commits already in origin/dev, foreign dev commits), `## tree` (staged / modified /
+   untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · fa-icon ·
+   key-comment · localhost — Implement's check cleared them, so a hit here means the tree moved), `## e2e` (the ticket's e2e
+   worktree: changes, unpushed, its own focus / debug scan), `## ac` (`ac-status.sh --ship`: every
+   criterion's ★ ran and passed on the tree being shipped), `## check` (`check.md`'s last round PASS on
+   this very tree, else why not) and `## pr`
+   (the branch's PRs: state, base, assignee, CONFLICTING). Do not re-derive any of it with `git status` /
+   `git diff` / `gh pr list` — the step-3 grouping reads the diff of the files it lists, nothing more.
+   Last line: `READY: nothing to ship — …` (committed, pushed, PR open) → if `state-log.sh <KEY> status
+   report-back` is `none`, `closed` or `pending` (the FE-Impact never ran, was voided, or its upload gate got
+   no answer), go to step 8; else
+   report and stop · `READY: committed
+   and pushed — only the PR is left …` → no commit to make: skip steps 3, 5 and 6, but still present the
+   step-4 gate with its push question alone (opening a PR is outward-facing), then step 7 · `READY: …` → step 3 ·
+   `NEEDS-DECISION (…)` →
+   each reason becomes a § 4 dispute at the step-4 gate (a `secret` hit → STOP, show the line, ask before
+   anything else; a `focus` / `debug` / `fa-icon` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended
+   line; foreign dev commits or a PR whose base is not dev → STOP and ask: git-flow rule 3; `ac: n
+   headline(s) unproven` → ONE dispute, `header: "Докази"`, the `🔴 unproven-headline` lines in `preview`:
+   `Довести` (re-drive those rows on this tree) · `Комітити з причиною` (the reason recorded as `note: ship gate: Докази — <why>`) ·
+   `Поки що зупинитися`; a ★ whose ticket files changed since it ran → `Довести` first. A dispute label names no command (the guard reads only the LAST question), so
+   `Довести` → record `note: ship gate: Докази — Довести`, commit nothing, and present a separate call
+   whose last question is the launch: `header: "Докази"`, `Довести → /dev-review` · `Поки що зупинитися` —
+   it approves nothing, ship stays 🔒; ac-ledger carries every row whose files did not move, so it is cheap.
+   A unit ★ whose run is absent or older than the tree → no loop: `fe-check.sh <KEY> suite` here stamps every
+   criterion; a unit ★ that is red → the fix-list round `## round N — from push · <ISO>` (`- AC<n> · 🔴 <spec> —
+   <failing assertion>`) first, then `Виправити → /dev-implement`.
+   `check: …` (no check round, its last round not PASS, or the tree moved since — the files listed) → run
+   the check here, once, on the tree to ship: `bash .claude/scripts/fe-check.sh <KEY> fix gate`
+   (`timeout: 600000`, plain call). PASS → re-run `review-bundle.sh --check` and `ac-status.sh <KEY> --ship`
+   on the tree as it now stands (a runtime file that moved since the review is the step-0(b) dispute), then go on; FAIL → commit
+   nothing, a launch call `header: "Лінт і тести"` with the failing steps: `Виправити → /dev-implement`
+   (a fix-list round `## round N — from push · <ISO>` first: one item per failing step, `- AC<n> · 🔴
+   <file:line> — <error>`, `own ·` when no criterion's Files cover the file) · `Поки що зупинитися`.
+   `ac-status --ship gave no verdict` (the script crashed) → the same `Докази` dispute, the `## ac` lines in
+   the preview.
+   `review <closed|none>` (no review stands for this code) or `verify verdict FAIL|PARTIAL` → never a
+   dispute, nothing is committed: a launch call `header: "Рев'ю"` — `Рев'ю → /dev-review` (a FAIL verdict:
+   `Виправити → /dev-implement`, the fix-list round first) · `Поки що зупинитися`. `ERROR:` → stop and report. Standalone (no KEY): `git -C <repo> status --porcelain` + `git -C <repo> diff` by hand.
    Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
    workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.
-2. **Secret scan (backstop).** Grep the diff for obvious creds (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
-3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, debug leftovers, `console.log`, commented-out code) → list it and ask whether to include.
-4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call with the `ship`
-   option set (`rules/phase-report.md § The selector`): Q1 Commit with the message(s) in `preview`, plus Q2 Push + PR only when `--push`
-   was given (that second answer IS the second confirmation of step 6). Pre-flight facts go in the question.
+2. **Secret scan** — part of step 1 (`## scan` → `secret`). Standalone: grep the diff for obvious creds
+   (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
+3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, the scan's hits, commented-out code) → list it and ask whether to include.
+   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/e2e-repo.md`):
+   `ISTL-NNNN: <imperative subject>`, English, no body unless it carries something, no AI trailer — e.g.
+   `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
+   the reconciled Subsystem Map); never `node_modules` or `env/`. It goes in the same `preview` as the FE
+   commit(s), as a second fenced block headed `e2e-tests`.
+4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call, the `ship`
+   selector (shape per `rules/phase-report.md § 1`), disputes first — what is left out of the
+   commit · the grouping when > 1 commit · the step-0 (b) `Рев'ю` and step-1 `Докази` disputes (a call holds
+   at most 4 questions: with Q1 + Q2 that leaves 2 disputes — more → a questions-only call first, its answers
+   applied, then this one):
+   Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview`
+   (the e2e repo's `ISTL-NNNN: …` commit as its own block); Q2 `Push і PR`, only when `--push` was given —
+   `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6);
+   an e2e worktree with commits → Q3 `e2e` naming its branch: `Не пушити` · `Пушити разом із FE`.
+   Review passed by an auto gate (its gate line carries `· auto`) → this call is the person's only look at the
+   round, so its LAST question also offers `Спершу виправити → /dev-implement`: picked → ask what (free text, or
+   the `review.md` findings they name), write `## round N — from push · <ISO>` with those items ending
+   ` (user: Спершу виправити)`, `note: ship gate: Спершу виправити`, then launch — nothing is committed.
+   Pre-flight facts go in the question, with Implement's `note: implement — …` line (the step had no gate).
    **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
    `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
    `/dev-push`, or `Тільки коміт, без push`) writes no `ship` line at all — nothing left the machine.
    Any other answer → `… line "note: ship gate: <option> — <notes>"`.
-5. **Commit** exactly as approved (`git -C <worktree> add <files>` per group + `git -C <worktree> commit -m`).
+5. **Commit** exactly as approved (`git -C <worktree> add <files>` per group + `git -C <worktree> commit -m`),
+   and the e2e commit the same way in `<ws>/e2e-tests/.worktrees/<KEY>`. Their pre-commit hook runs the map
+   freshness and test-id gates: a rejection → show it and STOP (reconcile the map / fix the id), never
+   `--no-verify`.
 6. **Push only with `--push` AND a second explicit confirmation.** (The command is named for the
    step, not the default: bare `/dev-push` commits and STOPS, `/dev-push --push` commits, pushes and
    opens the PR. The double gate on anything leaving the machine is deliberate — do not loosen it.) Before
@@ -109,14 +144,21 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
    still the sha step 0(a) noted, the branch is as fresh as it was and the second
    `bash .claude/scripts/worktree-setup.sh <KEY>` is skipped; moved → re-run it (gate on `READY:` final
    line; `NEEDS-DECISION` → STOP and ask — after step 5's commit a moved main reads `critical-diverged`, and
-   a rebase the user then approves means the suite ran on the old base → re-run step 0(c) before pushing).
-   Lint-parity already ran in step 0(b). Then plain `git -C <worktree> push -u origin <branch>` — never
-   `--force` (the dangerous-actions-blocker enforces this too). The `-u` matters: `worktree-setup.sh` cuts
+   a rebase the user then approves moves the tree → `/dev-review` again before pushing).
+   **The commit IS the checked tree:** `bash .claude/scripts/ship-preflight.sh
+   <KEY> --pre-push` must end `READY:` — the worktree clean, the last review round not FAIL, HEAD's tree = check.md's
+   last PASS tree. `REFUSED:` → stop and ask (a file left out of the commit — a helper, a template, an `.scss` — was
+   part of the tree the check and the review judged: add it in its commit, or remove it and run `fe-check.sh <KEY>
+   gate` again). Then the
+   `push:` command that `READY:` line names — the e2e branch only on Q3 `Пушити разом із FE`, else it
+   leaves at `/dev-merge`'s «PR тестів» answer (`e2e.sh pr` pushes it). The `-u` matters: `worktree-setup.sh` cuts
    branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 
 7. **Open the PR (ticket flow, after a successful push).** First check for an existing one:
-   `gh pr list -R "$GHR" --head <branch> --state all`, with
-   `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
+   `bash .claude/scripts/ship-preflight.sh <KEY> --pr-only` (the `## pr` section alone; its last line reads
+   `READY: PR #<n> open → dev` · `READY: PR #<n> merged — a push needs a NEW follow-up PR` · `READY: no PR yet`
+   · `READY: PR unknown` when gh failed — then fall back to `gh pr list -R "$GHR" --head <branch> --state all`).
+   with `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
    root it would read the Agentic OS repo, so every `gh` here takes that `-R`. An **open** PR updates
    itself from the push — report that URL, do NOT open a second. Only a **merged/closed** PR (and no open one) → `gh pr create` a NEW PR
    from the same branch for the follow-up commits, titled so it reads as a follow-up. **Never create a
@@ -142,11 +184,14 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
    day. Its result is one line in the closing `Далі` question: `🟢 мерж у dev чистий` ·
    `🟢 конфлікт лише в package-lock.json, перегенерується` · `🟠 конфлікт з dev: <files>` (exit 3 — resolving
    still happens at `/dev-merge`, never here) · `🔵 <the script's stop line>` for anything else.
-   `▸ Next: /dev-impact <KEY>` — as the `Далі` selector (`rules/phase-report.md § The selector`), in the ticket flow only.
+8. **FE-Impact (ticket flow, after the PR)** — `skills/dev-push/impact.md`: scaffold, fill, its own 🔒
+   upload gate. Then the closing `Далі` selector: the merge dry-run line, the CI line, the FE-Impact
+   outcome, and `bash .claude/scripts/phase-times.sh <KEY>`'s totals in the question;
+   `Далі → /dev-merge` once CI is green · `Поки що зупинитися`.
 
 ## Reliability rules
 - Never commit without the gate; never push without `--push` + confirmation.
 - Nothing is torn down at ship: `work/<KEY>/` and the worktree persist so returning to the ticket is a
-  delta refetch on the same port. Teardown is `/dev-spec-sync <KEY>` after the PR merges.
+  delta refetch on the same port. Teardown is `/dev-close <KEY>` after the PR merges.
 - Never `git add -A` blindly — add the reviewed file list.
 - If a hook (husky/lint) rejects the commit, show the output and STOP — don't `--no-verify`.

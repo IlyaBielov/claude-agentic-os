@@ -130,3 +130,23 @@ _Provenance:_ ISTL-7691 · verify · e2e-routed (not yet authored) · running ap
 - Then its store holds no filters from the root instance
 
 _Provenance:_ ISTL-7691 · `search-filters.store.spec.ts` · unit
+
+### Requirement: QualityHub route is gated by the leads_create credential
+The `lead-hub` route SHALL refuse activation for a user whose credentials do not include `leads_create` by redirecting to `/leads` (as prod does) before the page or its filter panel is created, and SHALL activate for a user who holds it; the page component SHALL NOT perform its own credential redirect.
+#### Scenario: Client is redirected before the page mounts
+- Given a signed-in user without `leads_create` (e.g. `ilya-wholesaler@`) · When they open `/lead-hub` by URL · Then the browser lands on `/leads`, no filter panel (`data-testid="lead-hub-filters"`) ever renders, and no `/leads/admin` request is issued
+#### Scenario: Route guard resolves from the route data
+- Given the `lead-hub` entry of `MAIN_ROUTES` and a resolved auth state · When its `canActivate` guard runs for a user with credentials `[]` and then for `['leads_create']` · Then the first result is a `UrlTree` for `/leads` and the second is `true`, and the route's data carries `credential: 'leads_create'` and `credentialRedirect: '/leads'`
+#### Scenario: Admin still reaches the page
+- Given `ilya-admin@` · When they open `/lead-hub` · Then the panel renders and exactly one `/leads/admin` request fires (the living-spec load behavior)
+#### Scenario: The component no longer redirects on its own
+- Given `LeadHubComponent` created for a user whose credentials are `[]` · When the component is constructed · Then `Router.navigate` is not called (the guard owns the redirect; a second navigation would race the panel's URL write again)
+
+_Provenance:_ ISTL-7691 · `main.routes.spec.ts`, `lead-hub.component.spec.ts` · unit · ISTL-7691 · e2e-todo · running app `/lead-hub`
+
+### Requirement: The provider deep link clears with one ×
+On `/lead-hub?provider=<id>` (the provider admin page's link) the page SHALL normalise the address to the canonical `providers=<id>`, and one × on the Provider chip SHALL clear the filter, the chip and both keys from the URL.
+#### Scenario: Deep link from the provider page round-trips in the browser
+- Given `ilya-admin@` on `/lead-hub?provider=69937630d00985778225f8a6` · When the page settles and the user clicks × on the chip `Provider: Hack provider` · Then after settle the URL is `/lead-hub?page=1&providers=69937630d00985778225f8a6`; after the × the chip is gone, the URL is `/lead-hub?page=1`, and one `/leads/admin` request fires without `providers`
+
+_Provenance:_ ISTL-7691 · e2e-todo · running app `/lead-hub?provider=<id>`

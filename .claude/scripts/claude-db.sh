@@ -12,12 +12,19 @@
 #   claude-db.sh service <name>       # file:line + what it injects + who injects it + its HTTP calls
 #   claude-db.sh uses <Symbol|sel>    # reverse deps: who injects / imports / renders it in a template / routes to it
 #   claude-db.sh route <url|fragment> # '/leads/42' → the route that matches it; 'leads' → routes containing it
-#   claude-db.sh endpoints [substr]   # FE-side HTTP calls (method · url · calling symbol)
+#   claude-db.sh endpoints [substr]   # FE-side HTTP calls (method · environment base · resolved path · caller)
 #   claude-db.sh be-stats             # BE (live-OpenAPI) index: per-service endpoint/schema counts + freshness
 #   claude-db.sh be-endpoints [substr]# BE endpoints the backend actually EXPOSES (method/path/service)
 #   claude-db.sh be-schema <name>     # a BE DTO/schema's fields (+ which service)
 #   claude-db.sh be-trace <path|op>   # an endpoint's FULL shape: method/path + request DTO fields + response DTO fields
-#   claude-db.sh contract [--drift]   # FE http calls ↔ BE endpoints; --drift = only FE calls with NO BE match
+#   claude-db.sh contract [--drift]   # FE v2 calls ↔ BE endpoints; --drift = only v2 calls with NO BE match
+#   claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]
+#                                     # the shortest chain of edges A → B (else B → A, marked), each edge with
+#                                     #   its file; A / B = a class, a selector or a route URL ('/leads/42')
+#   claude-db.sh precedent "<text>" [--k 5]  # past tickets / living-spec requirements / lessons like this text
+#   claude-db.sh precedent --key <KEY>        #   … like that ticket's title + description + AC (itself excluded)
+#   claude-db.sh precedent-index              # rebuild .claude/precedent.db (FTS5; a query rebuilds it by itself
+#                                             #   when history/ or specs/ moved) — lib/precedent.py has the WHY
 #   claude-db.sh sql "<SELECT ...>"   # raw read-only SQL; tables: components services pipes directives guards
 #                                     #   interceptors interfaces enums stores exports routes api_endpoints edges
 #                                     #   (+ views symbols, pages); edges.rel ∈ injects|imports|template|renders
@@ -25,6 +32,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="${SCRIPT_DIR%/.claude/scripts}"
+# precedent lives in its own db (lib/precedent.py) — answered before project.db is even looked for
+case "${1:-}" in
+  precedent)
+    shift
+    if [ "${1:-}" = "--key" ]; then shift; exec python3 -I "$SCRIPT_DIR/lib/precedent.py" key "$@"; fi
+    exec python3 -I "$SCRIPT_DIR/lib/precedent.py" query "$@" ;;
+  precedent-index) exec python3 -I "$SCRIPT_DIR/lib/precedent.py" index ;;
+esac
 DB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
 command -v sqlite3 >/dev/null 2>&1 || { echo "claude-db: sqlite3 not installed" >&2; exit 1; }
 [ -f "$DB" ] || { echo "claude-db: no index at $DB — run  bash .claude/scripts/claude-reseed.sh" >&2; exit 1; }
@@ -116,7 +131,7 @@ case "$cmd" in
       N=$(qs "SELECT name FROM services WHERE $W")
       echo "-- injects --";     qs "SELECT COALESCE(group_concat(dst, ', '), '(none)') FROM edges WHERE src='$N' AND rel='injects';"
       echo "-- injected by --"; q "SELECT src AS injected_by, src_kind, file FROM edges WHERE dst='$N' AND rel='injects' ORDER BY src LIMIT 80;"
-      echo "-- http calls --";  q "SELECT method, path, line FROM api_endpoints WHERE service='$N' LIMIT 60;"
+      echo "-- http calls --";  q "SELECT method, base, path, line FROM api_endpoints WHERE service='$N' LIMIT 60;"
     fi ;;
   uses|impact)
     [ -n "$arg" ] || { echo "usage: claude-db.sh uses <Symbol|selector>"; exit 2; }
@@ -125,6 +140,11 @@ case "$cmd" in
     L=$(nlist <<<"$NM")
     C=$(qs "SELECT COUNT(*) FROM edges WHERE dst IN ($L)")
     if [ -z "$NM" ] && [ "$C" = 0 ]; then
+      # not an indexed symbol — a class method never is: show its call sites on origin/main by text
+      # instead of claiming nothing calls it (ISTL-7706: «getCount … nothing references it», 10 callers)
+      FE=$(qs "SELECT value FROM meta WHERE key='fe_root'"); RX=$(IFS='|'; echo "${ALTS[*]}" | tr -d ' ')
+      HITS=$([ -n "$FE" ] && git -C "$FE" grep -n -E "\.($RX)\(" origin/main -- 'src/**/*.ts' 2>/dev/null | grep -v '\.spec\.ts:' | head -60 || true)
+      [ -n "$HITS" ] && { echo "# $L is not an indexed symbol (class methods are not) — call sites on origin/main by text; read each receiver:"; printf '%s\n' "$HITS"; exit 0; }
       echo "# $L is not declared in origin/main and nothing references it — a typo, a third-party name, or new in this ticket (grep the worktree)"; exit 0
     fi
     echo "# $C reference(s) to $L — by relation: $(qs "SELECT group_concat(rel || ' ' || n, ' · ') FROM (SELECT rel, COUNT(*) n FROM edges WHERE dst IN ($L) GROUP BY rel)")"
@@ -156,11 +176,11 @@ case "$cmd" in
     fi ;;
   endpoints|api)
     banner
-    if [ -n "$arg" ]; then q "SELECT method, path, service, file, line FROM api_endpoints WHERE $(likeany path) OR $(likeany service) LIMIT 80;"
-    else echo "# $(qs 'SELECT COUNT(*) FROM api_endpoints') calls (first 80)"; q "SELECT method, path, service, file FROM api_endpoints LIMIT 80;"; fi ;;
+    if [ -n "$arg" ]; then q "SELECT method, base, path, service, file, line FROM api_endpoints WHERE $(likeany path) OR $(likeany raw) OR $(likeany service) LIMIT 80;"
+    else echo "# $(qs 'SELECT COUNT(*) FROM api_endpoints') calls (first 80) — base = the environment key the path is relative to; '' = unresolved (raw)"; q "SELECT method, base, path, service, file FROM api_endpoints LIMIT 80;"; fi ;;
   be-stats)
     _besync=$(qs "SELECT value FROM meta WHERE key='be_synced_at'" 2>/dev/null || echo '')
-    if [ -z "$_besync" ]; then echo "# no BE index yet — run  bash .claude/scripts/claude-be-index.sh  (needs local BE up)"; exit 0; fi
+    if [ -z "$_besync" ]; then echo "# no BE index yet — run  bash .claude/scripts/claude-be-index.sh  (local :3001, else remote dev — WARP on)"; exit 0; fi
     echo "# BE index (live OpenAPI) · synced $_besync"
     _bestale=$(qs "SELECT value FROM meta WHERE key='be_stale_services'" 2>/dev/null || echo '')
     [ -n "$_bestale" ] && echo "# ⚠ stale (OpenAPI didn't answer at that sync — rows kept from an earlier one): $_bestale"
@@ -187,12 +207,82 @@ case "$cmd" in
         LIMIT 20;" ;;
   contract)
     banner
+    # only v2 calls can pair (the BE index is the v2 gateway's OpenAPI); legacy-base calls are counted, not listed
+    echo "# $(qs "SELECT COUNT(*) || ' v2 calls · ' || SUM(n) || ' paired' FROM (SELECT MAX(be_path IS NOT NULL) n FROM contract WHERE fe_base='baseUrlV2' GROUP BY fe_file, fe_line, fe_method)") · $(qs "SELECT COUNT(*) FROM api_endpoints WHERE base NOT IN ('baseUrlV2','')") on legacy bases (no OpenAPI) · $(qs "SELECT COUNT(*) FROM api_endpoints WHERE base=''") unresolved/absolute"
     if [ "$arg" = "--drift" ]; then
-      echo "-- FE http calls with NO matching BE endpoint (review: may be parameterised/variable paths) --"
-      q "SELECT fe_method, fe_path, fe_service, fe_file FROM contract WHERE be_path IS NULL ORDER BY fe_service LIMIT 80;"
+      echo "-- FE v2 calls with NO matching BE endpoint --"
+      q "SELECT fe_method, fe_path, fe_service, fe_file, fe_line FROM contract c WHERE fe_base='baseUrlV2' AND be_path IS NULL
+           AND NOT EXISTS (SELECT 1 FROM contract d WHERE d.fe_file=c.fe_file AND d.fe_line=c.fe_line AND d.be_path IS NOT NULL)
+         ORDER BY fe_service LIMIT 80;"
     else
-      q "SELECT fe_method, fe_path, be_service, be_path FROM contract ORDER BY (be_path IS NULL), fe_service LIMIT 80;"
+      q "SELECT fe_method, fe_path, be_service, be_path FROM contract WHERE fe_base='baseUrlV2' ORDER BY (be_path IS NULL), fe_service LIMIT 80;"
     fi ;;
+  path)
+    # BFS by node distance in one recursive CTE (UNION dedupes (node, depth), so a cycle cannot loop and the
+    # work stays nodes × depth, never paths), then a walk back from B over predecessors one step closer to A
+    PA="${2:-}"; PB="${3:-}"
+    [ -n "$PA" ] && [ -n "$PB" ] || { echo "usage: claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]"; exit 2; }
+    RELS="renders,template,injects,imports"; MAX=6; shift 3
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --rel|--max) [ $# -ge 2 ] || { echo "claude-db: path: $1 needs a value"; exit 2; }
+                     if [ "$1" = --rel ]; then RELS="$2"; else MAX="$2"; fi; shift 2 ;;
+        *) echo "claude-db: path: unknown argument '$1'"; exit 2 ;;
+      esac
+    done
+    [[ "$MAX" =~ ^[0-9]+$ ]] && [ "$MAX" -ge 1 ] && [ "$MAX" -le 12 ] || { echo "claude-db: path: --max must be 1..12"; exit 2; }
+    RL=""
+    for r in ${RELS//,/ }; do
+      case "$r" in renders|template|injects|imports) RL+="${RL:+,}'$r'" ;; *) echo "claude-db: path: unknown rel '$r' (renders|template|injects|imports)"; exit 2 ;; esac
+    done
+    [ -n "$RL" ] || { echo "claude-db: path: --rel is empty"; exit 2; }
+    resolve() {   # <term> → node names: a URL → its route node(s), a selector → its class, else the term itself
+      local t="${1//\'/\'\'}" u out
+      if [[ "$t" == /* ]]; then
+        u="${t%/}"; [ -z "$u" ] && u="/"
+        out="$(qs "SELECT DISTINCT src FROM edges WHERE rel='renders' AND src='$u'")"
+        [ -n "$out" ] || out="$(qs "SELECT DISTINCT r.full_path FROM routes r JOIN edges e ON e.src = r.full_path AND e.rel = 'renders'
+                                    WHERE '$u' GLOB r.url_glob AND r.full_path NOT LIKE '%**'
+                                      AND length(r.full_path)-length(replace(r.full_path,'/','')) = length('$u')-length(replace('$u','/',''))")"
+      else
+        ALTS=("$t"); out="$(names)"
+      fi
+      printf '%s\n' "${out:-$1}"
+    }
+    vals() { local o="" n; while IFS= read -r n; do [ -n "$n" ] && o+="${o:+,}('${n//\'/\'\'}')"; done <<<"$1"; echo "$o"; }
+    inl() { local o="" n; while IFS= read -r n; do [ -n "$n" ] && o+="${o:+,}'${n//\'/\'\'}'"; done <<<"$1"; echo "$o"; }
+    fw() {        # <start nodes> → the CTE `fw(node, d)`: every node reachable in ≤ MAX steps, at its least depth
+      echo "WITH RECURSIVE r(node, d) AS (SELECT column1, 0 FROM (VALUES $(vals "$1"))
+              UNION SELECT e.dst, r.d + 1 FROM r JOIN edges e ON e.src = r.node WHERE r.d < $MAX AND e.rel IN ($RL)),
+            fw AS (SELECT node, MIN(d) d FROM r GROUP BY node)"
+    }
+    walk() {      # <from nodes> <to nodes> → the path's edges, one `src|rel|dst|file` line each, A first; none → nothing
+      local cte hit cur d prev
+      cte="$(fw "$1")"
+      hit="$(qs "$cte SELECT node || '|' || d FROM fw WHERE node IN ($(inl "$2")) ORDER BY d, node LIMIT 1")"
+      [ -n "$hit" ] || return 0
+      cur="${hit%|*}"; d="${hit##*|}"
+      [ "$d" = 0 ] && { echo "$cur|=|$cur|"; return 0; }
+      local lines=()
+      while [ "$d" -gt 0 ]; do
+        prev="$(qs "$cte SELECT e.src || '|' || e.rel || '|' || e.dst || '|' || e.file FROM edges e JOIN fw ON fw.node = e.src AND fw.d = $((d - 1))
+                    WHERE e.dst = '${cur//\'/\'\'}' AND e.rel IN ($RL) ORDER BY e.src, e.rel LIMIT 1")"
+        [ -n "$prev" ] || return 0
+        lines=("$prev" "${lines[@]}")
+        cur="${prev%%|*}"; d=$((d - 1))
+      done
+      printf '%s\n' "${lines[@]}"
+    }
+    NA="$(resolve "$PA")"; NB="$(resolve "$PB")"
+    banner
+    out="$(walk "$NA" "$NB")"; dir=""
+    [ -n "$out" ] || { out="$(walk "$NB" "$NA")"; [ -n "$out" ] && dir="# зворотний напрям: $PB → $PA (від $PA до $PB шляху нема)"; }
+    if [ -z "$out" ]; then echo "(no path ≤ $MAX)"; exit 0; fi
+    [ -n "$dir" ] && echo "$dir"
+    chain="$(head -1 <<<"$out" | cut -d'|' -f1)"
+    while IFS='|' read -r s r d f; do [ "$r" = "=" ] || chain+=" —$r→ $d"; done <<<"$out"
+    echo "$chain"
+    while IFS='|' read -r s r d f; do [ "$r" = "=" ] || echo "  $s —$r→ $d   $f"; done <<<"$out" ;;
   sql)
     [ -n "$RAW" ] || { echo "usage: claude-db.sh sql \"SELECT ...\""; exit 2; }
     q "$RAW" ;;

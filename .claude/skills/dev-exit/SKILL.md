@@ -42,12 +42,18 @@ the session review + writes the session note — that's the case the mechanical 
    - unpushed: if an upstream exists, `git -C .worktrees/<KEY> rev-list --count '@{u}..HEAD'`;
    - **serve** — port from `.worktrees/.ports`, listening? `(exec 3<>/dev/tcp/127.0.0.1/<port>)`;
    - **unapproved gate work** — `bash .claude/scripts/state-log.sh <KEY> status`: every gated token
-     (plan · certify · implement · verify · review · ship · report-back · merge; research only when its
+     (plan · review · ship · report-back · merge; research only when its
      conditional gate was presented) that is
      `pending` (reported, no gate) → note it, resume will re-present that gate (don't try to "approve" it
      here); a `held` ship/merge gate = the user OK'd a push/merge that has not reported `done` (failed or
      interrupted) → flag it too;
    - **pending manual verify / open review findings** noted in `state.md` (e.g. `PENDING`, `🟠`).
+
+   - **e2e-repo tests** — `bash .claude/scripts/e2e.sh status` lists every ticket's e2e worktree
+     (`e2e-tests/.worktrees/<KEY>`): uncommitted files · commits · pushed · open review PR. Tests written at
+     Verify stay uncommitted until `/dev-push` commits them with the FE code, so a non-zero count before
+     Commit & PR is normal — but say it: an e2e worktree whose FE worktree is gone is the one that gets
+     forgotten. The gateway `:3005` (`e2e-gateway.mjs`) is stateless and tiny — leave it running.
 
    - **shared local backend** — run `bash .claude/scripts/be-status.sh`; the BE (nodemon :3000) +
      monorepo (docker compose behind :3001) are singletons a session can leave running unnoticed
@@ -55,18 +61,24 @@ the session review + writes the session note — that's the case the mechanical 
      decision like serves, don't silently ignore them.
 
    - **leaked browser sessions** — `playwright-cli list` (the verify agent runs per-ticket named
-     sessions and should close its own; a crash mid-verify leaks one). A leftover session is an
-     orphaned Chrome eating RAM: close it per name (`playwright-cli -s=<KEY> close`), never
-     `kill-all` blindly.
+     sessions and should close its own; a crash mid-verify leaks one). A session of a KEY THIS session
+     worked on is a step-3 decision (close per name, `playwright-cli -s=<KEY> close`); any other KEY's may be
+     a parallel session's verify mid-run — name it, never close it. Never `kill-all`.
 
 3. **Flag & decide — GATE (never auto-act).** Present a compact table (KEY · uncommitted · unpushed ·
    serve · loose ends) and for each risk ask the user; act only on their answer:
-   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents);
+   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents); the same for
+     uncommitted e2e-repo tests — `/dev-push` commits both repos, the handoff row carries
+     `e2e-tests N uncommitted` meanwhile; an orphaned e2e worktree → `/dev-push <KEY>` or
+     `e2e.sh teardown <KEY> --force` (drops the tests — only on the user's word);
    - **unpushed** → push now (respect git flow: PR targets `dev`, never force) or leave;
-   - **running serves** → `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
-     is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`);
+   - **running serves** (and the ticket's warm test runner, `.worktrees/.serves/<KEY>.warm.pid`, ~5 GB) →
+     `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
+     is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`, the runner restarts
+     itself on the next `fe-check.sh <KEY> test`);
    - **shared local backend up** → `bash .claude/scripts/be-stop.sh` to free RAM (docker + nodemon), or **leave warm**
-     (default *leave* — a `/dev-be-serve` restart is cheap); either way, make it a reported choice;
+     (default *stop* when no serve is `--local` any more — `be-status.sh` names them; the local backend is
+     on demand since 2026-10-19 — else *leave*); either way, make it a reported choice;
    - **ephemeral mutations** → confirm each is restored or deliberately left; restore now if asked
      (e.g. put a flipped test-account field back to its original value).
    Uncommitted work and unapproved gates are the user's call — I report and recommend, I do not
@@ -77,8 +89,9 @@ the session review + writes the session note — that's the case the mechanical 
      `bash .claude/scripts/state-log.sh <KEY> line "note: <status> · NEXT: <command>"` (its only writer) —
      ALWAYS this `note:` form, never a phase-looking line (`state-log.sh` refuses `NEXT` outside a note, and
      a fake `<token> done` would move the status line). E.g.
-     `note: implement gate open (scope) · NEXT: /dev-e2e <KEY>` or
-     `note: merged, manual verify owed · NEXT: /dev-spec-sync <KEY> after it passes`. The SessionEnd hook
+     `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped),
+     `note: fix round written · NEXT: /dev-implement <KEY>` (the last phase line is `review gate: auto-fix`) or
+     `note: merged, manual verify owed · NEXT: /dev-close <KEY> after it passes`. The SessionEnd hook
      shows the newest such note when it is newer than the last phase line, so a good note = a good
      resume line.
    - Write the session note — a SHORT curated note (replaces the previous one), the session-level

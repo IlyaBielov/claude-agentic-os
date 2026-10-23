@@ -6,9 +6,12 @@
 #   port_of <KEY>      → the ticket's reserved port from .worktrees/.ports (first match), empty if none
 #   port_listening <p> → 0 when 127.0.0.1:<p> accepts a TCP connection; bounded to 0.5 s, because an
 #                        unbounded /dev/tcp probe hangs ~2 min on a dropped SYN
-#   serve_pid_alive <KEY> → the live serve pid of that worktree (pid alive + cwd check), else return 1
+#   serve_pid_alive <KEY> [warm] → the live serve (or warm test runner) pid of that worktree (pid alive + cwd check), else return 1
 #   lock_path <name>   → ${XDG_RUNTIME_DIR:-/tmp}/istl-locks/<name>.lock, directory created
 #                        (locks live outside the tree: nothing to see or clean up)
+#   tree_id <dir>      → the git tree id of the worktree AS IT IS ON DISK (tracked edits + untracked files,
+#                        .gitignore respected) via a throwaway index — nothing is committed before Push (/dev-push),
+#                        so HEAD cannot tell two rounds apart; the same code = the same id
 #
 # Discovery stays runtime-only on purpose: the OS never hardcodes the FE repo's path (CLAUDE.md § Constraint).
 
@@ -40,14 +43,16 @@ port_of() {
   done < "$root/.worktrees/.ports"
 }
 
-# serve_pid_alive <KEY> → prints the serve pid and returns 0 only when the pidfile's process is alive AND
+# serve_pid_alive <KEY> [name] → prints the pid and returns 0 only when the pidfile's process is alive AND
 # its cwd is the KEY's worktree (a recycled pid belongs to something else — never kill or trust it).
+# No name = the serve (.serves/<KEY>.pid); `warm` = fe-check.sh's warm test runner (.serves/<KEY>.warm.pid).
 serve_pid_alive() {
-  local root pid cwd
+  local root pid cwd f
   root="$(ws_root)" || return 1
+  f="$root/.worktrees/.serves/$1${2:+.$2}.pid"
   # test first: a missing pidfile (every first serve/stop) is "no serve", not a "No such file" on stderr
-  [ -f "$root/.worktrees/.serves/$1.pid" ] || return 1
-  read -r pid < "$root/.worktrees/.serves/$1.pid" 2>/dev/null || return 1
+  [ -f "$f" ] || return 1
+  read -r pid < "$f" 2>/dev/null || return 1
   [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
   cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" || return 1
   [ "$cwd" = "$root/.worktrees/$1" ] || [[ "$cwd" == "$root/.worktrees/$1/"* ]] || return 1
@@ -60,4 +65,15 @@ lock_path() {
   local d="${XDG_RUNTIME_DIR:-/tmp}/istl-locks"
   [ -d "$d" ] || mkdir -p "$d"
   printf '%s/%s.lock\n' "$d" "$1"
+}
+
+tree_id() {
+  local t rc
+  t="$(mktemp)" || return 1
+  GIT_INDEX_FILE="$t" git -C "$1" read-tree HEAD 2>/dev/null \
+    && GIT_INDEX_FILE="$t" git -C "$1" add -A 2>/dev/null \
+    && GIT_INDEX_FILE="$t" git -C "$1" write-tree
+  rc=$?
+  rm -f "$t"
+  return $rc
 }

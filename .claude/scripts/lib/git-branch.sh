@@ -79,6 +79,8 @@
 #   CB_DEVHIST   array of candidate names that carry dev history · CB_RES_DEVHIST 0|1 (the resurrect tip)
 #   CB_MSG       one human line for ERROR
 
+. "$(dirname "${BASH_SOURCE[0]}")/ff-refs.sh"   # git_fetch (locked) · ff_local_refs — after every fetch below
+
 key_branch_re() { printf '(^|/)%s(-|$)' "$1"; }
 key_msg_re()    { printf '(^|[^A-Za-z0-9])%s([^0-9]|$)' "$1"; }
 
@@ -208,10 +210,11 @@ classify_branches() {
   fi
   if [ -n "$heads" ]; then mapfile -t CB_REMOTES <<<"$heads"; fi
   for b in ${CB_REMOTES[@]+"${CB_REMOTES[@]}"}; do [ -n "$b" ] && refspecs+=("+refs/heads/$b:refs/remotes/origin/$b"); done
-  if ! git -C "$repo" fetch origin "$main" "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null; then
-    git -C "$repo" fetch origin "$main" --quiet 2>/dev/null || CB_FETCH_OK=0
-    git -C "$repo" fetch origin "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null || true
+  if ! git_fetch "$repo" origin "$main" "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null; then
+    git_fetch "$repo" origin "$main" --quiet 2>/dev/null || CB_FETCH_OK=0
+    git_fetch "$repo" origin "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null || true
   fi
+  ff_local_refs "$repo" "$main" "$dev" >/dev/null   # the local base branches follow the fetch (lib/ff-refs.sh)
   if [ "$CB_FETCH_OK" != "1" ]; then
     _cb_set ERROR offline "" ""
     CB_MSG="cannot fetch origin/$main — no branch decision against a stale main (check network / VPN / access, then re-run)"

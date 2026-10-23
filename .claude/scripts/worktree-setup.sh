@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # worktree-setup.sh <TICKET-KEY> [slug] — deterministic per-ticket worktree bootstrap.
-# Contract (per /dev-workspace): main checkout stays on main, untouched; each ticket gets
+# Contract (per /dev-research's worktree step): main checkout stays on main, untouched; each ticket gets
 #   <workspace>/.worktrees/<KEY>  on branch  feature/<KEY>-<slug>  cut from origin/<default>,
 #   with node_modules installed so lint/tests/serve work out of the box.
 # Idempotent: safe to re-run — reuses existing worktree/branch, installs deps only if missing
 # (`npm ci --force`, blocking; a failed install ends in `ERROR: npm ci --force failed (log …)`).
-# Deps fast path: before installing, a sibling worktree whose node_modules carries a matching
-# `.istl-deps` marker (same lock + patches/ hash, same `node --version`) is COPIED instead (rsync -a,
-# real copies — never hardlinks: patch-package / a later npm ci in one tree must not leak into the
-# other). ~1 min instead of a 4–6 min install; any mismatch or copy failure falls back to npm ci.
+# Deps come from the shared store .worktrees/.deps/ (lib/deps-store.sh): a hardlink clone of the one
+# install for this lock + patches/ + node version, ~2 s and ~40 MB; `npm ci --force` runs only for a
+# key the store does not hold yet. Store files are read-only, so no tree leaks into another.
 # Branch decision = lib/git-branch.sh classify_branches (same call as git-context.sh → git.md). Env answers:
 #   WORKTREE_BRANCH=<name>  continue that existing branch of the KEY (the multi-branch / partial answer)
 #   WORKTREE_NEW_BRANCH=1   cut a fresh feature/<KEY>-<slug>[-N] from origin/main (explicit opt-out only)
@@ -225,7 +224,7 @@ fi
 # pre-existing worktree dir. SAFE cases auto-resolve; CRITICAL cases only report —
 # the caller/user decides (never auto-merge/rebase). A just-created worktree is at
 # origin/$DEF so BEHIND=0 and this is a no-op line.
-# A DIRTY tree is still fast-forwarded: nothing is committed before step 8, so refusing on any
+# A DIRTY tree is still fast-forwarded: nothing is committed before Push (/dev-push), so refusing on any
 # uncommitted change stopped every /dev-push pre-flight. `merge --ff-only` is itself the safety check —
 # git refuses, and changes nothing (HEAD, index, files), when an incoming commit touches a locally
 # modified/staged file or would overwrite an untracked one; unrelated local changes are carried over.
@@ -282,6 +281,25 @@ if [ -n "$OTHER" ]; then
   echo "⚠ branch carries $(grep -c . <<<"$OTHER") commit(s) of $(sort -u <<<"$OTHER" | paste -sd, - | sed 's/,/, /g') — they ship with this ticket's PR/merge (informational, not a gate)"
 fi
 
+# «Свіжість» — the trees the agents READ must be as fresh as the one they write. The main checkout sat
+# 588 commits / 7 weeks behind origin/main (2026-10-15) while WebStorm MCP and the agents read reference
+# code from it. Fast-forward it only when clean with no commits of its own (never a stash, merge or rebase
+# of someone's checkout); anything else is a 🟠 row. Then freshness.sh's rows (refs as fetched above —
+# no second fetch). Advisory here: the gate below keeps its own semantics.
+echo "Свіжість:"
+MC_BEHIND="$(git -C "$REPO" rev-list --count "HEAD..origin/$DEF" 2>/dev/null || echo 0)"
+if [ "$MC_BEHIND" != "0" ] && [ "$(git -C "$REPO" branch --show-current 2>/dev/null)" = "$DEF_BARE" ]; then
+  if [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ] \
+     && [ "$(git -C "$REPO" rev-list --count "origin/$DEF..HEAD" 2>/dev/null || echo 1)" = "0" ] \
+     && git -C "$REPO" merge --ff-only --quiet "origin/$DEF" >/dev/null 2>&1; then
+    echo "  → main checkout підтягнуто на $MC_BEHIND коміт(ів) до origin/$DEF"
+  else
+    echo "  🟠 main checkout — $MC_BEHIND позаду origin/$DEF, але має свої зміни чи коміти: не чіпаю"
+  fi
+fi
+FR="$(bash "$SDIR/freshness.sh" "$KEY" 2>/dev/null)" || FR=""
+printf '%s\n' "$FR" | sed -e '/^$/d' -e '/^\(READY\|NEEDS-DECISION\|ERROR\)/d' -e 's/^/  /'
+
 # Node version sanity (engines is advisory — warn, don't fail)
 WANT="$(python3 -c "import json;print(json.load(open('$WT/package.json')).get('engines',{}).get('node',''))" 2>/dev/null || true)"
 HAVE="$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1 || true)"
@@ -290,70 +308,51 @@ if [ -n "$WANT" ] && [ -n "$HAVE" ]; then
   [ "$HAVE" = "$WANT_MAJOR" ] || echo "⚠ node v$HAVE, package.json engines wants $WANT — usually fine, but if install/build acts up: nvm use $WANT_MAJOR"
 fi
 
-# Install deps only if missing/stale (marker: node_modules newer than lockfile). BLOCKING on purpose:
-# the serve /dev-workspace starts right after this, and every later step, needs node_modules.
+# Install deps only if missing/stale (marker: node_modules/.istl-deps vs the lock). BLOCKING on purpose:
+# the serve /dev-research starts right after this, and every later step, needs node_modules.
 # `npm ci --force` is the project's install command (its CI uses it: @lithiumjs/angular's peer range
 # conflicts with the pinned Angular major, so a plain `npm ci` always hits ERESOLVE). No fallback to
 # `npm install --legacy-peer-deps`: that rewrites package-lock.json and drops peers — a failure here is
 # reported, never papered over with a different lock.
 #
-# Copy-before-install: node_modules/.istl-deps (`key=<sha16> node=<vX.Y.Z>`) is written ONLY after a
-# finished install/copy, so its presence means "complete". The key hashes package-lock.json AND the
-# patches/ dir, because postinstall runs patch-package — same lock with different patches is a different
-# tree. Husky (`prepare`) is not re-run by a copy; it only sets the shared repo's core.hooksPath, which
-# every worktree already inherits. Path-bearing caches (.cache, .vite) are left out of the copy.
-DEPS_MARK=".istl-deps"
-NODE_V="$(node --version 2>/dev/null || echo none)"
-deps_key() {   # <dir> → sha16 of package-lock.json + patches/** (sorted), empty if no lock
-  [ -f "$1/package-lock.json" ] || return 0
-  { cat "$1/package-lock.json"
-    if [ -d "$1/patches" ]; then find "$1/patches" -type f -print0 | sort -z | xargs -0 -r cat; fi
-  } | sha256sum | cut -c1-16
-}
-write_deps_mark() { printf 'key=%s node=%s\n' "$(deps_key "$WT")" "$NODE_V" > "$WT/node_modules/$DEPS_MARK"; }
-copy_deps_from_sibling() {   # 0 = node_modules copied from a matching sibling, 1 = none usable
-  local want src tmp
-  want="key=$(deps_key "$WT") node=$NODE_V"
-  for src in "$ROOT"/.worktrees/*; do
-    [ "$src" = "$WT" ] && continue
-    [ "$(cat "$src/node_modules/$DEPS_MARK" 2>/dev/null)" = "$want" ] || continue
-    [ -f "$src/node_modules/.package-lock.json" ] || continue
-    tmp="$ROOT/.worktrees/.deps-copy/${WT##*/}.$$"   # same fs (mv is a rename), outside the git tree
-    rm -rf "$tmp"; mkdir -p "${tmp%/*}"
-    echo "→ copying node_modules from ${src##*/} (same lock + patches, node $NODE_V)"
-    if rsync -a --exclude=/.cache --exclude=/.vite --exclude=/.angular "$src/node_modules/" "$tmp/" \
-       && [ "$(cat "$src/node_modules/$DEPS_MARK" 2>/dev/null)" = "$want" ] \
-       && [ -f "$tmp/.package-lock.json" ]; then
-      rm -rf "$WT/node_modules" && mv "$tmp" "$WT/node_modules" && return 0
-    fi
-    # source changed under us (a concurrent npm ci) or the copy failed — try the next one
-    rm -rf "$tmp"
-    echo "▲ copy from ${src##*/} failed or its deps changed mid-copy — trying the next source"
-  done
-  return 1
-}
+# Deps come from the shared store (lib/deps-store.sh): one complete install per lock + patches/ + node
+# version under .worktrees/.deps/, cloned into the worktree with hardlinks (~2 s, ~40 MB). A new key is
+# `npm ci --force`'d once in this worktree and published into the store; every later worktree with the
+# same key only clones. "Current" = the node_modules/.istl-deps marker matches the lock + patches + node,
+# so a changed patches/ dir re-links too. A clone does not run `prepare` (husky), and husky's hooksPath
+# `.husky/_` is RELATIVE: it resolves inside each worktree, where `.husky/_/` is untracked — so a tree
+# without it commits with NO hooks (lint-staged silently skipped). It is generated below when missing.
+. "$SDIR/lib/deps-store.sh"
 
-if [ -d "$WT/node_modules" ] && [ "$WT/node_modules" -nt "$WT/package-lock.json" ]; then
-  echo "✓ node_modules present and newer than lockfile — skipping install"
-  # backfill the marker for trees installed before it existed, so they can seed later copies
-  [ -f "$WT/node_modules/$DEPS_MARK" ] || [ ! -f "$WT/node_modules/.package-lock.json" ] || write_deps_mark || true
-elif copy_deps_from_sibling; then
-  touch "$WT/node_modules"
-  echo "✓ node_modules copied — npm ci skipped"
+# a warm unit-test runner (fe-check.sh <KEY> warm) holds the old node_modules open — stop it before a
+# re-link replaces them under it; the next `fe-check.sh <KEY> test` starts a fresh one
+if ! deps_current "$WT" && wpid="$(serve_pid_alive "$KEY" warm 2>/dev/null)"; then
+  kill -- "-$wpid" 2>/dev/null && echo "→ stopped the warm test runner ($wpid) before re-linking deps"
+  rm -f "$ROOT/.worktrees/.serves/$KEY.warm.pid"
+fi
+if deps_current "$WT"; then
+  echo "✓ node_modules current for this lock + patches + node — skipping install"
+  deps_adopt "$WT" || true   # a tree installed before the store existed joins it (no reinstall)
 else
   NPMLOG="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/$KEY/npm-ci.log"
-  mkdir -p "${NPMLOG%/*}"
-  echo "→ npm ci --force — this can take a few minutes (log $NPMLOG)"
-  if (cd "$WT" && npm ci --force --prefer-offline --no-audit --no-fund) >"$NPMLOG" 2>&1; then
-    touch "$WT/node_modules"
-    write_deps_mark || true
-    echo "✓ npm ci --force done ($(grep -E '^added [0-9]+' "$NPMLOG" | tail -1 || true))"
-  else
-    # a half-written node_modules is newer than the lock — age it so the next run reinstalls
-    [ -d "$WT/node_modules" ] && touch -d @0 "$WT/node_modules" 2>/dev/null || true
-    echo "🔴 npm ci --force failed — last lines:"
-    tail -n 20 "$NPMLOG" | sed 's/^/   /' || true
+  rc=0; deps_link "$WT" "$NPMLOG" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # a half-written node_modules must not look current — drop its marker so the next run re-links
+    rm -f "$WT/node_modules/$DEPS_MARK" 2>/dev/null || true
+    echo "🔴 deps failed — last lines of the npm log:"
+    tail -n 20 "$NPMLOG" 2>/dev/null | sed 's/^/   /' || true
     gate 1 "ERROR: npm ci --force failed (log $NPMLOG) — worktree $WT is checked out but has no usable node_modules"
+  fi
+fi
+deps_prune >/dev/null 2>&1 || true
+# husky v9 writes `_/h` read-only (0444) and SOURCES it from executable per-hook stubs — so "generated"
+# = `h` exists and the `pre-commit` stub git runs is executable; `-x h` reported a healthy tree as missing
+husky_ok() { [ -f "$WT/.husky/_/h" ] && [ -x "$WT/.husky/_/pre-commit" ]; }
+if [ -d "$WT/.husky" ] && ! husky_ok; then
+  if (cd "$WT" && npm run prepare --if-present) >/dev/null 2>&1 && husky_ok; then
+    echo "✓ git hooks generated (.husky/_ — a clone does not run prepare)"
+  else
+    echo "▲ .husky/_ missing and \`npm run prepare\` did not create it — commits here would skip the pre-commit hook"
   fi
 fi
 

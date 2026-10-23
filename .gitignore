@@ -29,13 +29,9 @@ id_ed25519*
 /.claude/project.db-*
 *.db-journal
 
-# ── e2e suite: tests are tracked; deps, runtime output and saved logins are not ──────────────────
-/.claude/e2e/node_modules/
-/.claude/e2e/.state/
-/.claude/e2e/.artifacts/
-/.claude/e2e/.last-run.json
-/.claude/e2e/test-results/
-/.claude/e2e/playwright-report/
+# ── the OS browser layer: saved logins and run output are not tracked ───────────────────────────
+/.claude/browser/.state/
+/.claude/browser/.artifacts/
 
 # ── Hook wiring, statusline and env live here; the global excludesfile ignores it by default ────
 !/.claude/settings.local.json
@@ -49,3 +45,8 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+
+# ── Precedent index — rebuilt by lib/precedent.py from history/ + specs/ ─────────────────────────────
+/.claude/precedent.db
+/.claude/precedent.db[-.]*
+/.claude/perf-baseline.json

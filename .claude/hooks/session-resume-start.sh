@@ -24,14 +24,14 @@ fi
 WORK="$ROOT/.claude/work"
 SESSION="$WORK/_session.md"
 
-# (0) Capability e2e suites red for more than 7 days. Nothing forces a local suite to run, so a red
-#     one can sit for a month (balance-burnout-warning: 29 d on 2026-10-06) and every later run reads
-#     "red as usual". One line per capability, only when there is one.
-reds="$(python3 "$ROOT/.claude/scripts/e2e-record.py" stale-reds "$ROOT/.claude/e2e/.last-run.json" 7 2>/dev/null || true)"
-if [ -n "$reds" ]; then
-  echo "▸ e2e suites red for more than 7 days — /dev-e2e heal <capability> (REGRESSION vs STALE), or e2e.sh status:"
-  printf '%s\n' "$reds" | sed 's/^/  🔴 /'
-  echo
+# (The "capability suites red for > 7 days" block went with the frozen .claude/e2e suite, 2026-10-12:
+#  nothing in the flow runs it any more, so its last reds would stand forever. A ticket's tests in the
+#  company e2e repo surface through the handoff rows below — `e2e-tests N uncommitted · M unpushed`.)
+
+# A new session starts on fresh local main / dev in every workspace repo (scripts/sync-refs.sh): detached,
+# so the network never delays the start; ff-only, a checked-out branch moves only in the clean FE checkout.
+if [ "$SOURCE" = "startup" ] && [ -f "$ROOT/.claude/scripts/sync-refs.sh" ]; then
+  ( setsid bash "$ROOT/.claude/scripts/sync-refs.sh" --quiet >/dev/null 2>&1 & ) 2>/dev/null || true
 fi
 
 [ -f "$SESSION" ] || exit 0
@@ -63,7 +63,7 @@ if [ "$(age handoff)" -lt 21 ]; then
   if [ -n "$open" ]; then
     echo "▸ Resume state from your last session:"
     printf '%s\n' "$open"
-    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the status line carries it, k/10); /dev-spec-sync after a merge, /dev-ticket-close to sweep the cache."
+    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the status line carries it, k/6) — except a gated step's done with no gate answer (plan / review done, the status line's 🔒): run that SAME step's command, which shows its gate again, never the next one (its first action would approve what the person never saw); /dev-close after a merge (retro, spec, teardown), /dev-sweep to sweep the cache."
   fi
 fi
 exit 0

@@ -9,7 +9,7 @@
 # done→gate is the human's wait for every token; ship/merge record the gate first, so their gate line's gap
 # also holds the pre-flight work — the ▲ caveat is printed only when such a pre-gate actually occurs.
 #
-# Output is plain text. Used by /dev-impact (step 9) and standalone: bash .claude/scripts/phase-times.sh ISTL-1234
+# Output is plain text. Used by /dev-push (its closing question) and standalone: bash .claude/scripts/phase-times.sh ISTL-1234
 set -euo pipefail
 
 KEY="${1:-}"
@@ -68,7 +68,8 @@ for i in "${!LINES[@]}"; do
       d="(idle?)"                           # session break — don't count
     else
       d=$(fmt "$gap")
-      if [[ "$line" == *"gate: approved"* ]]; then wait=$((wait+gap)); else work=$((work+gap)); fi
+      # an auto gate (`· auto`) waited on nobody — it is work time
+      if [[ "$line" == *"gate: approved"* && "$line" != *"· auto"* ]]; then wait=$((wait+gap)); else work=$((work+gap)); fi
     fi
   fi
 
@@ -80,7 +81,7 @@ for i in "${!LINES[@]}"; do
       if (( ${HELD[$tok]:-0} )); then pregate=1; HELD[$tok]=0; OPEN[$tok]=0; else OPEN[$tok]=1; fi
     fi
   fi
-  if [[ "$line" == *"gate: approved"* ]]; then
+  if [[ "$line" == *"gate: approved"* && "$line" != *"· auto"* ]]; then
     echo "   🔒 ${label} wait — ${d:-–}"
   else
     echo "   ·  ${label} — ${d:-–}"

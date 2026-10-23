@@ -10,7 +10,7 @@
 # Usage: review-bundle.sh <worktree> [base] [outdir] [k=path ...]   (no outdir → a fresh unique dir
 #        under ${TMPDIR:-/tmp}/review-bundle/ per run; read the path from the BUNDLE= line)
 #        review-bundle.sh --check <outdir>     → FRESH / STALE vs the live worktree
-# Prints ONE machine-readable summary line block (kept tiny on purpose).
+# Prints ONE machine-readable summary line block (kept tiny on purpose): BUNDLE= · FILES= · EXTS= · RULES= · EVIDENCE= · TREE=.
 set -uo pipefail
 RULES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../rules" && pwd -P)"
 
@@ -208,3 +208,5 @@ echo "FILES=$NFILES LINES=$NLINES${SKIPPED:+ SKIPPED=$(wc -w <<<"$SKIPPED" | tr 
 echo "EXTS=${EXTS:-none}"
 echo "RULES=${RULES:-none}"
 echo "EVIDENCE=${EVID:-none}"
+# the reviewed code's tree id — /dev-review writes it into review.md's `## round N` header, fix-scope.sh reads it
+echo "TREE=$(. "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh" && tree_id "$WORKTREE" 2>/dev/null)"

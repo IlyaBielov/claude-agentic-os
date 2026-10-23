@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """e2e-trace.py — the ONE place that links the living spec to the capability e2e suite.
 
+The `.claude/e2e/` suite was removed 2026-10-15 (durable tests live in the company e2e repo,
+rules/e2e-repo.md): only the living-spec parser below is still used, by e2e-coverage.py. The suite
+modes (coverage · check · promote · counts) now find no suite and report empty.
+
 Prose truth lives in .claude/specs/<capability>/spec.md (`### Requirement:` / `#### Scenario:`).
 Executable truth lives in .claude/e2e/<capability>/*.spec.ts, where a top-level
 `test.describe('Requirement: <name>')` holds `test('Scenario: <name>')` — the names ARE the link.
@@ -16,7 +20,7 @@ exists":
                                          every pending test must name a delta requirement/scenario
                                          (exit 1 on a mismatch); lists e2e-routed rows still unauthored
   e2e-trace.py promote <KEY> [--apply]   fold the ticket's pending tests into the suite, the same way
-                                         /dev-spec-sync folds the delta into spec.md: describes named by
+                                         /dev-close folds the delta into spec.md: describes named by
                                          a MODIFIED/REMOVED requirement are cut from the promoted files,
                                          `<cap>/<KEY>.pending.spec.ts` becomes `<cap>/<KEY>.spec.ts`, a
                                          promoted file left with no test is deleted. Dry run by default;
@@ -25,7 +29,7 @@ exists":
 
 Pending = a test authored inside a ticket, before its PR is merged: `<cap>/<KEY>.pending.spec.ts`.
 It runs only under `e2e.sh run --key <KEY>`, so a test of unmerged work is never red on another
-branch, and it enters the suite only at /dev-spec-sync — the moment the delta enters spec.md.
+branch, and it enters the suite only at /dev-close — the moment the delta enters spec.md.
 
 Structural contract the cut relies on (prettier keeps it): a requirement's describe starts at
 column 0 (`test.describe(`) and closes with `});` at column 0. A describe not shaped like that is
@@ -195,7 +199,8 @@ def covered(reqs: dict[str, Requirement], tests: list[TestCase]) -> tuple[set[tu
 
 @dataclass
 class Delta:
-    capability: str = ""
+    capability: str = ""  # the first one — kept for single-capability callers
+    capabilities: list[str] = field(default_factory=list)  # every **Capability:** line of a multi-capability delta
     sections: dict[str, dict[str, list[str]]] = field(default_factory=dict)  # ADDED → {req: [scenarios]}
     e2e_rows: list[str] = field(default_factory=list)  # scenario names routed verify·e2e
 
@@ -216,9 +221,12 @@ def parse_delta(key: str) -> Delta:
         text = open(path, encoding="utf-8").read()
     except OSError:
         return d
-    m = re.search(r"\*\*Capability:?\*\*:?\s*`?([a-z0-9-]+)`?|\*\*Capability:\s*([a-z0-9-]+)\*\*", text)
-    if m:
-        d.capability = m.group(1) or m.group(2)
+    for m in re.finditer(r"\*\*Capability:?\*\*:?\s*`?([a-z0-9-]+)`?|\*\*Capability:\s*([a-z0-9-]+)\*\*", text):
+        cap = m.group(1) or m.group(2)
+        if cap not in d.capabilities:
+            d.capabilities.append(cap)
+    if d.capabilities:
+        d.capability = d.capabilities[0]
     sec, req = "", ""
     in_map = False
     for line in text.splitlines():
@@ -242,7 +250,8 @@ def parse_delta(key: str) -> Delta:
                 d.sections[sec][req].append(m.group(1))
         if in_map and line.startswith("|"):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 3 and re.search(r"verify\s*·\s*e2e", cells[2]):
+            # the route is the cell's leading word (an optional ★ before it), never a word in its note
+            if len(cells) >= 3 and re.match(r"\s*★?\s*verify\s*·\s*e2e", cells[2]):
                 d.e2e_rows.append(cells[0].split(" · ")[-1].strip())
     return d
 
@@ -293,9 +302,9 @@ def cmd_coverage(only: str | None) -> int:
     print(f"Scenarios with an e2e test: {tot['hit']} ({share:.0f}%) · requirements routed e2e but unauthored: {tot['todo']}")
     if tot["orph"]:
         print(f"⚠ {tot['orph']} orphan test(s): promoted tests whose names match no requirement/scenario — "
-              f"`coverage --cap <cap>` lists them (renamed requirement, or a test promoted outside /dev-spec-sync).")
+              f"`coverage --cap <cap>` lists them (renamed requirement, or a test promoted outside /dev-close).")
     if tot["pend"]:
-        print(f"{tot['pend']} pending test(s) wait for their ticket's /dev-spec-sync (run only under --key <KEY>).")
+        print(f"{tot['pend']} pending test(s) wait for their ticket's /dev-close (run only under --key <KEY>).")
     return 0
 
 
@@ -323,7 +332,7 @@ def detail(cap: str) -> int:
         for t in orphans:
             print(f"    {t.file}: {t.describe or '-'} › {t.title}")
     for key, f in pending.items():
-        print(f"\n⏳ pending {key} ({os.path.basename(f)}) — enters the suite at /dev-spec-sync {key}:")
+        print(f"\n⏳ pending {key} ({os.path.basename(f)}) — enters the suite at /dev-close {key}:")
         for t in parse_suite_file(f):
             print(f"    {t.describe or '-'} › {t.title}")
     print("\nLegend: 🟢 every scenario tested · 🟡 some · 🟠 routed e2e, not authored · · no e2e claim")
@@ -359,8 +368,8 @@ def check(key: str, quiet: bool = False) -> tuple[bool, Delta, dict[str, str]]:
         return False, d, pend
     authored: set[str] = set()
     for cap, f in pend.items():
-        if d.capability and cap != d.capability:
-            say(f"MISMATCH {os.path.relpath(f, E2E)} sits in '{cap}', the delta targets '{d.capability}'")
+        if d.capabilities and cap not in d.capabilities:
+            say(f"MISMATCH {os.path.relpath(f, E2E)} sits in '{cap}', the delta targets '{', '.join(d.capabilities)}'")
             ok = False
         for t in parse_suite_file(f):
             hit = d.req(t.describe)
@@ -376,7 +385,7 @@ def check(key: str, quiet: bool = False) -> tuple[bool, Delta, dict[str, str]]:
             else:
                 authored.add(t.title)
     # an e2e-routed scenario may also be certified by a test that is already promoted (reuse)
-    promoted_titles = {t.title for f in suite_files(d.capability)[0] for t in parse_suite_file(f)} if d.capability else set()
+    promoted_titles = {t.title for c in d.capabilities for f in suite_files(c)[0] for t in parse_suite_file(f)}
     todo = [s for s in d.e2e_rows if s not in authored and s not in promoted_titles]
     if ok and not quiet:
         say(f"OK {sum(len(parse_suite_file(f)) for f in pend.values())} pending test(s) of {key} match the delta")
@@ -438,7 +447,7 @@ def cmd_promote(key: str, apply: bool) -> int:
     if not pend and any(os.path.basename(f) == own for c in suite_caps() for f in suite_files(c)[0]):
         print(f"ALREADY: {key} is promoted ({own} exists, nothing pending) — no-op")
         return 0
-    caps = sorted(set(pend) | ({d.capability} if d.capability and replaced else set()))
+    caps = sorted(set(pend) | (set(d.capabilities) if replaced else set()))
     actions: list[tuple[str, str, str]] = []  # (kind, path, payload)
     for cap in caps:
         for f in suite_files(cap)[0]:

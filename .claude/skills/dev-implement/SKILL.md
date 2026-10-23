@@ -1,160 +1,163 @@
 ---
 name: dev-implement
-description: Step 5 of 10 (Implement) — turn the red specs green, then hold the scope gate. Pulls the branch, warms the serve + local backend for step 6 in the background, then spawns the implementer to write the minimum code following the approved plan. The implementer may never weaken a spec to pass. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 3 of 6 (Implement) — the approved plan becomes code, criterion by criterion. Runs workflows/implement-flow.js — RED specs once (spec-author), then a fresh implementer per AC until `fe-check ac <n>` is green and the impl-critic finds every step built, then tsc · lint · suite · build — checks the result with scripts and chains straight into /dev-review. No gate. Also runs a fix round from fix-list.md. Invoke explicitly as /dev-implement <KEY>; launch only from the user's selector pick or an auto link (rules/phase-report.md § 2, phase-launch-guard.sh).
 argument-hint: "<TICKET-KEY>"
 ---
 
-# /dev-implement — step 5 of 10  🔒 GATE
+# /dev-implement — step 3 of 6 (no gate)
 
-Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
+`rules/phase-report.md` binds. Done here is never an agent's word: it is `fe-check`'s verdict in
+`work/<KEY>/ac-runs.md` and `check.md`, read by scripts.
 
-**First action** (in this order — `rules/state-machine.md` § The state machine):
-1. if no phase command has run for `<KEY>` earlier in this session, `bash .claude/scripts/state-log.sh <KEY> start` (`rules/state-machine.md` § Run-start line);
-2. `bash .claude/scripts/state-log.sh <KEY> approve plan --if-pending` — the 0-unit route comes here
-   straight from Plan, so running this command IS the plan approval too (`SKIP: plan approved` on the
-   normal route);
-3. **0-unit plan** (the spec map has ZERO `unit` scenarios) and `state-log.sh <KEY> status certify` is
-   `none` or `closed` → `bash .claude/scripts/state-log.sh <KEY> line "certify skipped (0 unit scenarios): <ISO>"`;
-4. `bash .claude/scripts/state-log.sh <KEY> approve certify --if-pending` — running this command IS the
-   user's approval of step 4 (`SKIP: certify skipped|approved` = nothing to clear);
-5. `bash .claude/scripts/state-log.sh <KEY> begin implement` (the board shows this step in flight; `rules/state-machine.md` § Phase-start line) — after the precondition below holds.
+**First action:** `state-log.sh <KEY> start` (first phase command for the KEY in this session) ·
+`state-log.sh <KEY> approve plan --if-pending` · `state-log.sh <KEY> begin implement`.
+**Precondition:** `state-log.sh <KEY> status plan` is `approved`; otherwise present the plan gate again.
+A `pending` review round whose `review done` says `FAIL` and no open fix-list round (the person left the
+review gate and typed this command) → write that round first, exactly as the review gate's `Виправити`
+does (`skills/dev-review/SKILL.md` § 3.5), so the findings are never lost.
 
-**Precondition** (after the first action): `state-log.sh <KEY> status` shows `plan approved` and
-`certify approved` or `certify skipped`. Anything else (`plan pending` after a rejected plan,
-`certify closed`) → re-present that gate instead of implementing.
+**Round type.** The last `## round N` of `work/<KEY>/fix-list.md` without a `closed:` line:
+- `from review` or `from push` → a **fix round**: its items are the scope (a stop inside it wrote its items
+  under it);
+- `from check` (a first round that stopped — stops inside an open round never start one) → a **retry**: the plan's
+  `this round` criteria minus those whose last `ac-runs.md` line is PASS on the current tree — except one the
+  open round holds a stop item for (`- AC<n> · 🔴 …`: a critic stop comes after its PASS) (a criterion
+  without unit rows that HAS plan steps always rides again — its agent confirms from the diff what an earlier
+  attempt built; one with no steps never rides, below),
+  each stop item riding with its criterion; `foundation` as on a first round when no criterion has passed yet.
+Otherwise a **first round**: the plan is the scope.
 
-**Round type.** `work/<KEY>/fix-list.md` (written by the loop-back pick at the scope, verify or review
-gate — `## round N — from <phase> · <ISO>` + one `- ` item per finding) whose LAST round has no
-`closed:` line → this is a **fix round**: the open items are its scope. No file, or every round closed →
-a **first round** (the plan is the scope). A loop-back that arrives without a fix-list round (typed
-`/dev-implement`, an older run) → write one now from the latest `review.md` blocking findings / the
-latest `verify.md` round's FAILED rows before going on — a new session must not lose them.
+## 1 — Prepare (absolute paths; the order matters)
 
-## 0 — Freshness (user rule: always pull)
+1. `bash .claude/scripts/worktree-setup.sh <KEY>` (plain call, `timeout: 600000`) — on a first round,
+   and on a fix round only when `.worktrees/<KEY>` is missing. `READY:` → go on · `NEEDS-DECISION` /
+   `REFUSED` / `ERROR:` → STOP and ask. Everything below needs the worktree.
+2. One parallel message:
+   - `bash .claude/scripts/freshness.sh <KEY> --fetch` — `NEEDS-DECISION (stale-branch)` → STOP and ask
+     before any code is written; `dev-conflicts` is settled in the merge commit at `/dev-merge` — carry it as
+     a `🔵` into the step-4 note and go on;
+   - `bash .claude/scripts/worktree-serve.sh <KEY>` (plain; it detaches) — `NEEDS-DECISION (res-cap)` →
+     nothing started, the person picks what to stop at the review gate;
+   - `bash .claude/scripts/fe-check.sh <KEY> warm` — `🟠 warm runner not started` → `ac <n>` runs cold
+     (~55 s a call), one `🔵` line at the review gate;
+   - `bash .claude/scripts/red-proof.sh <KEY> --mark-base` — the tree as this round found it (`BASE: <tree> (<round>)`),
+     before any agent writes; a re-run of the same round keeps the first base. `red-proof.sh --regression` accepts only a
+     red run on this code plus test files, else it runs the specs on this tree itself (one cold run);
+   - `bash .claude/scripts/be-status.sh` — remote `VPN off` → one `🟠` line at the review gate; a ticket the
+     person served `--local` with its local backend down → one `🟠` line too (never start it yourself);
+   - `NODE_NO_WARNINGS=1 node .claude/scripts/lib/ac-specs.ts <abs work/<KEY>> <abs worktree>` — per
+     criterion its spec files; `AC<n>\t!<name>\t<why>` (no spec file) and `AC<n>\t?<path>\t<scenario>`
+     (the file exists, no block names the scenario) are unit rows WITHOUT a test; a criterion with no line
+     at all has no unit rows.
+3. `plan.md` says `measure: needed`, first round, no `before` yet → once the serve answered `READY:`,
+   `bash .claude/scripts/perf/perf.sh <KEY> before --only <modules>` — on the untouched tree.
+   First round only: no `work/<KEY>/specs.red/.meta` and the branch already changed specs → `spec-tamper.sh <KEY>
+   snapshot` (on a later round a spec the «Спек застарів» spawn rewrote must stay judged against origin/main).
 
-First round → re-run `bash .claude/scripts/worktree-setup.sh <KEY>` — idempotent; it fast-forwards the
-branch from the base when SAFE (no local commits). Gate on its FINAL line: `READY:` → proceed ·
-`NEEDS-DECISION (...)` → STOP and ask. On divergence the ONLY option is rebase — merging the base branch
-INTO a feature branch is FORBIDDEN by project git flow. Never resolve divergence silently.
-Fix round → skip it when `.worktrees/<KEY>` exists and `git -C .worktrees/<KEY> rev-parse --abbrev-ref HEAD`
-is still the ticket's branch: nothing is committed before step 8, so the earlier round's pull still
-stands, and `/dev-push` re-runs the script before anything is committed. Any other branch → run it.
+## 2 — The workflow
 
-## 0.5 — Warm the verify path NOW (background, ∥ the implementer)
+```
+Workflow({ scriptPath: '<ws>/.claude/workflows/implement-flow.js', args: {
+  key, ws: <abs workspace>, worktree: <abs .worktrees/<KEY>>, work: <abs .claude/work/<KEY>>,
+  retry: <a retry round>, missing: [<every `!` / `?` ac-specs line, `own` included>],
+  serve: 'http://localhost:<port>', foundation: <plan.md has #### Foundation, and a first round or a retry before any criterion passed>,
+  frozen: <work/<KEY>/specs.red/.meta exists>, outdated: [<each spec a «Спек застарів» spawn or the workflow's `outdated` rewrote — its `note:`>],
+  acs: [{ n, title: <plan's «title»>, units: <has ac-specs lines>,
+          red: <a `!` or `?` line for AC n, or a `🔴 red:` item for AC n in the open round (a stopped Red stage, or the
+                review gate's «Переписати спек» — the workflow sends those to the spec-author in any round)>,
+          // a fix item with a `  - red-spec:` / `  - failing-input` line (or «unit spec» in its text) needs no flag: the
+          // workflow sends its test to the spec-author before the fix and returns the criterion in `proof.regression`
+          fix: ["- AC2 · 🔴 `src/x.ts:12` — … — fix: …\n  - failing-input `src/x.ts:12`: type 1920", …] }, …] } })
+```
+`acs` = the plan's `this round` criteria in the plan's order (first round), or only the criteria the
+open fix-list round names (fix round); on a retry after a stop, leave out a criterion whose last
+`ac-runs.md` line is PASS on the current tree and the open round holds no `- AC<n> · 🔴` item for. On a first round and a retry leave out a criterion the plan gives no
+`#### AC<n>` steps and no unit rows (a `check` / e2e ★ over code that already exists: nothing to build,
+Review proves it; step 3 counts it done). A fix round keeps every criterion its items name — a FAILED row
+of a no-steps criterion is exactly what its implementer must fix. Each fix item is ONE string WITH its indented sub-lines
+(`failing-input`, `repro:`, `expect:`, `departs`) — they are what the implementer must cover. `own ·` items
+naming a spec go with the first criterion in `acs`; `acs` empty (every criterion already PASS — a retry after a
+Check stop on an existing spec) → `ownFix: [<items>]`, one implementer of their own. An `own ·` item naming a failed
+tsc / lint / build step (no spec) → `checkFix: [<items>]`: the Check agent fixes it, it runs those steps. It runs
+in the background; wait for its notification, never poll.
 
-Step 6 needs a hot serve and usually the local BE; both take minutes cold, so start them here rather
-than when verify hits them.
-- **Serve:** if the ticket's port (`.worktrees/.ports`) isn't listening,
-  `bash .claude/scripts/worktree-serve.sh <KEY>` (idempotent; detaches `ng serve` itself and returns —
-  plain call, never `run_in_background`). Matters most when this
-  command is the session's entry point and step 2's serve never ran.
-- **BE:** `bash .claude/scripts/be-status.sh`. If the local BE is down AND `scenarios.md` has ≥1
-  `verify`-routed scenario, start it now, exactly as `/dev-be-serve` does:
-  `bash .claude/scripts/be-serve.sh` with `run_in_background: true` (unlike the serve, this script's
-  own setsid detach makes a background task safe, and the monorepo's first build takes minutes — it
-  must not hold up the implementer). Local only: ⛔ never `--remote-dev`, never `--swagger`. Read the
-  task's output before the gate: a service that could not start (`🟤 …env missing`, `docker not
-  reachable`, an AWS SSO / ECR login it needs) goes verbatim into **Зверни увагу** as `🟠` — that is the
-  user's prerequisite, surfaced while they still have the implement round to fix it.
+## 3 — Check the result with scripts (one parallel message)
 
-- **Measurement `before` — only when `plan.md` says `measure: needed`**, first round only — a fix
-  round keeps round 1's baseline (`rules/measurement.md`).
-  It must see the UNTOUCHED tree, so it runs here, before the implementer is spawned:
-  `bash .claude/scripts/perf/perf.sh <KEY> status` → no `before`, or a `before` on another HEAD →
-  `bash .claude/scripts/perf/perf.sh <KEY> before --only <the plan's modules>` (plain call, ~2–6 min;
-  vitals/net need the serve above). `FAILED:` → surface it as `🟠` in **Лишилось** and ask whether to
-  continue without a baseline — never measure `before` after code was written.
+Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tree is known red; the gate and
+`--prove` would pay a cold suite for nothing — so `--regression` runs with `RED_PROOF_NO_FALLBACK=1`), then
+**Stopped**. `stage: check | done` → first `note: outdated spec rewritten: <path>` for each path of its `outdated` (a
+`stillRed` spec the plan names: the workflow rewrote it and re-ran the gate, L-052), then all of these
+(`red-proof.sh --regression` after them, below):
 
-## 1 — Implementer
+- `bash .claude/scripts/ac-status.sh <KEY>` — every criterion of the round that HAS unit rows `✓` on its
+  `ac <n>` run; a criterion without unit rows (e2e / check / manual only) is done when its agent returned
+  a non-empty `files` or `evidence` list and its critic did not stop it, or when it was left out of `acs` (no steps: nothing to build) — Review proves it in the browser.
+- `bash .claude/scripts/fe-check.sh <KEY> gate` (plain call, `timeout: 600000`) — the script's own
+  verdict on the tree as it stands: every step answers `cached` in seconds when the Check stage left the
+  tree as it judged it, and re-runs whatever moved since; it must end `RESULT: PASS`.
+- `bash .claude/scripts/spec-tamper.sh <KEY> check --prove` (`timeout: 600000`) — its verdicts go to
+  Review, whose step 4 settles TAMPERED? · CHANGED · PROVES-NOTHING · PROVES-DEPENDENCY itself: carry its
+  last lines into the step-4 note. A `🟠 ADDED` file (tests added to a frozen spec after its freeze — the
+  Red stage never ran them red) → `unit-red: tests added outside Red: <file>` on a fix round (its tests are
+  the spec-author's), a `spec-tamper:` 🔵 on a first round (an implementer's edge-case spec). The Red stage's
+  `regressionLeft` (a regression test it could not write red before the fix) → `unit-red: regression not written: <why>`.
+- `bash .claude/scripts/red-proof.sh <KEY> <n>…` on the workflow's `proof.red` criteria, and
+  `red-proof.sh <KEY> --regression <n>…` on its `proof.regression` (a fix round's regression tests — the
+  spec-author wrote them before the fix, so every test they added must have failed on the old code; `UNPROVEN`
+  there goes into `unit-red:` like any other) — its OWN plain call AFTER this parallel message, `timeout:
+  600000`: its fallback runs the specs on the base tree under the heavy lock the gate and `--prove` hold, and
+  an `ERROR` / lock line in it is no verdict — call it once more. `proof.red` already leaves out a
+  criterion the review gate sent back to rewrite its spec (its code exists: the workflow's `red.prove` line
+  `red.prove` verbatim — whichever it is: «🟢 red on an assertion without the feature: <file>» with its «red scenarios
+  on origin/main» line, «🟠 passes without the feature: <file>», «🟠 red only because it does not compile …: <file>»,
+  and `accept`'s «<file> vs its frozen copy: …» — carry all of those lines into the note's
+  `spec-tamper:` field as evidence; Review step 4 settles it) — its guard
+  rows (`AC<n> · own`, green from the start) are never held to it, the script reads the spec map —
+  each must have failed on a real test before its first PASS; `UNPROVEN` goes into the step-4 note's `unit-red:` field —
+  Review step 4 settles it (a spec rewrite on a FAIL round, else accepted with one line).
+- `bash .claude/scripts/ac-ledger.sh <KEY> unmapped` — a changed runtime file no scenario's `Files` names is
+  drift the plan never covered: each one goes into the note; Review step 4 settles it.
 
-Spawn `implementer` (sonnet). Pass the approved `plan.md` (its `## Brief`: binding rules +
-`### Index` file:line rows — it reads exactly the rule files the Brief names instead of re-matching globs),
-`work/<KEY>/scenarios.md` (the approved contract + spec map), the RED `specs.red.md`, and the `user-context` section of
-`work/<KEY>/research.md` if it has one (the user's standing decisions). It writes the MINIMUM code to turn the red specs green, then
-refactors with them green — following the plan exactly, not redesigning it.
+**Stopped** — the workflow returned `stage: red | green | check`, threw, a criterion is not done (above),
+or the gate is not PASS:
+1. the stop items — a Red-stage stop → `- AC<n> · 🔴 red: \`<spec>\` — <setup error | lint hit | unspecced:
+   why>` (a retry hands these to the spec-author); a criterion that went red → `- AC<n> · 🔴 <spec or
+   file:line> — <failing assertion / why>`; a critic stop (`stopReason` starts `critic:`) → its gap lines verbatim; a tsc / lint / build step or a TIMEOUT with no red spec → `- own · 🔴 <file:line> — <failing step: the
+   error>`; an EXISTING spec the change broke (`stillRed`) → `- own · 🔴 \`<spec>\` — <failing assertion>` (its
+   implementer may run `test <spec>`) — go UNDER the open fix-list round when there is one (a fix round or a
+   retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>`;
+2. `state-log.sh <KEY> line "note: implement stopped — <stage>: <why>"`;
+   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3; a `stillRed`
+   spec the plan names never gets here — the workflow rewrites those itself and returns them in `outdated`):
+   - a mechanical stop — an agent returned nothing, a `TIMEOUT`, a stop the critic's gap lines say one more
+     implementer can close → step 2's workflow again on the same round;
+   «the same round» keeps its type: `retry: true` only for a `from check` round — a fix round re-runs as a fix
+   round (its items, its regression proof, its `accept` freeze);
+   `note: implement auto-retry — <why>` first. The retry stops again, or the stop is none of these (a wrong spec
+   of the contract, a plan gap, a tool or permission refused, an environment the person owns) → the selector;
+3. ONE `AskUserQuestion` selector (`rules/phase-report.md` § 1), `header: "Реалізація"` — what stopped and
+   why, in the agent's words. Options: `Повторити → /dev-implement` · `Спек застарів — оновити` (an existing
+   spec the ticket legitimately changes: ONE `spec-author` spawn — «rewrite `<spec>` to the new behavior the plan
+   names; do NOT run spec-tamper snapshot/accept (the review gate judges its diff against origin/main); append
+   nothing to specs.red.md» — then `note: outdated spec rewritten: <worktree-relative src/…spec.ts>` (the workflow's
+   `outdated` arg; `snapshot --except` refuses a path that names no changed spec), then this selector again with `Повторити` first) · `Змінити план →
+   /dev-plan` · `Поки що зупинитися`; a wrong spec, a broken existing behavior or a plan gap is the
+   person's call.
 
-**Fix round** — the same inputs plus the open `fix-list.md` round, pasted verbatim into the prompt
-(each item: severity, `file:line`, what is wrong, the fix the finding proposes; a FAILED verify row
-with its observed vs expected). Tell it: this round's scope is THESE items — fix each one, change
-nothing the list does not name, and say per item fixed / not fixed + why. The plan and every rule
-still bind; a fix that needs a change the plan never named is drift and is reported, not done.
-The finding's proposed fix is a suggestion, not a design: for every item that adds STATE (a flag,
-listener, observer, effect, retry, cache), the implementer lists where it is set and cleared on
-success, error, a superseded/cancelled request, destroy and re-entry (and, for DOM work, inside vs
-outside the zone), handles each, and reports the list — fix-on-fix rounds (a fix that leaks on its
-own error path) were the second-largest loop cost. Before
-spawning, fingerprint the specs: `git -C .worktrees/<KEY> diff origin/main -- '*.spec.ts' | sha1sum`
-plus `git -C .worktrees/<KEY> ls-files --others --exclude-standard -- '*.spec.ts'` — § 2 uses it. After
-it returns, append `closed: implement done <ISO>` under that fix-list round.
+## 4 — Hand on to Review
 
-**RED scaffolding goes in the first round.** Once green, the implementer replaces what the spec-author
-had to write only because the API did not exist yet (`Reflect.get` call helpers, locally declared fake
-interfaces, "does not exist yet" comments) with direct calls and `Mocked<Pick<…>>` — fakes and setup
-only, every assertion untouched. `spec-tamper` shows it as `CHANGED`; the scope gate accepts it there,
-so review never spends a round on it.
+All green →
+1. an open fix-list round (a fix round or a retry): under each `FAILED «…»` item (it cites no file) append
+   `  - touched: \`<file>\` …` — the files the workflow changed for it (its agent's `files`) — then `closed:
+   implement done <ISO>` under the round, so `fix-scope.sh` reads them as cited and no later command mistakes
+   it for open;
+2. `state-log.sh <KEY> line "implement done (clean): <ISO> · agents:<n>"`;
+3. `state-log.sh <KEY> line "note: implement — <n> AC ✓ · check PASS · <files> files · +<a>/−<d>"`, plus,
+   when any is non-empty, `… · scan left: <check.scanAsk> · not fixed: <items> · drift: <notes> ·
+   unmapped: <files> · critic: <each AC's critic `notes`, and `AC<n> UNCHECKED` for a dead critic> · spec-tamper: <verdicts> · unit-red: <UNPROVEN AC<n>…> · dev-conflicts: <files>` — the
+   Review step 4 settles every field (it asks only what `rules/phase-report.md` § 3 leaves to the person);
+4. `Skill(dev-review, <KEY>)` in the same turn, only after the `implement done (clean)` call has returned — never in
+   the same parallel message (the guard reads that line) — no selector (`rules/phase-report.md` § 2).
 
-⛔ **It must NOT weaken, edit, delete or `.skip` a spec assertion to pass** (`rules/tdd-bdd.md`). If a red
-spec is itself wrong it STOPS and reports — the contract is fixed with the human, never quietly by the
-implementer. Adding *new* specs is fine; gutting existing ones is a BLOCKING finding at step 7.
-
-It runs tsc + lint + the affected specs until green, each time as ONE bounded call to
-`scripts/fe-check.sh <KEY> …` (540 s deadline, ends in `RESULT:`; never a background run or a
-`pgrep` wait loop — that is what hung implement rounds). Its prompt repeats that rule, because agent
-definitions are snapshotted per session: "Run every tsc / lint / spec check as ONE plain Bash call
-`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> …` with `timeout: 600000` — never `run_in_background`, never
-a wait loop; `RESULT: TIMEOUT` twice → STOP and report." No per-edit lint hook: the self-check below, `/dev-push` lint-parity, husky
-lint-staged and CI cover it. Before returning it runs its pre-handoff self-check (spec-integrity diff vs
-`specs.red.md` + eslint/prettier auto-fix on its own changed files) so review round 1 doesn't burn on
-mechanical findings — the reviewer still re-checks everything independently.
-
-## 2 — 🔒 GATE: scope, not quality
-
-"Specs are green" is mechanical and needs no approval. **Scope does.** Present the diff against the
-approved `plan.md` and ask exactly one question: **did the implementer build what the plan said, or
-did it drift?** Show it so that can be answered in seconds — the changed-file list with one line each,
-the diffstat, and explicitly call out anything **not** in `plan.md` (a new file, a touched module the
-plan never named, a dependency added, a refactor that rode along). A change that hits the plan's
-`Out of scope` line is drift by definition — name it first.
-
-⛔ This is NOT a code-quality gate. Do not ask the user to review correctness, RxJS/signal usage,
-a11y or rule conformance — step 6 judges behavior at runtime and step 7 judges the code adversarially,
-and duplicating them here just spends the user's attention twice. Scope is the one thing **neither**
-of those checks, and the one thing only the user owns.
-
-**Spec integrity — deterministic, before the selector.** `bash .claude/scripts/spec-tamper.sh <KEY> check`
-compares every changed spec with its reference: the frozen RED copy, or origin/main for a spec that was
-already there — so a skipped Specs step still guards the existing specs. `check` runs every round.
-When it lists a `NEW` or a `CHANGED` file, also run `… prove-new` (one batch, 1–2 min, on a detached
-`origin/main` tree beside a control spec that must pass; a candidate that does not compile there is
-reported as such, not as proof). Fix round whose spec fingerprint (§ 1) did not move → skip
-`prove-new`: no spec changed since the round that proved them, so its verdict stands — say
-`prove-new: specs unchanged this round` in **Готово**.
-- `TAMPERED?` (🔴) and `CHANGED` (🟠: setup or data moved, no assertion line touched — it can still weaken
-  a spec) are § 4 disputes with the hunk from `work/<KEY>/spec-tamper.md` in the preview:
-  `Повернути спек` · `Зміна правильна — прийняти` · `Обговорити`. More than 3 → the 🔴 first, the rest named.
-- `PROVES-NOTHING` — a spec green without the feature: `Переписати спек` · `Лишити — фіксує стару поведінку`.
-- `Зміна правильна — прийняти` / `Лишити…` → `spec-tamper.sh <KEY> accept <path>` right after recording the
-  answer, so later checks compare against the accepted text instead of asking again.
-- benign rows and `CLEAN:` / `PROVED:` → one line in **Готово**. `ERROR:` from `prove-new` (a run that
-  matched no spec) → 🟠 in **Зверни увагу**, never read as proved.
-
-Drift found → back to the implementer with the specific out-of-plan change (a `fix-list.md` round
-`from implement`, one item per change to undo), or amend the plan deliberately (`plan.md` + a note in
-`state.md`), never silently. On a fix round the gate also lists each fix-list item with the
-implementer's fixed / not fixed — an item left unfixed is a § 4 dispute.
-
-**The implementer STOPPED on a red spec it could not turn green, cause unknown** (not a wrong spec —
-that goes to the human): the gate leads with a `Варіанти` question whose first option is
-`Ще раз на Fable` — one fresh `implementer` spawned with `model: "fable"`, given the failing spec(s)
-and a one-paragraph account of the failed attempt (one strong attempt is faster than three candidates
-plus a judge) — and offers `Порівняти 3 варіанти` (`/dev-best-of-n <KEY> fix`) when that skill's
-§ `fix` conditions hold; then this gate again on the resulting diff.
-
-`state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "implement done: <ISO> · agents:1"` BEFORE the selector, then present the `implement` selector (`AskUserQuestion`,
-`rules/phase-report.md § The selector`; the changed-file list, diffstat and every out-of-plan item go IN the question),
-each out-of-plan item is its own § 4 dispute question (`Лишити` · `Прибрати` · `Обговорити`), record the answers; `implement gate: approved` lands on
-`Усе за планом → /dev-e2e` (approve + launch in one pick) or `Прийняти й оновити план` (update `plan.md`, approve, then a closing
-`Далі` question) via `bash .claude/scripts/state-log.sh <KEY> approve implement`, or via `/dev-e2e`'s first action (`--if-pending`);
-`Повернути → /dev-implement` → a `note:` line, the gate stays 🔒, the implementer round re-runs. Put the honest diffstat and test result in **Зроблено**
-(`7 файлів · +276/−8 · 6/6 зелені`), and anything the implementer flagged — plus the BE/serve warmup
-state from step 0.5 — in **Лишилось**. `▸ Next: /dev-e2e <KEY>`
+⛔ Never: weaken or `.skip` a spec to go green; write code in the main loop instead of the workflow; hand
+on to Review on an agent's word without the step-3 scripts.

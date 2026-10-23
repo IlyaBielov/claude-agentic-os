@@ -1,0 +1,110 @@
+---
+name: dev-sweep
+description: Periodic cache sweep across ALL tickets, or the teardown of one ticket that left the flow without /dev-close (abandoned, never merged). Tickets are CACHED by design (work/ artifacts + worktrees persist for fast resume); a merged ticket closes with /dev-close, which already tears its caches down — this sweeps what is left: kept caches, abandoned worktrees, leaked ports and browser litter. Invoke explicitly as /dev-sweep [KEY]; do not auto-invoke.
+disable-model-invocation: true
+argument-hint: "[TICKET-KEY] [--force] [--keep-branch]"
+---
+
+# /dev-sweep — cache sweep / out-of-flow teardown
+
+**CACHE MODEL (user rule, 2026-07-02): finished tickets are NOT cleaned up automatically.**
+`work/<KEY>/` artifacts and `.worktrees/<KEY>` stay after the PR merges — so returning to
+a ticket is instant (research cached, deps installed, port reserved). This skill is run
+**time from time** to review the accumulated cache and delete only old/irrelevant entries.
+Destructive steps stay gated on a merge check + explicit confirmation. Runs in MAIN context.
+
+## Two modes
+- **No args → SWEEP (the normal way).** Inventory the whole cache, recommend deletions, user picks.
+- **`<KEY>` → single teardown** of a ticket outside the flow (a merged one closes with `/dev-close <KEY>`). Same steps, one ticket. Flags: `--force` skips the merge check; `--keep-branch` leaves worktree/branch.
+
+## Shell setup (every mode)
+The workspace root is itself a git repo (the Agentic OS), so a bare `git`/`gh` from it targets the WRONG
+repo. Every git command here names its tree (`git -C "$FE"` / `git -C <worktree>`) and every `gh` takes `-R`.
+Shell state does not survive between Bash calls — prefix this to each call that uses `FE` / `GHR` / `BRS`:
+```bash
+. .claude/scripts/lib/ws.sh; . .claude/scripts/lib/git-branch.sh
+FE="$(fe_repo)"; GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"
+# the KEY's local branches under ANY prefix — the same key_branch_re worktree-setup.sh uses
+# (ISTL-7746's branch has no feature/ prefix; ISTL-123 never matches ISTL-1234)
+mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/heads | grep -E "$(key_branch_re <KEY>)")
+```
+
+## Mode A — Sweep (no args)
+
+1. **Inventory.** For each `<KEY>` in `.claude/work/*/` and `.worktrees/*/`:
+   - sizes: `du -sh .claude/work/<KEY> .worktrees/<KEY>` (node_modules is a hardlink clone of the deps store, so `du` over-counts it; the teardown prunes store entries no tree links)
+   - last activity: newest mtime in `work/<KEY>/` and last commit date in the worktree branch
+   - PR state: `gh pr list -R "$GHR" --search "<KEY>" --state all --json number,state,mergedAt,headRefName --limit 5`,
+     keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the
+     merge check that licenses deletion is Mode B step 2)
+   - serve running? port from `.worktrees/.ports`
+   - e2e work: `bash .claude/scripts/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —
+     uncommitted / unpushed / PR)
+2. **Classify & recommend** (recommendation only — user decides):
+   - 🟢 KEEP — active/recent (activity <14d) or PR open
+   - 🟡 CANDIDATE — PR merged AND no activity ≥14d (worktree is safe to drop; work/ artifacts optional — they're small and are the actual "cache")
+   - 🔴 STALE — merged/abandoned AND no activity ≥30d → recommend full delete
+   - 🔵 → `/dev-close <KEY>` — merged with a live `work/<KEY>/` and no `spec-sync done:` after its last `merge done`:
+     the delta is not in the living spec yet, so the sweep does not delete it — `/dev-close` syncs, then tears down
+   - Suggest the space-smart middle ground: drop the WORKTREE (heavy), keep `work/<KEY>/` (light research cache) — resume later just re-runs `worktree-setup.sh`.
+2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
+   sessions are named by KEY; offer `playwright-cli -s=<KEY> close` per stale one) and the browser
+   artifact dirs under `.claude/browser/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
+   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` drops what is older than 14 days
+   (pure run artifacts, safe). A `.playwright-cli/` dir appearing at the workspace root (or inside a
+   worktree) means some `playwright-cli` call ran without the profile — safe to delete, but report it
+   as a cwd bug, not as normal litter.
+3. **Reconcile leaked `.ports` entries.** List `<workspace>/.worktrees/.ports` and flag any `KEY=PORT` line whose `.worktrees/<KEY>` no longer exists (teardown paths have historically left these behind, permanently reserving ports). Offer to prune them with the lock: `flock "${XDG_RUNTIME_DIR:-/tmp}/istl-locks/ports.lock" sed -i "/^<KEY>=/d" .ports`.
+4. **GATE: show the table (key, sizes, age, PR state, recommendation) + any orphaned ports, and get the user's explicit pick** (all 🔴 / selected keys / worktrees-only / prune-ports). Never delete on your own initiative.
+5. Execute Mode B steps 2–5 for each chosen key (skip the per-key confirm — the sweep pick WAS the confirmation; still respect the merge check unless the user said force).
+
+## Mode B — Single ticket `<KEY>`
+
+1. **Locate.** Check `.claude/work/<KEY>/` and `.worktrees/<KEY>` exist (either is enough). Show sizes. If neither → "nothing to clean", stop.
+
+2. **Verify the PR is merged (safety gate) — matched by HEAD BRANCH, never by a bare-KEY search.** Unless `--force`:
+   per branch in `BRS`: `gh pr list -R "$GHR" --head "$BR" --state merged --json number,title,headRefName,mergedAt`.
+   `--head` is an exact head-branch match; a `--search "<KEY>"` hit is NOT evidence — it false-matches
+   other tickets whose title/body mention the KEY (`git-context.sh` files those as loose matches), and
+   this check licenses `branch -D` in step 5.
+   - Merged PR for the branch → proceed; that branch counts as verified-merged. NONE → **STOP**, report
+     PR state; `--force` only if the user is sure.
+   - `BRS` empty (the branch is already gone, only `work/<KEY>/` is left) → nothing to `-D`; accept a
+     `--search "<KEY>" --state merged` PR only when its `headRefName` matches `key_branch_re <KEY>`.
+   - `gh` unavailable/unauthed → say so, require `--force`.
+
+3. **Confirm.** Show exactly what will be removed (paths + sizes + branch/worktree unless `--keep-branch`). **GATE: explicit user confirmation.** Ask whether to also drop `work/<KEY>/` or keep it as cache (default per the cache model: KEEP unless the user includes it).
+   **The e2e worktree** (`e2e-tests/.worktrees/<KEY>/`) is part of the same question when it exists:
+   pushed → it goes with the worktree (step 4b), the branch and its PR stay on GitHub; uncommitted or
+   unpushed → say so and recommend `/dev-push` first, or drop it only on the user's explicit word
+   (`e2e.sh teardown <KEY> --force` — the tests never shipped).
+
+4. **Delete chosen artifacts.** `bash .claude/scripts/history.sh archive <KEY>` first (a shipped run →
+   `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
+   one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.)
+
+4b. **The e2e worktree** — `bash .claude/scripts/e2e.sh teardown <KEY>` (`--force` only on the user's word
+   from step 3). `REFUSED:` → report it, the rest of the cleanup goes on.
+
+5. **Remove the worktree/branch** — ONE script, shared with `/dev-close` § 4.5(b):
+   `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
+   It refuses (`REFUSED:`, nothing touched) while the worktree has uncommitted or unpushed work — pass
+   `--force` ONLY when the user confirmed discarding it in step 3 — then: serve +
+   watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock · the
+   `.idea/vcs.xml` mapping · the local branch (`-d`; `-D` only when its tip is `--merged-head` — the
+   verified-merged PR's head — or already in `origin/dev`). Last line = verdict: `READY:` · `NEEDS-DECISION
+   (…)` (more than one branch of the KEY, or a branch not provably merged) → STOP, list, let the user pick —
+   never blind-delete · `ERROR:` → stop and report. The mechanics and their order live in the script's header.
+
+6. **Report.** What was removed, what was kept as cache, space reclaimed. Format per `CLAUDE.md § Output style` — keys **bold**, paths/ports/commands in `code`, `🟢`/`🟠`/`🟤` dots for removed/attention/kept.
+
+## Resume note (the point of the cache)
+Re-entering a cached ticket = `/dev-research <KEY>`: refetch shows a DELTA vs cached ticket.md,
+analysis/plan are already there, `worktree-setup.sh` re-attaches/rebuilds in seconds if the
+worktree was dropped, `worktree-serve.sh` brings back the SAME port from `.ports`.
+
+## Reliability rules
+- Never delete without the merge check passing OR an explicit `--force` from the user.
+- Force-delete (`-D`) ONLY after the merge check found a merged PR whose head IS that branch AND `-d` refused. Otherwise `-d`.
+- If a step fails, STOP and report — do not retry destructively.
+- Sweep recommendations are advisory; the user's pick is the only authorization to delete.
