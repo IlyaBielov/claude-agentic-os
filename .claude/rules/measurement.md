@@ -56,8 +56,10 @@ a prediction, not an AC — the AC is what the ticket says.
 - `after` + `compare` — `/dev-review` step 1, before the round's suite and the verify agent start: either one next to it is noise.
   `compare.md` goes into `verify.md` and the review gate question.
 - `/dev-push`'s FE-Impact carries the compare table to Jira (facts, not the dev-serve absolute numbers).
-- Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. A smaller delta is not a
-  result, and a worse number inside the noise is not a regression — say "в межах шуму".
+- Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. `compare.md` judges every number
+  (`perf/verdict.mjs`): bundle exact; lab NEUTRAL inside ±10 % or the runs' own spread — NEUTRAL is «в межах
+  шуму», never a win, and WORSE is a fact the gate weighs, not an automatic FAIL. Its `**Вердикт:**` line leads.
+  After touching `compare.mjs` / `verdict.mjs`: `bash .claude/scripts/lib/perf-compare-selftest.sh`.
 - A role route that lands on `/auth/*` measured the login page: `perf.sh` fails the run (`✗ login rejected`)
   and `compare.md` marks the row `🔴 недійсне` — re-save the login, re-run; such a row is never reported
   (ISTL-7706 r4: the saved admin and wholesaler logins had died — a Log Out ends one — and «3p JS −76 %»

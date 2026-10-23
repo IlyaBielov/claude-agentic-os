@@ -227,7 +227,7 @@ You OWN this file. Append one `## round <N>` block per run:
 - <errors or "clean"> — keep failures caused by a DOWN backend in their own list, never counted
   against the app
 ### Performance (if measured)
-- from the caller's `perf/compare.md` — a `🔴 недійсне` row is reported as such, never as a result
+- `perf/compare.md`'s `**Вердикт:**` line + each WORSE; a `🔴 недійсне` row is never a result
 ### e2e suite
 - own: <n passed / m failed> · red: <ids> — or "no own tests yet"
 - planned: <n passed / m failed> · <id>: REGRESSION|STALE — <one line> — or "none" (plan.md § e2e to check)

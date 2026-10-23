@@ -8,7 +8,7 @@
 #
 # Usage:
 #   perf.sh <KEY> before|after [--only bundle,vitals,net] [--runs N]
-#   perf.sh <KEY> compare                       # before vs after → work/<KEY>/perf/compare.md (stdout too)
+#   perf.sh <KEY> compare                       # before vs after → work/<KEY>/perf/compare.md (stdout too), KEEP/NEUTRAL/WORSE per number
 #   perf.sh <KEY> status                        # what exists, and whether the tree still matches `before`
 #   PERF_WT=<dir> perf.sh <KEY> before --only bundle   # measure another checkout (a `before` re-taken on an
 #                                               # earlier commit once the ticket tree has moved)
