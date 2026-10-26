@@ -151,10 +151,9 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   (`check.md`'s last round PASS on this very tree, else `/dev-push` runs `fe-check gate` once), the branch's
   PRs. `READY: …` · `READY: nothing to ship` · `NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate
   · `ERROR:`.
-- **`ac-ledger.sh <KEY> [plan|open|unmapped] [--drive <file>] [--carry <file>]`** — the verify round's checklist
-  from files: a runtime scenario is re-driven only when it has no row, was not PASS / 🟤, or a file in its
-  `Files` cell moved since the round that judged it; an unmapped changed file → full round. `open` writes the
-  round header + carried rows into `verify.md`; a `--carry` row (`— by the caller`) is never proof.
+- **`ac-ledger.sh <KEY> plan|open|unmapped|rows|record|note|check|close`** — the verify round from files (which
+  rows re-drive; a `--carry` row is never proof) and, once open, its ONLY verdict writer under one lock (header;
+  `lib/verify-round.ts`). `verify-suite.sh` runs the round's e2e detached.
 - **`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the `retro`
   agent writes its own `retro-<n>.md`). `archive <KEY>` runs before every `rm -rf work/<KEY>/` and must answer
   `ARCHIVED` / `SKIP`.
@@ -162,7 +161,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   `READY:` / `REFUSED:` / `ERROR:` (`setup` finds the pushed branch on origin once the FE worktree is gone;
   several → `NEEDS-DECISION (branch)`);
   `run own|planned|ticket|affected|<spec>… --key <KEY>` exits 0 pass · 1 fail · 2 usage · 3 environment, ONE
-  plain foreground call except `/dev-review`'s background round suite. `e2e-affected.py` picks the specs
+  plain foreground call (but `verify-suite.sh`'s detached round run). `e2e-affected.py` picks the specs
   (`own` skips the importers of an additive-only Page Object edit; `planned` reads `### e2e to check`, `: none`
   included); `lib/e2e-results.py` writes `work/<KEY>/e2e-runs.tsv` from Playwright's JSON report.
 - **`res-guard.sh heavy <label> -- <cmd> · check warm|serve [<KEY>] · status`** (+ `lib/heavy.sh`) — ONE heavy
@@ -183,7 +182,8 @@ security findings, the rest pass through labelled `unrefuted`. `review-bundle.sh
 (`--check` says FRESH / STALE — worktrees are shared with parallel sessions).
 
 **`plan-panel.js`** (step 2) · **`implement-flow.js`** (step 3: Red → a fresh implementer per AC, each checked by `impl-critic` → Check;
-the main loop checks its result with `ac-status.sh` and `check.md`)
+the main loop checks its result with `ac-status.sh` and `check.md`) · **`verify-flow.js`** (step 4:
+a `verify` driver per group ∥ check rows ∥ the e2e run → triage → `e2e-author` → own re-run, lint)
 
 - Facts (blind CoV questions per criterion from the ticket alone ∥ a BE-contract scout ∥ the code-map scout
   → spec / unit-test / e2e-test scouts) → ONE `planner` → Critique (≤ 3 checkers ∥ a premise prover ∥ a

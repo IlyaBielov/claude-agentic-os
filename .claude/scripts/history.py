@@ -219,7 +219,8 @@ def cmd_archive(args):
         else:
             tmp.mkdir()
         n = 0
-        for rel in KEEP + [f"{key}-FE-IMPACT.md"]:
+        # check rows cite their command's output (`ran: checks/r<N>-row<k>.txt`, ac-ledger.sh check): it is the evidence
+        for rel in KEEP + [f"{key}-FE-IMPACT.md"] + [f"checks/{p.name}" for p in sorted((wd / "checks").glob("*.txt"))]:
             src = wd / rel
             if src.is_file():
                 dst = tmp / rel

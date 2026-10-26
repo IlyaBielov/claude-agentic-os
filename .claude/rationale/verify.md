@@ -68,3 +68,34 @@ A live background task keeps the agent «running» after its report, so the call
 
 ## Mock before you skip — the mock is the input
 The mock is the input, the FE's behavior is what the row proves; a mocked response is not a weaker PASS.
+
+## The verify workflow (2026-10-26)
+One agent drove every criterion, authored the tests, ran the red-proof and wrote the report, in two legs the
+main loop stitched with `SendMessage`. Each part cost: a 20-row checklist ran past the turn cap (PARTIAL, a
+«Перевірити ще раз» round), the hand-off between the legs hung (ISTL-7708, SubagentHandback), a lost agent
+meant a fresh one told to «continue round N», and the same agent that wrote a test also certified it with the
+red-proof. `workflows/verify-flow.js` splits it: a fresh driver per criterion group (a cut-off one leaves ⏳
+rows a second driver takes — the resume is the workflow, not a message), the e2e run detached
+(`verify-suite.sh`), a separate `e2e-author`, and the red-proof by a verify agent that never wrote the test.
+Two browsers at once, not more: drivers share the saved logins, `stl-dev` and one `ng serve`.
+
+## The ledger writes verify.md
+Parallel drivers editing one markdown file clobber each other, and a row named loosely (`A1`, a shortened
+title) ticked nothing until `ac-status.sh` flagged it after the round. `ac-ledger.sh record` takes the lock,
+replaces the row in place and refuses a title that is not the map's verbatim at the moment it is written. The
+`### Verdict` line is counted by `close` from the rows — the word an agent used to choose.
+
+## A check row needs its run
+ISTL-7793: AC9 and AC10, both `check` rows, were marked PASS without running their commands; the person asked
+for the run and a second verify round followed (~7 min). `ac-ledger.sh check <k>` runs the command and keeps
+its output in `checks/`; `record` refuses a check row without that file or a `by hand:` reason.
+
+## A carried e2e row with no test is driven again
+A `verify·e2e` row proven by hand while authoring could not run (`e2e.sh doctor` ✗, a stopped author) was
+carried round after round and its criterion never got its test. `ac-ledger.sh plan` re-opens it until the
+test exists in the e2e worktree.
+
+## The own run again after the e2e code moved
+ISTL-7684: leg 2 edited `LeadsFeedPage`, its 7 users never ran at Review and the gate said «no changed tests»;
+they went red at `/dev-push`. The workflow re-runs `own` (which takes every user of a changed Page Object)
+whenever the author changed a file, and a red there is diagnosed by a verify agent, not by the author.

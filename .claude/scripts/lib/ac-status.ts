@@ -209,18 +209,25 @@ if (flag === '--ship') {
   // the row's own line in round i: the LAST line naming it (a round lists `⏳ name` first, its verdict below)
   // — the name itself, then its verdict or the line's end: «Works» never borrows «Works offline»'s line
   const namesRow = (l: string, name: string) => { const i = l.indexOf(name); return i !== -1 && /^\s*(?:—|–|:|\(|$)/.test(l.slice(i + name.length)) }
-  const rowLine = (i: number | undefined, name: string) => (vRounds[i ?? -1] ?? '').split('\n').filter(l => namesRow(l, name)).pop() ?? ''
+  // two map rows sharing a title (a check and its hand twin) are told apart by the `  route:` sub-line under each
+  const rowLine = (i: number | undefined, name: string, route?: string) => {
+    const ls = (vRounds[i ?? -1] ?? '').split('\n')
+    const routeAt = (j: number) => { for (let x = j + 1; x < ls.length && /^\s+\S/.test(ls[x] ?? ''); x++) { const r = /^\s+route:\s*(\w+)\s*$/.exec(ls[x] ?? '')?.[1]; if (r !== undefined) return r } return '' }
+    const hits = ls.map((l, j) => ({ l, r: routeAt(j) })).filter(h => namesRow(h.l, name))
+    const mine = route === undefined ? hits : hits.filter(h => h.r === '' || h.r === route)
+    return (mine.filter(h => h.r === route).pop() ?? mine.pop())?.l ?? ''
+  }
   // a carried row stands on the round it was carried from: follow `carried from round k` back to the row
   // that was actually driven (a forced carry — `by the caller` — proves nothing about this tree)
-  const origin = (i: number | undefined, name: string): { line: string; forced: boolean } => {
-    let line = rowLine(i, name)
+  const origin = (i: number | undefined, name: string, route?: string): { line: string; forced: boolean } => {
+    let line = rowLine(i, name, route)
     for (let hops = 0; hops < 20; hops++) {
       if (/carried[^)]*by the caller/i.test(line)) return { line, forced: true }
       const k = /carried from round (\d+)/i.exec(line)?.[1]
       if (k === undefined) break
       const at = vRounds.findIndex(r => r.startsWith(`## round ${k} `) || r.startsWith(`## round ${k}\n`))
       if (at === -1) break
-      line = rowLine(at, name)
+      line = rowLine(at, name, route)
     }
     return { line, forced: false }
   }
@@ -237,8 +244,8 @@ if (flag === '--ship') {
       continue
     }
     // e2e / check: a row that names the scenario itself, PASS, driven (or carried) in a round on this tree
-    const mapRow = computed.parsed.map.find(r => r.name === head.key)
-    const how = matchHow(head.key ?? head.name, vRows, names)
+    const mapRow = computed.parsed.map.find(r => r.name === head.key && r.route === head.route) ?? computed.parsed.map.find(r => r.name === head.key)
+    const how = matchHow(head.key ?? head.name, vRows, names, head.route)
     const label = `${ac} — ★ ${head.route} «${short(head.name)}»`
     if (how === undefined || !how.exact) { gaps.push(`${label}: no verify row names it${how === undefined ? '' : ' verbatim'}`); continue }
     if (how.row.state !== 'pass') { gaps.push(`${label}: verify says ${how.row.state}`); continue }
@@ -246,7 +253,7 @@ if (flag === '--ship') {
     if (t === null) { gaps.push(`${label}: its verify round records no tree`); continue }
     const d = drift(t, mapRow?.files ?? [], roundIso(how.row.round))
     if (d !== null) { gaps.push(`${label}: ${d}`); continue }
-    const src = origin(how.row.round, how.row.name)
+    const src = origin(how.row.round, how.row.name, head.route)
     if (src.forced) { gaps.push(`${label}: carried by the caller (--carry), never re-driven`); continue }
     if (head.route !== 'e2e') continue
     // plans from 2026-10-18 on: positive proof — the row names the test (`PASS (e2e: <id>)`) and e2e.sh's own ledger

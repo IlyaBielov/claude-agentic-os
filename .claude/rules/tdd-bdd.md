@@ -59,9 +59,10 @@ not file by file, not "everything green at the end":
   holds a criterion red for a unit row no test names (`scenario without a test`) — a row added at a gate or in
   a fix round whose RED spec nobody wrote; it finds a scenario's test by its `describe('Scenario: <title>')`
   block (`agents/spec-author.md`), in files that use that form.
-- **Verify:** `ac-ledger.sh` drives the runtime rows in the same order — leg 1 drives them by hand (a row whose test
-  already exists waits for it, `e2e-wait`) and authors nothing; leg 2 authors each proven `verify·e2e` row's test, criterion by criterion, and runs them
-  together in one call (`agents/verify.md`). One run per test is the norm; the 3-cycle budget is the ceiling.
+- **Verify:** `ac-ledger.sh` decides the runtime rows, `workflows/verify-flow.js` drives them group by criterion
+  group — a fresh `verify` driver per group by hand (a row whose test already exists waits for it, `e2e-wait`),
+  then a separate `e2e-author` writes each proven `verify·e2e` row's test, criterion by criterion, and runs them
+  together in one call. One run per test is the norm; the 3-cycle budget is the ceiling.
 - **Fix rounds:** every `fix-list.md` item is prefixed with its criterion (`AC<n> · …`; `own · …` for a
   regression guard under none), in the ticket's order; the implementer closes each criterion's items with
   `ac <n>`.
@@ -168,8 +169,8 @@ So each scenario is routed independently (the planner's spec map does this):
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
   dev data — `rules/verify-design.md` § Shared dev data). See "Durable e2e tests" above.
 - **`check` → a deterministic command at Review's verify.** What no browser can observe — a build, the dist, a
-  file size, a grep: the Target names the command, Assert via the expected output; the verify agent runs
-  it and records the output as the evidence. No judgment, so it is a test, unlike `manual`.
+  file size, a grep: the Target names the command, Assert via the expected output; verify runs
+  it through `ac-ledger.sh check`, which keeps the output as the evidence. No judgment, so it is a test, unlike `manual`.
 
 A **mixed** design ticket splits: its behavioral scenarios go RED in Implement's Red stage; its visual scenarios
 prove out in verify. Only when a ticket has **zero** `unit`-routed scenarios (pure SCSS/copy/config)
