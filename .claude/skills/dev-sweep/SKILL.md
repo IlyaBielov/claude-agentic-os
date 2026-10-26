@@ -48,7 +48,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
      the delta is not in the living spec yet, so the sweep does not delete it — `/dev-close` syncs, then tears down
    - Suggest the space-smart middle ground: drop the WORKTREE (heavy), keep `work/<KEY>/` (light research cache) — resume later just re-runs `worktree-setup.sh`.
 2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
-   sessions are named by KEY; offer `playwright-cli -s=<KEY> close` per stale one) and the browser
+   sessions are named by KEY — `<KEY>` or a driver's `<KEY>-<group>`; offer `playwright-cli -s=<name> close` per stale one) and the browser
    artifact dirs under `.claude/browser/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
    traces) if they have grown — `bash .claude/scripts/e2e.sh prune` drops what is older than 14 days
    (pure run artifacts, safe). A `.playwright-cli/` dir appearing at the workspace root (or inside a

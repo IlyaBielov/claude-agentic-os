@@ -50,7 +50,7 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 | 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`, `digest-editor`), then the worktree + serve |
 | 2 | `/dev-plan`      | Plan      | 🔒?  | `plan`     | `workflows/plan-panel.js`: scouts ∥ blind questions ∥ BE contract → `planner` → `plan-critic` → revise; plan + BDD scenarios = the contract |
 | 3 | `/dev-implement` | Implement | —    | `implement`| `workflows/implement-flow.js`: RED specs (`spec-author`) → a fresh `implementer` per AC until `fe-check ac <n>` PASS, then `impl-critic` (one revise on gaps) → tsc · lint · suite · build; chains into Review |
-| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | review panel (or one `reviewer`) ∥ the `verify` agent + the ticket's e2e tests; a 🔴 or FAILED row → fix-list → back to 3 |
+| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | review panel (or one `reviewer`) ∥ `workflows/verify-flow.js` (a `verify` driver per criterion group, the ticket's e2e tests, `e2e-author`); a 🔴 or FAILED row → fix-list → back to 3 |
 | 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits (+ the e2e repo's), push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
 | 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
 
@@ -136,7 +136,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 - Code questions: `bash .claude/scripts/claude-db.sh {find|uses|route|component|…}` (indexes
   `origin/main`, never the ticket's diff); the backend via the WebStorm MCP
   (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed).
-- Browser: `playwright-cli -s=<KEY>`, never `close-all`, run from the workspace root — it drives and proves.
+- Browser: `playwright-cli -s=<KEY>` (a verify driver: `-s=<KEY>-<group>`), never `close-all`, run from the workspace root — it drives and proves.
   Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
   after `perf/cdt-prep.sh` (`rules/measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.

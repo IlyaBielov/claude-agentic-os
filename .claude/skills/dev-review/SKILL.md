@@ -35,17 +35,19 @@ nothing is left to ask, else the selector).
   the code has not moved since the last review round (`review-bundle.sh --check` → `FRESH`): no code review.
   For each criterion `ac-status.sh <KEY> --ship` names in a `🔴 unproven-headline` line whose ★ is
   e2e / check / accepted manual (a unit ★ is push's `fe-check suite`, not a browser row), write its ★
-  scenario title VERBATIM from the spec map (the script's line is shortened) one per line to
-  `work/<KEY>/prove.txt` and pass `--drive <abs prove.txt>` to `ac-ledger.sh plan` and `open`; the verify
-  agent gets `author: yes` and `final-eligible: yes` for those rows (no code changes in a proof round; each
-  row ends `PASS (e2e: <id>)` or FAILED). Then step 3.
+  scenario title VERBATIM from the spec map (the script's line is shortened; a title two runtime rows share takes
+  its route prefix, `check: <title>` · `manual: <title>` · `e2e: <title>`) one per line to
+  `work/<KEY>/prove.txt` and pass `--drive <abs prove.txt>` to `ac-ledger.sh plan` and `open`; verify-flow runs
+  with `author: true`, then the red-proof (step 2b; no code changes in a proof round, so it is final; each row ends
+  `PASS (e2e: <id>)` or FAILED). Then step 3.
 - **Fix round** when `review.md` already has a round and the last `fix-list.md` round, `from review` or
   `from push`, is
   `closed: implement done …` after it — the code moved only by those items (a `from check` retry before
   any review is still the first code: a full round).
 - **Verify-only round** — launched by `Перевірити ще раз` (the last note `note: review gate: Перевірити ще
   раз`), `verify.md`'s last round `PARTIAL` and the bundle `FRESH`: no code review — `review.md`'s last round
-  stands (step 3.2 appends nothing); only the ⏳ rows are driven, by the agent of that round (below). Then step 3.
+  stands (step 3.2 appends nothing); a new round is opened (the ledger re-drives what was not PASS) and only
+  step 2b runs. Then step 3.
 - Anything else (no review yet, a returning ticket's new plan) → **full round**.
 
 ## 1 — Facts
@@ -55,10 +57,9 @@ One parallel message:
   specsRed=<abs specs.red.md> scenarios=<abs scenarios.md> specTamper=<abs spec-tamper.md>` (each only if
   it exists) — keep its lines: `BUNDLE=` · `FILES= LINES=` · `EXTS=` · `TREE=`.
 - `bash .claude/scripts/ac-ledger.sh <KEY> plan` — which runtime rows this round drives (DRIVE), carries
-  (CARRY) or skips. `NEEDS-DECISION (round N has no verdict yet …)` → that round's verify agent is
-  resumed (`SendMessage`), no new round, no `open`; an agent this session cannot reach (a new session, a
-  killed agent) → ONE fresh `verify` agent on the same round: «continue round N of verify.md — its rows stand;
-  drive only the rows with no verdict or ⏳, then write `### Verdict`».
+  (CARRY) or skips. `NEEDS-DECISION (round N has no verdict yet …)` → a run that was cut off (a closed
+  session, a killed workflow): no new round, no `open` — step 2b launches verify-flow on that same round, and
+  it drives only the rows still ⏳ there (the workflow's `resumeFromRunId` when this session still has the run).
 - `bash .claude/scripts/be-status.sh` · a fresh serve: `bash .claude/scripts/worktree-stop.sh <KEY>
   --keep-warm && bash .claude/scripts/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
   stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
@@ -73,8 +74,8 @@ One parallel message:
 Then: `bash .claude/scripts/ac-ledger.sh <KEY> open [same flags]` (the round header + carried rows into
 `verify.md`). `plan.md` says `measure: needed` → once the serve answers, `perf.sh <KEY> after --only
 <modules>` + `perf.sh <KEY> compare`, BEFORE step 2 starts anything (a suite next to it is noise).
-From the spec map and the e2e worktree (the ledger does not say): which DRIVE rows already have a test
-(`e2e-wait:`) and which `verify·e2e` rows still have none.
+`ac-ledger.sh <KEY> rows` says per ⏳ row what verify does with it (`mode`: `check` · `drive` · `e2e-wait` — its
+test exists · `author` — a `verify·e2e` row with no test yet, driven and then authored).
 
 ## 2 — Review ∥ Verify (one message, everything in the background)
 
@@ -96,43 +97,53 @@ From the spec map and the e2e worktree (the ledger does not say): which DRIVE ro
   with `run_in_background: true`: `bash <abs ws>/.claude/scripts/coderabbit.sh <KEY>` (2–15 min; writes
   `work/<KEY>/coderabbit.md`). `SKIP:` = not reviewed (one `🟤` line at the gate, never «clean»); `· ORG …` = the free limits applied (one `🟠` line).
 
-**b. Verify** (only when the ledger has DRIVE rows or a `verify·e2e` row has no test), once the restarted
-serve answers (`STARTING:` → wait for the port with the Monitor tool, an `until curl -s …` loop):
-- the round's e2e run, ONE Bash call with `run_in_background: true`:
-  ```bash
-  L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"
-  K=<abs ws>/.claude/work/<KEY>/e2e-known-red.txt; KR=(); [ -f "$K" ] && KR=(--known-red "$K")
-  { bash <abs ws>/.claude/scripts/e2e.sh run ticket --key <KEY> "${KR[@]}"; echo "ticket rc=$?"; } >"$L/verify-e2e.log" 2>&1
-  sed 's/\x1b\[[0-9;]*m//g' "$L/verify-e2e.log" | grep -E '^ticket rc=|^(PASS|FAIL|WAITING)|CACHED|passed|failed|flaky|no ticket tests|nothing planned|✘' | tail -40
-  ```
-- the `verify` agent, leg 1 (`agents/verify.md` § two legs): the serve URL, the KEY (its
-  `playwright-cli -s=<KEY>` session), the abs `verify.md` path, the round number + tree, the DRIVE list
-  verbatim, the e2e worktree, `suite: running`, which backends are up, `e2e-wait:`, the `design.md`
-  frames when the file exists, and the logins: the main loop reads `.claude/rules/dev-db.md` § How
-  verify/testing uses the DB, picks the `ilya-*` account per role the rows need and the values they
-  expect, and passes them (the agent never reads credentials files).
-- When the suite AND leg 1 have both returned → ONE `SendMessage` to the same agent (leg 2): the run
-  summary, `author: yes|no` (yes when a proven `verify·e2e` row has no test and doctor was ✓),
-  `red-proof: AC<n>` — the criterion of the map's first e2e ★ (verify defaults to AC1, whose ★ may be a unit
-  one), `final-eligible: yes|no` — yes only when the code review of this round has already returned with zero
-  🔴 (wait for it before leg 2 when every row passed: the red-proof is spent once, on code that ships).
-  A `PARTIAL` leg is resumed, never respawned — unless the agent is unreachable (step 1, the lost-agent case).
-  `NEEDS-CONTEXT: serve starting` → wait for the port in the main loop (`Monitor`, an `until curl -s
-  http://localhost:<port>` loop), then resume the agent with `SendMessage` «serve is up».
-- After leg 2, one parallel message: `e2e.sh lint <KEY>` (a FAIL goes back to the agent) ·
-  `e2e.sh status <KEY>` · `ac-status.sh <KEY>` (verify-side findings go back to the agent once). Leg 2
-  edited a Page Object or helper → `e2e.sh run own --key <KEY>` once more: its users re-run.
-- Its `known-red:` lines are appended to `work/<KEY>/e2e-known-red.txt` — each NEW one is a gate dispute
-  (`Відомий червоний` · `Регресія`): a regression filed as known-red is never run again.
+**b. Verify** — `workflows/verify-flow.js` (only when the open round has a `⏳` row), once the restarted serve
+answers (`STARTING:` → wait for the port with the Monitor tool, an `until curl -s …` loop):
+```
+Workflow({ scriptPath: '<ws>/.claude/workflows/verify-flow.js', args: {
+  key, ws: <abs workspace>, serve: 'http://localhost:<port>', backends: <be-status.sh, one line>,
+  logins: <per role the rows need: the `ilya-*` account and the values they expect — the main loop reads
+          .claude/rules/dev-db.md § How verify/testing uses the DB; the agents never read a credentials file>,
+  design: <abs work/<KEY>/design.md + its frames, when the file exists>, author: <e2e.sh doctor ✓>,
+  suite: <false only when the ticket has no own tests and plan.md § e2e to check names none>,
+  vocabulary: <a test-id DOMAIN/GROUP the person approved at the plan gate> } })
+```
+It reads the round's ⏳ rows itself (`ac-ledger.sh rows`) and runs, all in the background: the check rows by
+their own commands (`ac-ledger.sh check` keeps each output — a check row is not recorded without one or a
+`by hand:` reason) · a fresh `verify` driver per criterion group, two browsers at once, each in its own
+`-s=<KEY>-<group>` session · the round's e2e run (`verify-suite.sh ticket`, detached), then its triage
+(`e2e-wait` rows green → `PASS (e2e: <id>)`, red → driven by hand; planned reds REGRESSION / STALE / known-red) ·
+then `e2e-author` (never a driver) writes the tests of the proven `author` rows and updates the STALE ones ·
+the own run again when the e2e code moved (the users of a changed Page Object) · `e2e.sh lint`. A driver cut off
+leaves its rows ⏳ and a second one takes them; a check row that needs a temporary edit of the FE worktree comes
+back in `editRows` (the code review may still read that worktree). Every verdict goes through `ac-ledger.sh record` (the round's
+lock; a title not verbatim is refused at once); the workflow never writes the `### Verdict` line.
 
-Nothing to drive and nothing to author → no agent; the ledger's carried rows stand, and the main loop
-writes `### Verdict: PASS (0 driven, <n> carried)` under the round. Except the red-proof: the map has an
-e2e ★ and no round of `verify.md` holds a `red-proof:` line yet (round 1 had a 🔴, so it was never
-final-eligible) → once this round's code review returned zero 🔴, ONE verify agent runs only the
-break-it-confirm-RED (`final-eligible: yes`, `red-proof: AC<n>` as in leg 2, nothing to drive, `suite: none — red-proof only: e2e.sh run
-<the ★'s spec file> --key <KEY>`) and appends its line to the round. Still no
-`red-proof:` at a PASS gate → `Довести зараз` without asking (below), never silence (a FAIL gate
-loops anyway; the proof waits for the round with zero 🔴); it still cannot run → one `🟠` line.
+Its result → the main loop, one parallel message: `e2e.sh status <KEY>` · `ac-status.sh <KEY>`; `e2eRed` (a row
+whose test went red, passed by hand — its ★ is still unproven) is a `🟠` line; `knownRed` lines
+appended to `work/<KEY>/e2e-known-red.txt` — each NEW one is a gate dispute (`Відомий червоний` · `Регресія`): a
+regression filed as known-red is never run again; `changed` / `stale` / `unplanned` / `authoringStopped` /
+`authorPending` / `coverageGaps` go to step 3.4. A gap «blocked — serve …» → wait for the port, then launch
+verify-flow once more on the same round (it drives only what is still ⏳).
+
+**Temporary-edit check rows** — `editRows` not empty → once the code review has returned,
+`Workflow(verify-flow.js, { key, ws, serve, logins, only: 'check-edits', editRows })`: one verify agent edits, runs,
+reverts and proves the tree id while nothing else reads the worktree. One verify-flow per KEY at a time — never a
+second launch while one runs (another session's included: `reference_parallel_sessions`).
+
+**Close the round** after the result: `bash .claude/scripts/ac-ledger.sh <KEY> close` — the `### Verdict:` line
+counted from the rows (a FAILED row, `[extra]` ones too → FAIL, a ⏳ left → PARTIAL, else PASS); the workflow's
+own counts never decide it. Nothing to drive (no ⏳ row and none owed a test) → no workflow; `close` alone (the
+carried rows stand).
+
+**The red-proof** — spent once, on code that ships: `close` said `CLOSED: round N — PASS`, this round's code review
+returned zero 🔴, the spec map has an e2e ★ and no round of `verify.md` holds a `red-proof:` line yet →
+`Workflow(verify-flow.js, { key, ws, serve, logins, only: 'red-proof', redProof: { ac: 'AC<n>', testId, spec } })`
+— the map's first e2e ★ whose test exists, its spec path relative to the e2e worktree. A verify agent breaks the
+behavior, sees the test go RED, restores and proves the tree id; it never wrote the test; its `red-proof:` line
+is noted into the closed round. `result` other than `RED` or `treeMatches: false` → one `🟠` line at the gate.
+Still no `red-proof:` at a PASS gate → `Довести зараз` without asking (below), never silence (a FAIL gate loops
+anyway; the proof waits for the round with zero 🔴); it still cannot run → one `🟠` line.
 
 ## 3 — 🔒 GATE
 
@@ -144,7 +155,7 @@ loops anyway; the proof waits for the round with zero 🔴); it still cannot run
 3. AFTER step 4's settling (it moves findings both ways): `state-log.sh <KEY> line "review done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>"` — FAIL when a
    row FAILED, a confirmed 🔴 finding is open, a blocker sits under `⚠ Unverified blocking` (the refuter returned no
    verdict — open until fixed or the step-4 reviewer refutes it), or verify ended `PARTIAL` (⏳ rows never driven are no PASS;
-   resume the agent first when you can). `/dev-push` refuses to approve a FAIL round.
+   a gap verify-flow can still close — a serve that came up — is relaunched on the round before `close`). `/dev-push` refuses to approve a FAIL round.
 4. **Settle before asking** (`rules/phase-report.md` § 3 — the main loop decides; each call one `Вирішено сам`
    line when it matters, else counted):
    - a blocker the refuter disputed — read both reasonings and the code; real → it stays 🔴, else it stays refuted;
@@ -163,8 +174,8 @@ loops anyway; the proof waits for the round with zero 🔴); it still cannot run
    - Implement's other fields (scan left, not fixed, drift, unmapped, dev-conflicts) and its `critic:` notes → the
      main loop acts on each it can (a scan hit: fix item; drift the plan never named: fix item reverting it, or
      one line when it is harmless); dev-conflicts are `/dev-merge`'s, one line;
-   - e2e: a changed existing test (STALE), an `unplanned:` spec, `authoring stopped` on a ★ row (the verify agent
-     tries once more; still stopped → a DISPUTE `Відкласти тест` · `Прийняти ручну перевірку` — a hand read as a
+   - e2e: a changed existing test (STALE), an `unplanned:` spec, `authoring stopped` on a ★ row (one more `e2e-author`
+     on that row; still stopped → a DISPUTE `Відкласти тест` · `Прийняти ручну перевірку` — a hand read as a
      criterion's only proof is the person's, `rules/verify-design.md`), a carried row verify contradicts
      (re-driven), a red-proof missing at a PASS (the break-it run, as `Довести зараз` below);
    - floor-guard's findings are the person's, never settled here: a DISPUTE «послаблено перевірку — так задумано?»
@@ -205,8 +216,8 @@ loops anyway; the proof waits for the round with zero 🔴); it still cannot run
 5. **Answers.**
    - A spec-tamper dispute answered «keep the change» → `bash .claude/scripts/spec-tamper.sh <KEY> accept
      <worktree-relative paths>`, so later rounds compare against the accepted text.
-   - The red-proof (step 4, no question): `Довести зараз` → `note: review: Довести зараз`, ONE verify agent for
-     the break-it-confirm-RED alone (as in step 2b's red-proof case), its line appended to the round, before the
+   - The red-proof (step 4, no question): `Довести зараз` → `note: review: Довести зараз`, verify-flow
+     `only: 'red-proof'` (step 2b), its `red-proof:` line noted into the round (even a closed one), before the
      selector; a person who answers «без red-proof» in free text → `note: review gate: Без red-proof`.
    - `Прийняти` → `state-log.sh <KEY> approve review` + launch.
    - `Виправити` (a loop-back: it approves nothing). On a FAIL the round below is written BEFORE the selector —

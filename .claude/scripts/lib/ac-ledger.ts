@@ -15,6 +15,8 @@ import { ticketFiles } from './ticket-files.ts'
 import { execFileSync } from 'node:child_process'
 import { matchHow, specMap, verifyRows } from './criteria.ts'
 import type { VerifyRow } from './criteria.ts'
+import { e2eTest, verifyRound } from './verify-round.ts'
+import { basename, resolve } from 'node:path'
 
 const [dir = '', wt = '', tree = '', mode = 'plan', ...opts] = process.argv.slice(2)
 const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
@@ -56,6 +58,12 @@ const globRe = (glob: string): RegExp => {
   return /[*?]/.test(g) ? new RegExp(`^${body}$`) : new RegExp(`^${body}(?:/.*)?$`)
 }
 const files = filesOf(scenariosMd)
+
+// the open round as a ledger — verify-flow.js's agents read and write it here (lib/verify-round.ts)
+if (['rows', 'record', 'note', 'check', 'close'].includes(mode)) {
+  verifyRound(mode, { dir, wt, ws: resolve(dir, '../../..'), tree, map, scenariosMd, opts, fail })
+  process.exit(0)
+}
 
 // ── rounds: number, tree, verdict ───────────────────────────────────────────────────────────────────
 const rounds = verifyMd.split(/^(?=## round \d+)/m).filter(p => p.startsWith('## round ')).map(text => ({
@@ -160,7 +168,7 @@ const forceDrive = rowsOf('--drive')
 const forceCarry = rowsOf('--carry')
 
 // ── decide ──────────────────────────────────────────────────────────────────────────────────────────
-type Pick = { name: string; why: string; from?: number; note?: string; forced?: boolean }
+type Pick = { name: string; why: string; route: string; from?: number; note?: string; forced?: boolean }
 const drive: Pick[] = []
 const carry: Pick[] = []
 const skipped: Pick[] = []
@@ -176,26 +184,33 @@ if (rounds.length === 0) full = 'first round'
 else if (unmapped.length > 0) full = `changed file in no scenario's Files: ${unmapped.slice(0, 3).join(', ')}${unmapped.length > 3 ? ` (+${unmapped.length - 3})` : ''}`
 
 for (const m of runtime) {
-  const how = matchHow(m.name, rows, names)
+  const how = matchHow(m.name, rows, names, m.route)
   const row = how?.row
   const at = row === undefined ? undefined : rounds[row.round ?? -1]
-  if (forceDrive.has(m)) { drive.push({ name: m.name, why: 'named by the caller' }); continue }
-  if (row === undefined || at === undefined) { drive.push({ name: m.name, why: 'no verify row yet' }); continue }
+  if (forceDrive.has(m)) { drive.push({ name: m.name, route: m.route, why: 'named by the caller' }); continue }
+  if (row === undefined || at === undefined) { drive.push({ name: m.name, route: m.route, why: 'no verify row yet' }); continue }
   // a row found only by its words never becomes a carried row under the exact title: that would turn
   // the pane's ≈ into a ✓ nobody verified (--carry still can, the caller's call)
-  if (!how?.exact && row.state === 'pass' && !forceCarry.has(m)) { drive.push({ name: m.name, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
-  if (row.state !== 'pass' && row.state !== 'skipped') { drive.push({ name: m.name, why: `${row.state.toUpperCase()} in round ${at.n}` }); continue }
-  const done = (forced = false): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, why: '', from: at.n, note: row.note, forced }) }
+  if (!how?.exact && row.state === 'pass' && !forceCarry.has(m)) { drive.push({ name: m.name, route: m.route, why: `named loosely in round ${at.n} — verify it under its own title` }); continue }
+  if (row.state !== 'pass' && row.state !== 'skipped') { drive.push({ name: m.name, route: m.route, why: `${row.state.toUpperCase()} in round ${at.n}` }); continue }
+  // a `verify·e2e` row proven by hand while authoring could not run (e2e.sh doctor ✗, a stopped author) is owed its test:
+  // carrying it would leave the criterion without one for good
+  const test = m.route === 'e2e' && !m.isTestDeferred && row.state === 'pass' && !forceCarry.has(m) ? e2eTest(m, verifyMd, resolve(dir, '../../..'), basename(dir)) : null
+  if (test !== null && test.files.length === 0 && !test.stopped) {
+    drive.push({ name: m.name, route: m.route, why: `no test written yet (${m.target || 'no id in Target'}) — drive it and author it` })
+    continue
+  }
+  const done = (forced = false): void => { (row.state === 'pass' ? carry : skipped).push({ name: m.name, route: m.route, why: '', from: at.n, note: row.note, forced }) }
   // a forced carry is marked in its row: ac-status --ship never counts it as proof of the new tree
   if (forceCarry.has(m)) { done(true); continue }
-  if (full !== '') { drive.push({ name: m.name, why: 'full round' }); continue }
+  if (full !== '') { drive.push({ name: m.name, route: m.route, why: 'full round' }); continue }
   const moved = changedSince(at.tree)
-  if (moved === null) { drive.push({ name: m.name, why: `round ${at.n} has no usable tree id` }); continue }
+  if (moved === null) { drive.push({ name: m.name, route: m.route, why: `round ${at.n} has no usable tree id` }); continue }
   const globs = files?.get(m.name)
   const hits = globs === undefined || globs.length === 0 ? moved : moved.filter(f => globs.some(re => re.test(f)))
   if (hits.length > 0) {
     const what = globs === undefined || globs.length === 0 ? 'no Files cell, any change re-opens it' : 'files changed'
-    drive.push({ name: m.name, why: `${what} since round ${at.n}: ${hits.slice(0, 2).join(', ')}${hits.length > 2 ? ` (+${hits.length - 2})` : ''}` })
+    drive.push({ name: m.name, route: m.route, why: `${what} since round ${at.n}: ${hits.slice(0, 2).join(', ')}${hits.length > 2 ? ` (+${hits.length - 2})` : ''}` })
     continue
   }
   done()
@@ -204,8 +219,9 @@ for (const m of runtime) {
 // hand check, never a command: the tree puts a criterion's `★ check` first), when the round drives anything
 if (full === '' && drive.length > 0) {
   const flow = runtime.find(m => m.route === 'e2e') ?? runtime.find(m => m.route !== 'check') ?? runtime[0]
-  const first = carry.findIndex(c => c.name === flow?.name)
-  if (first !== -1) drive.push({ name: carry.splice(first, 1)[0]?.name ?? '', why: 'smoke — the main flow, re-driven every scoped round' })
+  const first = carry.findIndex(c => c.name === flow?.name && c.route === flow?.route)
+  const smoke = first === -1 ? undefined : carry.splice(first, 1)[0]
+  if (smoke !== undefined) drive.push({ name: smoke.name, route: smoke.route, why: 'smoke — the main flow, re-driven every scoped round' })
 }
 
 // ── report / open ───────────────────────────────────────────────────────────────────────────────────
@@ -222,7 +238,7 @@ for (const s of skipped) console.log(`- ${s.name} — 🟤 round ${s.from}: ${cu
 console.log(`unit ${unit} — proved by unit specs (fe-check), not driven in verify`)
 
 if (last !== undefined && last.verdict === '') {
-  const why = `round ${last.n} has no verdict yet — resume that round (SendMessage the verify agent), do not open a new one`
+  const why = `round ${last.n} has no verdict yet — continue that round (launch verify-flow.js again: it drives only the rows still ⏳), do not open a new one`
   if (mode === 'open') fail(why)
   console.log(`NEEDS-DECISION (${why})`)
   process.exit(0)
@@ -231,14 +247,16 @@ if (mode !== 'open') {
   console.log(`READY: drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length}`)
   process.exit(0)
 }
+const shared = (name: string) => runtime.filter(m => m.name === name).length > 1
 const n = (last?.n ?? 0) + 1
 const block = [
   `${verifyMd === '' || verifyMd.endsWith('\n\n') ? '' : verifyMd.endsWith('\n') ? '\n' : '\n\n'}## round ${n} · ${new Date().toISOString()} · tree ${tree}`,
   `<!-- opened by ac-ledger.sh: drive ${drive.length} · carry ${carry.length} · skipped ${skipped.length} — verdicts are appended below -->`,
   '### Acceptance criteria',
-  ...drive.map(d => `- ⏳ ${d.name} — not yet tested`),
-  ...carry.map(c => `- [x] ${c.name} — PASS (carried from round ${c.from} — ${c.forced === true ? 'by the caller' : 'no touched file'})`),
-  ...skipped.map(s => `- 🟤 ${s.name} — SKIPPED (carried from round ${s.from}): ${cut((s.note ?? '').replace(/\n/g, ' '), 200)}`),
+  // two runtime rows sharing a title (a check and its hand twin) are told apart by a `route:` sub-line
+  ...drive.flatMap(d => [`- ⏳ ${d.name} — not yet tested`, ...(shared(d.name) ? [`  route: ${d.route}`] : [])]),
+  ...carry.flatMap(c => [`- [x] ${c.name} — PASS (carried from round ${c.from} — ${c.forced === true ? 'by the caller' : 'no touched file'})`, ...(shared(c.name) ? [`  route: ${c.route}`] : [])]),
+  ...skipped.flatMap(s => [`- 🟤 ${s.name} — SKIPPED (carried from round ${s.from}): ${cut((s.note ?? '').replace(/\n/g, ' '), 200)}`, ...(shared(s.name) ? [`  route: ${s.route}`] : [])]),
   '',
 ].join('\n')
 appendFileSync(`${dir}/verify.md`, block)

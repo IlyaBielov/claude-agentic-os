@@ -25,18 +25,19 @@ as done as one with it.
 ## How — two Bash calls per row, not five
 
 Files are named by the ROW, never by a criterion number (verify.md rows do not carry one, and a guessed
-`ac<n>` mislabels): `<k>` = the row's place among the round's `⏳` rows, 1-based; `<i>` = the shot under it.
+`ac<n>` mislabels): `<k>` = the row's `k` in `ac-ledger.sh <KEY> rows` (its place among the round's driven rows,
+stable while drivers record in parallel); `<i>` = the shot under it. `<session>` = the driver's own (`<KEY>-<group>`).
 `D=/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/screens/r<N>` (`mkdir -p` it once).
 `--size` keeps the viewport's aspect — `1280x720` for the 1920×1080 profile, the viewport itself after a
 `resize` (a phone row: `375x667`); another ratio pads the video with grey.
 
 ```bash
 # before the row's first action
-playwright-cli -s=<KEY> video-start $D/row<k>.webm --size 1280x720 && playwright-cli -s=<KEY> video-show-actions
+playwright-cli -s=<session> video-start $D/row<k>.webm --size 1280x720 && playwright-cli -s=<session> video-show-actions
 # … drive and assert as always; at the proving state, chained onto the assertion's call
-playwright-cli -s=<KEY> screenshot --filename $D/row<k>-<i>.png
+playwright-cli -s=<session> screenshot --filename $D/row<k>-<i>.png
 # after the row's last action
-playwright-cli -s=<KEY> video-stop
+playwright-cli -s=<session> video-stop
 ```
 
 A video still recording when you are cut off is lost, not harmful — never spend a turn saving it.

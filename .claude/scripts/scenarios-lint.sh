@@ -208,6 +208,18 @@ HPUSH=$(awk -v f="$F" '
     if (c[4] ~ /^[ \t]*★/ && (n in late)) printf "%s:%d  ★ \"%s\" — its When is FE-IMPACT, which /dev-push writes after Review: make the ★ the artifact on the tree, the FE-IMPACT record a sub-row\n", f, NR, n }' "$F")
 if [ -n "$HPUSH" ]; then printf '%s\n' "$HPUSH"; N=$((N+$(printf '%s\n' "$HPUSH" | wc -l))); fi
 
+# ── 5e. a runtime row's title verify.md can carry: a verify row is `- <title> — <verdict>`, read up to the first
+# ` — `, and a leading `<digits> ` reads as an old row number — such a title is never matched verbatim, so its
+# row is re-driven every round and its ★ never counts at /dev-push
+TTL=$(awk -v f="$F" '
+  /^## Spec [Mm]ap/ { m=1; next }
+  m && /^##? / { m=0 }
+  m && /^\|/ { split($0, c, "|"); n=c[2]; gsub(/^[ \t]+|[ \t]+$/, "", n); r=c[4]
+    if (n ~ /^Requirement/ || n ~ /^-+$/ || r ~ /^[ \t]*★?[ \t]*unit/) next
+    if (index(n, " — ") > 0) printf "%s:%d  \"%s\" — a runtime title with \" — \" cannot be a verify row name (the row is read up to the first \" — \"): use \" - \" or a comma\n", f, NR, n
+    else if (n ~ /^[0-9]+ /) printf "%s:%d  \"%s\" — a runtime title starting with a number reads as an old verify row number: reword it\n", f, NR, n }' "$F")
+if [ -n "$TTL" ]; then printf '%s\n' "$TTL"; N=$((N+$(printf '%s\n' "$TTL" | wc -l))); fi
+
 # ── 6. a spec another capability's living spec cites, with no block for that capability ──
 # A shared guard / util is owned by the capability whose spec proves it; the planner maps ONE capability
 # by feature folder and a gate answer can widen the change without the planner (ISTL-7691: credentialGuard).

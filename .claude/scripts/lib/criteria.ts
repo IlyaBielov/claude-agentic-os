@@ -145,7 +145,7 @@ export const acCell = (cell: string): Pick<MapRow, 'acs' | 'parents' | 'origin' 
 // cell that names none — `same spec` takes the row above's).
 export const targetOf = (cell: string, route: string): string => {
   if (/^same\b/i.test(cell.trim())) return 'same'
-  if (route === 'e2e') return /\b(?:new\s+)?UI-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/.exec(cell)?.[0] ?? ''
+  if (route === 'e2e') return /\b(?:new\s+)?UI-[A-Z0-9_]+(?:-[A-Z0-9_]+)*\b/.exec(cell)?.[0] ?? ''
   if (route === 'unit') return /([\w.-]+\.spec\.ts)\b/.exec(cell)?.[1] ?? ''
   if (route !== 'check') return ''
   const code = /`([^`]+)`/.exec(cell)?.[1]
@@ -281,6 +281,8 @@ export type VerifyRow = {
   clips?: Media[]
   /** `PASS (carried from round N …)` (ac-ledger's, `— by the caller` included): not driven this round, so its last media stand. */
   carried?: boolean
+  /** `  route: <check|manual|e2e>` under the row: which of two map rows sharing a title it judges (ac-ledger writes it). */
+  route?: string
 }
 
 const WORD: Record<string, AcScenario['state']> = {
@@ -332,7 +334,7 @@ export const verifyRows = (verifyMd: string): VerifyRow[] => {
       const name = bareName(named)
       const prior = id === undefined ? undefined : byId.get(id)
       const priorRow = prior === undefined ? undefined : byKey.get(prior)
-      const key = id === undefined ? rowKey(name)
+      const key = id === undefined ? `${rowKey(name)}${row.route === undefined ? '' : `@${row.route}`}`
         : prior !== undefined && priorRow !== undefined && [priorRow.name, ...(priorRow.aliases ?? [])].some(n => sameCheck(n, name)) ? prior
         : `R${id}#${i}`
       if (id !== undefined) byId.set(id, key)
@@ -377,6 +379,8 @@ const roundRows = (round: string): VerifyRow[] => {
       continue
     }
     if (!isRows) continue
+    const routeSub = /^\s+route:\s*(\w+)\s*$/.exec(line)
+    if (routeSub !== null && current !== undefined) { current.route = routeSub[1]; continue }
     // `  shot: screens/r1/row3-1.png — <caption>` · `  clip: …webm — <caption>` under a row: what verify saw, for the person
     const media = /^\s+(shot|clip):\s*(.+)$/.exec(line)
     if (media !== null && current !== undefined) {
@@ -425,11 +429,11 @@ const words = (text: string) => new Set(text.toLowerCase().replace(/\([^)]*\)/g,
 // Verify names its rows freely: the scenario verbatim, a shortened one, several in one row.
 // Exact or contained first, else most of the scenario's words (3 at least); the latest row wins.
 // A row that names another scenario of the map is that one's, never a near miss of this one.
-export const matchRow = (scenario: string, rows: readonly VerifyRow[], scenarios: readonly string[] = []): VerifyRow | undefined =>
-  matchHow(scenario, rows, scenarios)?.row
+export const matchRow = (scenario: string, rows: readonly VerifyRow[], scenarios: readonly string[] = [], route?: string): VerifyRow | undefined =>
+  matchHow(scenario, rows, scenarios, route)?.row
 
 /** matchRow, and whether verify named the scenario itself (`exact`) or the row was found by its words. */
-export const matchHow = (scenario: string, rows: readonly VerifyRow[], scenarios: readonly string[] = []): { row: VerifyRow; exact: boolean } | undefined => {
+export const matchHow = (scenario: string, rows: readonly VerifyRow[], scenarios: readonly string[] = [], route?: string): { row: VerifyRow; exact: boolean } | undefined => {
   const key = scenarioKey(scenario)
   const full = fullKey(scenario)
   const namesOf = (r: VerifyRow) => [r.name, ...(r.aliases ?? [])]
@@ -438,7 +442,9 @@ export const matchHow = (scenario: string, rows: readonly VerifyRow[], scenarios
   const ambiguous = scenarios.some(s => scenarioKey(s) === key && fullKey(s) !== full)
   // (the Requirement part may be spelled differently in the two files — then the unambiguous scenario decides)
   const same = (n: string) => n === scenario || (hasReq(n) && hasReq(scenario) && fullKey(n) === full) || (scenarioKey(n) === key && !ambiguous)
-  const exact = rows.filter(r => namesOf(r).some(same)).sort((a, b) => (a.round ?? 0) - (b.round ?? 0))
+  // two map rows sharing a title (a check and its hand twin): a row tagged with the other route is never this one's
+  const exact = rows.filter(r => namesOf(r).some(same) && (route === undefined || r.route === undefined || r.route === route))
+    .sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || Number(a.route === route) - Number(b.route === route))
   const exactRow = exact[exact.length - 1]
   if (exactRow !== undefined) return { row: exactRow, exact: true }
   const loose = looseRow(key, rows, scenarios, namesOf)
@@ -595,7 +601,7 @@ export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'p
   // ✓ only from a row that names the scenario, green specs or the plan; a PASS found by its words, by its
   // criterion's number or by the round's verdict alone is `likely` (≈) — verify never said it of THIS scenario
   const judge = (row: MapRow, stands: Stands): AcScenario => {
-    const how = matchHow(row.name, rows, map.map(r => r.name))
+    const how = matchHow(row.name, rows, map.map(r => r.name), row.route)
     const v = how?.row ?? byCriterion(row)
     const seen = v?.state ?? 'open'
     // a unit row: its criterion's recorded run (fe-check.sh ac / suite) first, else green once implement ended

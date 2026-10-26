@@ -60,9 +60,9 @@ the session review + writes the session note — that's the case the mechanical 
      (they're the "background processes started" from step 1). Report their state as an explicit
      decision like serves, don't silently ignore them.
 
-   - **leaked browser sessions** — `playwright-cli list` (the verify agent runs per-ticket named
-     sessions and should close its own; a crash mid-verify leaks one). A session of a KEY THIS session
-     worked on is a step-3 decision (close per name, `playwright-cli -s=<KEY> close`); any other KEY's may be
+   - **leaked browser sessions** — `playwright-cli list` (verify-flow's drivers run sessions named
+     `<KEY>-<group>` and close their own; a crash mid-verify leaks one). A session of a KEY THIS session
+     worked on is a step-3 decision (close per name, `playwright-cli -s=<name> close`); any other KEY's may be
      a parallel session's verify mid-run — name it, never close it. Never `kill-all`.
 
 3. **Flag & decide — GATE (never auto-act).** Present a compact table (KEY · uncommitted · unpushed ·

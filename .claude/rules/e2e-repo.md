@@ -95,7 +95,7 @@ coupon clubs, one Mailosaur SMS number — so a local run would disturb other ti
 names them as "not run locally" and their stage CI runs them. A spec file named explicitly
 (`e2e.sh run <spec>`) is run as asked — never an API spec on stl-dev without the user saying so.
 A `planned` spec that goes red is fixed IN THIS TICKET'S e2e branch (the locator or the expectation the
-feature legitimately changed), after the REGRESSION-vs-STALE diagnosis — in the ticket flow by the verify agent in leg 2, asked about at the
+feature legitimately changed), after the REGRESSION-vs-STALE diagnosis — in the ticket flow diagnosed by a verify agent (triage) and changed by the e2e-author, asked about at the
 review gate; ad hoc: run `e2e.sh run <spec> --key <KEY>`, drive the step with `playwright-cli`, write the
 one-line diagnosis BEFORE any edit, and show a STALE edit's diff to the person first. A REGRESSION is
 an FE bug: the code is fixed, the test is not touched.
@@ -142,7 +142,7 @@ locally and the PR fails `doc-freshness`. `e2e.sh doctor` checks both.
 | Phase | What happens in the e2e repo |
 |---|---|
 | Plan | the planner reads the e2e main checkout: which Page Objects cover the touched screens, which existing specs are at risk; each `verify·e2e` row names the test it becomes — an existing id it changes or `new UI-<DOMAIN>-<GROUP>` |
-| Review (verify) | `e2e.sh setup <KEY>`; each round runs `ticket` (own ∪ planned); the verify agent authors tests in the e2e worktree by their rules, fixes the planned reds it diagnosed STALE, runs the specs; the main loop runs `e2e.sh lint` after leg 2 |
+| Review (verify) | `e2e.sh setup <KEY>`; each round runs `ticket` (own ∪ planned); `workflows/verify-flow.js`: drivers prove the rows by hand, a verify agent triages the run's reds, `e2e-author` writes the proven rows' tests and fixes the planned reds diagnosed STALE, the own run repeats when the e2e code moved, then `e2e.sh lint` |
 | Push | no run — Review's round is the proof; the e2e worktree is committed (`ISTL-NNNN: …`, map reconciled) and its branch pushed with the FE push — no PR yet |
 | Merge | after the FE merge to dev, the merge gate's second question opens the review PR (`e2e.sh pr`) → `main`; `pr` first runs the range half of their PR CI (`check_map_freshness.py --range origin/main HEAD`, the AI-trailer scan) so the PR never opens red |
 | Spec sync | the living spec's Provenance names the test ids; `e2e.sh teardown` removes the e2e worktree (refuses unpushed work); the PR lives on, QA merges it once the feature reaches stage |
