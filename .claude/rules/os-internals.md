@@ -147,7 +147,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   MODIFIED, ADDED already present) · `SKIP` · `ERROR`; `apply` → `APPLIED: …`.
 - **`ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh]`** — `/dev-push`'s survey in one
   read-only call: branch vs origin/main and origin/dev, the tree by area, a scan of ADDED lines (secret · debug
-  · focus · fa-icon · key-comment · localhost), the e2e worktree, `## ac` (`ac-status.sh --ship`), `## check`
+  · focus · fa-icon · lib-css · key-comment · localhost), the e2e worktree, `## ac` (`ac-status.sh --ship`), `## check`
   (`check.md`'s last round PASS on this very tree, else `/dev-push` runs `fe-check gate` once), the branch's
   PRs. `READY: …` · `READY: nothing to ship` · `NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate
   · `ERROR:`.
@@ -191,14 +191,14 @@ the main loop checks its result with `ac-status.sh` and `check.md`)
   `.claude/rationale/planner.md`) → one Revise pass over the planner-owned blocking gaps. Lane `S` skips the
   critic and the revise.
 - In JS, never the critic's call: a refuted premise is a gap; `hidden-decision` / `contradicts-ticket` /
-  `false-premise` block; a dead checker or an unanswered question is a coverage gap; ≤ 3 disputes asked.
+  `false-premise` block; a dead checker or an unanswered question is a coverage gap; every person-owned blocking dispute is asked (L-070).
 
 **Invariants** — a dead finder is a coverage gap, not a clean result · a missing refuter verdict is
 unverified, not refuted · the workflow throws without a bundle · measure a dimension's cost before cutting one.
 
 ## Agentic OS map (`.claude/`)
 
-`ls .claude/{skills,agents,hooks,rules,scripts,workflows}` is the inventory; `CLAUDE.md` § What binds on every
+`ls .claude/*/` is the inventory; `CLAUDE.md` § What binds on every
 call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What neither tells you:
 
 - **playwright-cli**: profile `.claude/browser/cli.config.json` (`PLAYWRIGHT_MCP_CONFIG` in
@@ -210,7 +210,7 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
 - **The WebStorm MCP** needs WebStorm open; ⛔ `.worktrees/**` is excluded on purpose (inotify) — an empty
   result there means "not indexed"; a failed call is normal, fall back to grep.
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
-  · PR body → `skills/dev-push/SKILL.md` · phase report / state grammar → `rules/phase-report.md`.
+  · PR body → `skills/dev-push/SKILL.md` · phase report → `rules/phase-report.md` · state grammar → `rules/state-machine.md`.
 - **Mods** — `.claude/mods/` is the local `istl-mods` marketplace (enabled in `settings.local.json`; edit in
   place, `/reload-plugins`). `istl-cockpit` = the board pane, the AC reader, one session ↔ one ticket; advisory
   (fails open; the hooks guard). Checks: `claude plugin validate|test .claude/mods/istl-cockpit`.

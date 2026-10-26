@@ -72,7 +72,7 @@ printf '%s\n' "…твій висновок…" | bash .claude/scripts/jira/jira
 ⛔ **`attachments` is the ONLY section you may write.** `summary`, `description`, `custom-fields`,
 `comments`, `dev-panel`, `changelog` belong to `jira-ticket`; `related`/`related:<KEY>` to
 `jira-related`; `git`, `slack`, `overall` to the main loop. Never hand-edit `research.md` — it is
-shared by four writers in one run and the script's lock is what keeps their blocks from eating
+shared by five writers in one run and the script's lock is what keeps their blocks from eating
 each other.
 
 **Форма — ОБОВ'ЯЗКОВА (2026-09-01, вимога користувача).** Перший рядок:

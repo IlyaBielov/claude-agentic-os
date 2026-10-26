@@ -84,6 +84,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/lib/ws.sh"
 . "$HERE/lib/heavy.sh"
+. "$HERE/lib/lint-tools.sh"
 
 KEY=${1:-}
 [[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]"; exit 2; }
@@ -172,6 +173,11 @@ step_tsc() {
 step_lint() { # $1 = fix|check
   local files=() lintable=() own=() ownlint=() rc=0
   mapfile -t files < <(changed_files dev)
+  if lint_tool_moved "$WT" "$(git -C "$WT" merge-base origin/dev HEAD)"; then   # moved since the branch last reached dev: every file is re-judged (L-068, L-074)
+    mapfile -t files < <(git -C "$WT" ls-files --cached --others --exclude-standard -- 'src/*.ts' 'src/*.html' | sort -u \
+      | while IFS= read -r f; do [ -f "$WT/$f" ] && echo "$f"; done)
+    echo "🔵 lint — eslint/prettier or their config moved since the branch last reached dev: the whole src/, ${#files[@]} file(s)"
+  fi
   if [ ${#files[@]} -eq 0 ]; then echo "🟤 lint — no changed .ts/.html/.scss files"; return 0; fi
   for f in "${files[@]}"; do [[ "$f" == *.scss ]] || lintable+=("$f"); done
   : >"$LOGS/lint.log"
@@ -334,7 +340,7 @@ warm_test() {
   pid_seen="$(warm_alive 2>/dev/null || echo none)"
   # the reader bounds itself by $t; timeout is the belt for a reader that cannot (its exit 124 is a timeout either way)
   timeout -k 5 $((t + 15)) python3 -I "$HERE/lib/fe-warm.py" test "$LOGS" "$WT" "$t" --pidfile "$WARM_PIDF" "${args[@]}" >>"$LOGS/test.log" 2>&1; rc=$?
-  if [ $rc -eq 5 ] || [ $rc -eq 6 ]; then   # a spec file the watcher never saw, or one it bundles that is gone → restart, wait for the full run (~50 s)
+  if [ $rc -eq 5 ] || [ $rc -eq 6 ]; then   # a spec file the watcher never saw, one it bundles that is gone, or an edit that landed mid-build → restart, wait for the full run (~50 s)
     echo "    $(grep -m1 -E 'does not know|is stale' "$LOGS/test.log" | sed 's/^🟠 //') — restarting the warm runner"
     if warm_restart "$pid_seen"; then
       t=$(left)
@@ -478,7 +484,6 @@ step_ac() { # [cached] — cached: a green suite / ac on this tree already answe
     local inc=(); cold=1; for p in "${mine[@]}"; do inc+=("--include=$p"); done
     ng_test ac "AC$AC_N: ${#mine[@]} spec file(s)" "${inc[@]}" >/dev/null; rc=$?
     [ $rc -ne 124 ] || { echo "🔴 ac $AC_N — TIMEOUT"; tail_log ac 8; return 124; }
-    cp -f "$LOGS/ac.log" "$LOGS/ac.log" 2>/dev/null
     # a compile error is no red spec: nothing ran (red-proof.sh must not count it as the RED proof)
     if [ $rc -ne 0 ] && grep -qE '✘ \[ERROR\]|bundle generation failed' "$LOGS/ac.log" 2>/dev/null; then
       echo "🔴 ac $AC_N — could not build the tree, no spec ran"; tail_log ac 12

@@ -32,7 +32,7 @@ Gitignored, persist after merge.
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
   `ticket.md`, `research.md`, `git.md`, `plan.md`, `plan-critic.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
-  `design*.md`, `verify.md`, `fix-list.md`, `review.md`, the FE-IMPACT, `perf/compare.md`,
+  `design*.md`, `check.md`, `verify.md`, `fix-list.md`, `review.md`, the FE-IMPACT, `perf/compare.md`,
   `session-trace.md` (Claude Code prunes the transcripts it came from), `dev-test-plan.md` (the person's
   post-merge check on dev) and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
   `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to

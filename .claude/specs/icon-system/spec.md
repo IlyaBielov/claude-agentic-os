@@ -60,12 +60,15 @@ _Was: between 120 and 180 KB, with no per-round record — the branch sprite is 
 _Provenance:_ ISTL-7708 · check · `ls -l src/assets/icons` · ISTL-7708 · check · `node scripts/check-icons.mjs` · ISTL-7708 · check · `stat -c %s src/assets/icons/icons.svg`
 
 ### Requirement: Icon inventory check script
-`scripts/check-icons.mjs` SHALL exit 0 only when every icon name used in `src/app` — static `name=` and literal `[name]` on `<app-icon>`, raw sprite `<use>`, and every kebab-case `icon:` / `iconName:` / `inputIcon:` / `premiumIcon:` config value including those in `comping.component.ts` and in the lead-detail icon map — resolves to a symbol in `icons.svg`, every symbol is referenced at least once, and no id is duplicated; otherwise it SHALL list the offenders and exit 1.
+`scripts/check-icons.mjs` SHALL exit 0 only when every icon name used in `src/app` — static `name=` and literal `[name]` on `<app-icon>`, raw sprite `<use>`, and every kebab-case `icon:` / `iconName:` / `inputIcon:` / `premiumIcon:` config value including those in `comping.component.ts`, in the lead-detail icon map and in `issue-category.enum.ts` — resolves to a symbol in `icons.svg`, every symbol is referenced at least once, and no id is duplicated; otherwise it SHALL list the offenders and exit 1.
 
-_Was: `comping.component.ts` was excluded as «a legacy svg-icons switch»; no `premiumIcon` key was read._
+_Was: `issue-category.enum.ts` was excluded as a file of Material ligature names (`NON_SPRITE_CONFIG_FILES`)._
 
 #### Scenario: Clean tree passes
-- Given worktree після реалізації · When `node scripts/check-icons.mjs` · Then exit 0, 0 unresolved, 0 unused, 0 duplicates, кількість символів = 305 + додані (63 за варіантом б, 41 за варіантом в)
+- Given worktree після реалізації · When `node scripts/check-icons.mjs` · Then exit 0, 0 unresolved, 0 unused, 0 duplicates, кількість символів = 368 + 4 (`eye-off`, `dollar-sign`, `arrow-up`, `compass`)
+
+#### Scenario: An issue category icon with a typo fails the check
+- Given тимчасово `icon: 'refresh-cww'` у `issue-category.enum.ts:21` · When скрипт · Then exit 1, `refresh-cww ← src/app/pages/issue-create/enums/issue-category.enum.ts:21` під (a) unresolved (`refresh-cw` під (b) не з'являється — його вживає `recipient-row.component.html:38`); revert
 
 #### Scenario: An unknown name fails the check
 - Given a temporary `<app-icon name="no-such-icon" />` added to any template · When the script runs · Then it exits 1 and names `no-such-icon` with its file:line
@@ -79,7 +82,7 @@ _Was: `comping.component.ts` was excluded as «a legacy svg-icons switch»; no `
 #### Scenario: A lead-detail map value with a typo fails the check
 - Given тимчасово `premiumIcon: 'lead-lot-size-premiun'` у `lead-detail.icons.ts` (і окремо `icon: 'lead-sell-fsat'`) · When скрипт · Then exit 1, назва з друкарською помилкою під (a) з `file:line`, а справжній `lead-lot-size-premium` (відповідно `lead-sell-fast`) під (b)
 
-_Provenance:_ ISTL-7708 · check · `node scripts/check-icons.mjs` · ISTL-7708 · check · `<app-icon name="no-such-icon" />` · ISTL-7708 · check · `<symbol id="orphan-symbol" viewBox="0 0 24 24"/>` · ISTL-7708 · check · тимчасова правка `comping.component.ts:34` → скрипт → revert · ISTL-7708 · check · тимчасова правка `lead-detail.icons.ts` → скрипт → revert
+_Provenance:_ ISTL-7708 · check · `node scripts/check-icons.mjs` · ISTL-7708 · check · `<app-icon name="no-such-icon" />` · ISTL-7708 · check · `<symbol id="orphan-symbol" viewBox="0 0 24 24"/>` · ISTL-7708 · check · тимчасова правка `comping.component.ts:34` → скрипт → revert · ISTL-7708 · check · тимчасова правка `lead-detail.icons.ts` → скрипт → revert · ISTL-7708 · check · тимчасова правка `issue-category.enum.ts:21` → скрипт → revert
 
 ### Requirement: Canonical drawings for duplicated ids
 For each id that was duplicated across the old sprites, the merged sprite SHALL keep one drawing under the bare id (the Lucide drawing where `lucide-icons.svg` had one, else the drawing with the most consumers), drop copies with the same viewBox and body, and keep every visibly different drawing under `<id>-<source-stem>` with its consumers re-pointed — so no page changes its glyph.
@@ -219,3 +222,76 @@ After the removal, the lazy `main.routes` shell chunk (which holds `NoticesModul
 - Given той самий `compare.md` · When читаються рядки лінивих чанків · Then leads-filters — «чанка нема» в обох stats (`LeadsFiltersModule` без імпортерів, grep `src/app`); subscription2 — «без змін / у межах шуму» (`subscription2-notification.module.ts:8` імпортує лише `CommonModule`, svg-icons там не було); comping — число до/після, і якщо він не зменшився — рядок пояснює, у якому чанку (колонка Names у `before`) лежав `SvgIconsComponent`; усі три рядки з причинами у FE-Impact поруч із main.routes і initial
 
 _Provenance:_ ISTL-7708 · check · `perf.sh ISTL-7708 compare` · ISTL-7708 · check · той самий `compare.md`
+
+### Requirement: Material icon ligatures are replaced by sprite symbols
+The app source SHALL contain no `<mat-icon>` element and no import of `@angular/material/icon`; every former Material ligature SHALL render through `<app-icon name="…">` from the single sprite (`close`/`clear` → `x`, `check_circle` → `circle-check`, `info_outline` → `info`, `check` → `check`, `content_copy` → `copy`, `schedule` → `clock`, `phone` → `phone`, `mail` → `mail`, `cancel` → `x-circle`, `attach_money` → `dollar-sign`, `person_outline` → `user-profile`, `description` → `file-text`, `arrow_upward` → `arrow-up`, `explore_nearby` → `compass`, `settings` → `settings`, `verified_user` → `shield-check`, `add_circle` → `plus`); a ligature a library renders on its own (the `ngx-mat-select-search` clear button, the MatStepper `done` header icon) SHALL be replaced by a projected sprite icon (`<app-icon ngxMatSelectSearchClear name="x">`, `<ng-template matStepperIcon="done"><app-icon name="check">`), and the dead `exit-intent-dialog` folder SHALL not exist.
+
+#### Scenario: Zero mat-icon elements and no Material Icons link
+- Given worktree після реалізації · When `grep -rEo '<mat-icon\b' src/app | wc -l` і `grep -n 'Material+Icons' src/index.html` · Then перша друкує `0`, друга — порожній вивід; `ls src/app/shared/components/modals/exit-intent-dialog` → «No such file or directory»
+
+#### Scenario: No MatIconModule import remains
+- Given той самий worktree · When `grep -rlE "MatIconModule|@angular/material/icon" src/app | wc -l` · Then друкує `0`
+
+#### Scenario: Every select-search and the checkout stepper project a sprite icon
+- Given той самий worktree · When `grep -rho '<ngx-mat-select-search' src/app | wc -l` і `grep -rho 'ngxMatSelectSearchClear' src/app | wc -l` · Then обидва друкують одне число (32); `grep -c 'matStepperIcon="done"' src/app/pages/coupon-club-checkout/components/coupon-club-checkout-b/coupon-club-checkout-b.component.html` → `1`
+
+#### Scenario: Select-search clear button shows the sprite x, not the word close
+- Given `ilya-admin@`, `/lead-hub/<id>` (ngx-mat-select-search :441) · When у поле пошуку селекта введено текст · Then праворуч у кнопці Clear видно символ `x` 24px (не слово «close»), клік очищає пошук; те саме на `/profile/account` (state/city) як wholesaler
+
+#### Scenario: Checkout stepper marks a completed step with the sprite check
+- Given гість, `/coupon-club-checkout` варіант B (GrowthBook закріплено) · When крок «Your info» заповнено валідно і натиснуто далі · Then у хедері степера кружечок кроку 1 показує гліф `check` 16px, не слово «done»; крок 2 показує номер
+
+#### Scenario: Step-3 screens render every icon from the sprite
+- Given вхід admin-wholesaler з записом запитів (локальний `UI-LEADFEED-PAGE-01`) · When обхід `ICON_ROUTES` + `/issue-create`, `/profile/account`, `/profile/integrations` · Then на кожному маршруті 0 нерозв'язаних `use[href]`-фрагментів, 0 порожніх `app-icon svg`, 0 запитів `/assets/icons/`, 0 помилок спрайта в консолі
+
+_Provenance:_ ISTL-7708 · `UI-LEADFEED-PAGE-01` · e2e · ISTL-7708 · verify · running app as `ilya-admin@` `/lead-hub/<id>` , as wholesaler `/profile/account`, running app, guest `/coupon-club-checkout` варіант B · ISTL-7708 · check · `grep -rEo '<mat-icon\b' src/app | wc -l` · ISTL-7708 · check · `grep -rho '<ngx-mat-select-search' src/app | wc -l` · ISTL-7708 · check · `grep -rlE "MatIconModule|@angular/material/icon" src/app | wc -l`
+
+### Requirement: Password visibility toggle icon comes from the sprite
+`passwordEyeIcon(hidden)` SHALL return `eye-off` when the password is hidden and `eye` when it is shown (both Material Symbols glyphs of one family), and the seven password fields (`new-password` ×2, `set-password`, `first-time-set-password`, `coupon-club-set-password`, `coupon-club-checkout-b`, `change-password`) plus the motivated-leads API-key field SHALL bind `<app-icon [name]="eyeIcon()">` to a `computed()` over that helper, so the toggle button never names a Material ligature.
+
+#### Scenario: Hidden state maps to eye-off and shown to eye
+- Given `passwordEyeIcon` · When викликано з `true` і з `false` · Then повертає рівно `'eye-off'` і `'eye'`; `PASSWORD_EYE_ICON.hidden === 'eye-off'`, `.visible === 'eye'` (точні значення — це і є захист від друкарської помилки в мапі)
+
+#### Scenario: Change-password toggle flips the icon and the input type
+- Given `ChangePasswordComponent` з `UserStore` (`user` сигнал без `password_assigned`), `MatDialogRef` і `UsersService` як typed fakes · When рендер · Then у кнопці `matSuffix` є `app-icon` з `use` href, що закінчується `#eye-off`, `input[formControlName="newPassword"]` має `type="password"`, `mat-icon` у DOM нема; When клік по кнопці · Then href закінчується `#eye`, `type="text"`, `aria-pressed="false"`
+
+_Provenance:_ ISTL-7708 · `change-password.component.spec.ts` · unit · ISTL-7708 · `password-eye-icon.spec.ts` · unit
+
+### Requirement: Issue category icons come from the sprite
+`ISSUE_CATEGORY_OPTIONS` SHALL carry sprite symbol ids as `icon` (`refresh-cw`, `archive`, `credit-card`, `settings`, `circle-question-mark`), the category card SHALL render `<app-icon [name]="category.icon" [size]="20">`, and `scripts/check-icons.mjs` SHALL check that enum like any other `icon:` config.
+
+#### Scenario: Each category card renders its sprite symbol
+- Given `IssueCreateSelectCategoryComponent` з `IssueCreateStore` як `{ categories: signal(ISSUE_CATEGORY_OPTIONS), selectedCategory: signal(null), selectCategory: vi.fn() }` · When рендер · Then 5 `.category-card__icon app-icon`, їхні `use` href закінчуються `#refresh-cw`, `#archive`, `#credit-card`, `#settings`, `#circle-question-mark` у порядку enum, кожен `svg` `width="20" height="20"`, `mat-icon` нема, жодна картка не має `category-card--selected`; When клік по другій картці · Then `selectCategory` викликано з `'subscriptions'`; Given `selectedCategory: signal('subscriptions')` · Then лише друга картка має `category-card--selected` і `aria-checked="true"` (її обгортка `.category-card__icon` — та, що несе білий колір іконки за SCSS)
+
+_Provenance:_ ISTL-7708 · `issue-create-select-category.component.spec.ts` · unit
+
+### Requirement: Subscription type icons come from the sprite
+`SUBSCRIPTION_TYPE_ICONS` SHALL map each subscription entity name to a sprite symbol id (`subscription-fpm`, `subscription-coupon-club`, `subscription-premium`, `subscription-dealspeed`), the issue-create subscription card SHALL render `<app-icon [name]="type.icon" [size]="24">` instead of injecting SVG markup, and `scripts/check-icons.mjs` SHALL check those values like any other icon config.
+
+#### Scenario: Each subscription card renders its sprite symbol
+- Given `IssueCreateSelectSubscriptionComponent` з `IssueCreateStore` як typed fake `{ subscriptionTypes: signal([...4 опції з іменами символів...]), selectedSubscriptionType: signal(null), selectSubscriptionType: vi.fn() }` · When рендер · Then у кожній `.subscription__card-icon` рівно один `app-icon`, `use` href закінчуються `#subscription-fpm`, `#subscription-coupon-club`, `#subscription-premium`, `#subscription-dealspeed` у порядку опцій, жодного inline `<svg>` поза `app-icon`; When клік по першій картці · Then `selectSubscriptionType` викликано з її `value`; Given опція з `icon: ''` · Then її картка без `app-icon`
+
+#### Scenario: Subscription cards keep their gold icons
+- Given `ilya-wholesaler@` на `/issue-create`, крок вибору підписки · When картки відрендерились · Then 4 золоті іконки того самого вигляду і розміру, що на dev, обрана картка міняє лише рамку/радіо
+
+_Provenance:_ ISTL-7708 · `issue-create-select-subscription.component.spec.ts` · unit · ISTL-7708 · verify · running app as `ilya-wholesaler@` `/issue-create` → категорія Subscriptions
+
+### Requirement: Replaced icons keep their box and color
+Each replaced icon SHALL render in the box its old `mat-icon` rule gave (70 px in the info, buyers-export-error and buy-premium-details modals; 50 px in the coupon-club variant A benefits; 20 px in issue-create category, help links and refund banner, and the deal-deadline time prefix; 18 px in the tag chip remove; 16 px in the deal-deadline clear and the stepper header; 24 px elsewhere) via `[size]`, SHALL take its color from the host's class or its BEM wrapper (`color-red`, `color-green`, `category-card__icon`, `refund-info__icon--green/--orange`, the BEM element class), and SHALL keep its place inside `mat-icon-button`, `matPrefix`/`matSuffix` and `mat-label`.
+
+#### Scenario: Info modal picks the error or the success icon
+- Given `InfoComponent` через `InfoModule` з `MAT_DIALOG_DATA = { msg: 'x', error: true }` · When рендер · Then у `.site-info__icons` рівно один `app-icon` з класом `color-red`, href закінчується `#info`, `svg` 70×70; Given `{ success: true }` · Then один `app-icon.color-green` з `#circle-check`; Given `{ showProgress: true }` · Then `app-icon` нема, є `mat-spinner`
+
+#### Scenario: Issue-create keeps category, help and refund-banner icons
+- Given `ilya-wholesaler@`, `/issue-create` · When крок 1 відкрито · Then 5 карток з іконкою 20px кольору `--text-sub-500` у 40px-обгортці з фоном `--color-bg`; When картку обрано · Then її іконка біла на `--color-accent`; help-card показує `phone`/`mail` у своєму боксі (24/20px за SCSS) поруч із текстом; When обрано «Lead refund» · Then банер показує два зелені (`#22c55e`) `check` і помаранчевий (`#f59e0b`) `info`, кожен 20px у 20px-обгортці, без порожнього квадрата
+
+#### Scenario: Password pages show the eye at the field suffix
+- Given запущений застосунок: `/set-password`, `/coupon-club-checkout` (гість, поле пароля варіанта B), `/profile/account` → «Change password», `/auth/new-password/<token>`, `/first-time-set-password/<token>`, `/coupon-club-set-password/<token>`, `/settings` → Motivated leads key · When око натискається · Then іконка в суфіксі поля, 24px, той самий колір кнопки, що на dev, гліф міняється `eye-off` ↔ `eye` (обидва заливні, один стиль), поле міняє `type`; сторінка з невалідним токеном, що редіректить, — `🟤 SKIPPED (precondition)`
+
+#### Scenario: Admin edit screens and settings labels keep their icons
+- Given `ilya-admin@` · When `/settings` (autorefund: `info` у `mat-label` і біля toggle з тултіпом; orders → rating: `x-circle`, `plus`), `/users-selections/<id>` (5 × `x`), `/upsales/<id>` (2 × `x`), `/lead-hub/<id>` (`?` у `.phone-help` як суфікс, `copy` у clipboard-кнопці) · Then кожна іконка на своєму місці і в тому самому боксі, що на dev, тултіп на `info` відкривається, жодного порожнього 24px-квадрата
+
+#### Scenario: DealSpeed modals, webview and shared widgets keep their icons
+- Given `ilya-wholesaler@` · When deal-deadline dialog на property single (`clock` 20px prefix, `x` 16px clear після вибору дати/часу, клік скидає поле), property-create general info (`clock` suffix відкриває timepicker), buyers export error modal (`info` 70px червоний), sent-inquiry modal (`circle-check` зелений), `/webview/buy-premium-details/<id>` (70px), chat (`x` закриває), tag-add chip (`x-circle` 18px видаляє тег), `/profile/integrations` zapier (`copy` ×2), `/closer-program` config (prefix `user-profile`, `file-text`, `dollar-sign`), `/coupon-club` варіант A (3 × `circle-check` у flags, 5 бенефітів 50px, hero-іконки приховані на мобільному) · Then бокс, колір і поведінка кліку як на dev
+
+_Provenance:_ ISTL-7708 · `info.component.spec.ts` · unit · ISTL-7708 · verify · running app as `ilya-wholesaler@` `/issue-create`, running app: `/set-password`, `/coupon-club-checkout` , `/profile/account` → Change password, `/auth/new-password/<token>`, `/first-time-set-password/<token>`, `/coupon-club-set-password/<token>`, `/settings` ML key, running app as `ilya-admin@`: `/settings` , `/users-selections/<id>`, `/upsales/<id>`, `/lead-hub/<id>`, running app as `ilya-wholesaler@`: deal-deadline dialog, property-create, buyers export error, sent-inquiry, `/webview/buy-premium-details/<id>`, chat, tag-add, `/profile/integrations`, `/closer-program`, `/coupon-club` variant A

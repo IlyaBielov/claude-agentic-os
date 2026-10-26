@@ -135,14 +135,13 @@ teardown is destructive. `Поки що зупинитися` records nothing: a
    (a retro skipped or approved earlier answers `SKIP`).
 2. **Spec** — `bash .claude/scripts/spec-sync.sh <KEY> apply`: writes exactly the planned specs + registry,
    refuses (`REFUSED: … changed since the plan`) when `scenarios.md`, a `spec.md` or `README.md` moved after the
-   plan — plan again and re-ask; `hooks/path-guard.sh` refuses it outside this step. Then
-   `state-log.sh <KEY> line "spec-sync done: $(date -Iseconds)"` — recorded before the teardown, so a failed
-   removal still leaves the sync idempotent. `Не застосовувати` → nothing written, `… line "note: close: spec
+   plan — plan again and re-ask; `hooks/path-guard.sh` refuses it outside this step. `APPLIED` writes the
+   `spec-sync done:` line itself. `Не застосовувати` → nothing written, `… line "note: close: spec
    not applied — <why>"`, and step 5 is skipped (the cache stays for the fix).
 3. **PR тестів** — `Відкрити PR з тестами` → as `/dev-merge` step 3b.
-4. **Kept cache** — `Записати, лишити кеш` → `… line "note: close: cache kept — ticket goes on"` (going on) or
-   `"note: close: cache kept by user"` (not going on — the next `/dev-close <KEY>` does only the teardown),
-   skip step 5, launch per the pick or STOP.
+4. **Kept cache** — `Записати, лишити кеш` → going on: `history.sh archive <KEY> --rotate`, then `… line "note:
+   close: cache kept — ticket goes on"`; else `"note: close: cache kept by user"` (next `/dev-close <KEY>` =
+   teardown only); skip step 5, launch per the pick or STOP.
 5. **Teardown** (`Закрити`) — the precondition first, then in this order:
    - **(a) work dir:** `bash .claude/scripts/history.sh archive <KEY>` — the round's plan, scenarios,
      verify/review evidence, the retro trace and every gate decision go to `.claude/history/<KEY>/r<N>/`, because

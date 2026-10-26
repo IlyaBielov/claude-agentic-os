@@ -35,7 +35,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    - sizes: `du -sh .claude/work/<KEY> .worktrees/<KEY>` (node_modules is a hardlink clone of the deps store, so `du` over-counts it; the teardown prunes store entries no tree links)
    - last activity: newest mtime in `work/<KEY>/` and last commit date in the worktree branch
    - PR state: `gh pr list -R "$GHR" --search "<KEY>" --state all --json number,state,mergedAt,headRefName --limit 5`,
-     keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (setup below; advisory here — the
+     keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (§ Shell setup above; advisory here — the
      merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
    - e2e work: `bash .claude/scripts/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —

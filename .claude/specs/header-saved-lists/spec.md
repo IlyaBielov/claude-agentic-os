@@ -68,8 +68,9 @@ for all other roles.
 _Provenance:_ ISTL-7400 · verify · running app as `ilya-admin@` vs `ilya-wholesaler@`, desktop ≥1200px + mobile topbar
 
 ### Requirement: Saved-lists pages inaccessible to admin
-The saved-lists page routes (`/saved-leads`, `/saved-properties`, `/bookmarks-leads`) SHALL redirect a
-user with role `admin` to the 404 page instead of activating.
+The saved-lists page routes (`/saved-leads`, `/saved-properties`) SHALL redirect a user with role `admin` to the 404 page instead of activating; `/bookmarks-leads` is no longer a route and lands every visitor on the wildcard 404 page.
+
+_Was: the list named `/bookmarks-leads` as a third saved-lists route guarded by `nonAdminGuard`; ISTL-7711 r3 removed that route (product: Sergey Maystrenko 2026-10-26, Datadog RUM 0 views/30 days)._
 
 #### Scenario: Admin direct navigation is blocked
 - Given a signed-in user with role `admin`
@@ -81,4 +82,7 @@ user with role `admin` to the 404 page instead of activating.
 - When they navigate to `/saved-leads` (`/saved-properties`)
 - Then the bookmarks page activates as it does today
 
-_Provenance:_ ISTL-7400 · verify · direct-URL `/saved-leads` + `/saved-properties` as `ilya-admin@`, then `ilya-wholesaler@`
+#### Scenario: Saved leads page still renders after the route removal
+- Given `ilya-wholesaler@` залогінений · When він відкриває `/saved-leads` · Then сторінка активується: кнопка «Back», заголовок «My list» і `app-leads-list` видимі, консоль без помилок
+
+_Provenance:_ ISTL-7400 · verify · direct-URL `/saved-leads` + `/saved-properties` as `ilya-admin@`, then `ilya-wholesaler@` · ISTL-7711 · `main.routes.spec.ts` · unit · ISTL-7711 · `UI-LEAD-PAGE-03` · e2e

@@ -17,7 +17,8 @@ later reader, which could miss a report between two calls).
         --pidfile: the runner's pidfile — a missing file or a dead pid ends the wait at once (exit 3)
         instead of sitting on the deadline after a worktree-stop or a crash.
         exit 0 pass · 1 fail · 3 build failed (the ✘ [ERROR] lines printed) or the runner is gone · 5 spec unknown to the runner
-        · 6 the runner bundles a spec file that no longer exists (deleted / renamed: restart) · 124 timeout
+        · 6 the runner bundles a spec file that no longer exists (deleted / renamed: restart), or an edit
+        landed mid-build and no cycle followed it (restart) · 124 timeout
         · 2 usage
   status <LOGS>                                one line: last cycle, files, failures
   first  <state.json>                          the first spec file the watcher knows (fe-warm.sh's prime target)
@@ -161,6 +162,14 @@ def last_event(lines):
     return -1, 0, 'none'
 
 
+def cycle_start(lines, end_index):
+    """ts of the start line of the cycle that ended at end_index — its bundle read the files then (L-075)."""
+    for i in range(end_index, -1, -1):
+        if is_start(lines[i][1]):
+            return lines[i][0]
+    return lines[end_index][0] if end_index >= 0 else 0   # no start logged (a trimmed log): judge by its end
+
+
 def build_errors(lines, end_index):
     """The ✘ [ERROR] blocks of the cycle that ended at end_index — the builder logs them AFTER its
     `generation failed` line, so the scan runs on to the next cycle's start (or the end of the log)."""
@@ -268,7 +277,11 @@ def cmd_test(logs, wt, timeout_s, expect, only, pidfile=''):
             for e in errors:
                 print('    ' + e)
             return 3
-        ready = kind in ('merged', 'norerun') and ts > latest and now - ts >= SETTLE_MS
+        began = cycle_start(lines, idx)   # its bundle read the files when it began, not when it ended
+        ready = kind in ('merged', 'norerun') and began > latest and now - ts >= SETTLE_MS
+        if not ready and kind in ('merged', 'norerun') and began <= latest < ts and now - latest >= REACT_MS:
+            print('🟠 warm runner is stale: an edit landed mid-build and no cycle followed it')
+            return 6
         if not ready and kind in ('merged', 'norerun') and ts <= latest and now - latest >= REACT_MS:
             # the watcher saw nothing to rebuild after the newest edit: its last cycle still holds
             ready = True

@@ -76,7 +76,7 @@ ROUTES="$OUT/routes.json"
   dst="$E2E/.state/localhost-$PORT/$role.json"
   [[ -f "$dst" ]] && continue
   src="$(ls -t "$E2E"/.state/localhost-*/"$role".json 2>/dev/null | head -1)"
-  [[ -n "$src" ]] || { echo "FAILED: no saved '$role' login on any port — run one role test: e2e.sh run <capability> (see memory e2e-login-state-for-verify)"; exit 3; }
+  [[ -n "$src" ]] || { echo "FAILED: no saved '$role' login on any port — log in once as '$role' on :$PORT and save it: playwright-cli -s=<KEY> state-save $dst"; exit 3; }
   mkdir -p "${dst%/*}"
   python3 - "$src" "$dst" "$BASE" <<'PY'
 import json, sys

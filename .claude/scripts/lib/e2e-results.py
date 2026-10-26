@@ -34,7 +34,8 @@ def walk(suite, out):
         states = [t.get("status") for t in tests]
         if not states or all(s == "skipped" for s in states):
             st = "skipped"
-        elif any(s == "unexpected" for s in states) or any(t.get("expectedStatus", "passed") != "passed" for t in tests):
+        elif any(s == "unexpected" for s in states) or any(t.get("expectedStatus", "passed") != "passed"
+                                                            for t in tests if t.get("status") != "skipped"):
             st = "failed"   # `test.fail()` reports a failure as «expected»: it proves the OPPOSITE of the criterion
         elif any(s == "flaky" for s in states):
             st = "flaky"

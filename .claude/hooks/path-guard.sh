@@ -36,7 +36,7 @@ set -uo pipefail
 
 INPUT=$(cat)
 # Cheap pre-filter: nothing guarded is named → not our business, no python fork.
-printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test|spec[-_]sync\.(sh|py)' || exit 0
+printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|ac-runs\.md|check\.md|e2e-runs\.tsv|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test|spec[-_]sync\.(sh|py)' || exit 0
 if ! command -v python3 >/dev/null 2>&1; then
   printf 'path-guard: python3 is missing — refusing a call that names a guarded file (fail closed). Ask the user.\n' >&2
   exit 2

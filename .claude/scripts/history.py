@@ -162,8 +162,30 @@ def round_md(key, name, f, nfiles):
 
 
 # ── archive ─────────────────────────────────────────────────────────────────────────────────────────
+# `archive --rotate` (L-063): a cache kept after the merge («ticket goes on») moves the shipped round's
+# files — the proof ledgers too — into r<N>/.work/, so the next round starts clean. The script moves them,
+# not an agent's `mv` (path-guard refuses a Bash write that names a ledger). These stay in work/<KEY>/:
+STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments"}
+
+
+def rotate(wd: Path, target: Path):
+    dst_root = target / ".work"
+    dst_root.mkdir(exist_ok=True)
+    moved = []
+    for src in sorted(wd.iterdir()):
+        if src.name in STAY:
+            continue
+        dst, i = dst_root / src.name, 1
+        while dst.exists():                        # a second rotation into the same round keeps both
+            dst, i = dst_root / f"{src.name}.{i}", i + 1
+        shutil.move(str(src), str(dst))
+        moved.append(src.name)
+    return moved
+
+
 def cmd_archive(args):
     anyround = flag(args, "--any")
+    rot = flag(args, "--rotate")
     key = check_key(args[0] if args else "")
     wd = WORK / key
     if not (wd / "state.md").is_file():
@@ -192,7 +214,10 @@ def cmd_archive(args):
             target = HIST / key / f"r{int(rs[-1].name[1:]) + 1 if rs else 1}"
         tmp = target.with_name(f".{target.name}.tmp")
         shutil.rmtree(tmp, ignore_errors=True)
-        tmp.mkdir()
+        if target.exists():                        # re-archive after a rotation: keep r<N>/.work/ and what left work/
+            shutil.copytree(target, tmp)
+        else:
+            tmp.mkdir()
         n = 0
         for rel in KEEP + [f"{key}-FE-IMPACT.md"]:
             src = wd / rel
@@ -207,7 +232,12 @@ def cmd_archive(args):
         tmp.rename(target)
     size = sum(p.stat().st_size for p in target.rglob("*") if p.is_file())
     rel = target.relative_to(WS) if target.is_relative_to(WS) else target
-    print(f"ARCHIVED: {rel} — {n} файлів, {size // 1024} KB{' (раунд перезаписано)' if replaced else ''}")
+    tail = ""
+    if rot:
+        with lock(f"history-{key}"):
+            moved = rotate(wd, target)
+        tail = f" · rotated {len(moved)} file(s) → {target.name}/.work/" + (f" ({', '.join(moved)})" if moved else "")
+    print(f"ARCHIVED: {rel} — {n} файлів, {size // 1024} KB{' (раунд перезаписано)' if replaced else ''}{tail}")
 
 
 # ── returns.md ──────────────────────────────────────────────────────────────────────────────────────

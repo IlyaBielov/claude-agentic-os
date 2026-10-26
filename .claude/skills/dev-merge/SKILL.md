@@ -93,10 +93,8 @@ Ticket flow only.
      - `🟢 clean merge` … `🟢 merged tree GREEN — not pushed (--verify)` (exit 0) — safe to push. Go to step 2.
      - `🟢 only package-lock.json conflicts` … GREEN (exit 0) — the lock was regenerated in the kept merge
        commit. Tell the user, then go to step 2.
-     - exit `4` (red merged tree) / `5` (deps failed) — handled exactly as in step 3, but BEFORE any merge
-       gate: present the red / deps selector (here its fix option is `Виправити → --verify --continue`, never
-       `--push`), fix in the kept worktree, re-check with `--verify --continue` (no push). Only a green tree reaches
-       the step-2 gate.
+     - exit `4` (red merged tree) / `5` (deps failed) — step 3's loop BEFORE any merge gate, re-checked with
+       `--verify --continue` (never `--push`). Only a green tree reaches the step-2 gate.
      - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
        script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/phase-report.md § 1`):
        `Ребейз автором` (rebase on origin/main + re-push, then re-run — offered ONLY while no commit of the
@@ -156,16 +154,15 @@ Ticket flow only.
      dev advanced → just re-run, it re-checks against the new tip.
    - **`4` — MERGED TREE RED, nothing pushed, worktree kept.** The script prints the failing specs and the
      first errors (full log `.worktrees/.merge/<KEY>.log`). This is the fix-in-the-merge loop:
-     a. Present the `merge — red merged tree` selector, the failing specs IN the question: `Виправити в merge-коміті`
-        (recommended) · `Стоп — лишити merge worktree` · `Скасувати merge (--abandon)`.
-     b. On «Виправити»: diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
+     a. No selector before the fix: nothing leaves the machine, and (c) re-asks the Merge gate with the diff.
+     b. Diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
         input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
         behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` (spawn `implementer` with that path,
         the failing output and the rule «make the merged tree green without weakening any assertion — a
         fixture/stub update is a fix, a deleted or `.skip`-ped test is not»). ⛔ Never edit the feature
         worktree or branch for this, never commit inside the merge worktree (the script amends).
      c. Re-run `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
-        working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (a); it
+        working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (b); it
         never loops on its own. Green → `state-log.sh <KEY> line "note: merge gate: fixes folded — ask again"`
         (the held gate is withdrawn: the person approved fixing, not pushing new code) and present step 2's
         Merge gate again with the fix diff (`git -C .worktrees/.merge/<KEY> show --stat HEAD` + the hunks) in

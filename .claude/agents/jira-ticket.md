@@ -93,7 +93,7 @@ Noise (`Last Viewed`, `Rank`, `Σ …`, empty templates) is already hidden — d
 - `## Design links (Figma)` — report it; **you do not fetch Figma** (`/dev-figma`, main loop).
 - `## Development (PRs / branches — Jira dev panel)` — PR number, state, title, URL, `source → dest`,
   age, across every connected repo (FE **and** monorepo BE). Your PR truth; only if absent fall back to
-  `gh pr list --search <KEY> --state all`.
+  `git.md`'s PR list (§2.6) — never `gh` yourself.
 - `## Зв'язані тікети (батьківський · сабтаски · лінки — 1 рівень)` — a scan line per related key
   (`✓` = resolved) plus each one's description snippet and AC-shaped fields: the epic's real scope, a
   blocker's ask, a sibling's AC. Use it for `### 3.5 Передісторія` and `### 3.2 Конфлікти скоупу` (a

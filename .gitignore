@@ -50,3 +50,6 @@ __pycache__/
 /.claude/precedent.db
 /.claude/precedent.db[-.]*
 /.claude/perf-baseline.json
+
+# ── Rotated leftovers of a round (history.sh archive --rotate): bundles, caches, raw runs — local only ─
+/.claude/history/*/r*/.work/

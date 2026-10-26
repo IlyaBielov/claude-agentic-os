@@ -20,3 +20,26 @@ adds a fix item's sibling spec to the criterion, so a shared file shows up even 
 `ac <n>` keeps a red file only when `red-scenarios.py owns` finds one of AC<n>'s unit scenarios among its red
 entries; the rest prints as «red elsewhere in a shared spec» and the suite judges it at Check. A plan older than
 2026-10-18 (ac-specs.ts `legacy`) keeps the per-file verdict.
+
+## L-068 — a moved lint toolchain re-judges the whole src/ (ISTL-7711 retro-2, 2026-10-26)
+ISTL-7711 r2 bumped eslint 9→10 and, through the lock, prettier 3.8→3.9. `step_lint` lints `changed_files dev`, so
+check.md wrote `lint: PASS` while 23 files the branch never edited were already red under the new tools; verify ticked
+AC10* from check.md, PR #943's CI never ran (CONFLICTING), and merge-to-dev.sh linted only the merge's delta. dev-CI
+then showed 52 errors in 35 files: a fix round, follow-up PR #953 and 11 dev-only files fixed in the re-merge commit
+(~25 min, 51 min of red dev). The cause: «a file nobody touched keeps its verdict» is false when the tool itself
+moves. `lib/lint-tools.sh` `lint_tool_moved` (lock versions of eslint / prettier / their plugins, or their config)
+is now shared by `fe-check.sh` step_lint (vs the merge-base with origin/main) and `merge-to-dev.sh` run_lint (L-064).
+
+## L-074 — L-068's base is the branch's last arrival in dev (ISTL-7711 retro-3, 2026-10-26)
+L-068 compared the lint toolchain with the merge-base of origin/main. On ISTL-7711 round 3 the eslint 10 bump was
+already in dev (and re-linted there by the re-merge, L-064), yet step_lint still saw «moved» and the Check stage
+reformatted 10 files outside the plan; two of them then conflicted with dev and needed --take-dev (~16 min). The
+base is now `merge-base origin/dev HEAD`: a first round (the bump not in dev yet) still lints the whole src/, a
+later round only its delta.
+
+## L-075 — a warm cycle counts only if it began after the newest edit (ISTL-7711 retro-3, 2026-10-26)
+The warm runner's first full build ran 11:00:25→11:01:09; the spec-author's edit landed at 11:00:47. `ready` judged
+freshness by the cycle's END, so `ac 3` recorded PASS from the old 3-test spec (the file had 7), and red-proof
+reported a false UNPROVEN AC3. `ready` now takes the cycle's start line (`cycle_start`); an edit inside a build with
+no cycle after it → rc 6, which fe-check already answers with a restart. A log with no start line falls back to
+the end time (selftest fixtures; a trimmed log).

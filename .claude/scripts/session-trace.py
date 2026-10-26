@@ -130,6 +130,7 @@ class Trace:
         self.key, self.since, self.until, self.side = key, since, until, side
         self.events, self.sessions, self.agents, self.phases = [], [], [], {}
         self.agent_ids = {}       # toolUseId of an Agent spawn in the KEY's segment → (phase, desc)
+        self.ac_green = set()     # criteria whose `fe-check ac <n>` passed once — a later red is friction
 
     def ev(self, t, src, phase, kind, text):
         self.events.append((t, src, phase or "—", kind, one(text)))
@@ -157,6 +158,13 @@ class Trace:
         hits = [l for l in lines if VERDICT.search(l)]
         if hits and phase == "specs" and re.search(r"RESULT: FAIL \(test\)", hits[-1]):
             return False   # Specs is the RED step: a failing unit spec there is the point, not friction
+        ac = re.search(r"fe-check\.sh\b[^\n]*\bac\s+(\d+)", inp.get("command", "")) if name == "Bash" else None
+        if ac and phase == "implement":
+            # the six-step flow runs Red inside Implement: a criterion's specs fail until its first PASS by design
+            if any(l.lstrip().startswith("RESULT: PASS") for l in lines):
+                self.ac_green.add(ac.group(1))
+            elif hits and re.search(r"RESULT: FAIL \(ac\)", hits[-1]) and ac.group(1) not in self.ac_green:
+                return False
         if hits:
             kind = "refused" if hits[-1].lstrip().startswith(("REFUSED", "NEEDS-DECISION")) else "fail"
             self.ev(t, src, phase, kind, f"{head} → {hits[-1].strip()}")

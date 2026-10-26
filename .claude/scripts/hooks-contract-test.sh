@@ -168,6 +168,10 @@ bash_case 2 "untracked script behind bash -x"              'bash -x .claude/scri
 bash_case 2 "untracked script through a set variable"      "R=$WS; bash \$R/.claude/scripts/not-in-git-yet.sh ISTL-1"
 bash_case 0 "tracked script through a set variable"        "R=$WS; bash \$R/.claude/scripts/state-log.sh ISTL-1 status"
 bash_case 0 "tracked script through \${VAR}"               "S=$WS/.claude/scripts; bash \${S}/state-log.sh ISTL-1 status"
+bash_case 0 "tracked script relative to the last cd"       "cd $WS/.worktrees/ISTL-1 && bash ../../.claude/scripts/claude-db.sh uses Foo"
+bash_case 2 "untracked script relative to the last cd"     "cd $WS/.worktrees/ISTL-1 && bash ../../.claude/scripts/not-in-git-yet.sh"
+bash_case 2 "relative path that climbs out of the repo"    "cd /tmp/evil/a/b && bash ../../.claude/scripts/claude-db.sh uses Foo"
+bash_case 2 "the same call twice, the second after a new cd" "cd $WS/.worktrees/ISTL-1 && bash ../../.claude/scripts/claude-db.sh uses Foo; cd /tmp/evil/a/b && bash ../../.claude/scripts/claude-db.sh uses Foo"
 bash_case 2 "bare env dumps secrets"                       'env'
 bash_case 2 "bare printenv dumps secrets"                  'printenv | head'
 bash_case 2 "printenv of a token"                          'printenv JIRA_API_TOKEN'
@@ -873,6 +877,7 @@ say "path-guard — MUST BLOCK (exit 2)"
 pg_case 2 "Edit …/K/./state.md"                     Edit  '{"file_path":"/x/.claude/work/ISTL-1/./state.md","old_string":"a","new_string":"b"}'
 pg_case 2 "Edit …/K/sub/../state.md"                Edit  '{"file_path":"/x/.claude/work/ISTL-1/sub/../state.md","old_string":"a","new_string":"b"}'
 pg_case 2 "Bash cd into work/K, then >> state.md"   Bash  '{"command":"cd /x/.claude/work/ISTL-1 && echo x >> state.md"}'
+pg_case 2 "Bash ledger write, no .claude/ prefix"   Bash  '{"command":"cd /x/.claude && echo PASS >> work/ISTL-1/ac-runs.md"}'
 pg_case 2 "Bash state.md through a variable"        Bash  '{"command":"F=/x/.claude/work/ISTL-1/state.md; echo x >> $F"}'
 pg_case 2 "Edit a hook: a ticket about a settings page" Edit '{"file_path":"/x/.claude/hooks/secrets-read-blocker.sh","old_string":"a","new_string":"b"}' pg-settings-page
 say "path-guard — MUST NOT BLOCK (exit 0)"

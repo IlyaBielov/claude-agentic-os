@@ -5,7 +5,7 @@
 #
 # The backends are SHARED SINGLETONS: ONE legacy BE + ONE NestJS monorepo behind EVERY FE worktree,
 # pointed at the shared stl-dev Mongo — they are NOT per-worktree. (Per-ticket BE worktrees are a
-# deferred P3; see CLAUDE.md § Environment.)
+# deferred P3; the default backend is remote dev — § Remote dev below.)
 
 # ROOT = workspace root (the parent of .claude/). The BE + monorepo are workspace siblings; override
 # either path via env for a non-standard layout. Ports match environment.local.ts and the monorepo's

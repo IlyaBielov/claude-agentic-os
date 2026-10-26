@@ -153,7 +153,9 @@ def fe_repo():
 
 
 def round_base(fe, key, origin):
-    rc, out, err = git('-C', fe, 'log', '--all', '--no-merges', '-F', f'--grep={key}', '--format=%H %cI')
+    # KEY as a whole token (lib/git-branch.sh key_msg_re): ISTL-770 must never match ISTL-7706's commits
+    rc, out, err = git('-C', fe, 'log', '--all', '--no-merges', '-E', f'--grep=(^|[^A-Za-z0-9]){key}([^0-9]|$)',
+                       '--format=%H %cI')
     if rc != 0:
         die(f'git log failed: {err}')
     cands = []

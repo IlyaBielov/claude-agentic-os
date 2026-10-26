@@ -12,7 +12,7 @@ rule. Standalone (no KEY / no work dir) it skips steps 0, 7 and 8 (no state.md).
 Runs in MAIN context, inside the repo/worktree where the work happened (a ticket
 worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other repos.
 
-## Conventions (user-locked format, 2026-07-07; body simplified 2026-09-03 — follow exactly, don't invent)
+## Conventions (user-locked format — follow exactly, don't invent)
 - Message format — subject, ONE short paragraph, the full Jira link. Same shape as the PR body:
   ```
   [<KEY>] <type>(<scope>): <imperative summary>
@@ -57,7 +57,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    - (b) **Reviewed = shipped:**
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
-     after Review; on 2026-10-05 renamed specs and a reworded comment reached PR #884 that way.
+     after Review.
      Every runtime file in `CHANGED_SINCE_REVIEW:` becomes a § 4 dispute question at the step-4 gate (a file the
      check's `fix` reformatted included — a whole-file exemption would hide an edit made in it), `header: "Рев'ю"`:
      `Комітити як є` · `Спершу рев'ю` (then a separate launch call `Рев'ю → /dev-review` · `Поки що
@@ -119,7 +119,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    commit · the grouping when > 1 commit · the step-0 (b) `Рев'ю` and step-1 `Докази` disputes (a call holds
    at most 4 questions: with Q1 + Q2 that leaves 2 disputes — more → a questions-only call first, its answers
    applied, then this one):
-   Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview`
+   Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview` and, after an auto review, `ac-status.sh <KEY> --howto` as its last block
    (the e2e repo's `ISTL-NNNN: …` commit as its own block); Q2 `Push і PR`, only when `--push` was given —
    `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6);
    an e2e worktree with commits → Q3 `e2e` naming its branch: `Не пушити` · `Пушити разом із FE`.

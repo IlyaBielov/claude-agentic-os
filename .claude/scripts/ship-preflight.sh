@@ -20,7 +20,7 @@
 #            scripts/ logs on purpose) · focus (fdescribe / fit / .only, spec files) ·
 #            stub (`throw new Error('not implemented')` under src/ — the spec-author's compile-only stub left behind) ·
 #            fa-icon (a Font Awesome icon in src/ — FA leaves the app, its subset font draws a missing glyph as nothing;
-#            the hit names the <app-icon> to use) · key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
+#            the hit names the <app-icon> to use) · lib-css · key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
 #   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
 #   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at the end of /dev-implement): PASS on the very tree
@@ -384,11 +384,12 @@ for ln in sys.stdin:
 HITS="$(scan_added "$WT" "$MB" | while IFS=$'\t' read -r k loc txt; do
   [ "$k" = key-comment ] && git -C "$WT" show "origin/dev:${loc%:*}" 2>/dev/null | grep -qF -- "$txt" && continue
   printf '%s\t%s\t%s\n' "$k" "$loc" "$txt"
-done)"
+done
+node "$(dirname "${BASH_SOURCE[0]}")/lib/lib-css-lost.mjs" "$WT" "$MB" 2>/dev/null || true)"   # lib-css: Material CSS an <app-icon> lost (L-060)
 NHITS=$(grep -c . <<<"$HITS" || true)
 echo "## scan (added lines vs merge-base)"
 if [ "$NHITS" -eq 0 ]; then
-  echo "  clean — no secret · debug · focus · stub · fa-icon · key-comment · localhost"
+  echo "  clean — no secret · debug · focus · stub · fa-icon · lib-css · key-comment · localhost"
 else
   awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$HITS" | head -25
   [ "$NHITS" -gt 25 ] && echo "  … $((NHITS - 25)) more"

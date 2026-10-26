@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # phase-times.sh <KEY> — per-phase wall-clock breakdown from work/<KEY>/state.md.
 #
-# state.md is an append-only log of ISO-timestamped lines (grammar: .claude/rules/phase-report.md § state.md).
+# state.md is an append-only log of ISO-timestamped lines (grammar: .claude/rules/state-machine.md § Lines).
 # The gap between consecutive timestamps IS the phase duration; a "<phase> gate: approved" line's gap is
 # USER WAIT (the 🔒 gate), not work. A "run start:" line resets the anchor so idle time between sessions
 # is never counted; any gap above IDLE_CAP is flagged "idle?" and not summed. `note:` lines are skipped.

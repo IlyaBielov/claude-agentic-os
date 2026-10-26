@@ -200,13 +200,48 @@ Selected-filter chips for `jv_statuses`, `refund_status`, `order_type`, `has_rat
 _Provenance:_ ISTL-7443 · verify · running app `/my-leads` selected-filter chips row (Certify skipped — no unit spec)
 
 ### Requirement: Orders modal footer shows a live result count
-The orders modal footer SHALL show two actions — "Reset all filters", enabled whenever at least one filter is selected regardless of the result count, and "Show {N} results" with N the live, debounced orders match count for the draft selection sourced from the orders list request's `totalDocs` (limit-1 probe, no dedicated count endpoint), disabled when the draft matches nothing or when there is no promotable change — and no "Save filters" button; with nothing selected both buttons are disabled and the label reads "Show results" with no number.
+The orders modal footer SHALL show two actions — "Reset all filters", enabled whenever at least one filter is selected regardless of the result count, and "Show {N} results" with N the live, debounced orders match count for the draft selection — and no "Save filters" button; with nothing selected both buttons are disabled and the label reads "Show results" with no number. For a personal account N SHALL come from exactly one `GET /orders/count` per debounced draft, carrying the same filter params the list request carries (the user-timezone shift of `date_start`/`date_end`, nulls dropped, the trimmed `search`, the page-owned `user`/`category`/`is_archived`/`hide_refunded` scoping) and no `page`/`limit`/sort, with no one-document `/orders/all` request — EXCEPT in three cases where N SHALL still come from the orders list request's `totalDocs` with `limit=1`, because the count route would disagree with the list: a company account is active (the count does not run under the company owner the way the list does), the sort is DealPredictor (`predictor_contract_score`: the list adds `predictor_rate_number ≠ null`, the count does not), or the user holds `orders_list` and the draft carries a non-empty search (the list matches tags, the count only text); a search without `orders_list` stays on the count. In every case N SHALL equal the `totalDocs` the orders list returns once the draft is applied. "Show results" is disabled when the draft matches nothing or when there is no promotable change; a failed probe of either kind leaves the label countless.
 
+_Was: N was sourced from the orders list request's `totalDocs` through a `limit-1` probe for every account ("no dedicated count endpoint"), and the FE's `getCount` did not apply the timezone shift the list applies to date ranges._
 
 #### Scenario: Probe maps totalDocs
-- Given an open modal with a draft edit
-- When the count probe resolves with `totalDocs = 112452`
-- Then the primary button reads "Show 112,452 results"
+- Given an open modal with a draft edit under a company account, a DealPredictor sort or an `orders_list` search · When the one-document list probe resolves with `totalDocs = 112452` · Then the primary button reads "Show 112,452 results"
+
+#### Scenario: Count request maps the number
+- Given a personal account with an open modal and a draft edit · When `GET /orders/count` resolves with `112452` · Then `OrdersService.getCount` was called once with the draft's request filters and search, no `getAll(…, limit 1)` was called, and the primary button reads "Show 112,452 results"
+
+#### Scenario: Personal account fires one count request and no one-document list
+- Given `autotest+wholesaler` on `/my-leads` with More Filters open · When a filter chip (Listing status › Listed) is ticked · Then after the debounce exactly one `GET /orders/count` fires and no `GET /orders/all?…limit=1`; the button shows the count's number, or the empty-result message when it is 0
+
+#### Scenario: The footer number matches the applied list
+- Given the same draft counted (N from `GET /orders/count`, or the empty-result message for 0) · When the user clicks "Show {N} results" · Then the modal closes, the orders list reloads with the tick and its `GET /orders/all` response carries `totalDocs` equal to N (0 when the message was shown)
+
+#### Scenario: Company account keeps the list probe
+- Given `UserStore.company()` set (the page's `company()` holds an id) · When the draft probe fires · Then `OrdersService.getAll(1, sort, requestFilters, search, 1)` is called, `getCount` never, and its `totalDocs` becomes the draft count
+
+#### Scenario: DealPredictor sort keeps the list probe
+- Given a personal account whose page sort is `{ field: 'predictor_contract_score', value: 'desc' }` · When the draft probe fires · Then `OrdersService.getAll(1, that sort, requestFilters, search, 1)` is called once, `getCount` never, and `totalDocs` 177 becomes the draft count
+
+#### Scenario: DealPredictor footer matches the applied list
+- Given `ilya-admin` on `/my-leads` sorted by DealPredictor (177 of their 226 orders carry `predictor_rate_number`) with More Filters open · When a filter is ticked and then applied · Then the probe is one `GET /orders/all?…limit=1` and no `GET /orders/count`, and the footer's N equals the `totalDocs` of the list response after Apply (not the 226 the count route would answer)
+
+#### Scenario: An orders_list search keeps the list probe
+- Given a personal account with the `orders_list` credential and the store's search set to `'smith'` (the draft carries `store.search()`) · When the draft probe fires · Then `OrdersService.getAll(1, sort, requestFilters, 'smith', 1)` is called once and `getCount` never
+
+#### Scenario: An orders_list draft without a search is counted
+- Given a personal account with the `orders_list` credential and a draft with no search · When the draft probe fires · Then `OrdersService.getCount(requestFilters, null, { shiftDates: true })` is called once and `getAll` never
+
+#### Scenario: A search without orders_list is counted
+- Given a personal account without `orders_list` and the store's search set to `'smith'` · When the draft probe fires · Then `OrdersService.getCount(requestFilters, 'smith', { shiftDates: true })` is called once and `getAll` never · And given the search is whitespace only (`'   '`) · Then `getCount` is called with a null search and `getAll` never
+
+#### Scenario: Date range counts in the user's timezone
+- Given a user whose `timezone` is `EST` and filters `{ date_start: <ms>, date_end: <ms> }` · When `getCount(filters, null, { shiftDates: true })` (the /my-leads probe's opt-in) and `getAll` are called with the same filters · Then both requests carry identical `date_start`/`date_end` params (shifted by `dateTimezone`), and with `timezone` null both carry the raw ms; a `getCount` call without `shiftDates` (the admin dashboard's) sends the raw ms
+
+#### Scenario: Count params mirror the list params
+- Given filters with a null value, a bucket string and a padded search `'  smith '` · When `getCount` is called · Then the null key is absent, the bucket value is sent as-is, `search=smith`, and no `page`, `limit`, `sortField` or `sortValue` param is present
+
+#### Scenario: A failed count leaves the label countless
+- Given `GET /orders/count` errors · When the probe resolves · Then the page's store holds `getDraftCount()` null (not 0) and `getPendingCountLoading()` false
 
 #### Scenario: Empty state
 - Given the modal with zero selections
@@ -223,7 +258,7 @@ The orders modal footer SHALL show two actions — "Reset all filters", enabled 
 - When the footer renders
 - Then "Reset all filters" is enabled and clicking it empties the draft, while "Show results" stays disabled
 
-_Provenance:_ ISTL-7443 · verify · running app `/my-leads` More Filters footer (Certify skipped — no unit spec)
+_Provenance:_ ISTL-7443 · verify · running app `/my-leads` More Filters footer (Certify skipped — no unit spec) · ISTL-7706 · `my-leads.component.spec.ts` · unit · ISTL-7706 · `orders.service.spec.ts` · unit · ISTL-7706 · `UI-MYCRM-FILTER-01` · e2e · ISTL-7706 · verify · running app `/my-leads` as `ilya-admin`, sort DealPredictor , More Filters: tick a filter, read N, Apply
 
 ### Requirement: Orders results counter resolves the zero-result state
 The `/my-leads` bottom-bar results counter SHALL leave its loading skeleton once the orders request settles: a positive `totalDocs` renders the formatted count, a zero-result response or a failed request renders the "No leads found" label, and the skeleton renders only while a load is actually in flight (the page passes its not-found state to the shared bar instead of leaving the input at its default). The label SHALL agree in number with the count it reports — "1 lead found" for exactly one match, "{N} leads found" otherwise.

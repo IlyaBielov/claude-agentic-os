@@ -731,7 +731,13 @@ def apply(key, a):
         raise Refused(f"apply failed ({e}) — every file was restored to its state before apply")
     for path, _ in done:
         print(f"🟢 wrote {os.path.relpath(path, WS)}")
-    print(f"APPLIED: {len(done)} file(s) — record `state-log.sh {key} line \"spec-sync done: <ISO>\"` next")
+    # the line that records this verdict is written here, on APPLIED only — never by the caller's next command (L-076)
+    if not a.get("work") and os.path.isfile(os.path.join(work, "state.md")):
+        iso = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        r = subprocess.run(["bash", os.path.join(HERE, "state-log.sh"), key, "line", f"spec-sync done: {iso}"],
+                           capture_output=True, text=True, timeout=30)
+        print((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else f"state-log rc={r.returncode}")
+    print(f"APPLIED: {len(done)} file(s) — `spec-sync done:` recorded in state.md")
 
 
 def main(argv):

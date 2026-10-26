@@ -1,7 +1,7 @@
 // ac-status.ts — the ticket's acceptance criteria as lib/criteria.ts computes them, for a gate.
 // Imports the pane's own parser, so the verify / plan gate and the pane can never disagree.
-// Called by ac-status.sh; argv: <work dir> [--json | --ship].
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs'
+// Called by ac-status.sh; argv: <work dir> [--json | --ship | --howto].
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,85 @@ import { acLint, acRuns, criteria, globRe, lastVerdict, matchHow, signOf, verify
 
 const [dir = '', flag = ''] = process.argv.slice(2)
 const read = (f: string) => { try { return readFileSync(`${dir}/${f}`, 'utf8') } catch { return '' } }
+
+// --howto (dev-push Q1 after an auto review, L-061): the last verify round as a hand-test plan for a person —
+// per row its name, the role, the pages as links on the ticket's serve, what was checked. A carried row takes
+// the detail of the round it was carried from. Writes work/<KEY>/dev-test-plan.md and prints it.
+if (flag === '--howto') {
+  const key = basename(dir)
+  const ports = (() => { try { return readFileSync(join(dir, '..', '..', '..', '.worktrees', '.ports'), 'utf8') } catch { return '' } })()
+  const port = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=(\\d+)$`, 'm').exec(ports)?.[1] ?? '<port>'
+  const rounds = read('verify.md').split(/^(?=## round \d+)/m).filter(p => p.startsWith('## round '))
+  if (rounds.length === 0) { console.log(`REFUSED: no verify round in ${dir}/verify.md`); process.exit(2) }
+  type Row = { name: string; mark: string; verdict: string; detail: string; from?: number }
+  const rowsOf = (round: string): Map<string, Row> => {
+    const out = new Map<string, Row>()
+    let on = false
+    for (const line of round.split('\n')) {
+      if (/^#{2,4} /.test(line)) { on = /^### Acceptance criteria/.test(line); continue }
+      const m = on ? /^- (\[x\]|\[ \]|🟤|⏳|🔴|🟠)\s+(.+?) — (.*)$/.exec(line) : null
+      if (m === null) continue
+      const [, mark, name, rest] = m as unknown as [string, string, string, string]
+      // `PASS (р.3, admin :4203): …` · `PASS (e2e: X) — …` · `SKIPPED (…) на частині…`: the verdict word with its brackets, then the detail
+      const v = /^([A-Za-zА-Яа-яіїє ]+?)(\s*\((?:[^()]|\([^()]*\))*\))?(?:\s*(?::|;|—)\s*|\s+|$)(.*)$/.exec(rest)
+      const verdict = v === null ? rest : `${v[1]}${v[2] ?? ''}`.trim()
+      out.set(name.trim(), { name: name.trim(), mark, verdict, detail: v === null ? '' : v[3] })
+    }
+    return out
+  }
+  const all = rounds.map(rowsOf)
+  const last = all[all.length - 1]
+  for (const r of last.values()) {
+    const c = /carried from round (\d+)/.exec(r.verdict)
+    if (c === null) continue
+    // follow the carry chain back to the round that drove the row
+    for (let i = Number(c[1]) - 1; i >= 0; i--) {
+      const was = all[i]?.get(r.name)
+      if (was === undefined) break
+      if (!/carried from round/.test(was.verdict)) { r.detail = was.detail; r.from = i + 1; r.verdict = was.verdict; break }
+    }
+  }
+  const ROLE = /\b(company-owner|company-user|wholesaler|admin|guest|subscriber)\b|гість|підписник/gi
+  const ROUTE = /(?<![\w.*:/<>-])\/(?!api\/|v\d\/)[a-z][\w-]*(?:\/(?:[\w:-]+|<id>))*/g
+  const routesOf = (t: string) => [...new Set((t.match(ROUTE) ?? []).filter(r => !/\.\w{2,4}$/.test(r) && r !== '/dev' && r !== '/tmp'))]
+  const cutTo = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, n - 1)}…`)
+  const MARK: Record<string, string> = { '[x]': '🟢', '[ ]': '🔴', '🟤': '🟤', '⏳': '🟡', '🔴': '🔴', '🟠': '🟠' }
+  const head = rounds[rounds.length - 1].split('\n')[0]
+  const iso = /^## round (\d+) · (\S+)/.exec(head)
+  const title = /^title: (.*)$/m.exec(read('research.md'))?.[1] ?? ''
+  const withPages: string[] = []
+  const without: string[] = []
+  let n = 0
+  for (const r of last.values()) {
+    const text = `${r.verdict} ${r.detail}`
+    const roles = [...new Set((text.match(ROLE) ?? []).map(x => x.toLowerCase()))]
+    const pages = routesOf(text)
+    const from = r.from === undefined ? '' : ` (перевірено в раунді ${r.from})`
+    if (pages.length === 0) { without.push(`- ${MARK[r.mark] ?? '·'} ${r.name} — ${cutTo(r.detail || r.verdict, 220)}${from}`); continue }
+    withPages.push([
+      `### ${++n}. ${MARK[r.mark] ?? '·'} ${r.name}`,
+      `- Роль: ${roles.length > 0 ? roles.join(', ') : 'не названа у verify'}`,
+      `- Сторінки: ${pages.map(p => `http://localhost:${port}${p}`).join(' · ')}`,
+      `- Що перевірено${from}: ${cutTo(r.detail || r.verdict, 400)}`,
+      '',
+    ].join('\n'))
+  }
+  const md = [
+    `# ${key} · План ручної перевірки`,
+    '',
+    ...(title === '' ? [] : [`Тікет: ${title}`]),
+    `Сервер: http://localhost:${port} · джерело: verify.md, раунд ${iso?.[1] ?? rounds.length} (${(iso?.[2] ?? '').slice(0, 16).replace('T', ' ')}) · вердикт: ${lastVerdict(read('verify.md')) ?? '—'}`,
+    '',
+    '## Сторінки для перевірки',
+    '',
+    ...(withPages.length > 0 ? withPages : ['(у рядках verify немає маршрутів)', '']),
+    ...(without.length > 0 ? ['## Без сторінки (код, скрипти, збірка)', '', ...without, ''] : []),
+  ].join('\n')
+  writeFileSync(join(dir, 'dev-test-plan.md'), md)
+  console.log(md)
+  console.log(`READY: ${join(dir, 'dev-test-plan.md')} — ${n} з ${last.size} рядків зі сторінками`)
+  process.exit(0)
+}
 
 // ac-runs.md (fe-check.sh ac / suite) ticks a criterion's unit rows — but only while no runtime file they
 // depend on moved since the recorded tree: the worktree's tree id now (lib/ws.sh tree_id, the same

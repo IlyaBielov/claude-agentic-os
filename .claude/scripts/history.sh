@@ -8,9 +8,12 @@
 # the loop it serves: `.claude/history/README.md`. Logic lives in history.py; this is the front door.
 #
 # Usage:
-#   history.sh archive <KEY> [--any]      snapshot work/<KEY>/ → history/<KEY>/r<N>/ (+ round.md). Only a
+#   history.sh archive <KEY> [--any] [--rotate]  snapshot work/<KEY>/ → history/<KEY>/r<N>/ (+ round.md). Only a
 #                                         shipped run (a `ship done:` line) unless --any. Re-archiving the
 #                                         same run replaces its round; a run that shipped again → a new round.
+#                                         --rotate (cache kept, ticket goes on): then MOVES every other file of
+#                                         work/<KEY>/, ledgers too, → r<N>/.work/; state/ticket/research/git.md
+#                                         and attachments/ stay.
 #   history.sh show <KEY> [--brief]       rounds · returns · retros (--brief: one `history:` line)
 #   history.sh show <KEY> --json [--cap c]…  the same as one JSON object for a machine reader (no live reader
 #                                         pane): rounds · returns · retros · the applied `brief` lessons of the

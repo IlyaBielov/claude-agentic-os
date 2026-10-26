@@ -96,13 +96,13 @@ Record `note: lane S — <n> files · <m> AC` in `state.md` and say
 architectural question → run the full panel once before the gate (once, never twice) and record
 `note: lane S dropped — <why>`.
 
-**The panel's result** (`plan` · `disputes` ≤ 3 · `disputesNamed` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
+**The panel's result** (`plan` · `disputes` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
 `markdown` · `coverageGaps` · `unanswered`):
 - `plan` → `plan.md` (below). `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence,
   and what Review's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
   Brief's `### Тести поруч` (step 3).
 - `disputes` → each becomes its own § 4 dispute at the gate (step 4), with its `question` as the text
-  and the gap's `evidence` in the `preview`; `disputesNamed` are named in the launch question.
+  and the gap's `evidence` in the `preview`.
 - A `coverageGaps` or `unanswered` entry is NOT clean — say `🟠 критик не перевірив: …` in the launch
   question.
 - The workflow failed (the planner or the questions reader returned nothing) → spawn `planner` directly
@@ -195,7 +195,7 @@ round's), the project rules and memory — one they answer is applied to `plan.m
 <source>`), never asked. Then ask: every Open question left · every panel `disputes` entry left · a MODIFIED / REMOVED
 of living-spec behavior the ticket does not ask for. Never asked — the planner's calls, ≤ 3 of them named under
 `Вирішено сам`: `### Decisions` entries, `measure:` (its line stays in the launch question), a `verify` / `unit`
-route, a `★` choice. Open questions are all asked (they block implementation); the rest ≤ 3, riskiest first, the
+route, a `★` choice. Open questions and the panel's disputes are all asked; the rest ≤ 3, riskiest first, the
 others named. More than 4 questions in all → split the gate: a questions-only call first, then the gate call. The launch option
 `Затвердити → /dev-implement` records the approval and launches in one pick; its description says that
 Implement writes the RED specs, the code criterion by criterion and the checks, then goes on into Review
