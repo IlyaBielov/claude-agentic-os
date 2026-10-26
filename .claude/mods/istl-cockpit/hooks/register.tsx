@@ -523,6 +523,8 @@ const lane = (t: Ticket): Lane => {
   if (t.gate === 'gate' || t.git.dirty > 0 || t.git.ahead > 0) return 'mine'
   if (closable(t)) return 'close'
   if (t.rank >= 7) return 'done'
+  // GitHub's verdict beats the resume note: an approved PR or requested changes is the person's move now
+  if (t.pr?.state === 'OPEN' && (t.pr.review === 'approved' || t.pr.review === 'changes')) return 'mine'
   if (WAITING.test(reason(t))) return 'waiting'
   return 'mine'
 }

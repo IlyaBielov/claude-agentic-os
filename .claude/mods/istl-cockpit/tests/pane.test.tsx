@@ -357,6 +357,24 @@ test('a finished ticket stands under «Можна закрити» with the comm
   await ui.unmount()
 })
 
+test('an approved PR leaves «Чекає інших» for the person\'s own lane, whatever the resume note says', async ($, on) => {
+  const approved = JSON.parse(BOARD)
+  const t = approved.tickets.find((x: { key: string }) => x.key === 'ISTL-7708')
+  t.pr = { ...t.pr, review: 'approved' }
+  boardJson = JSON.stringify(approved)
+  try {
+    const { filled } = engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /⏳ .*PR #941/ })).toBeUndefined()
+    await ui.press({ key: 'run-ISTL-7708' })
+    expect(filled).toEqual(['/dev-merge ISTL-7708'])
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})
+
 test('the reader folds verify\'s screenshots and video under a criterion, one captioned link a line', async ($, on) => {
   const W = '/ws/.claude/work/ISTL-7709/screens/r1'
   const withMedia = JSON.parse(BOARD)
