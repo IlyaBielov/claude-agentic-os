@@ -278,7 +278,10 @@ while read -r _m _s _n; do MT[$_n]=$_m; SZ[$_n]=$_s; done < <(stat -c '%Y %s %n'
 
 # _due <cache> <ttl> — its .stamp is older than ttl (or missing). _bg <cache> <fn> — stamp now, then run fn
 # in the background under a non-blocking flock, so parallel sessions never run two refreshers at once.
-_due() { (( NOW - ${MT[$1.stamp]:-0} >= $2 )); }
+# A cache that is still missing is due again after 30 s: a refresher killed with its render (the session's
+# first one) left a fresh stamp and no file, and the PR badges stayed blank for a whole PR_TTL.
+_due() { local ttl=$2; [[ ! -f $1 ]] && (( ttl > 30 )) && ttl=30
+  (( NOW - ${MT[$1.stamp]:-0} >= ttl )); }
 _bg() { local c=$1; shift; : > "$c.stamp" 2>/dev/null
   ( exec 9>"$c.lock" && flock -n 9 || exit 0; "$@" ) >/dev/null 2>&1 & }
 
@@ -291,6 +294,8 @@ _r_pr() { local slug tmp="$PRCACHE.tmp.$BASHPID"; slug=$(printf '%s' "$GH_REPO" 
   # only a non-empty result replaces it — a blank cache would wipe every PR badge for PR_TTL.
   # Housekeeping rides this 5-minute refresher: transcript-scan memos untouched for 7 days are pruned.
   find "$SLCACHE" -maxdepth 1 -name 'tscan.*' -mtime +7 -delete 2>/dev/null
+  # and the half-written files of refreshers killed with their render
+  find "$SLCACHE" -maxdepth 1 -name '*.tmp.*' -mmin +5 -delete 2>/dev/null
   timeout 20 gh pr list --repo "$slug" --state all -L 100 \
       --json number,state,isDraft,reviewDecision,mergeable,statusCheckRollup,baseRefName,headRefName 2>/dev/null \
     | python3 <(cat <<'PY'
