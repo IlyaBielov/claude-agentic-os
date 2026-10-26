@@ -6,7 +6,8 @@ spec links them by TEST ID: `_Provenance:_ <KEY> · `UI-<DOMAIN>-<GROUP>-<NN>` �
 This reads both sides and says, per capability, where each cited id actually is:
 
   on main   — the id is a tag in the e2e repo's origin/main (merged by QA, runs in their stage CI)
-  in review — not on main yet, but on the ticket's e2e branch (origin/*<KEY>*) or in its e2e worktree:
+  in review — not on main yet, but on the ticket's e2e branch (origin/*<KEY>*), in its e2e worktree, or on
+              another ticket's branch (a reused test):
               the PR waits for the feature to reach stage — expected, not a gap
   missing   — cited in spec.md, found nowhere: a renamed / retired id, or a branch deleted unmerged
 
@@ -34,7 +35,7 @@ E2E_REPO = os.environ.get("ISTL_E2E_REPO") or os.path.join(ROOT, "e2e-tests")
 _spec = importlib.util.spec_from_file_location("e2e_trace", os.path.join(HERE, "e2e-trace.py"))
 trace = importlib.util.module_from_spec(_spec)
 sys.modules["e2e_trace"] = trace  # its @dataclass looks itself up there
-_spec.loader.exec_module(trace)  # parse_spec, suite_files, covered, BACKLOG_RE — one parser for prose
+_spec.loader.exec_module(trace)  # parse_spec, spec_caps, BACKLOG_RE — one parser for prose
 
 ID_RE = re.compile(r"\b((?:UI|API)-[A-Z0-9]+-[A-Z0-9]+-\d+)\b")
 KEY_RE = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]+-\d+)\b")   # not the tail of a test id (FLOW-01)
@@ -47,8 +48,8 @@ def git(*args: str) -> str:
         return ""
 
 
-def ids_in(ref: str) -> set[str]:
-    out = git("grep", "-h", "-ohE", r"@(UI|API)-[A-Z0-9]+-[A-Z0-9]+-[0-9]+", ref, "--", "tests")
+def ids_in(*refs: str) -> set[str]:
+    out = git("grep", "-h", "-ohE", r"@(UI|API)-[A-Z0-9]+-[A-Z0-9]+-[0-9]+", *refs, "--", "tests")
     return {line.lstrip("@").strip() for line in out.splitlines() if line.strip()}
 
 
@@ -72,6 +73,7 @@ class Index:
         self.main = ids_in("origin/main")
         self.remote = [r.strip() for r in git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin").splitlines()]
         self._review: dict[str, set[str]] = {}
+        self._elsewhere: set[str] | None = None
 
     def review(self, key: str) -> set[str]:
         if key not in self._review:
@@ -87,7 +89,17 @@ class Index:
             return "main"
         if any(test_id in self.review(k) for k in keys):
             return "review"
+        # a requirement may cite a test another ticket's branch wrote (ISTL-7706 reusing ISTL-7684's FILTER-01):
+        # missing means found nowhere, so every other branch is looked at before the verdict
+        if test_id in self.elsewhere():
+            return "review"
         return "missing"
+
+    def elsewhere(self) -> set[str]:
+        if self._elsewhere is None:
+            refs = [r for r in self.remote if r not in ("origin/main", "origin/HEAD", "origin")]
+            self._elsewhere = ids_in(*refs) if refs else set()
+        return self._elsewhere
 
 
 def cited(provenance: str) -> tuple[list[str], list[str]]:

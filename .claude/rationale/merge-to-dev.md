@@ -17,3 +17,18 @@ gone the next day, so the first `--verify` exited 3 on the same two conflicts an
 resolution by hand from the conflict export — same result, but nothing guaranteed it. Approved `--resolve` /
 `--rm` now persist in `work/<KEY>/merge/` with the dev and feature blobs, re-applied while both are unchanged.
 Recurring area: ISTL-7691, ISTL-7708, ISTL-7711.
+
+## L-064
+ISTL-7711 (merged 2026-10-26, 5c87ca76d) bumped eslint 9 → 10 and, through the lock, prettier 3.8.1 → 3.9.10.
+PR #943's CI never ran (CONFLICTING → skipped) and `run_lint` linted only the files the merge changed, so the
+new rules (`prettier/prettier` on union types, `no-useless-assignment`) hit 35 untouched files: dev-CI lint red
+with 52 errors. The ISTL-7708 and ISTL-7706 merges were then verified «clean» on top of the red dev; the person
+saw it on a CI screenshot. A merge that changes the lint toolchain re-judges every file, so the delta is the
+whole tree. Recurring area: ISTL-7691, ISTL-7700, ISTL-7708, ISTL-7710, ISTL-7711, ISTL-7793.
+
+## L-065
+ISTL-7706 (2026-10-26): the merged tree was red on `flag-based-preloading.strategy.spec.ts`, a spec the
+feature never touches. dev CI was green on the same sha, so the main loop briefed the implementer «find why the
+feature's arrival changes this spec»; ~7.5 min later it showed the spec red on HEAD^1 = origin/dev locally on
+its own (`vi.useFakeTimers()` also fakes `requestIdleCallback`, replacing the spec's mock). The CI-vs-local
+difference stayed unexplained. The script now answers «whose failure» before anyone starts diagnosing.

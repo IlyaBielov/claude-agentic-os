@@ -20,7 +20,8 @@
 # board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · ungated · closed.
 #
 # approve:
-#   - token ∈ research plan certify implement review check verify ship report-back merge retro; analyze/workspace → REFUSED.
+#   - token ∈ research plan review ship report-back merge retro (GATED); the ungated ones (certify implement check
+#     verify analyze workspace) → REFUSED, or SKIP with --if-pending.
 #   - pending (the open round's done has no gate) → appended.
 #   - approved / held → ALREADY (nothing appended). ship/merge `approved` + `--next-round` → appended as a
 #     held gate: the human's OK for the NEXT push/merge, recorded BEFORE that round's done. Only
@@ -149,11 +150,11 @@ case "$CMD" in
           echo "ALREADY: ${TOKEN} gate is held for the coming ${TOKEN} done — nothing appended"; sed -n "${ln}p" "$STATE"; exit 0
         fi;;
       approved)
-        if (( ! pre || ! NXT )); then echo "ALREADY: ${TOKEN} gate is approved for this round — nothing appended (a NEW push/merge round: --next-round)"; sed -n "${ln}p" "$STATE"; exit 0; fi;;
+        if (( ! pre || ! NXT )); then echo "ALREADY: ${TOKEN} gate is approved for this round — nothing appended$( (( pre )) && echo " (a NEW ${TOKEN} round: --next-round)")"; sed -n "${ln}p" "$STATE"; exit 0; fi;;
       skipped) echo "SKIPPED: ${TOKEN} was skipped this round — no gate to clear, nothing appended"; sed -n "${ln}p" "$STATE"; exit 0;;
       ungated) echo "NO-GATE: ${TOKEN} reported without a gate (no signal) — nothing to approve, nothing appended"; exit 0;;
       none) (( pre )) || { echo "REFUSED: no '${TOKEN} done:' line in $STATE — the phase has not reported, so there is no gate to clear"; exit 2; };;
-      closed) (( pre )) || { echo "REFUSED: the last '${TOKEN} done' was voided by a loop-back (an earlier phase reported again) — run that phase again, then approve"; exit 2; };;
+      closed) (( pre )) || { echo "REFUSED: the last '${TOKEN} done' was closed by a loop-back (an earlier phase reported again, or a review auto-fix) — run that phase again, then approve"; exit 2; };;
     esac
     append "${TOKEN} gate: approved ${AT:-$(now)}${SUF}"
     ;;

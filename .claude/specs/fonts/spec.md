@@ -5,19 +5,19 @@
 ## Requirements
 
 ### Requirement: Roboto and Montserrat are not referenced
-The FE source — `*.ts` as well as `*.scss` and `*.html` — SHALL reference neither the Roboto nor the Montserrat family (only the monospace stack `'SF Mono', 'Roboto Mono', Consolas, monospace` in the next-purchase banner remains) and SHALL contain no Google Fonts URL (`fonts.googleapis.com`, `fonts.gstatic.com`) outside the Material Icons stylesheet line in `index.html`, which stays until ISTL-7708.
+The FE source — `*.ts` as well as `*.scss` and `*.html` — SHALL reference neither the Roboto nor the Montserrat family (only the monospace stack `'SF Mono', 'Roboto Mono', Consolas, monospace` in the next-purchase banner remains) and SHALL contain no Google Fonts URL (`fonts.googleapis.com`, `fonts.gstatic.com`) anywhere, `index.html` included.
+
+_Was: the Material Icons stylesheet line in `index.html` was the one allowed Google Fonts URL, «until ISTL-7708»._
+
+#### Scenario: No Google Fonts URL in the app source
+- Given worktree після реалізації · When `grep -rnE "fonts.googleapis|fonts.gstatic" src --include='*.ts' --include='*.scss' --include='*.html' --exclude='*.spec.ts'` · Then жодного рядка з `Material+Icons` / `icon?family` / `materialicons`; єдиний дозволений рядок на гілці — `src/app/modules/stripe-payment/stripe-fonts.ts:9` (Stripe-шрифт ISTL-7699, на dev уже з власного origin — гілка dev не вливає); `grep -c 'googleapis' src/index.html` → `1` (лише preconnect `maps.googleapis.com`)
 
 #### Scenario: Source tree references only Roboto Mono
 - Given the worktree after implementation
 - When `grep -rn "Roboto\|Montserrat" src --include='*.scss' --include='*.html' --include='*.ts'` runs
 - Then the only matches are the two `Roboto Mono` lines in `next-purchase-banner.component.scss`, and `index.html` has no `family=Roboto` / `family=Montserrat` link
 
-#### Scenario: No Google Fonts URL in the app source
-- Given the worktree after implementation
-- When `grep -rn "fonts.googleapis\|fonts.gstatic" src --include='*.ts' --include='*.scss' --include='*.html' --exclude='*.spec.ts'` runs (specs are excluded: their negative assertions and fixtures name the hosts on purpose)
-- Then the only match is the Material Icons `<link>` in `src/index.html`, and `src/app/modules/stripe-payment/stripe-fonts.ts` matches nothing
-
-_Provenance:_ ISTL-7699 · verify · source grep of `*.ts` / `*.scss` / `*.html`
+_Provenance:_ ISTL-7699 · verify · source grep of `*.ts` / `*.scss` / `*.html` · ISTL-7708 · check · `grep -rnE "fonts.googleapis|fonts.gstatic" src --include='*.ts' --include='*.scss' --include='*.html' --exclude='*.spec.ts'`
 
 ### Requirement: Material controls, the timepicker and the deal-predictor dialog use Poppins
 Material select triggers and options, the dialog title, the expansion-panel header and body, the ngx-material-timepicker and the deal-predictor dialog's info block SHALL render in Poppins.
@@ -35,17 +35,15 @@ Material select triggers and options, the dialog title, the expansion-panel head
 _Provenance:_ ISTL-7699 · verify · running app mat-select / mat-dialog / mat-expansion-panel, /leads deal-predictor dialog
 
 ### Requirement: Poppins and Inter are served from the app origin
-The app SHALL load Poppins (300–700) and Inter (400–600) from its own origin as `media/*.woff2`, SHALL make no request to `fonts.googleapis.com` for a font family or to `fonts.gstatic.com` from any frame — including the Stripe Elements iframes, which SHALL receive Poppins 400 and 500 as `CustomFontSource` entries whose `src` are absolute URLs of the app's own hashed `media/poppins-latin-*.woff2` files, derived from the shell's `@font-face` rules — and the built `index.html` SHALL preload exactly Poppins 400 and Inter 400 with `crossorigin`.
+The app SHALL load Poppins (300–700) and Inter (400–600) from its own origin as `media/*.woff2`, SHALL make no request to `fonts.googleapis.com` or `fonts.gstatic.com` from any frame — including the Stripe Elements iframes, which SHALL receive Poppins 400 and 500 as `CustomFontSource` entries whose `src` are absolute URLs of the app's own hashed `media/poppins-latin-*.woff2` files, derived from the shell's `@font-face` rules — and the built `index.html` SHALL preload exactly Poppins 400 and Inter 400 with `crossorigin`.
+
+_Was: a request to `fonts.googleapis.com/icon?family=Material+Icons` and the inlined `fonts.gstatic.com/s/materialicons/` face were excluded «until ISTL-7708»._
 
 #### Scenario: Cold load fetches fonts from the app origin only
-- Given a cold browser context (no cache)
-- When a wholesaler loads `/leads` and, separately, a guest loads `/` and each settles (≥5 s)
-- Then zero requests went to `fonts.gstatic.com` or to `fonts.googleapis.com/css2?family=…`, and at least one same-origin request to `/media/poppins-latin-*.woff2` and one to `/media/inter-latin-*.woff2` completed with 200 (the Material Icons stylesheet at `fonts.googleapis.com/icon` is excluded until ISTL-7708)
+- Given свіжий контекст без кешу із записом запитів (локальний `UI-LEADFEED-PERF-03`) · When гість відкриває `/auth/login` і `/coupon-club-checkout`, далі admin-wholesaler входить і відкриває `/leads`, кожна сторінка осідає · Then 0 запитів до `fonts.googleapis.com/icon?family=Material+Icons` і `fonts.gstatic.com/s/materialicons/` з будь-якого фрейму на всіх трьох сторінках; на `/auth/login` і `/leads` — 0 запитів до цих хостів узагалі (на `/coupon-club-checkout` фрейм Stripe гілки ще бере Poppins з Google — це ISTL-7699, на dev уже виправлено); на `/coupon-club-checkout` 0 нерозв'язаних `app-icon`-фрагментів (око варіанта B), сторінки рендеряться без помилок спрайта
 
 #### Scenario: Production build emits hashed font files and two preloads
-- Given `npm run build:prod` on the worktree
-- When it finishes
-- Then it exits 0 with no budget error, `dist/stl/browser/media/` contains `poppins-latin-{300,400,500,600,700}-normal-<hash>.woff2` and `inter-latin-{400,500,600}-normal-<hash>.woff2`, `dist/stl/browser/index.html` contains exactly two `<link rel="preload" as="font" type="font/woff2" crossorigin …>` whose hrefs are files that exist in `media/`, and no file under `dist/stl/browser/` contains the substring `fonts.googleapis.com/css2` or a `fonts.gstatic.com` URL for Poppins, Inter, Roboto or Montserrat (the inlined Material Icons face from `fonts.gstatic.com/s/materialicons/` is excluded until ISTL-7708)
+- Given `npm run build:prod` на worktree · When завершився · Then exit 0 без budget-помилок, `dist/stl/browser/index.html` містить рівно два `<link rel="preload" as="font" … crossorigin>`, і `grep -rlE 'Material\+Icons|icon\?family|materialicons' dist/stl/browser | wc -l` → `0` (виняток для Material Icons знято; Stripe-URL гілки — ISTL-7699, на dev його нема)
 
 #### Scenario: Preloaded URLs are the URLs the stylesheet uses
 - Given the built `index.html` and `dist/stl/browser/styles-*.css`
@@ -80,12 +78,12 @@ The app SHALL load Poppins (300–700) and Inter (400–600) from its own origin
 #### Scenario: Stripe Elements load Poppins from the app origin on the coupon-club checkout
 - Given a cold guest context (no cache, no login — a logged-in user is redirected to `/coupon-club`) with request capture across all frames
 - When the guest loads `/coupon-club-checkout` and the Stripe address and card iframes (`js.stripe.com`) have mounted and the page settles (≥5 s)
-- Then zero requests from any frame went to `fonts.gstatic.com` or to `fonts.googleapis.com` other than `/icon?family=Material+Icons`; at least one request issued by a `js.stripe.com` frame to `<origin>/media/poppins-latin-400-normal-*.woff2` completed with 200 and carried an `access-control-allow-origin` response header; and inside the Stripe address iframe `[...document.fonts]` contains a `Poppins` face with `status === 'loaded'`
+- Then zero requests from any frame went to `fonts.gstatic.com` or to `fonts.googleapis.com`; at least one request issued by a `js.stripe.com` frame to `<origin>/media/poppins-latin-400-normal-*.woff2` completed with 200 and carried an `access-control-allow-origin` response header; and inside the Stripe address iframe `[...document.fonts]` contains a `Poppins` face with `status === 'loaded'`
 
 #### Scenario: Stripe card fields on the auto-match signup load Poppins from the app origin
 - Given a cold guest context with request capture across all frames
 - When the guest loads `/auto-match-signup` (the registration card and its Stripe card group mount on load, class-hidden until the payment step) and the page settles (≥5 s)
-- Then zero requests from any frame went to `fonts.gstatic.com` or to `fonts.googleapis.com` other than `/icon?family=Material+Icons`, at least one request from a `js.stripe.com` frame fetched `<origin>/media/poppins-latin-400-normal-*.woff2` with 200, and inside the Stripe card-number iframe `[...document.fonts]` contains a loaded `Poppins` face
+- Then zero requests from any frame went to `fonts.gstatic.com` or to `fonts.googleapis.com`, at least one request from a `js.stripe.com` frame fetched `<origin>/media/poppins-latin-400-normal-*.woff2` with 200, and inside the Stripe card-number iframe `[...document.fonts]` contains a loaded `Poppins` face
 
 #### Scenario: Card groups that register no font make no font request
 - Given the `/coupon-club-checkout` page of the scenario above, whose `ngx-stripe-card-group` passes no `elementsOptions`
@@ -97,7 +95,7 @@ The app SHALL load Poppins (300–700) and Inter (400–600) from its own origin
 - When the Stripe fields render
 - Then the `fonts.` filter shows only same-origin `/media/*.woff2` entries and no `fonts.googleapis.com` / `fonts.gstatic.com` row
 
-_Provenance:_ ISTL-7699 · `stripe-fonts.spec.ts` · `address-element.component.spec.ts` · unit · e2e-todo · /leads (wholesaler), / (guest) network capture · verify · /coupon-club-checkout, /auto-match-signup (guest, Stripe frames), build:prod output
+_Provenance:_ ISTL-7699 · `stripe-fonts.spec.ts` · `address-element.component.spec.ts` · unit · e2e-todo · /leads (wholesaler), / (guest) network capture · verify · /coupon-club-checkout, /auto-match-signup (guest, Stripe frames), build:prod output · ISTL-7708 · `UI-LEADFEED-PERF-03` · e2e · ISTL-7708 · check · `npm run build:prod`
 
 ### Requirement: No third-party font stylesheet is loaded
 The app SHALL load no third-party font stylesheet: the Typekit link (`use.typekit.net/ytv7pvj.css`) and its preconnect SHALL be absent, so no font request ever blocks first paint.
@@ -120,11 +118,13 @@ The swap from fallback to Poppins/Inter SHALL cause no visible layout jump on th
 _Provenance:_ ISTL-7699 · verify · 7 landing routes, layout-shift observer
 
 ### Requirement: First load carries no Google Fonts traffic
-The before/after measurement on the same setup SHALL show the Google Fonts hosts gone from every route and first-paint metrics on `/leads` no worse.
+The before/after measurement on the same setup SHALL show the Google Fonts hosts gone from every route — the Material Icons stylesheet included — and first-paint metrics on `/leads` no worse.
+
+_Was: the hosts were «gone» except the Material Icons stylesheet, which ISTL-7699 left for ISTL-7708._
 
 #### Scenario: compare.md proves the hosts are gone and paint is no worse
-- Given `work/ISTL-7699/perf/before/` taken on the untouched tree and `after/` on the implemented tree
-- When `perf.sh ISTL-7699 compare` runs
-- Then `compare.md` shows 0 requests to `fonts.googleapis.com`/`fonts.gstatic.com` on `/leads`, `/` and `/auth/login` (before: >0), 3p KB lower on each, and `/leads` LCP (FCP when captured) lower or within the ±15 % noise band — never worse
+- Given `work/ISTL-7708/perf/before/` на дереві до кроку 1 і `after/` на реалізованому · When `perf.sh ISTL-7708 compare` · Then `compare.md` показує 0 запитів до `fonts.googleapis.com`/`fonts.gstatic.com` на `/leads`, `/auth/login` і `/` (до: ≥ 1 — `/icon?family=Material+Icons`), 3p KB нижче на кожному, `/leads` LCP (FCP, якщо є) не гірше за ±15 % шуму, і render-blocking без Material Icons — різниця переноситься у FE-Impact
 
-_Provenance:_ ISTL-7699 · verify · perf.sh compare on /leads, /, /auth/login
+Also touches: `search-filters` (цитує `leads-filters.component.spec.ts:878`) — у `leads-filters` міняється лише іконка кнопки «Clear» (:85), county-кеш не чіпається; `orders-list-filters` («no legacy `app-leads-filters` markup», :88) — селектор і DOM `leads-filters` без змін; `dependency-hygiene` — видалення `exit-intent-dialog/` робить сценарій :23 істинним і на гілці, жодна вимога не змінюється; `choose-lead-select` (`closer-program-choose-lead.component.spec.ts`) — prefix-іконка і проєктований Clear у select-search, вибір ліда без змін; `admin-provider-pings` (`provider-pings.component.spec.ts`) — імпорт `MatIconModule` → `IconComponent`, у шаблоні лише проєкція Clear у select-search, фільтри без змін; `company-lead-refund` (`issue-create.store.spec.ts`) — `issue-create.store.ts` не змінюється; `third-party-scripts` («index.html carries no dead third-party blocks», :199) — список маркерів :205 не називає Material Icons, вимога не змінюється.
+
+_Provenance:_ ISTL-7699 · verify · perf.sh compare on /leads, /, /auth/login · ISTL-7708 · check · `bash .claude/scripts/perf/perf.sh ISTL-7708 compare`

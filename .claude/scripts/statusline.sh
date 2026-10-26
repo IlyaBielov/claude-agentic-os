@@ -25,7 +25,7 @@
 #     transcript bytes (an incremental scan memoised by size+mtime; an idle tick costs no scan at all).
 #     Everything else is builtins (bash regex for the stdin JSON, printf -v, REPLY-style helpers).
 #   - Phase/gate come from the frozen state.md grammar only (`^<token> (done|gate: approved|skipped)`,
-#     rules/phase-report.md); `note:` / `run start:` lines are free text and never move a ticket.
+#     rules/state-machine.md § Lines); `note:` / `run start:` lines are free text and never move a ticket.
 #     The CURRENT phase is the LAST token line's phase (not the furthest ever reached), `<token> started`
 #     (state-log.sh begin, every phase command's first action) included, so a loop-back
 #     (Review → Blocking → /dev-implement) shows Implement again; `analyze done` (/dev-plan's scout pass)

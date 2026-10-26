@@ -69,6 +69,7 @@ SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/lib/ws.sh"
 . "$SDIR/lib/git-branch.sh"
 . "$SDIR/lib/deps-store.sh"
+. "$SDIR/lib/lint-tools.sh"
 ROOT="$(ws_root)"
 LOCK_NAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml'
 CONFLICT_RE='^(<{7} |={7}$|>{7} )'   # real conflict markers only — the repo legitimately has ======= lines
@@ -356,20 +357,42 @@ ensure_deps() {
 
 run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first parent = origin/$DEV — dev-ci runs
   # `npm run lint` over the whole tree; the delta is what this merge can break, and dev may be red on its own.
-  local files=() n rc
+  # A merge that changes the lint toolchain (versions in the lock, eslint/prettier config) re-judges every
+  # file, so then the whole tree is the delta (L-064: ISTL-7711's eslint 10 left dev with 52 errors).
+  local files=() n rc scope="file(s) the merge changed"
   mapfile -t files < <(git -C "$SCRATCH" diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- '*.ts' '*.html')
+  if lint_tool_moved "$SCRATCH" HEAD^1 HEAD; then
+    mapfile -t files < <(git -C "$SCRATCH" ls-files -- 'src/*.ts' 'src/*.html')
+    scope="file(s), whole tree: toolchain changed"
+  fi
   n="${#files[@]}"
   [ "$n" -gt 0 ] || { echo "   lint: no .ts/.html changed vs $DEV"; return 0; }
   ( cd "$SCRATCH" && npx eslint --quiet -- "${files[@]}" ) >"$LOG.lint" 2>&1; rc=$?
   cat "$LOG.lint" >>"$LOG"
   if [ "$rc" -ne 0 ]; then
-    echo "🔴 eslint FAILED on the $n file(s) the merge changed — dev-ci's lint job would go red:"
+    echo "🔴 eslint FAILED on $n $scope — dev-ci's lint job would go red:"
     strip_ansi <"$LOG.lint" | grep -E '^/|error' | sed "s#$SCRATCH/##" | head -30 | sed 's/^/   /'
     [ "${#FORMAT_PATHS[@]}" -gt 0 ] || echo "   prettier-only errors: (cd $SCRATCH && npx eslint --fix <file>), then --verify --continue (a red tree's fixes are re-gated before any push)"
     rm -f "$LOG.lint"; return 1
   fi
   rm -f "$LOG.lint"
-  echo "   lint ($n file(s) the merge changed): clean"
+  echo "   lint ($n $scope): clean"
+}
+
+red_on_base() {   # whose failure is it: each red spec (≤ 5) re-run on HEAD^1 = origin/$DEV with the same deps (L-065:
+  # ISTL-7706's preloading spec was red on dev itself, and the hunt started in the feature)
+  local red=() s base="$SCRATCH.base"
+  mapfile -t red < <(strip_ansi <"$LOG" | grep -oE 'FAIL +([^ ]+ +)?src/[^ >]+\.spec\.ts' | awk '{print $NF}' | sort -u)
+  [ "${#red[@]}" -gt 0 ] && [ "${#red[@]}" -le 5 ] || return 0
+  rm -rf "$base"; git -C "$SCRATCH" worktree prune 2>/dev/null
+  git -C "$SCRATCH" worktree add -q --detach "$base" HEAD^1 2>/dev/null || return 0
+  ln -s "$SCRATCH/node_modules" "$base/node_modules"
+  for s in "${red[@]}"; do
+    if ( cd "$base" && npx ng test --no-watch --include "$s" ) >>"$LOG.base" 2>&1
+    then echo "   🔵 $s — green on origin/$DEV: this merge breaks it"
+    else echo "   🟠 $s — red on origin/$DEV too (same deps): dev's own failure — fix the spec, not the feature"; fi
+  done
+  git -C "$SCRATCH" worktree remove --force "$base" 2>/dev/null || rm -rf "$base"; rm -f "$LOG.base"
 }
 
 run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
@@ -403,6 +426,7 @@ run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test 
     echo "🔴 unit suite RED on the merged tree (full log: $LOG). Failing specs:"
     strip_ansi <"$LOG" | grep -E "FAIL |^\s+(×|✗) " | sed -E 's/^\s+//' | sort -u | head -30 | sed 's/^/   /'
     strip_ansi <"$LOG" | grep -E "^\s*(Error|RuntimeError|TypeError|AssertionError)\b" | sed -E 's/^\s+//' | sort | uniq -c | sort -rn | head -5 | sed 's/^/   /'
+    red_on_base
     return 1
   fi
   echo "   unit suite: green"

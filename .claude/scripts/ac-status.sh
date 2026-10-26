@@ -8,7 +8,10 @@
 # as gaps. Run it at the Plan gate (fates, map ↔ ticket) and after every verify round (row names).
 # Costs 0 tokens.
 #
-# Usage: ac-status.sh <KEY | work dir> [--json | --ship]
+# Usage: ac-status.sh <KEY | work dir> [--json | --ship | --howto]
+# --howto (dev-push Q1 after an auto review, L-061): the last verify round as a hand-test plan — per row the
+#   name, role, pages as http://localhost:<port>/<route> (.worktrees/.ports), what was checked; writes
+#   work/<KEY>/dev-test-plan.md, prints it, last line READY: (exit 0) · REFUSED: no verify round (exit 2).
 # --ship (ship-preflight.sh): every criterion this round proves has a ★ that ran and passed on the code being
 #   shipped — a unit ★ by its ac-runs.md PASS, an e2e / check ★ by a verify row naming it verbatim in a round
 #   whose tree differs from the worktree in none of the row's Files-cell runtime files that the ticket
@@ -27,7 +30,7 @@
 set -uo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ARG=${1:?usage: ac-status.sh <KEY|work dir> [--json|--ship]}
+ARG=${1:?usage: ac-status.sh <KEY|work dir> [--json|--ship|--howto]}
 if [ -d "$ARG" ]; then D="$ARG"; else D="$WS/.claude/work/$ARG"; fi
 [ -d "$D" ] || { echo "REFUSED: no work dir at $D"; exit 2; }
 command -v node >/dev/null || { echo "REFUSED: node not on PATH"; exit 2; }

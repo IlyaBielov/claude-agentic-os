@@ -25,7 +25,9 @@ export const meta = {
 //   planned: (optional) basenames plan.md Scope/Steps + MODIFIED/REMOVED Targets name — else a scout reads them on a stillRed,
 //   outdated: main specs the «Спек застарів» spawn rewrote — a first freeze skips them (judged against origin/main),
 //   ownFix: `own ·` fix items with no criterion in `acs` to ride with — one implementer runs them before Check,
-//   own: ac-specs' `own\t!…` / `own\t?…` lines — unit rows under no criterion that still need a red spec,
+//   checkFix: `own ·` items naming a failed tsc / lint / build step (no spec) — the Check agent fixes them first,
+//   missing: every ac-specs `!` / `?` line (`AC<n>\t…` and `own\t…`) — unit rows still without a test, by name
+//        (`own`: the older name, read when `missing` is absent),
 //   retry: true on a retry after a stop — every criterion gets its plan group, the stop items appended,
 //   foundation: true when plan.md has a `#### Foundation` group (first round, or a retry before any criterion passed),
 //   frozen: true when work/<KEY>/specs.red/.meta exists — a later round adds to the frozen set (`accept`)
@@ -364,8 +366,8 @@ const CHECK_PROMPT =
   `You are the Check agent (agents/implementer.md, Role 2). Ticket ${KEY}, worktree ${TREE}. Every criterion ` +
     'is green; now the round\'s one full check.\n' +
     (stepFix.length > 0 ? `An earlier check stopped on these — they are yours to fix first:\n${stepFix.join('\n')}\n` : '') +
-    `1. \`bash ${A.ws}/.claude/scripts/ship-preflight.sh ${KEY} --scan-only\`: fix a \`focus\`, \`key-comment\` or ` +
-    '`fa-icon` hit yourself; list a `debug`, `localhost`, `secret` or `stub` hit in `scanAsk` and leave it.\n' +
+    `1. \`bash ${A.ws}/.claude/scripts/ship-preflight.sh ${KEY} --scan-only\`: fix a \`focus\`, \`key-comment\`, ` +
+    '`fa-icon` or `lib-css` hit yourself; list a `debug`, `localhost`, `secret` or `stub` hit in `scanAsk` and leave it.\n' +
     `2. \`${FE_CHECK} fix gate\` — eslint --fix + prettier, then tsc → lint → the full suite → ng build; it appends the round ` +
     `to ${WORK}/check.md. ${ONE_CALL}\n` +
     `3. A red step: fix the real error (a type, a lint rule, a build error) in the ticket's code, then run the gate ` +

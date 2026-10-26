@@ -321,7 +321,8 @@ def main():
             a = m.group(0).lstrip(";&| \t\n\r\f\v")
             VARS[a.split("=", 1)[0]] = a.split("=", 1)[1]
         names = sorted(VARS, key=len, reverse=True)   # $RR before $R
-        for seg in [] if ".claude/" not in DEQ and "$" not in DEQ else re.split(r"[;&|]", DEQ):
+        for mseg in [] if ".claude/" not in DEQ and "$" not in DEQ else re.finditer(r"[^;&|]+", DEQ):
+            seg = mseg.group(0)   # by position: a repeated segment resolves against ITS own preceding `cd`
             t = seg.split()
             for k in range(len(t) - 1):
                 if t[k] not in ("bash", "sh", "source", "."):
@@ -332,6 +333,16 @@ def main():
                 p = t[j].replace('"', "").replace("'", "")
                 for v in names:
                     p = p.replace("${" + v + "}", VARS[v]).replace("$" + v, VARS[v])
+                # a relative path runs from the last `cd` before it, else the call's cwd: `cd .worktrees/X &&
+                # bash ../../.claude/scripts/claude-db.sh` read as untracked when taken literally (L-073)
+                if not p.startswith("/"):
+                    base = CWD
+                    for c in re.findall(r"(?:^|[;&|])\s*cd\s+([^\s;&|]+)", DEQ[:mseg.start()]):
+                        c = c.replace('"', "").replace("'", "")
+                        for v in names:
+                            c = c.replace("${" + v + "}", VARS[v]).replace("$" + v, VARS[v])
+                        base = os.path.join(base, c)
+                    p = os.path.normpath(os.path.join(base, p))
                 if not any(fnmatch.fnmatchcase(p, g) for g in ("*.claude/scripts/*", "*.claude/skills/*/scripts/*", "*.claude/hooks/*")):
                     continue
                 rel = p[len(ROOT) + 1:] if p.startswith(ROOT + "/") else p

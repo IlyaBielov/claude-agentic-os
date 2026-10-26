@@ -1,5 +1,5 @@
 // ac-ledger.ts — which runtime scenarios a verify round must drive and which it carries, decided from
-// files, not from memory. Called by ac-ledger.sh; argv: <work dir> <worktree> <tree id> <plan|open>
+// files, not from memory. Called by ac-ledger.sh; argv: <work dir> <worktree> <tree id> <plan|open|unmapped>
 // [--drive <file>] [--carry <file>].
 //
 // A scenario stays closed while none of the files it depends on changed since the round that judged

@@ -27,11 +27,12 @@
 set -uo pipefail
 
 cmd=${1:-}; tree=${2:-}
-[[ -n "$cmd" && -n "$tree" ]] || { sed -n '12,18p' "$0" >&2; exit 2; }
+[[ -n "$cmd" && -n "$tree" ]] || { sed -n '12,16p' "$0" >&2; exit 2; }
 [[ -d "$tree" ]] || { echo "ERROR: no such tree: $tree" >&2; exit 2; }
 shift 2
 
-patch=""; base="origin/main"; json=""; args=()
+patch=""; base="origin/main"; json=""; args=(); TMPS=()
+trap 'rm -f "${TMPS[@]}"' EXIT   # one trap for both temp files; python runs as a child so it fires
 while (( $# )); do
   case "$1" in
     --patch) patch=${2:?--patch needs a file}; shift 2 ;;
@@ -43,16 +44,16 @@ done
 if [[ "$cmd" == audit && -z "$patch" ]]; then
   [[ ${#args[@]} -gt 0 ]] && base=${args[0]}
   mb=$(git -C "$tree" merge-base "$base" HEAD 2>/dev/null) || { echo "ERROR: no merge-base with $base in $tree" >&2; exit 2; }
-  patch=$(mktemp); trap 'rm -f "$patch"' EXIT
+  patch=$(mktemp); TMPS+=("$patch")
   { git -C "$tree" diff "$mb" -- '*.scss' '*.css' '*.html'
     # untracked files are the ticket's new files until the Commit step — diff them against nothing
     git -C "$tree" ls-files --others --exclude-standard -- '*.scss' '*.css' '*.html' \
       | while IFS= read -r f; do git -C "$tree" diff --no-index -- /dev/null "$f"; done
   } > "$patch" 2>/dev/null
 fi
-[[ "$json" == - ]] && { json=$(mktemp); cat > "$json"; trap 'rm -f "$json"' EXIT; }
+[[ "$json" == - ]] && { json=$(mktemp); TMPS+=("$json"); cat > "$json"; }
 
-exec python3 - "$cmd" "$tree" "$patch" "$json" "${args[@]}" <<'PY'
+python3 - "$cmd" "$tree" "$patch" "$json" "${args[@]}" <<'PY'
 import json, os, re, signal, sys
 signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # `| head` is a normal way to read the map
 

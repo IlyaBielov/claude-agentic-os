@@ -33,7 +33,7 @@ fi
 if grep -qE '^\.claude/(hooks/|settings\.local\.json$|scripts/hooks-contract-test\.sh$)' <<<"$STAGED"; then
   if ! hc="$(bash "$WS/.claude/scripts/hooks-contract-test.sh" 2>&1)"; then
     echo "os-precommit: hooks-contract-test failed:" >&2
-    grep -E 'FAIL|failed' <<<"$hc" | tail -20 >&2
+    grep -E '🔴|FAIL|failed' <<<"$hc" | tail -20 >&2   # a failing fixture prints `  🔴 GOT <rc> WANT <rc> :: …`
     rc=1
   fi
 fi

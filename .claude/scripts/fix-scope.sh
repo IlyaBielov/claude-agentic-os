@@ -22,8 +22,9 @@
 #          by its anchor (DROPPED), unless the bullet says RESOLVED or the round has `  - resolved at gate (user: <answer>)
 #          `<file:line>``. Every finding the round fixes that names a `**failing input:**` (any case, colon in or out of
 #          the bold; 🔴 or not) must be carried VERBATIM as `  - failing-input `<file:line>`: <input>` (the older
-#          `  - repro `…`: …` is still read; whitespace, backticks, `*`, quotes ignored) — REPRO-DROPPED — unless the
-#          review gate waived it: `  - failing-input-waived `<file:line>` (user: <answer>)`. A `still failing` line
+#          `  - repro `…`: …` is still read; whitespace, backticks, `*`, quotes ignored) — REPRO-DROPPED, or REPRO-REWRITTEN
+#          when its file carries a retold input (a paste of --emit-repros, no dispute) — unless the person waived it:
+#          `  - failing-input-waived `<file:line>` (user: <answer>)`; an `(agent:` waiver is WAIVER-NOT-USER. A `still failing` line
 #          of `### Repro re-check` with no Blocking twin is DROPPED. A fix direction other than the reviewer's is
 #          `  - departs (user: <gate answer>): <how>` or `(agent: <why>)` — a how-to-fix call is the agent's
 #          (rules/phase-report.md § 3), a refuted blocker `resolved at gate (agent: <who refuted it — why>)`; a `departs`
@@ -37,7 +38,7 @@
 #          the scope is not compared.
 # Output:  IN-SCOPE / DRIFT lists, REPROS lines, then the verdict line:
 #          READY: no drift · NEEDS-DECISION (<n> file(s) outside the fix list · <n> repro(s) dropped · …) ·
-#          SKIP: <why no verdict> · ERROR: <why>. A repro problem turns a READY / SKIP into NEEDS-DECISION.
+#          SKIP: <why> · ERROR: <why>. A repro problem turns READY / SKIP into NEEDS-DECISION (only REWRITTEN → paste).
 # Exit: 0 (any verdict) · 2 usage.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ws.sh"
@@ -57,14 +58,14 @@ done
 WS=$(ws_root); WT="$WS/.worktrees/$KEY"; WORK=${WORKARG:-"$WS/.claude/work/$KEY"}
 [ -e "$WT/.git" ] || [ -n "$WORKARG" ] || [ "$EMIT" = 1 ] || { echo "ERROR: no ticket worktree $WT"; exit 2; }
 review_py() {   # check | emit — review.md's last round vs the open fix-list round (FIXLIST_ROUND)
-  FIXLIST_ROUND="${RAW:-}" python3 -I - "$WORK/review.md" "$1" <<'PY'
+  KEY="$KEY" FIXLIST_ROUND="${RAW:-}" python3 -I - "$WORK/review.md" "$1" <<'PY'
 import os,re,sys
 rv=open(sys.argv[1],encoding='utf-8',errors='replace').read().replace('\r','').splitlines()
 mode=sys.argv[2] if len(sys.argv)>2 else 'check'
 fl=os.environ.get('FIXLIST_ROUND','').replace('\r','')
 starts=[i for i,l in enumerate(rv) if l.startswith('## round ')]
 sec=rv[starts[-1]:] if starts else rv
-EXT=r'(?:spec\.ts|ts|html|scss|json|svg|mjs|js|md)'
+EXT=r'(?:spec\.ts|ts|html|scss|json|svg|mjs|cjs|js|md|sh|py|ya?ml)'
 # a finding bullet's anchor: `- [🔴 ]`file:line``, `- **`file`**`, or a bare path / file name
 ANCH=re.compile(r'^-\s*(?:\[[ x]\]\s*)?(?:[🔴🟠🟡🟣🟢🔵]\s*)?(?:AC\d+\s*·\s*)?(?:\*\*)?(?:`([^`]+)`|((?:src|\.claude|tests?)/[^\s`*—]+|[\w.-]+\.'+EXT+r'(?::[\d-]+)?))')
 FI=re.compile(r'\*\*\s*failing[ -]input\s*:?\s*\*\*\s*:?\s*(.*?)(?:\s*→\s*\*\*\s*fix\s*:?\s*\*\*|\s+_\[|$)',re.I)
@@ -104,12 +105,12 @@ if mode=='emit':
     if not bl and not nb: print('# no finding in the last review round names a failing input')
     sys.exit(0)
 norm=lambda s: re.sub(r'\s+',' ',re.sub(r'[`*«»"\']','',s)).strip().lower()
-reps={}; waived=set(); resolved=set()
+reps={}; waived=set(); agentw=set(); resolved=set()
 for l in fl.splitlines():
     m=re.match(r'\s*-\s*(?:failing-input|repro)\s+`([^`]+)`\s*:\s*(.*)$',l)
     if m: reps.setdefault(m.group(1).strip(),[]).append(norm(m.group(2))); continue
     a=re.search(r'`([^`]+)`',l)
-    if re.match(r'\s*-\s*(?:failing-input|repro)-waived\b',l) and '(user:' in l and a: waived.add(a.group(1).strip())
+    if re.match(r'\s*-\s*(?:failing-input|repro)-waived\b',l) and a: (waived if '(user:' in l else agentw).add(a.group(1).strip())
     # the anchor of a resolved line is its LAST backtick span: the reason before it may quote code (`reset()`)
     z=re.findall(r'`([^`]+)`',l)
     if re.match(r'\s*-\s*resolved at gate\b',l) and re.search(r'\((?:user|agent):',l) and z: resolved.add(z[-1].strip())
@@ -117,6 +118,7 @@ nfl=norm(fl)
 # an anchor is present only as a whole token: `x.ts:12` must not match inside `x.ts:120`
 has=lambda a: re.search(r'(?<![\w./-])'+re.escape(norm(a))+r'(?![\w-])',nfl) is not None
 blockers={i['anchor'] for i in items if i['block']}
+base=lambda a: a.split('/')[-1].split(':')[0]; key=os.environ.get('KEY','<KEY>')
 for l in unparsed: print(f'UNPARSED\t-\t{l.strip()[:140]}')
 for i in items:
     a=i['anchor']
@@ -129,8 +131,11 @@ for i in items:
         if i['block']: print(f'OK\t{a}\tno failing input named')
         continue
     if a in waived: print(f'OK\t{a}\tfailing input waived at the review gate'); continue
+    if a in agentw: print(f"WAIVER-NOT-USER\t{a}\ta waiver is the person's answer — keep the item"); continue
     want=norm(i['inp'])
     if any(want in r for r in reps.get(a,[])): print(f'OK\t{a}\tfailing input carried')
+    # its file carries a failing input, but retold — a paste, not a dispute (L-062)
+    elif reps.get(a) or any(base(k)==base(a) for k in reps): print(f'REPRO-REWRITTEN\t{a}\tpaste it: fix-scope.sh {key} --emit-repros')
     else: print(f'REPRO-DROPPED\t{a}\t{i["inp"][:140]}')
 for a in recheck:
     if a not in blockers: print(f'DROPPED\t{a}\tstill failing in Repro re-check, but not a Blocking finding of the round')
@@ -183,13 +188,13 @@ if ! grep -qE '^[[:space:]]+- departs \(' <<<"$RAW"; then
 fi
 # every exit after this point goes through finish: a repro problem outranks READY / SKIP
 finish() {   # <scope verdict line>
-  local v=$1 n_drop=0 n_rep=0 n_dep=0 n_unp=0 n_nit=0 n_rule=0 r why=""
+  local v=$1 n_drop=0 n_rep=0 n_rw=0 n_dep=0 n_unp=0 n_nit=0 n_rule=0 r why="" rw=""
   if [ ${#REPRO_LINES[@]} -gt 0 ]; then
     echo "FAILING INPUTS — review.md's last round vs the open fix-list round · ${#REPRO_PROBLEMS[@]} problem(s)"
     for r in "${REPRO_LINES[@]}"; do IFS=$'\t' read -r k a d <<<"$r"; echo "- $k $a — $d"; done
   fi
   for r in "${REPRO_PROBLEMS[@]}"; do
-    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; NITS-ONLY*) n_nit=1 ;; RULE-FIX*) n_rule=$((n_rule+1)) ;; esac
+    case "$r" in DROPPED*) n_drop=$((n_drop+1)) ;; REPRO-DROPPED*) n_rep=$((n_rep+1)) ;; REPRO-REWRITTEN*|WAIVER-NOT-USER*) n_rw=$((n_rw+1)) ;; DEPARTS-UNASKED*) n_dep=$((n_dep+1)) ;; UNPARSED*) n_unp=$((n_unp+1)) ;; NITS-ONLY*) n_nit=1 ;; RULE-FIX*) n_rule=$((n_rule+1)) ;; esac
   done
   [ $n_drop -gt 0 ] && why+=" · $n_drop confirmed finding(s) dropped"
   [ $n_rep -gt 0 ] && why+=" · $n_rep failing input(s) dropped"
@@ -197,14 +202,17 @@ finish() {   # <scope verdict line>
   [ $n_unp -gt 0 ] && why+=" · $n_unp blocking bullet(s) with no file anchor"
   [ $n_nit -gt 0 ] && why+=" · a round of non-blocking items nobody picked"
   [ $n_rule -gt 0 ] && why+=" · $n_rule fix direction(s) a rule forbids"
-  why=${why# · }
+  # retold inputs / an agent's waiver alone: a paste fixes it, no dispute (L-062)
+  [ $n_rw -gt 0 ] && rw="$n_rw failing input(s) rewritten — paste fix-scope.sh $KEY --emit-repros"
+  if [ -z "$why" ] && [ -n "$rw" ] && [[ "$v" != NEEDS-DECISION* && "$v" != ERROR:* ]]; then echo "NEEDS-DECISION ($rw)"; exit 0; fi
+  [ -n "$rw" ] && why+=" · $rw"; why=${why# · }
   if [ -z "$why" ] || [[ "$v" == ERROR:* ]]; then echo "$v"
   elif [[ "$v" == NEEDS-DECISION\ \(* ]]; then echo "${v% — each is a dispute at the review gate)} · $why — each is a dispute at the review gate)"
   else echo "NEEDS-DECISION ($why — each is a dispute at the review gate; scope: ${v})"; fi
   exit 0
 }
 
-EXT='(spec\.ts|ts|html|scss|json|svg|png|webp|jpg|jpeg|mjs|js)'
+EXT='(spec\.ts|ts|html|scss|json|svg|png|webp|jpg|jpeg|mjs|cjs|js|sh|py|ya?ml)'
 # full paths (`src/app/x/y.component.ts:12`, `src/assets/img/**`) and bare file names (`y.component.scss:86-95`) —
 # review findings and verify rows cite both forms
 # a `resolved at gate` / `*-waived` line cites the file of a finding the person REJECTED — it widens no scope

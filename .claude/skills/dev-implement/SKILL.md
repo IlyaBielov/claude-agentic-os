@@ -107,8 +107,8 @@ Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tr
   there goes into `unit-red:` like any other) — its OWN plain call AFTER this parallel message, `timeout:
   600000`: its fallback runs the specs on the base tree under the heavy lock the gate and `--prove` hold, and
   an `ERROR` / lock line in it is no verdict — call it once more. `proof.red` already leaves out a
-  criterion the review gate sent back to rewrite its spec (its code exists: the workflow's `red.prove` line
-  `red.prove` verbatim — whichever it is: «🟢 red on an assertion without the feature: <file>» with its «red scenarios
+  criterion the review gate sent back to rewrite its spec (its code exists, so its proof is the workflow's
+  `red.prove`, verbatim — whichever it is: «🟢 red on an assertion without the feature: <file>» with its «red scenarios
   on origin/main» line, «🟠 passes without the feature: <file>», «🟠 red only because it does not compile …: <file>»,
   and `accept`'s «<file> vs its frozen copy: …» — carry all of those lines into the note's
   `spec-tamper:` field as evidence; Review step 4 settles it) — its guard

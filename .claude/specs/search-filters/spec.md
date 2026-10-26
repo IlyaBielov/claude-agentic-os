@@ -2345,3 +2345,38 @@ With the backend exposing `year` as a filter (`filter: true`, ispeedtolead-be #9
 - Given the feed's search response mocked in the browser (`page.route`) as after `migrateLegacyYearBucket.js --apply`: a lead whose `year` is `2010-2025` · When only `2010+` is applied · Then the request carries `lead_details[year]=2010-2025` and the mocked lead's card is shown; no read or write of shared dev data (the dev `--apply` itself is asked of Vladimir after the ticket is done)
 
 _Provenance:_ ISTL-7787 · `UI-LEADFEED-FILTER-04` · e2e · ISTL-7787 · `UI-LEADFEED-FILTER-05` · e2e · ISTL-7787 · `UI-LEADFEED-FILTER-06` · e2e · ISTL-7787 · verify · running app `/leads`, FE mock: `page.route` on the leads search request returns one lead with `year` `2010-2025`
+
+### Requirement: The provider option list is fetched once per session
+The search-filters module SHALL serve the admin Providers section from a session-scoped provider cache: the first consumer triggers one `GET /providers/all` (limit 10000), concurrent consumers share that in-flight request, later consumers read the replayed list without a new request, a failed fetch yields an empty list to its callers without being cached so the next consumer retries, and logout or a provider write (create / update / remove / withdraw / API key) clears the cache.
+
+#### Scenario: Concurrent consumers share one request
+- Given no provider list cached · When two callers subscribe to the cached list before the response lands · Then exactly one `GET /providers/all` request is made with `limit=10000`, and both callers receive the same `docs` array
+
+#### Scenario: A later consumer reads the cache
+- Given the cached list resolved once · When a new caller subscribes · Then it receives the list synchronously and no further request is made
+
+#### Scenario: A failed fetch is not cached
+- Given the first request errors · When its callers resolve and a new caller subscribes · Then the first callers received an empty list and the new caller triggers a fresh `GET /providers/all`
+
+#### Scenario: Logout clears the provider cache
+- Given the cached list resolved once · When `LogoutService.clearSession()` runs · Then `ProvidersService.clearCache()` is called once and the next `getAllCached()` issues a new `GET /providers/all`
+
+#### Scenario: A provider write invalidates the cache
+- Given the cached list resolved once · When `create` / `update` / `remove` / `updateWithdraw` / `generateApiKey` succeeds · Then the next `getAllCached()` issues a new `GET /providers/all` · And given the write fails (500) · Then the cache is kept and no new GET is made
+
+#### Scenario: The modal reads the cache only for leads_list holders
+- Given a user with the `leads_list` credential · When the More Filters component initialises · Then the cached provider list is requested once and the Providers options reflect it · And given a user without `leads_list` · Then the cached list is never requested
+
+#### Scenario: Re-entering /leads issues no provider request
+- Given `ilya-admin` on `/leads` with More Filters opened once · When the user navigates to `/my-leads` and back to `/leads` and opens More Filters · Then no second `/providers/all` request is made and the Providers section lists the same options
+
+#### Scenario: Provider search still filters the list
+- Given `ilya-admin` with the Providers section rendered from the cache · When the user types the first option's own name into the Providers search · Then the options shrink to those containing the typed text and that option remains
+
+#### Scenario: Wholesaler never requests providers
+- Given `ilya-wholesaler` (no `leads_list`) · When `/leads` loads and More Filters opens · Then no `/providers/all` request is made and no Providers section exists
+
+#### Scenario: The provider list response size is recorded
+- Given `ilya-admin` on `/leads` with a clean cache · When More Filters opens and `/providers/all` answers · Then its transfer and decoded size are recorded in verify.md and the ticket, and a size of hundreds of KB names a BE ticket
+
+_Provenance:_ ISTL-7706 · `filters-more.component.spec.ts` · unit · ISTL-7706 · `logout.service.spec.ts` · unit · ISTL-7706 · `providers.service.spec.ts` · unit · ISTL-7706 · `UI-LEADFEED-FILTER-01` · e2e · ISTL-7706 · `UI-LEADFEED-PERF-01` · e2e · ISTL-7706 · `UI-LEADFEED-PERF-02` · e2e · ISTL-7706 · check · Playwright response capture of `/providers/all` on admin `/leads`

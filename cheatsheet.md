@@ -6,7 +6,7 @@ tags: [cheatsheet, reference]
 
 # Claude Code Cheatsheet
 
-**Daily reference**. For compact printable editions, use the [English and French cheatsheets](../whitepapers/README.md).
+**Daily reference**. For compact printable editions, use the [English and French cheatsheets](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/whitepapers/README.md).
 
 **Author**: Florian BRUNIAUX | Founding Engineer [@Méthode Aristote](https://methode-aristote.fr)
 
@@ -18,7 +18,7 @@ tags: [cheatsheet, reference]
 
 ## Essential Commands
 
-These are selected daily commands. Availability depends on your version, provider, and plan: the complete list is in [§10.1 of the guide](./ultimate-guide.md#101-commands-table), and the always-current official reference is [code.claude.com/docs/en/commands](https://code.claude.com/docs/en/commands).
+These are selected daily commands. Availability depends on your version, provider, and plan: the complete list is in [§10.1 of the guide](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/ultimate-guide.md#101-commands-table), and the always-current official reference is [code.claude.com/docs/en/commands](https://code.claude.com/docs/en/commands).
 
 | Command                      | Action                                                                                                                                     |
 |------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
@@ -107,7 +107,7 @@ These are selected daily commands. Availability depends on your version, provide
 | **Tasks API**                | v2.1.16          | Persistent task lists with dependencies; opt in on newer models with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`                                                                                                                                                                                                       |
 | **Background Agents**        | v2.0.60          | Sub-agents work while you code. Since v2.1.232 forking is the default: a `subagent_type: "fork"` agent inherits the full conversation and prompt cache, and non-teammate spawns go background on their own                                                                                                   |
 | **Agent Teams**              | v2.1.32          | Multi-agent coordination (TeamCreate/SendMessage)                                                                                                                                                                                                                                                            |
-| **Cross-Session Messaging**  | v2.1.224         | Sessions message each other across all your machines. `ListAgents` to discover, `SendMessage` to talk, `@name` to mention (v2.1.232). macOS, Linux, Windows (v2.1.234+). [Full guide →](./workflows/cross-session-messaging.md)                                                                              |
+| **Cross-Session Messaging**  | v2.1.224         | Sessions message each other across all your machines. `ListAgents` to discover, `SendMessage` to talk, `@name` to mention (v2.1.232). macOS, Linux, Windows (v2.1.234+). [Full guide →](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/workflows/cross-session-messaging.md)                                                                              |
 | **Self-Hosted Environments** | v2.1.224         | `claude self-hosted-runner` makes your own machine or container the place web, mobile, and desktop sessions execute. Team and Enterprise                                                                                                                                                                     |
 | **Auto-Memories**            | v2.1.32          | Automatic cross-session context capture                                                                                                                                                                                                                                                                      |
 | **Session Forking**          | v2.1.19          | Rewind + create parallel timeline                                                                                                                                                                                                                                                                            |
@@ -240,12 +240,12 @@ Model: Sonnet | Ctx: 89.5k | Cost: $2.11 | Ctx(u): 56.0%
 | Concept         | Key Point                                                                                           |
 |-----------------|-----------------------------------------------------------------------------------------------------|
 | **Master Loop** | Model/tool loop; permissions and auto-mode review are separate controls                             |
-| **Tools**       | Bash, Read, Edit, Write, Grep, Glob, Agent and more ([tool reference](./core/tools-reference.md))   |
+| **Tools**       | Bash, Read, Edit, Write, Grep, Glob, Agent and more ([tool reference](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/core/tools-reference.md))   |
 | **Context**     | Model-dependent: native 1M on current Opus, Sonnet and Fable; 200K on Haiku 4.5. Inspect `/context` |
 | **Sub-agents**  | Isolated context, max depth=1                                                                       |
 | **Philosophy**  | "Less scaffolding, more model" (trust Claude's reasoning)                                           |
 
-**Deep dive**: [Architecture & Internals](./core/architecture.md)
+**Deep dive**: [Architecture & Internals](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/core/architecture.md)
 
 ---
 
@@ -298,7 +298,7 @@ Evaluate the exact model-harness pair for a bounded coding task. Introduce orche
 | Feature dev, debug, refactor  | Sonnet 5 or Opus 5.5                   | Start at the model default |
 | Architecture, security audit  | Opus 5.5; evaluate Fable 5.1 if needed | Increase with evidence     |
 
-> Full decision table and pricing boundaries: [Section 2.5 Model Selection & Thinking Guide](ultimate-guide.md#25-model-selection--thinking-guide)
+> Full decision table and pricing boundaries: [Section 2.5 Model Selection & Thinking Guide](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/ultimate-guide.md#25-model-selection--thinking-guide)
 
 ### Dynamic Model Switching (Mid-Session)
 
@@ -335,7 +335,7 @@ claude --model sonnet
 
 Opus 5.5 fast mode costs $8/$40. Subscription allowances, usage credits, cache tokens, and cloud-provider pricing are separate. [Official pricing](https://platform.claude.com/docs/en/about-claude/pricing).
 
-On the direct Anthropic service, the account default and `opus` select Opus 5.5; `sonnet` selects Sonnet 5. Provider aliases differ: check the [provider table](ultimate-guide.md#model-aliases). `fable` normally selects Fable 5.1, while Claude apps gateway sessions resolve it to Fable 5.
+On the direct Anthropic service, the account default and `opus` select Opus 5.5; `sonnet` selects Sonnet 5. Provider aliases differ: check the [provider table](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/ultimate-guide.md#model-aliases). `fable` normally selects Fable 5.1, while Claude apps gateway sessions resolve it to Fable 5.
 
 **Source**: [Gur Sannikov embedded engineering workflow](https://www.linkedin.com/posts/gursannikov_claudecode-embeddedengineering-aiagents-activity-7423851983331328001-DrFb)
 
@@ -428,7 +428,7 @@ Trigger: type `ultracode` in the prompt (or ask in your own words). Monitor: `/w
 
 Key rules: orchestrator consumes 0 tokens; `Date.now()`/`Math.random()` unavailable (breaks resume); filter `parallel()` results with `.filter(Boolean)`.
 
-Full reference: [Dynamic Workflows](./workflows/dynamic-workflows.md)
+Full reference: [Dynamic Workflows](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/workflows/dynamic-workflows.md)
 
 ### Hook (macOS/Linux: `.sh` | Windows: `.ps1`)
 
@@ -564,7 +564,7 @@ claude remote-control
 
 Open the displayed URL or scan the QR code from a browser or the Claude mobile app. The local process must keep running; the files and tools stay on your machine. Server mode can run multiple sessions with `--spawn worktree` and `--capacity`; `/remote-control` connects the current session. Available commands vary by client, so check the [current limitations](https://code.claude.com/docs/en/remote-control#limitations).
 
-**Full doc**: [Remote Control](ultimate-guide.md#922-remote-control-mobile-access) | [Security notes](security/security-hardening.md#remote-control-security)
+**Full doc**: [Remote Control](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/ultimate-guide.md#922-remote-control-mobile-access) | [Security notes](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/security/security-hardening.md#remote-control-security)
 
 ---
 
@@ -612,7 +612,7 @@ For `description`/`metadata` → use `TaskGet(taskId)` per task.
 CLAUDE_CODE_ENABLE_TODO_TOOLS=1 CLAUDE_CODE_ENABLE_TASKS=0 claude
 ```
 
-**→ Full workflow**: [guide/workflows/task-management.md](workflows/task-management.md)
+**→ Full workflow**: [guide/workflows/task-management.md](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/workflows/task-management.md)
 
 ---
 
@@ -704,7 +704,7 @@ Quick decision (5 seconds): exact text → `rg` | exact name → `rg`/Serena | c
 
 Speed: `rg` (~20ms) → Serena (~100ms) → ast-grep (~200ms) → grepai (~500ms)
 
-> Full workflows: [workflows/search-tools-mastery.md](./workflows/search-tools-mastery.md)
+> Full workflows: [workflows/search-tools-mastery.md](https://github.com/FlorianBruniaux/claude-code-ultimate-guide/blob/main/guide/workflows/search-tools-mastery.md)
 
 ---
 

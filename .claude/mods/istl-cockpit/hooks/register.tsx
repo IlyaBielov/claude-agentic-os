@@ -1349,14 +1349,14 @@ export const register: Register = on => {
 
         {/* criteria moved out of this round: always in view, under their own title */}
         {later.length > 0 && (
-          <>
+          <Box flexDirection="column">
             {rule('later')}
             <Box paddingLeft={1} marginBottom={1}>
               <Text bold color="suggestion">» ПЕРЕНЕСЕНО {later.length}</Text>
               <Text dimColor> — у цьому раунді їх не робимо</Text>
             </Box>
             {separated(later)}
-          </>
+          </Box>
         )}
 
         <Box marginTop={2} paddingLeft={1} flexDirection="column">

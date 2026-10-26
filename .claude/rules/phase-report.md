@@ -107,7 +107,7 @@ built, how it is proven (unit or e2e, the ★, test ids — but a hand read as a
 person's, `verify-design.md`), which spec-tamper / red-proof verdict to accept, the
 reviewer's fix or another, a pre-existing bug left alone, a mock instead of a missing BE. The launch question
 lists what mattered under `Вирішено сам` (≤ 3 lines, the rest counted); a free-text answer reverses one (§ 5).
-- ≤ 3 disputes (more → the 3 riskiest asked, the rest named); every `plan.md ### Open questions` item that
+- ≤ 3 disputes (more → the 3 riskiest asked, the rest named); every `plan.md ### Open questions` item and plan-panel dispute that
   survives the lookup is asked, split into a first call when they do not fit;
 - in the person's words: what changes for the user or the ticket under each option, one concrete example;
   no internal tokens (`PROVES-NOTHING`, `unit-red`, `★`, an e2e id, a package named without what it does).

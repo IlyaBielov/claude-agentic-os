@@ -258,7 +258,7 @@ first, in the person's words; every one is asked at the gate.
 - The ticket's BE change is not on remote dev yet (an unmerged BE branch, or merged on `dev` but not
   deployed — the serve talks to remote dev by default): no question — read the BE code in the local
   checkout for the response shape and plan the `page.route` mock (form from BE code `<file>`), a
-  `### Decisions` line; the local BE is never run by the OS (user rule 2026-10-19: memory).
+  `### Decisions` line; the local BE is never run by the OS.
 - A scope cut is never the default answer to an unproven premise. When the plan disproves the premise a
   deferral rested on (a «blocked by BE» endpoint that exists, a «dead» component that renders), re-ask
   with the AC IN this round recommended and say what deferring costs (another plan → implement → review

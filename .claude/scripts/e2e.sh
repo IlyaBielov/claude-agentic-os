@@ -792,7 +792,8 @@ case "$CMD" in
   pr)       need_key "$KEY"; [[ -n "$TITLE" ]] || die "pr needs --title '<KEY>: <subject>'" 2; cmd_pr "$KEY" "$TITLE" "$BODY" ;;
   teardown) need_key "$KEY"; cmd_teardown "$KEY" "$FORCE" ;;
   report)   need_key "$KEY"; cmd_report "$KEY" "${PORT:-9331}" ;;
-  ui)       [[ -z "$KEY" && "$first" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && POS=("${POS[@]:1}")
+  ui)       # the bare KEY was lifted into KEY above — drop it from the spec filter (it would match no file)
+            [[ -n "$KEY" && "$first" == "$KEY" ]] && POS=("${POS[@]:1}")
             cmd_ui "$KEY" "$PORT" "${POS[@]}" ;;
   code-id)  [[ -n "$first" ]] || die "code-id needs <KEY | e2e worktree>" 2
             if [[ -d "$first" ]]; then wt="$first"; else need_key "$KEY"; wt="$(e2e_tree "$KEY")"; fi

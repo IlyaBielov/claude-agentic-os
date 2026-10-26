@@ -8,7 +8,7 @@
 # Run it at the Plan gate (step 2), not at Review. Costs 0 tokens.
 #
 # Usage: scenarios-lint.sh <KEY | path/to/scenarios.md> [--spec <living spec path>]
-# Exit: 0 = clean, 1 = findings. Every finding names the exact line.
+# Exit: 0 = clean, 1 = findings, 2 = REFUSED (no scenarios.md). Every finding names the exact line.
 set -uo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -196,6 +196,17 @@ PYEOF
 )
   if [ -n "$VOC" ]; then printf '%s\n' "$VOC"; N=$((N+$(printf '%s\n' "$VOC" | wc -l))); fi
 fi
+
+# ── 5d. a ★ is proven on the tree before the push: a headline whose When is FE-IMPACT (written by /dev-push after
+# Review) stays 🟤 at verify, and ship-preflight refuses the push it waits for (L-069)
+HPUSH=$(awk -v f="$F" '
+  /^#### Scenario: / { s=substr($0, 16); next }
+  s != "" && /^- Given/ { if ($0 ~ /· When[^·]*(FE-IMPACT|\/dev-push)/) late[s]=1; s=""; next }
+  /^## Spec [Mm]ap/ { m=1; next }
+  m && /^##? / { m=0 }
+  m && /^\|/ { split($0, c, "|"); n=c[2]; sub(/^.* · /, "", n); gsub(/^[ \t]+|[ \t]+$/, "", n)
+    if (c[4] ~ /^[ \t]*★/ && (n in late)) printf "%s:%d  ★ \"%s\" — its When is FE-IMPACT, which /dev-push writes after Review: make the ★ the artifact on the tree, the FE-IMPACT record a sub-row\n", f, NR, n }' "$F")
+if [ -n "$HPUSH" ]; then printf '%s\n' "$HPUSH"; N=$((N+$(printf '%s\n' "$HPUSH" | wc -l))); fi
 
 # ── 6. a spec another capability's living spec cites, with no block for that capability ──
 # A shared guard / util is owned by the capability whose spec proves it; the planner maps ONE capability

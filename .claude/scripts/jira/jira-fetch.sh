@@ -14,7 +14,8 @@
 #   attachments/manifest.tsv  the ONE parse of attachment metadata (jira-attachments.sh reads it)
 #   .ticket-state.json        fetch fingerprint — the baseline for the next run's delta
 #
-# Probe (one line on stdout, ALWAYS exit 0 so a `set -e` caller can branch on the word):
+# Probe (one line on stdout, exit 0 so a `set -e` caller can branch on the word — except no .jira-creds: exit 3,
+# the person creates it first):
 #   ABSENT · FRESH <iso> · STALE <old> → <new> · STALE (layer <n>→<m>) · UNKNOWN (probe failed — …)
 # --if-changed: FRESH → `CACHED — unchanged since <iso>`, anything else → a real fetch.
 # JIRA_OUTDIR=<dir> redirects every write (regression runs into a scratch dir).

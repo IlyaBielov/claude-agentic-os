@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Post-mortem of ONE ticket, two modes. `session` (after the merge) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-retro; never fixes code, never edits the system.
+description: Post-mortem of ONE ticket, two modes. `session` (after the merge) — how we worked on it, from the friction timeline of the Claude Code transcripts (session-trace.md) plus the work dir — classifies every friction that cost time or accuracy as system / tech / business / decision and names the Agentic OS file behind each system one. `return` — a bug QA or a teammate reported after we shipped — finds the EARLIEST step of the flow where it could have been caught from the archived round in .claude/history/<KEY>/. Either way it proposes at most one class-level lesson per finding. Writes only history/<KEY>/retro-<n>.md. Spawned by /dev-close and /dev-retro; never fixes code, never edits the system.
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write
@@ -220,8 +220,8 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
    weak spec, a verdict on indirect evidence, a requirement lost). An estimate with its basis — never a
    number you cannot point at.
 5. **Where in the OS.** For every `system` friction, the exact file and section: `.claude/skills/dev-plan/SKILL.md`
-   § First action, `.claude/scripts/e2e.sh` (exit code of `affected`), `.claude/hooks/secrets-read-blocker.sh`,
-   `.claude/agents/spec-author.md` § jsdom. Read that file — the fix may already be there (then the
+   § 1, `.claude/scripts/e2e.sh` (exit code of `affected`), `.claude/hooks/secrets-read-blocker.sh`,
+   `.claude/agents/spec-author.md` § Do. Read that file — the fix may already be there (then the
    friction is that it did not bind: why?). For the others, the OS file that could have helped, else `—`.
 6. **Lesson — one per friction, class-level, cheapest form that would have saved THIS cost.** The ladder
    of § Method 5 plus two forms session frictions need: `skill` (a step in `skills/dev-*/SKILL.md`) and

@@ -24,3 +24,17 @@ no gate shown, but a false dispute each time a branch moves onto main between ro
 compared tree to tree (`diff-tree FROM TO`), so everything the fast-forward brought looked like this round's
 change. Now `CHANGED` keeps only files of the ticket's own diff (merge-base with origin/main → worktree, untracked
 included); with no merge-base the tree-to-tree list stands.
+
+## L-062 — переказаний failing input — це вставка, а не диспут (ISTL-7708 retro-3)
+Раунд 1 fix-list.md записали heredoc-ом з переказаними failing input, і `fix-scope.sh` двічі відповів «failing input(s) dropped —
+each is a dispute at the review gate». Агент сприйняв це як диспут і записав відхилення `(agent: …)`, хоча мав просто вставити
+рядки з `--emit-repros`. Ціна ~4 хв. Тепер, коли файл знахідки вже несе failing input у раунді, але текст переписано, скрипт
+друкує REPRO-REWRITTEN з командою вставки. Відхилення від імені агента позначається WAIVER-NOT-USER, а вердикт лише з таких
+рядків просить вставити, а не диспутувати. Справжнє випадіння (файлу немає серед failing input) лишається REPRO-DROPPED.
+
+## L-072
+ISTL-7707 fix round 16 cited exactly one file, `scripts/assets-unused.sh:11`, yet `fix-scope.sh` answered
+`IN-SCOPE 0 · DRIFT 1` → a false dispute at the gate. `CITED` only takes `src/` paths and the basename fallback
+`NAMES` only the extensions in `EXT`, which had no `sh` / `py` / `cjs` / `yml` — so any fix to a repo script,
+husky hook or YAML config always drifted. Fifth ticket with a false alarm from this file (ISTL-7710, 7787, 7793,
+7856). Replay with only that script changed: `IN-SCOPE 1 · DRIFT 0`.

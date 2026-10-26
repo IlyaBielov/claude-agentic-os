@@ -562,7 +562,7 @@ const plan1 = planText.includes('## Plan:') ? planText.slice(planText.indexOf('#
 if (S_LANE) {
   log('S-lane: no Critique, no Revise — the plan goes to the gate as the planner wrote it.')
   return {
-    plan: plan1, revised: false, lane: 'S', disputes: [], disputesNamed: [], fixedByRevise: [],
+    plan: plan1, revised: false, lane: 'S', disputes: [], fixedByRevise: [],
     advisory: [], premises: [], coverageGaps: [], unanswered: [],
     map: map || null, unitMap: unitMap || null, e2eMap: e2eMap || null, specMap: specMap || null,
     markdown: `## Plan critic — not run (S-lane)\n\nThe ticket met /dev-plan's S-lane bar, so the plan went to ` +
@@ -613,18 +613,15 @@ if (crit.plannerGaps.length) {
 }
 
 // ── Synthesize ──────────────────────────────────────────────────────────────
-// The gate asks at most 3 disputes (rules/phase-report.md § 4); the rest are named, never dropped.
+// Every person-owned blocking gap is asked, 4 per call (dev-plan § gate): «see plan-critic.md» asked none of them (L-070).
 // a dispute's text is its question; a planner gap (the revise died) may have only a summary
 const disputes = crit.personGaps.concat(revised ? [] : crit.plannerGaps)
   .map(g => ({ ...g, question: g.question || `${g.summary} — що робимо?` }))
-const named = disputes.slice(3)
-if (named.length) log(`${named.length} more blocking gap(s) beyond the 3 the gate asks — named in the launch question.`)
 
 return {
   plan: revised || plan1,
   revised: Boolean(revised),
-  disputes: disputes.slice(0, 3),
-  disputesNamed: named,
+  disputes,
   fixedByRevise: revised ? crit.plannerGaps : [],
   advisory: crit.advisory,
   premises: crit.premises,
