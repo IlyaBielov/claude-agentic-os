@@ -165,7 +165,8 @@ def round_md(key, name, f, nfiles):
 # `archive --rotate` (L-063): a cache kept after the merge («ticket goes on») moves the shipped round's
 # files — the proof ledgers too — into r<N>/.work/, so the next round starts clean. The script moves them,
 # not an agent's `mv` (path-guard refuses a Bash write that names a ledger). These stay in work/<KEY>/:
-STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments"}
+STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments",
+        ".ticket-state.json", ".ctx-hashes"}   # the fetch caches are the next round's delta base (L-081)
 
 
 def rotate(wd: Path, target: Path):

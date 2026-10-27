@@ -116,7 +116,7 @@ expected; no up-front reverse-engineering.
 | `admin-coupons` | 1 | ISTL-7684 | 2026-10-14 |
 | `lead-edit` | 1 | ISTL-7684 | 2026-10-14 |
 | `dependency-hygiene` | 11 | ISTL-7711 | 2026-10-26 |
-| `icon-system` | 18 | ISTL-7708 | 2026-10-26 |
+| `icon-system` | 22 | ISTL-7708 | 2026-10-26 |
 | `route-preloading` | 10 | ISTL-7710 | 2026-10-20 |
 | `realtime-socket` | 5 | ISTL-7706 | 2026-10-26 |
 | `static-assets` | 14 | ISTL-7707 | 2026-10-26 |

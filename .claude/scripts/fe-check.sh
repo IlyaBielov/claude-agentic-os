@@ -139,8 +139,9 @@ changed_files() {
     [ "${1:-}" = dev ] && git -C "$WT" rev-parse -q --verify origin/dev >/dev/null && git -C "$WT" diff --name-only origin/dev...HEAD 2>/dev/null
     git -C "$WT" diff --name-only HEAD 2>/dev/null
     git -C "$WT" ls-files --others --exclude-standard; } \
-    | grep -E '\.(ts|html|scss)$' | sort -u | while IFS= read -r f; do [ -f "$WT/$f" ] && echo "$f"; done
-}
+    | grep -E '^src/.*\.(ts|html|scss)$' | sort -u | while IFS= read -r f; do [ -f "$WT/$f" ] && echo "$f"; done
+}   # src/ only: CI's `ng lint` reads angular.json lintFilePatterns (src/**); a standalone page outside it
+    # (maintenance/maintenance.html) is no Angular template — eslint cannot parse it, prettier reflows it whole
 
 tail_log() { grep -vE '^\s*$' "$LOGS/$1.log" | tail -n "${2:-15}" | sed 's/^/    /'; }
 
