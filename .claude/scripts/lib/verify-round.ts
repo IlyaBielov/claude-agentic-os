@@ -15,6 +15,7 @@
 // close   the `### Verdict:` line, counted from the rows: a FAILED row → FAIL, a `⏳` left → PARTIAL, else PASS
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { normalize } from 'node:path'
 import type { MapRow } from './criteria.ts'
 
 type Ctx = { dir: string; wt: string; ws: string; tree: string; map: MapRow[]; scenariosMd: string; opts: string[]; fail: (why: string) => never }
@@ -178,6 +179,22 @@ const rowsJson = (c: Ctx) => {
 
 // ── record ────────────────────────────────────────────────────────────────────────────────────────────────
 const checkFile = (c: Ctx, n: number, k: number) => `${c.dir}/checks/r${n}-row${k}.txt`
+// `shot:` / `clip:` sub-lines (rules/verify-media.md) keep only a file of THIS round's screens/r<N>/ that exists, as a
+// path relative to the work dir: an earlier round's picture under a re-check would show the person a PASS this round
+// never saw, and a missing file is a dead link. A dropped line is named, never a refusal — media is not proof.
+const MEDIA_SUB = /^(\s+)(shot|clip):\s*`?(\S+?)`?(\s+[—–-]\s+.*)?$/
+const keepMedia = (c: Ctx, n: number, sub: string[], dropped: string[]): string[] => sub.flatMap(l => {
+  const m = MEDIA_SUB.exec(l)
+  if (m === null) return [l]
+  const [, pad = '  ', kind = 'shot', raw = '', caption = ''] = m
+  const rel = normalize(raw.startsWith(`${c.dir}/`) ? raw.slice(c.dir.length + 1) : raw)
+  const ext = kind === 'shot' ? /\.(png|jpe?g|webp)$/i : /\.webm$/i
+  const why = !rel.startsWith(`screens/r${n}/`) ? `not in this round's screens/r${n}/`
+    : !ext.test(rel) ? `not a ${kind === 'shot' ? 'png / jpeg / webp' : 'webm'} file`
+    : !existsSync(`${c.dir}/${rel}`) ? `no such file${kind === 'clip' ? ' — run video-stop before record' : ''}` : ''
+  if (why !== '') { dropped.push(`${kind} ${raw} — ${why}`); return [] }
+  return [`${pad}${kind}: ${rel}${caption}`]
+})
 const record = (c: Ctx) => {
   const r = lastRound(c)
   if (r.closed) c.fail(`round ${r.n} already has its verdict — open a new round, never rewrite a closed one`)
@@ -197,6 +214,7 @@ const record = (c: Ctx) => {
   }
   const all = slots(c, r.lines, r.start)
   const errors: string[] = []
+  const warnings: string[] = []
   const edits: { name: string; text: string[]; slot: Slot | undefined }[] = []
   for (const b of blocks) {
     let body = (b[0] ?? '').replace(ROW, '$3')
@@ -213,7 +231,9 @@ const record = (c: Ctx) => {
     if (word === undefined) { errors.push(`«${split.name}»: the note must start with PASS / FAILED / SKIPPED (got «${split.rest.slice(0, 40)}»)`); continue }
     const rest = word === 'FAIL' ? split.rest.replace(/^FAIL\b/, 'FAILED') : split.rest
     if (/^[A-Z]+\s*\(carried\b/.test(rest)) { errors.push(`«${split.name}»: «carried» is ac-ledger open's word — a driven row says what was driven`); continue }
-    const sub = reindent(b.slice(1))
+    const dropped: string[] = []
+    const sub = keepMedia(c, r.n, reindent(b.slice(1)), dropped)
+    for (const d of dropped) warnings.push(`🟠 «${split.name}»: ${d} — the line is dropped`)
     const mark = word === 'PASS' ? '- [x] ' : word === 'SKIPPED' ? '- 🟤 ' : '- [ ] '
     const text = [`${mark}${split.name} — ${rest}`, ...sub]
     if (/^\[extra\]/i.test(split.name)) { edits.push({ name: split.name, text, slot: undefined }); continue }
@@ -245,6 +265,11 @@ const record = (c: Ctx) => {
     }
     // the shared-title marker survives the rewrite: the next reader must still tell the two rows apart
     if (slot.route !== '') text.splice(1, 0, `  route: ${slot.route}`)
+    // a row driven by hand this round with no video: the person sees no take of it (rules/verify-media.md)
+    const isByHand = (slot.map?.route === 'manual' || slot.map?.route === 'e2e') && !/^PASS \(e2e:/.test(rest)
+    if (slot.state === 'open' && word !== 'SKIPPED' && isByHand && !sub.some(s => /^\s+clip:/.test(s))) {
+      warnings.push(`🔵 «${split.name}»: no clip — a row driven by hand gets screens/r${r.n}/row${slot.k}.webm (record it again with the clip: line once video-stop wrote it)`)
+    }
     edits.push({ name: split.name, text, slot })
   }
   if (errors.length > 0) { for (const e of errors) console.log(`✗ ${e}`); c.fail(`${errors.length} of ${blocks.length} row(s) refused — nothing written; fix them and record the batch again`) }
@@ -279,11 +304,16 @@ const record = (c: Ctx) => {
       const keep = groups.filter(g => g.kind !== '' && !given.has(g.kind) && g.kind !== 'route' && g.kind !== 'earlier'
         && (sameWord || (g.kind !== 'shot' && g.kind !== 'clip'))).flatMap(g => g.lines)
       text = [...text, ...keep, ...(said !== '' && said !== now2 ? [`  earlier: ${said}`] : [])]
+      // a clip added to the shots kept from before still goes last: shots first, then the video (rules/verify-media.md)
+      const isMedia = (l: string) => /^ {2}(shot|clip):/.test(l)
+      const sub = text.slice(1)
+      text = [text[0] ?? '', ...sub.filter(l => !isMedia(l)), ...sub.filter(l => l.startsWith('  shot:')), ...sub.filter(l => l.startsWith('  clip:'))]
     }
     lines = [...lines.slice(0, now.at), ...text, ...lines.slice(subLinesEnd(lines, now.at))]
   }
   write(c, lines)
   const left = slots(c, lines, r.start).filter(x => x.state === 'open').length
+  for (const w of warnings) console.log(w)
   console.log(`RECORDED: ${edits.length} row(s) in round ${r.n} · ${left} ⏳ left`)
 }
 
