@@ -1,0 +1,19 @@
+# check · round 5 · row 2 · FontAwesome replacement is measured per named chunk · Step-5 compare records the chunks and the first-load bytes
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 260df3e87fd54959d7ffaba1407d0a26dd9dbb51
+# rc: 0 · 0.0 s
+# command:
+#   grep -nE 'NEUTRAL|58 516|6 724|2 828|68 068' /home/ilya/WebstormProjects/ispeedtolead/.claude/work/ISTL-7708/perf/compare.md
+
+5:**Вердикт:** KEEP 2 · NEUTRAL 1 · WORSE 3
+14:| initial gzip KB | 466.2 | 466.2 | 0 (0%) | NEUTRAL |
+34:▲ vitals/net — dev serve, не prod: доказ — різниця на однаковому стенді. NEUTRAL — це «в межах шуму», не виграш; бандл — prod build, точний: будь-який байт рахується.
+42:| leads-filters | 13.6 KB | 13.6 KB | NEUTRAL | FA-байти жили в `<link>` `index.html`, не в чанку |
+43:| comping | 22.7 + 127.8 KB | 22.7 + 127.8 KB | NEUTRAL (до = після) | у comping FA не було; FA-байти жили в `<link>` `index.html`, не в чанку |
+44:| subscription2 | module 243.8 KB (+ 71.4 / 43 / 1.8) | 243.8 KB (+ 71.4 / 43 / 1.8) | NEUTRAL | FA-байти жили в `<link>` `index.html`, не в чанку |
+46:Initial: −0.1 KB raw, gzip 466.2 → 466.2 — у межах шуму (NEUTRAL; скрипт пише KEEP для будь-якого мінуса). Lazy +7.6 KB: settings-component +1.5 і subscription2-module +0.1 (довші шаблони з `<app-icon>`), решта — неназвані чанки.
+52:| `assets/fontawesome/css/all.min.css` | 58 516 Б | 0 |
+53:| `fa-solid-900.woff2` | 6 724 Б | 0 |
+54:| `fa-regular-400.woff2` | 2 828 Б | 0 |
+55:| разом | 68 068 Б | 0 |
+57:Зведено по тікету: крок 2 — чанк svg-icons 191.1 KB зник (lazy −172.9 KB); кроки 4–5 — три чанки без змін (іконок у них не було); крок 5 — −68 068 Б на кожному першому завантаженні.

@@ -1,0 +1,26 @@
+# check · round 2 · row 2 · One sprite file within the size budget · No duplicate ids, no symbol without a viewBox, no symbol lost
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 552d2f691338b7d181cad0b9f82a07fff844ae9e
+# rc: 0 · 0.4 s
+# command:
+#   node scripts/check-icons.mjs; grep -o '<symbol ' src/assets/icons/icons.svg | wc -l; grep -c 'fill="currentColor"' src/assets/icons/icons.svg
+
+check-icons: 427 symbols, 427 unique ids, 411 names referenced
+
+(a) names without a symbol: 0
+
+(b) symbols nobody uses: 0
+
+(c) duplicate ids, identical drawing: 0
+
+(c) duplicate ids, different drawing: 0
+
+(d) fa-icon-map values without a symbol, or still pending: 0
+
+(e) Font Awesome classes in templates: 0
+
+(f) symbols without viewBox: 0
+
+check-icons: OK
+427
+1

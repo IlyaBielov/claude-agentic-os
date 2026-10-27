@@ -367,7 +367,8 @@ run_lint() {   # eslint (errors only) on the .ts/.html HEAD changed vs its first
   fi
   n="${#files[@]}"
   [ "$n" -gt 0 ] || { echo "   lint: no .ts/.html changed vs $DEV"; return 0; }
-  ( cd "$SCRATCH" && npx eslint --quiet -- "${files[@]}" ) >"$LOG.lint" 2>&1; rc=$?
+  # the binary, not npx: npx re-joins a whole-tree list into one shell string and dies silently (exit 249, ISTL-7708)
+  ( cd "$SCRATCH" && ./node_modules/.bin/eslint --quiet -- "${files[@]}" ) >"$LOG.lint" 2>&1; rc=$?
   cat "$LOG.lint" >>"$LOG"
   if [ "$rc" -ne 0 ]; then
     echo "🔴 eslint FAILED on $n $scope — dev-ci's lint job would go red:"

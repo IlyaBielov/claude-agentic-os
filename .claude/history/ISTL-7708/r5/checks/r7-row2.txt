@@ -1,0 +1,15 @@
+# check · round 7 · row 2 · Template lint flags inline svg and file on app-icon · A new template with an inline svg or a file attribute gets a warning
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 9deb04ed894ae17c37a92fc2df0186636eac30ec
+# rc: 0 · 1.3 s
+# command:
+#   cd /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708 && npx eslint src/app/_lint-fixture/x.component.html
+
+
+/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708/src/app/_lint-fixture/x.component.html
+  1:1   warning  Inline <svg> is not allowed: use <app-icon name="…"> from assets/icons/icons.svg (README § Icons)  no-restricted-syntax
+  4:11  warning  app-icon has one sprite: drop file="…" (README § Icons)                                            no-restricted-syntax
+  5:11  warning  app-icon has one sprite: drop [file] (README § Icons)                                              no-restricted-syntax
+
+✖ 3 problems (0 errors, 3 warnings)
+

@@ -1,0 +1,9 @@
+# check · round 7 · row 6 · Template lint flags inline svg and file on app-icon · The icon convention is written down
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: ef0b792dff94ad4447ee4929552e7d0d0d09191d
+# rc: 0 · 0.0 s
+# command:
+#   grep -nE '^## Icons' README.md && grep -cE 'app-icon|icons\.svg|inline <svg>|check-icons' README.md
+
+109:## Icons
+3

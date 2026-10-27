@@ -464,3 +464,39 @@
 - урок: archive --rotate keeps in work/ everything the next round stands on, the ticket's fetch caches included
 - зміна: script · history.py — STAY += .ticket-state.json .ctx-hashes
 - причина: bug
+
+## L-082 · system · static-assets · applied
+- з: ISTL-7707 retro-2 · 2026-10-27
+- урок: Видалення/перейменування файлу в src/assets лишає його в задеплоєному бакеті (deploy-s3: s3 sync без --delete, terraform-managed). Критерій про 404 / звільнене місце на середовищі = not FE (DevOps): питати на гейті плану, писати в FE-IMPACT; перевіряти за content-type (SPA-fallback дає 200 text/html).
+- зміна: brief · lessons.md — static-assets; зняти, коли --delete з'явиться в terraform-шаблоні deploy-s3
+- причина: gap
+
+## L-083 · system · * · applied
+- з: ISTL-7708 retro-5 · 2026-10-27
+- урок: fe-check takes the files for prettier --check from .lintstagedrc.json's prettier globs among the changed files (any directory); eslint stays on CI's scope; whole-tree mode widens eslint only
+- зміна: script · `.claude/scripts/fe-check.sh` — step_lint: prettier list = changed files matching lint-staged prettier globs, no src/ filter
+- причина: bug
+
+## L-084 · system · * · applied
+- з: ISTL-7708 retro-5 · 2026-10-27
+- урок: The lib-css scan compares against the branch's last commit already in dev (merge-base origin/dev HEAD) when it is newer than the main base; lines the round cannot change are not a hit
+- зміна: script · `.claude/scripts/ship-preflight.sh` — scan: lib-css-lost.mjs base = dev merge-base when it descends from the main one
+- причина: gap
+
+## L-085 · system · * · applied
+- з: ISTL-7708 retro-5 · 2026-10-27
+- урок: An account red is explained by role and credentials read from stl-dev users; a route lacking the credential is excluded naming it; a role is never inferred from a fixture name
+- зміна: agent · `.claude/agents/e2e-author.md` — tools + mcp__mongodb__find, § Write «Account reds» bullet; description and § Record shortened · −45 B
+- причина: gap
+
+## L-086 · system · * · applied
+- з: ISTL-7708 retro-5 · 2026-10-27
+- урок: perf.sh compare rewrites only the ## sections it prints itself; any other section of the old compare.md (a criterion's hand summary) is carried over
+- зміна: script · `.claude/scripts/perf/perf.sh` — compare: carry over ## sections compare.mjs does not print
+- причина: gap
+
+## L-087 · system · * · applied
+- з: ISTL-7708 retro-5 · 2026-10-27
+- урок: Two runtime spec-map rows with one title on one route are a scenarios-lint finding at the plan gate: the own check goes into the ★ row's Assert or gets its own Scenario; the ac-ledger rowsOf exception becomes unnecessary
+- зміна: script · `.claude/scripts/scenarios-lint.sh` — new § 5c one title per runtime route; consolidate `.claude/scripts/lib/ac-ledger.ts` rowsOf exception removed · −197 B
+- причина: gap

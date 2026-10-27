@@ -1,0 +1,7 @@
+# check · round 7 · row 4 · Template lint flags inline svg and file on app-icon · The icon host itself is not flagged
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: ef0b792dff94ad4447ee4929552e7d0d0d09191d
+# rc: 0 · 1.4 s
+# command:
+#   npx eslint src/app/shared/ui/icon/icon.component.html
+

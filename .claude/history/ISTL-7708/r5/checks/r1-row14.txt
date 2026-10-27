@@ -1,0 +1,11 @@
+# check · round 1 · row 14 · Icon inventory check script · A symbol without a viewBox fails the check
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.3 s
+# command:
+#   cd /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708 && I=src/assets/icons/icons.svg && cp $I /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/s.bak && sed -i 's/<symbol id="settings" fill="none" viewBox="0 0 24 24">/<symbol id="settings" fill="none">/' $I; node scripts/check-icons.mjs | grep -A2 '^(f)'; echo "exit ${PIPESTATUS[0]}"; cp /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/s.bak $I
+
+(f) symbols without viewBox: 1
+  settings  ←  icons
+
+exit 1

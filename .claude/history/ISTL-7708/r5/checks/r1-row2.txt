@@ -1,0 +1,57 @@
+# check · round 1 · row 2 · One sprite file within the size budget · Sprite size is recorded for the branch and the merged tree
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.3 s
+# command:
+#   cd /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708 && stat -c %s src/assets/icons/icons.svg && node scripts/check-icons.mjs --sizes
+
+231506
+top 30 symbols by bytes:
+     3724  lead-arv-propstream
+     3641  lead-arv-propstream-premium
+     2362  packages-list
+     2285  main-settings
+     2024  lead-lot-size-premium
+     2016  lead-lot-size
+     1857  offers
+     1731  subscription-fpm
+     1688  lead-usually-offer
+     1655  properties
+     1655  lead-zestimate
+     1637  lead-listed
+     1609  seal-check
+     1503  empty-state-illustration
+     1488  lead-arv
+     1486  lead-arv-premium
+     1439  title-companies
+     1365  users
+     1341  subscription-coupon-club
+     1303  automated-leads
+     1199  lead-owner
+     1185  coupon-club
+     1178  spinwheel
+     1166  puzzle
+     1145  subscription
+     1142  lead-price-house-premium
+     1129  lead-price-house
+     1119  integrations
+     1117  lead-time-seller
+     1113  lead-hub
+sprite total: 231506 bytes, 427 symbols
+check-icons: 427 symbols, 427 unique ids, 411 names referenced
+
+(a) names without a symbol: 0
+
+(b) symbols nobody uses: 0
+
+(c) duplicate ids, identical drawing: 0
+
+(c) duplicate ids, different drawing: 0
+
+(d) fa-icon-map values without a symbol, or still pending: 0
+
+(e) Font Awesome classes in templates: 0
+
+(f) symbols without viewBox: 0
+
+check-icons: OK

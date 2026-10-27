@@ -1,0 +1,8 @@
+# check · round 1 · row 29 · Legacy svg-icons component is removed · Dead consumers swapped mechanically still compile
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 2 · 0.0 s
+# command:
+#   grep -n 'round 3' .claude/work/ISTL-7708/check.md
+
+grep: .claude/work/ISTL-7708/check.md: No such file or directory

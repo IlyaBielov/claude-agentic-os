@@ -143,6 +143,19 @@ changed_files() {
 }   # src/ only: CI's `ng lint` reads angular.json lintFilePatterns (src/**); a standalone page outside it
     # (maintenance/maintenance.html) is no Angular template — eslint cannot parse it, prettier reflows it whole
 
+# lintstaged_prettier — stdin: changed paths → the ones .lintstagedrc.json runs prettier on (its globs, any
+# directory: a basename glob matches anywhere, as lint-staged's matchBase). micromatch from the worktree's
+# node_modules (lint-staged's own matcher); no lintstagedrc → nothing, prettier is then eslint's alone.
+lintstaged_prettier() {
+  [ -f "$WT/.lintstagedrc.json" ] || { cat >/dev/null; return 0; }
+  node -e 'const fs=require("fs"),p=require("path"),wt=process.argv[1];
+    const cfg=JSON.parse(fs.readFileSync(p.join(wt,".lintstagedrc.json"),"utf8"));
+    const globs=Object.entries(cfg).filter(([,c])=>[].concat(c).some(x=>/\bprettier\b/.test(String(x)))).map(([g])=>g);
+    if (!globs.length) process.exit(0);
+    const mm=require(require.resolve("micromatch",{paths:[wt]}));
+    for (const f of fs.readFileSync(0,"utf8").split("\n").filter(Boolean)) if (mm.isMatch(f,globs,{matchBase:true})) console.log(f)' "$WT"
+}
+
 tail_log() { grep -vE '^\s*$' "$LOGS/$1.log" | tail -n "${2:-15}" | sed 's/^/    /'; }
 
 step_tsc() {
@@ -172,26 +185,32 @@ step_tsc() {
 }
 
 step_lint() { # $1 = fix|check
-  local files=() lintable=() own=() ownlint=() rc=0
+  local files=() pretty=() lintable=() own=() ownlint=() rc=0
   mapfile -t files < <(changed_files dev)
+  # prettier --check judges exactly what the commit hook rewrites: the ticket's changed files matching
+  # .lintstagedrc's prettier globs, any directory; .ts is eslint's (prettier/prettier honors a file's
+  # eslint-disable), and whole-tree mode below widens eslint only (L-083)
+  mapfile -t pretty < <({ git -C "$WT" diff --name-only origin/main...HEAD; git -C "$WT" diff --name-only HEAD
+                          git -C "$WT" ls-files --others --exclude-standard; } 2>/dev/null | sort -u \
+                        | while IFS= read -r f; do [ -f "$WT/$f" ] && echo "$f"; done | lintstaged_prettier)
   if lint_tool_moved "$WT" "$(git -C "$WT" merge-base origin/dev HEAD)"; then   # moved since the branch last reached dev: every file is re-judged (L-068, L-074)
     mapfile -t files < <(git -C "$WT" ls-files --cached --others --exclude-standard -- 'src/*.ts' 'src/*.html' | sort -u \
       | while IFS= read -r f; do [ -f "$WT/$f" ] && echo "$f"; done)
     echo "🔵 lint — eslint/prettier or their config moved since the branch last reached dev: the whole src/, ${#files[@]} file(s)"
   fi
-  if [ ${#files[@]} -eq 0 ]; then echo "🟤 lint — no changed .ts/.html/.scss files"; return 0; fi
+  if [ ${#files[@]} -eq 0 ] && [ ${#pretty[@]} -eq 0 ]; then echo "🟤 lint — no changed .ts/.html/.scss files"; return 0; fi
   for f in "${files[@]}"; do [[ "$f" == *.scss ]] || lintable+=("$f"); done
   : >"$LOGS/lint.log"
   if [ "$1" = fix ]; then
     mapfile -t own < <(changed_files)
     for f in "${own[@]}"; do [[ "$f" == *.scss ]] || ownlint+=("$f"); done
     [ ${#ownlint[@]} -eq 0 ] || run lint "$BIN/eslint" --fix "${ownlint[@]}"
-    [ -n "$TIMED_OUT" ] || [ ${#own[@]} -eq 0 ] || run lint "$BIN/prettier" --write "${own[@]}"
+    [ -n "$TIMED_OUT" ] || [ ${#pretty[@]} -eq 0 ] || run lint "$BIN/prettier" --write "${pretty[@]}"
     [ -z "$TIMED_OUT" ] || { echo "🔴 lint — TIMEOUT during --fix"; return 124; }
     : >"$LOGS/lint.log"
   fi
   if [ ${#lintable[@]} -gt 0 ]; then run lint "$BIN/eslint" "${lintable[@]}" || rc=$?; fi
-  if [ $rc -ne 124 ]; then run lint "$BIN/prettier" --check "${files[@]}" || { local p=$?; [ $rc -eq 0 ] && rc=$p; }; fi
+  if [ $rc -ne 124 ] && [ ${#pretty[@]} -gt 0 ]; then run lint "$BIN/prettier" --check "${pretty[@]}" || { local p=$?; [ $rc -eq 0 ] && rc=$p; }; fi
   case $rc in
     0)   echo "🟢 lint — eslint + prettier clean on ${#files[@]} file(s)$([ "$1" = fix ] && echo ', after --fix')";;
     124) echo "🔴 lint — TIMEOUT"; tail_log lint 8;;

@@ -220,6 +220,21 @@ TTL=$(awk -v f="$F" '
     else if (n ~ /^[0-9]+ /) printf "%s:%d  \"%s\" — a runtime title starting with a number reads as an old verify row number: reword it\n", f, NR, n }' "$F")
 if [ -n "$TTL" ]; then printf '%s\n' "$TTL"; N=$((N+$(printf '%s\n' "$TTL" | wc -l))); fi
 
+# ── 5f. one title per runtime route: two non-unit map rows of one name on one route are one row to ac-ledger
+# --drive and ac-status --ship, which then read the 🟤 sibling over the ★ PASS — fold the `own` check into the
+# ★ row's Assert or give it its own Scenario (L-087)
+DUPT=$(awk -v f="$F" '
+  /^## Spec [Mm]ap/ { inmap=1; next }
+  inmap && /^##? / { inmap=0 }
+  !inmap || !/^\|/ || /^\|[[:space:]]*Requirement/ || /^\|[-:| ]+$/ { next }
+  { split($0, c, "|"); name=c[2]; route=c[4]; gsub(/^[ \t]+|[ \t]+$/, "", name)
+    if (route ~ /unit/ && route !~ /verify/) next
+    r = route ~ /e2e/ ? "e2e" : route ~ /check/ ? "check" : route ~ /manual/ ? "manual" : route
+    k = name SUBSEP r
+    if (k in seen) printf "%s:%d  spec-map rows %d and %d share the title \"%s\" on one route — fold the own check into the ★ row or give it its own Scenario\n", f, NR, seen[k], NR, name
+    else seen[k] = NR }' "$F" 2>/dev/null)
+if [ -n "$DUPT" ]; then printf '%s\n' "$DUPT"; N=$((N+$(printf '%s\n' "$DUPT" | wc -l))); fi
+
 # ── 6. a spec another capability's living spec cites, with no block for that capability ──
 # A shared guard / util is owned by the capability whose spec proves it; the planner maps ONE capability
 # by feature folder and a gate answer can widen the change without the planner (ISTL-7691: credentialGuard).

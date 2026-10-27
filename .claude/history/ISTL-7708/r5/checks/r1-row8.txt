@@ -1,0 +1,9 @@
+# check · round 1 · row 8 · Font Awesome to sprite map · Every class ever replaced is in map and pending is empty
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.0 s
+# command:
+#   jq '.pending|length' scripts/fa-icon-map.json; jq '.map|length' scripts/fa-icon-map.json; comm -13 <(jq -r '.map|keys[]' scripts/fa-icon-map.json|sort) <(git show 7f3359dc0:scripts/fa-icon-map.json | jq -r '.map|keys[]'|sort)
+
+0
+89

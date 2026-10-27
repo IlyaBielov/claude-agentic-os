@@ -1,0 +1,10 @@
+# check · round 3 · row 1 · Font Awesome to sprite map · Near-duplicates get the same drawing, never a repurposed one
+# cwd: /home/ilya/WebstormProjects/ispeedtolead
+# tree: 552d2f691338b7d181cad0b9f82a07fff844ae9e
+# rc: 0 · 0.0 s
+# command:
+#   cd .worktrees/ISTL-7708 && jq -r '.map["fas fa-user"], .map["fas fa-info-circle"], .map["fas fa-map-marker-alt"], .map["fas fa-sitemap"], .map["fas fa-network-wired"], .map["fas fa-dharmachakra"], .map["fas fa-user-clock"], .map["fas fa-user-tag"]' scripts/fa-icon-map.json | paste -sd' ' && grep -oE 'id="(user|info|map-pin)"' src/assets/icons/icons.svg | wc -l && grep -oE 'id="(user-filled|dharmachakra|sitemap|network-wired|map-marker-alt)"' src/assets/icons/icons.svg | wc -l
+
+user info map-pin network network ship-wheel user-clock user-tag
+3
+0

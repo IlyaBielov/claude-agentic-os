@@ -16,3 +16,12 @@ ISTL-7708 (2026-10-20): крок 3 замінив `<mat-icon>` на `<app-icon>`
 
 ## L-079
 ISTL-7708 (2026-10-26): скан L-060 на кожній Check-стадії й на push повторював 13 знахідок, які вже були компенсовані (`[size]`, власні правила padding), і кожного разу їх заново зважували й писали `settled`. Реальних він не бачив: `matButtonIcon` прибрав Material-відступ 8px біля «Invite team member» і Resurrect (кнопкового контексту в таблиці не було), а клас closer-program дав padding без `display`, і на inline-хості це не діяло. Обидві знайшов reviewer, фікс-раунд 2, ~15 хв. Тепер скан бере кожен змінений шаблон із доданим `<app-icon>` (а не лише з видаленим `<mat-icon>`), знає слот `matButtonIcon` кнопок `mat-*-button`, а компенсоване мовчить: розмір → `size`/`[size]`, відступи → правило в .scss компонента на класі іконки або на `<контекст> app-icon` з padding/margin і не-inline `display` (або горизонтальний margin); кількість таких — `lib-css-settled <n>` у stderr.
+
+## L-084
+ISTL-7708 (2026-10-26/27): the lib-css scan (L-060) pointed at `istl-search` :40/:48 — lines of step 3, already in dev
+and untouched this round. Following Check's «fix a lib-css hit yourself», the agent added `display: inline-block;
+padding: 0 12px` to `> app-icon`; the rule beat `.--hidden` and the hidden magnifier showed on `/leads` and
+`/auto-match`. Two panel reviewers, the refuter, a verify row and the person found it → fix round 2 and review 2,
+and the same hit was a ship dispute twice more (~25 min). The cause: the scan's base was `merge-base origin/main`,
+so a multi-round ticket re-sees lines a merged round already shipped and judged — the same base L-074 fixed for lint.
+The lib-css base is now `merge-base origin/dev HEAD` when it descends from the main one, else the main one.

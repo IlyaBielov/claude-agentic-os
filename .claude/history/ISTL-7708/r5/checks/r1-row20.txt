@@ -1,0 +1,11 @@
+# check · round 1 · row 20 · Font Awesome assets are gone · Font files, link and config references are gone
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 1 · 0.0 s
+# command:
+#   ls src/assets/fontawesome; grep -ciE 'font-?awesome' src/index.html; grep -ciE 'font-?awesome' angular.json ngsw-config.json; grep -n 'Deferred CSS' src/index.html
+
+ls: cannot access 'src/assets/fontawesome': No such file or directory
+0
+angular.json:0
+ngsw-config.json:0

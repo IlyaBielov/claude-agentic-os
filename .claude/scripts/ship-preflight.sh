@@ -380,12 +380,15 @@ for ln in sys.stdin:
 }
 
 [ "$SCAN_ONLY" = 1 ] && { exec 1>&3 3>&-; REASONS=(); }
+# lib-css judges only what this round can still change: lines a merged round shipped to dev were judged in
+# that round, so its base is the branch's last commit in dev when that descends from the main one (L-084, as L-074 for lint)
+LMB=$(g merge-base origin/dev HEAD 2>/dev/null) && g merge-base --is-ancestor "$MB" "$LMB" 2>/dev/null || LMB=$MB
 # a key-comment on a line already in origin/dev is shipped code: editing it only risks a dev conflict
 HITS="$(scan_added "$WT" "$MB" | while IFS=$'\t' read -r k loc txt; do
   [ "$k" = key-comment ] && git -C "$WT" show "origin/dev:${loc%:*}" 2>/dev/null | grep -qF -- "$txt" && continue
   printf '%s\t%s\t%s\n' "$k" "$loc" "$txt"
 done
-node "$(dirname "${BASH_SOURCE[0]}")/lib/lib-css-lost.mjs" "$WT" "$MB" 2>/dev/null || true)"   # lib-css: Material CSS an <app-icon> lost (L-060)
+node "$(dirname "${BASH_SOURCE[0]}")/lib/lib-css-lost.mjs" "$WT" "$LMB" 2>/dev/null || true)"   # lib-css: Material CSS an <app-icon> lost (L-060)
 NHITS=$(grep -c . <<<"$HITS" || true)
 echo "## scan (added lines vs merge-base)"
 if [ "$NHITS" -eq 0 ]; then

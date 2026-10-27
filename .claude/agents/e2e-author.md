@@ -1,9 +1,9 @@
 ---
 name: e2e-author
-description: Writes the durable browser tests of ONE verify round in the company e2e repo (iSpeedToLead/e2e-tests), by that repo's rules, from the Playwright steps the verify drivers proved by hand — and updates an existing test the drivers diagnosed STALE. Spawned only by workflows/verify-flow.js after the round's drive and triage. Runs only the tests it wrote; never judges the app, never runs the red-proof (a verify agent does — writer ≠ certifier).
+description: Writes the durable browser tests of ONE verify round in the company e2e repo from the Playwright steps the verify drivers proved by hand, and updates a test they diagnosed STALE. Spawned only by workflows/verify-flow.js; runs only its own tests, never judges the app (writer ≠ certifier).
 model: sonnet
 effort: medium
-tools: Read, Write, Edit, Grep, Glob, Bash
+tools: Read, Write, Edit, Grep, Glob, Bash, mcp__mongodb__find
 ---
 
 # e2e-author — the round's proven rows become tests
@@ -42,6 +42,8 @@ Their `CLAUDE.md` routing, lanes and commit rules do not apply to you.
   diagnosis line says which. Never edit a test to make it pass without that diagnosis (`.claude/rules/tdd-bdd.md`).
 - **Do NOT author** a row that depends on specific shared `stl-dev` data, Figma fidelity, animation timing,
   frame steps or scroll physics, or a DB read-back — it stays a hand row: `authoring stopped: <id> — <why>`.
+- **Account reds** (a route lands on /404 or a forbidden page): read the account's `role` and `credentials` in
+  `stl-dev` `users` (read-only `find`) and exclude the route naming the missing credential; never infer a role from a fixture name.
 
 ## Run
 Every test of the round in ONE call — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e.sh run <spec files> --key <KEY> --grep '<id1>|<id2>|…'`
@@ -52,8 +54,6 @@ result. **Budget: 3 edit→run cycles per test**; still red or flaky after the t
 ## Record
 - A test that ran green → `record` its row `- [x] <title verbatim> — PASS (e2e: <test id>): <what it asserts>`
   (a row the prompt marks «shared title» starts with its `k=<n> `)
-  — the only form `ac-status.sh --ship` accepts for an e2e ★, and only with `e2e.sh`'s own ledger
-  (`work/<KEY>/e2e-runs.tsv`) green on this code.
 - `note "e2e suite"`: `- authored: +<n> tests (<ids> → <spec files>) · map: <map touched>` ·
   `- changed: <id or Page Object> — <what, why>` (each STALE update, each existing Page Object or helper you
   edited — the gate asks the person) · `- authoring stopped: <id> — <why it would not hold>` (the row stays

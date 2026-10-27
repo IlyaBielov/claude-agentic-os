@@ -1,0 +1,10 @@
+# check · round 1 · row 15 · Icon inventory check script · Sizes report names the heaviest symbols
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.8 s
+# command:
+#   node scripts/check-icons.mjs --sizes | grep -cE '^ +[0-9]+ '; node scripts/check-icons.mjs --sizes | grep total; stat -c %s src/assets/icons/icons.svg
+
+30
+sprite total: 231506 bytes, 427 symbols
+231506
