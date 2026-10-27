@@ -1,0 +1,22 @@
+# check · round 1 · row 10 · Font Awesome to sprite map · Filled and outline pairs map to distinct symbols
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.0 s
+# command:
+#   jq -r '.map["fas fa-eye"], .map["far fa-eye"], .map["fas fa-check-circle"], .map["far fa-check-circle"], .map["fas fa-question-circle"], .map["far fa-question-circle"], .map["fas fa-clock"], .map["far fa-clock"], .map["fas fa-comment-alt"], .map["far fa-comment-alt"]' scripts/fa-icon-map.json; grep -oE 'id="(eye|circle-check|circle-question-mark|clock|message-square)-filled"[^>]*' src/assets/icons/icons.svg
+
+eye-filled
+eye
+circle-check-filled
+circle-check
+circle-question-mark-filled
+circle-question-mark
+clock-filled
+clock
+message-square-filled
+message-square
+id="eye-filled" fill="none" viewBox="0 0 24 24"
+id="circle-check-filled" fill="none" viewBox="0 0 24 24"
+id="circle-question-mark-filled" fill="none" viewBox="0 0 24 24"
+id="message-square-filled" fill="none" viewBox="0 0 24 24"
+id="clock-filled" fill="none" viewBox="0 0 24 24"

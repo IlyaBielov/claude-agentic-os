@@ -1,0 +1,11 @@
+# check · round 1 · row 13 · Icon inventory check script · A Font Awesome class in a template fails the check
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.3 s
+# command:
+#   cd /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708 && F=src/app/pages/event-balance-packages/sections/section-134/section-134.component.html && cp $F /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/f.bak && echo '<i class="fas fa-pen"></i>' >> $F; node scripts/check-icons.mjs | grep -A2 '^(e)'; echo "exit ${PIPESTATUS[0]}"; cp /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/f.bak $F
+
+(e) Font Awesome classes in templates: 1
+  src/app/pages/event-balance-packages/sections/section-134/section-134.component.html:108  fas fa-pen
+
+exit 1

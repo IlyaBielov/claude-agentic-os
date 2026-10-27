@@ -1,0 +1,23 @@
+## round 1 — from check · 2026-10-26T16:17:07+02:00
+- AC2 · 🔴 `src/assets/icons/icons.svg` — svgo-прохід (крок 7) не виконано: `npx -y svgo@3` відхилив класифікатор дозволів (код ззовні), svgo немає в node_modules; спрайт 282 232 Б (427 символів) — fix: дозволити `npx svgo@3` або пропустити svgo (файл уже мініфікований одним рядком) і записати відхилення з топ-30
+- AC2 · 🔴 Foundation 5 (таблиця розмірів) і 6 (codemod-скрипт для AC8) не зроблені — fix: наступний implementer
+- own · 🔴 `maintenance/maintenance.html:1` — lint: Parsing error (eslint `**/*.html` не розбирає окрему сторінку з `<!doctype>`; та сама помилка на незміненій копії з origin/main; CI лінтить лише `src/**` — angular.json lintFilePatterns) — fix: fe-check лінтить ті самі шляхи, що CI
+- own · 🔴 `maintenance/maintenance.html` — `fe-check fix` прогнав prettier по всьому файлу: 1084 рядки переформатування навколо двох правок плану (CDN `<link>` геть, inline svg) — fix: відкотити форматування, лишити лише дві правки
+closed: implement done 2026-10-26T16:52:17+02:00
+
+## round 2 — from review · 2026-10-26T17:29:44+02:00
+- own · 🔴 `src/app/shared/ui/form/istl-search/istl-search.component.scss:62` — правило `:host ::ng-deep .mat-mdc-form-field-icon-suffix > app-icon { display: inline-block; padding: 0 12px; box-sizing: content-box }` (додане автофіксом Check-стадії) перебиває `.--hidden { display: none }` (0,2,1 > 0,2,0): на десктопі в advanced-режимі і після введення тексту видно приховану лупу з відступами, а «?» (Info) зсувається на рядок нижче — бачила і людина на :4203 — fix: прибрати весь блок `> app-icon { … }`, суфікс як на origin/main
+  - failing-input `src/app/shared/ui/form/istl-search/istl-search.component.scss:63`: Будь-який istl-search у режимі simple без кнопки: ввести текст у поле, тобто value стає непорожнім. Очікується, що в суфіксі буде лише кнопка Clear (svg-close). Насправді поруч із нею лишається видимою і suffix-іконка svg-search. Те саме відбувається в mode='advanced' та при showButton()=true: іконка svg-search показується разом із кнопкою підказки або з окремою кнопкою Search.
+  - failing-input `src/app/shared/ui/form/istl-search/istl-search.component.scss:62`: `<app-istl-search>` у mode='advanced' (або mode='simple' з `showButton=true`, або після введення тексту, коли value непорожнє): `app-icon[matSuffix].--hidden` отримує `display: inline-block`, і лупа видима поруч з кнопками Info/Clear.
+- AC13 · 🔴 FAILED «User-facing families keep their place after the host change» — на /leads і /auto-match прихований `app-icon.--hidden[name=svg-search]` займає 48×24 замість 0, `svg-info` x 1237 замість 1261 — той самий блок у istl-search.component.scss
+  - touched: `src/app/shared/ui/form/istl-search/istl-search.component.scss`
+  - repro: wholesaler → /leads → `.mat-mdc-form-field-icon-suffix > app-icon.--hidden` width
+  - expect: прихована іконка не займає місця, svg-info на тій самій позиції, що на dev
+- AC9 · 🔴 `maintenance/maintenance.css:189` — `blockquote:before { content: "\f10d"; font-family: 'Font Awesome 5 Free' }`: шрифт прибрано, тож на сторінці обслуговування замість лапок квадрат — fix: той самий підхід, що для blockquote у styles.scss на кроці 4 (CSS-маска з символом лапок) або inline-svg data URI; без шрифту FA
+  - failing-input `maintenance/maintenance.css:189`: grep -rn "Font Awesome" maintenance/ → maintenance/maintenance.css:189  font-family: 'Font Awesome 5 Free';
+- AC11 · 🔴 FAILED «Step-5 compare records the chunks and the first-load bytes» — `work/ISTL-7708/perf/compare.md` має лише 2 змінені чанки без причин і без мережевих байтів — fix: дописати в compare.md розділ «AC11 — три чанки і перше завантаження»: leads-filters / comping / subscription2 з числами до/після (perf/before.md, after.md) і причиною «FA-байти жили в <link> index.html, не в чанку»; мережа до/після з запису запитів UI-LEADFEED-PAGE-04: all.min.css 58 516 Б, fa-solid-900.woff2 6 724 Б, fa-regular-400.woff2 2 828 Б → 0; рядок «AC11 — done за зведеною таблицею (plan gate 2026-10-26)»
+  - touched: `.claude/work/ISTL-7708/perf/compare.md`
+  - resolved at gate (agent: plan gate 2026-10-26 — AC2 норма чекає на відповідь Дмитра, відхилення 231 506 Б іде у FE-Impact) «Sprite size is inside the budget»
+  - resolved at gate (agent: сценарій виправлено — currentColor рахується по символах, 0 символів його не втратили після svgo; re-drive) «No duplicate ids, no symbol without a viewBox, no symbol lost»
+  - resolved at gate (agent: сценарій виправлено — info-filled у спрайті ще до кроку 5 і вживається в хедері; re-drive) «Near-duplicates get the same drawing, never a repurposed one»
+closed: implement done 2026-10-26T17:49:26+02:00

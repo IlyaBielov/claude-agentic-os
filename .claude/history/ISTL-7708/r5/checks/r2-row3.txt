@@ -1,0 +1,11 @@
+# check · round 2 · row 3 · Font Awesome classes are replaced in user-facing templates · Zero Font Awesome classes anywhere
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 552d2f691338b7d181cad0b9f82a07fff844ae9e
+# rc: 1 · 0.1 s
+# command:
+#   grep -rlE '\bfa[srlb]?\s+fa' src/app | wc -l; grep -rnE 'Font Awesome' src --include='*.scss' | wc -l; ls src/assets/fontawesome; grep -ciE 'font-?awesome' src/index.html
+
+0
+0
+ls: cannot access 'src/assets/fontawesome': No such file or directory
+0

@@ -43,3 +43,16 @@ freshness by the cycle's END, so `ac 3` recorded PASS from the old 3-test spec (
 reported a false UNPROVEN AC3. `ready` now takes the cycle's start line (`cycle_start`); an edit inside a build with
 no cycle after it → rc 6, which fe-check already answers with a restart. A log with no start line falls back to
 the end time (selftest fixtures; a trimmed log).
+
+## L-083 — prettier judges what the commit hook rewrites (ISTL-7708 retro-5)
+ISTL-7708 (2026-10-26/27): fe-check's lint parted from the repo's own lint four times. Check stopped on an eslint
+parse error in `maintenance/maintenance.html` (outside `src/`, CI never lints it) and 1084 lines of prettier noise;
+after fe-check was narrowed to `src/**`, husky's lint-staged (`"*.{html,scss}": ["prettier --write"]`) reflowed the
+same maintenance.html at commit, so the review ran again; after an `eslint.config.js` change the whole-tree mode ran
+`prettier --check` over all of `src/` and 4 origin/main `.ts` files that opt out via `eslint-disable prettier/prettier`
+failed the gate (prettier ignores that comment, CI runs no standalone prettier); merge-to-dev's `npx eslint` died with
+rc 249 and an empty log. ~25 min. The cause: the scripts built their own lint command instead of repeating the repo's
+two gates — CI (`npm run lint`, `src/` only) and the commit hook (`.ts` through eslint, html/scss through prettier in
+any directory). Now `prettier --check` (and `fix`'s `--write`) takes the ticket's changed files that match
+`.lintstagedrc.json`'s prettier globs, any directory, matched by the worktree's micromatch; eslint stays on CI's
+scope and whole-tree mode widens eslint only.

@@ -1,0 +1,8 @@
+# check · round 1 · row 21 · Font Awesome assets are gone · Maintenance page has no Font Awesome
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 1 · 0.0 s
+# command:
+#   grep -c 'use.fontawesome.com' maintenance/maintenance.html
+
+0

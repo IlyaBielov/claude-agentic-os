@@ -1,0 +1,24 @@
+# check · round 2 · row 4 · Font Awesome to sprite map · Every map value resolves to a sprite symbol
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 552d2f691338b7d181cad0b9f82a07fff844ae9e
+# rc: 0 · 0.3 s
+# command:
+#   node scripts/check-icons.mjs
+
+check-icons: 427 symbols, 427 unique ids, 411 names referenced
+
+(a) names without a symbol: 0
+
+(b) symbols nobody uses: 0
+
+(c) duplicate ids, identical drawing: 0
+
+(c) duplicate ids, different drawing: 0
+
+(d) fa-icon-map values without a symbol, or still pending: 0
+
+(e) Font Awesome classes in templates: 0
+
+(f) symbols without viewBox: 0
+
+check-icons: OK

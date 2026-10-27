@@ -49,7 +49,12 @@ mkdir -p "$OUT"
 
 if [[ "$LABEL" == compare ]]; then
   [[ -d "$OUT/before" && -d "$OUT/after" ]] || { echo "FAILED: need both $OUT/before and $OUT/after"; exit 3; }
-  node "$SDIR/compare.mjs" "$OUT" > "$OUT/compare.md" || { echo "FAILED: compare.mjs"; exit 1; }
+  new=$(node "$SDIR/compare.mjs" "$OUT") || { echo "FAILED: compare.mjs"; exit 1; }
+  # compare owns only the `## ` sections it prints; any other one (a criterion's hand summary) is carried over (L-086)
+  kept=""; [[ -f "$OUT/compare.md" ]] && kept=$(awk -v own="$(grep '^## ' <<<"$new" | sed 's/ · .*//')" '
+    BEGIN { n = split(own, o, "\n"); for (i = 1; i <= n; i++) mine[o[i]] = 1 }
+    /^# / { keep = 0; next } /^## / { h = $0; sub(/ · .*/, "", h); keep = !(h in mine) } keep' "$OUT/compare.md")
+  { printf '%s\n' "$new"; [[ -n "$kept" ]] && printf '\n%s\n' "$kept"; } > "$OUT/compare.md"
   cat "$OUT/compare.md"; echo "READY: $OUT/compare.md"; exit 0
 fi
 if [[ "$LABEL" == status ]]; then

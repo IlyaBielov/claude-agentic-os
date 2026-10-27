@@ -1,0 +1,9 @@
+# check · round 5 · row 1 · One sprite file within the size budget · Sprite size is inside the budget
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: 260df3e87fd54959d7ffaba1407d0a26dd9dbb51
+# rc: 0 · 0.0 s
+# command:
+#   ls src/assets/icons && stat -c %s src/assets/icons/icons.svg
+
+icons.svg
+231506

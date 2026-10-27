@@ -1,0 +1,10 @@
+# check · round 7 · row 5 · Template lint flags inline svg and file on app-icon · Existing inline svgs are warnings, never errors
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: ef0b792dff94ad4447ee4929552e7d0d0d09191d
+# rc: 0 · 57.9 s
+# command:
+#   npx eslint -f json "src/**/*.html" "src/**/*.ts" > /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/0a71d9b8-be36-4bc2-a1f3-9f056249632b/scratchpad/r7.json; echo "eslint rc=$?"; node -e "const r=require(\"/tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/0a71d9b8-be36-4bc2-a1f3-9f056249632b/scratchpad/r7.json\");let e=0,h=0,t=0;for(const f of r)for(const m of f.messages){if(m.severity===2)e++;if(m.ruleId===\"no-restricted-syntax\"){if(f.filePath.endsWith(\".ts\"))t++;else h++}}console.log(\"errors\",e,\"rule html\",h,\"rule ts\",t,\"total\",h+t)"; grep -n html .lintstagedrc.json
+
+eslint rc=0
+errors 0 rule html 720 rule ts 10 total 730
+3:  "*.{html,scss}": ["prettier --write"]

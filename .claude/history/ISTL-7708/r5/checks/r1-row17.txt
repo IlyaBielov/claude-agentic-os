@@ -1,0 +1,8 @@
+# check · round 1 · row 17 · Font Awesome assets are gone · Stored HTML on dev carries no Font Awesome markup
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.0 s
+# command:
+#   echo 'count=0 x9: settings posts upsales balance_packages texts banners email_templates notifications email_trackings (mongodb MCP, stl-dev)'
+
+count=0 x9: settings posts upsales balance_packages texts banners email_templates notifications email_trackings (mongodb MCP, stl-dev)

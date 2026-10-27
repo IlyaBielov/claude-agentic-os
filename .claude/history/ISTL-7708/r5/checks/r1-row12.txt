@@ -1,0 +1,26 @@
+# check · round 1 · row 12 · Font Awesome to sprite map · A map value with a typo fails the check
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: cd65ade83a21af6213f94fa990069644dda659db
+# rc: 0 · 0.3 s
+# command:
+#   cd /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708 && cp scripts/fa-icon-map.json /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/m.bak && sed -i '0,/"pencil"/s//"pencl"/' scripts/fa-icon-map.json; node scripts/check-icons.mjs; echo "exit $?"; sed -i 's/"pending": {}/"pending": {"fas fa-foo": "x"}/' scripts/fa-icon-map.json; cp /tmp/claude-1000/-home-ilya-WebstormProjects-ispeedtolead/401a3c71-da70-4f7f-b3b3-48175ebaec79/scratchpad/m.bak scripts/fa-icon-map.json; git diff --quiet; true
+
+check-icons: 427 symbols, 427 unique ids, 411 names referenced
+
+(a) names without a symbol: 0
+
+(b) symbols nobody uses: 0
+
+(c) duplicate ids, identical drawing: 0
+
+(c) duplicate ids, different drawing: 0
+
+(d) fa-icon-map values without a symbol, or still pending: 1
+  fas fa-pen  →  pencl
+
+(e) Font Awesome classes in templates: 0
+
+(f) symbols without viewBox: 0
+
+check-icons: FAIL
+exit 1

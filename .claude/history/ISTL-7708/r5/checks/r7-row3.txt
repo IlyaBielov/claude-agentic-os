@@ -1,0 +1,13 @@
+# check · round 7 · row 3 · Template lint flags inline svg and file on app-icon · An inline template in a component class gets the same warning
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708
+# tree: ef0b792dff94ad4447ee4929552e7d0d0d09191d
+# rc: 0 · 2.0 s
+# command:
+#   npx eslint src/app/pages/closers-community/icons/cc-icon-1.component.ts
+
+
+/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7708/src/app/pages/closers-community/icons/cc-icon-1.component.ts
+  6:5  warning  Inline <svg> is not allowed: use <app-icon name="…"> from assets/icons/icons.svg (README § Icons)  no-restricted-syntax
+
+✖ 1 problem (0 errors, 1 warning)
+
