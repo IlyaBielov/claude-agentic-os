@@ -27,7 +27,7 @@
 #   e2e.sh status [KEY]                                 # e2e worktrees: branch, changes, pushed, PR
 #   e2e.sh pr <KEY> --title "ISTL-NNNN: …" [--body-file F]   # open the review PR → main, ONLY once the FE
 #                                                       #   branch is merged into origin/dev (user, 2026-10-12)
-#   e2e.sh teardown <KEY> [--force]                     # remove the e2e worktree (refuses unpushed work)
+#   e2e.sh teardown <KEY> [--force|--force-live]        # remove the e2e worktree (refuses unpushed work, a mid-phase ticket)
 #   e2e.sh report --key KEY [--port N]                  # that ticket's last HTML report (detached)
 #   e2e.sh ui --key KEY [<spec>…] [--port N]            # Playwright UI mode in the browser (detached, :94xx):
 #                                                       #   the UI specs against KEY's serve, run by hand, step
@@ -205,10 +205,16 @@ cmd_setup() {           # $1 = KEY → READY: <path> · branch <b>
   say "READY: $wt · branch $br"
 }
 
-cmd_teardown() {        # $1 = KEY, $2 = force(0|1)
-  local key="$1" force="$2" wt br ahead dirty
+cmd_teardown() {        # $1 = KEY, $2 = force(0|1|live)
+  local key="$1" force="$2" wt br ahead dirty live
   wt="$(e2e_tree "$key")"
   [[ -d "$wt" ]] || { say "READY: no e2e worktree for $key"; return 0; }
+  # a ticket mid-phase in some session: its e2e worktree is live work, --force does not reach it (L-080)
+  live="$(grep -E '^[a-z-]+ (started|done)' "$ROOT/.claude/work/$key/state.md" 2>/dev/null | tail -1)"
+  if [[ "$live" == *" started: "* && "$force" != "live" ]]; then
+    say "REFUSED: $key is mid-phase (${live%%: *} ${live#*: }) — another session may be writing in $wt; --force-live drops it anyway"; return 3
+  fi
+  [[ "$force" == "live" ]] && force=1
   br="$(git -C "$wt" branch --show-current)"
   dirty="$(git -C "$wt" status --porcelain --untracked-files=normal | grep -v ' env/\.env\.local$' || true)"
   if [[ -n "$dirty" && "$force" != "1" ]]; then
@@ -769,6 +775,7 @@ while [[ $# -gt 0 ]]; do
     --headed)    HEADED=1; shift ;;
     --no-cache)  NO_CACHE=1; shift ;;
     --force)     FORCE=1; shift ;;
+    --force-live) FORCE=live; shift ;;
     -h|--help)   usage; exit 0 ;;
     -*)          die "unknown flag: $1" 2 ;;
     *)           POS+=("$1"); shift ;;

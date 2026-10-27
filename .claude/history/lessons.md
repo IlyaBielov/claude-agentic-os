@@ -435,3 +435,32 @@
 - урок: рядок стану, що засвідчує дію скрипта, пише сам скрипт за своїм вердиктом — spec-sync APPLIED пише spec-sync done
 - зміна: script · `.claude/scripts/spec-sync.sh` apply + consolidate `skills/dev-close/SKILL.md` § 4.2 · −106 B
 - причина: adherence
+
+## L-077 · decision · icon-system · applied
+- з: ISTL-7708 retro-4 · 2026-10-26
+- урок: app-icon host is inline with a block svg: step 5 decides the host once (inline-flex; vertical-align: middle) and verifies one row per layout family, not per-site compensation
+- зміна: brief · lessons.md — icon-system host decision before step 5
+
+## L-078 · system · verify · proposed
+- з: ISTL-7708 retro-4 · 2026-10-26
+- урок: a playwright-cli run-code or loop with no timeout >= 300000 is refused by a hook: over 120 s it drifts into the background and the agent never ends
+- зміна: hook · dangerous-actions-blocker.sh — refuse run-code/loop without timeout · −40 B verify.md:102
+- причина: adherence
+
+## L-079 · system · review · applied
+- з: ISTL-7708 retro-4 · 2026-10-26
+- урок: the lost-library-CSS scan stays silent on explicitly compensated sites, knows the Material button context and scans every changed template with an added app-icon
+- зміна: script · lib/lib-css-lost.mjs — settled hits, button context, app-icon files
+- причина: bug
+
+## L-080 · system · e2e · applied
+- з: ISTL-7708 retro-4 · 2026-10-26
+- урок: e2e teardown refuses even with --force while the ticket is mid-phase (last phase line started); only --force-live overrides
+- зміна: script · e2e.sh — cmd_teardown mid-phase guard
+- причина: gap
+
+## L-081 · system · history · applied
+- з: ISTL-7708 retro-4 · 2026-10-26
+- урок: archive --rotate keeps in work/ everything the next round stands on, the ticket's fetch caches included
+- зміна: script · history.py — STAY += .ticket-state.json .ctx-hashes
+- причина: bug
