@@ -138,8 +138,19 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
 3. **Console + network**: `-s=<session> console` and `requests` (4xx/5xx, failed calls; `request <n>`).
    Failures caused by a DOWN backend go in their own note line, never against the app. Perf numbers are
    `perf.sh`'s, never yours; a Lighthouse a11y row → the `chrome-devtools` MCP (`rules/measurement.md` § Diagnosis).
-4. **Film what you drive**: `.claude/rules/verify-media.md` — files named by the row's `k`
-   (`screens/r<N>/row<k>-<i>.png`, `row<k>.webm`), `shot:` / `clip:` sub-lines in the row's record.
+4. **Film what you drive** — every row you drive by hand gets a video and a screenshot (Read
+   `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/verify-media.md` once for the captions;
+   `D=/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/screens/r<N>`, `mkdir -p` it once):
+   ```bash
+   # a phone row: resize FIRST, then start with that size (--size 375x667); a resize mid-take pads it grey
+   playwright-cli -s=<session> video-start $D/row<k>.webm --size 1280x720 && playwright-cli -s=<session> video-show-actions
+   # … drive; at the proving state:
+   playwright-cli -s=<session> screenshot --filename $D/row<k>-1.png
+   playwright-cli -s=<session> video-stop   # BEFORE record: the .webm is written only now
+   ```
+   then the row's record carries `shot: screens/r<N>/row<k>-1.png — <що видно>` and `clip: screens/r<N>/row<k>.webm
+   — <кроки → що видно>`. `record` drops a line whose file is missing or not this round's (🟠) and flags a hand row
+   with no clip (🔵) — re-record that row with its `clip:` line. Near the turn cap: the verdict first, no media.
 5. **Figma fidelity** (a design ticket; the prompt names the frames from `work/<KEY>/design.md`): per frame
    `resize` to its width, `screenshot` the same region, `Read` both and compare spacing, color (against the
    token table), typography, layout, states — each deviation a FAILED row `FAILED: <what differs> @ <breakpoint>`.

@@ -28,19 +28,26 @@ Files are named by the ROW, never by a criterion number (verify.md rows do not c
 `ac<n>` mislabels): `<k>` = the row's `k` in `ac-ledger.sh <KEY> rows` (its place among the round's driven rows,
 stable while drivers record in parallel); `<i>` = the shot under it. `<session>` = the driver's own (`<KEY>-<group>`).
 `D=/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/screens/r<N>` (`mkdir -p` it once).
-`--size` keeps the viewport's aspect — `1280x720` for the 1920×1080 profile, the viewport itself after a
-`resize` (a phone row: `375x667`); another ratio pads the video with grey.
+`--size` keeps the viewport's aspect — `1280x720` for the 1920×1080 profile; a phone row `resize`s FIRST and
+then starts with the viewport itself (`375x667`). A resize after `video-start`, or another ratio, pads the take
+with grey.
 
 ```bash
 # before the row's first action
 playwright-cli -s=<session> video-start $D/row<k>.webm --size 1280x720 && playwright-cli -s=<session> video-show-actions
 # … drive and assert as always; at the proving state, chained onto the assertion's call
 playwright-cli -s=<session> screenshot --filename $D/row<k>-<i>.png
-# after the row's last action
+# after the row's last action — and BEFORE record: the .webm is written only now
 playwright-cli -s=<session> video-stop
 ```
 
 A video still recording when you are cut off is lost, not harmful — never spend a turn saving it.
+
+`record` checks the lines (`lib/verify-round.ts`): a path is kept relative to `work/<KEY>/` (an absolute one is
+cut), and a line is dropped with a 🟠 when its file is not in this round's `screens/r<N>/`, has the wrong
+type, or does not exist yet — an earlier round's picture under a re-check would show a PASS this round never
+saw. A row driven by hand with no `clip:` gets a 🔵: record that row again with its clip line (a re-record
+with the same verdict keeps the shots it had).
 
 ## How a row names them
 

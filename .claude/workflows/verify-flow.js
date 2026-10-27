@@ -214,6 +214,8 @@ const pendingOf = rows => rows.filter(r => !outcomes.has(r.k) && !later.some(l =
 const driveGroup = async (tag, rows, mode, note = '') => {
   const ask = (left, attempt) => agent(
     `MODE: ${mode} (agents/verify.md § Modes). ${CONTEXT}\n\nRound ${R.round}, tree ${R.tree}. Your browser session: -s=${sessionOf(tag)}.\n` +
+    (mode === 'drive' ? `Media (agents/verify.md § Every driven row 4): each row you drive by hand → video-start ${WS}/.claude/work/${KEY}/screens/r${R.round}/row<k>.webm, ` +
+      'a screenshot row<k>-<i>.png, video-stop, then record with its `shot:` / `clip:` lines.\n' : '') +
     note +
     (attempt > 1 ? 'A driver before you was cut off: run `rows` first and drive only those of the rows below still ⏳ there.\n' : '') +
     `Your rows, in order:\n${rowList(left, mode === 'drive' ? 'drive' : '')}`,
