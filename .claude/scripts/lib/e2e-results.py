@@ -32,7 +32,10 @@ def walk(suite, out):
             continue
         tests = spec.get("tests") or []
         states = [t.get("status") for t in tests]
-        if not states or all(s == "skipped" for s in states):
+        # a run cut short (the caller's timeout → SIGINT, Playwright's interrupt) proves nothing either way:
+        # a test whose results are all `interrupted`, or none, did not run → skipped, never failed (L-111)
+        ran = [r for t in tests for r in (t.get("results") or []) if r.get("status") != "interrupted"]
+        if not states or not ran or all(s == "skipped" for s in states):
             st = "skipped"
         elif any(s == "unexpected" for s in states) or any(t.get("expectedStatus", "passed") != "passed"
                                                             for t in tests if t.get("status") != "skipped"):

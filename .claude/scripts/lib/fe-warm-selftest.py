@@ -130,6 +130,21 @@ def _(c):
     assert rc == 6 and 'gone.spec.ts' in out[0], (rc, out)
 
 
+@case('a spec edited during the first full build, then a cycle that rebuilt nothing → exit 6 (L-095)')
+def _(c):
+    touch_old(c.spec, 45)            # written while the first build ran: [-60 s, -30 s)
+    c.log('fe-warm: starting ng test --watch in wt (pid 1, prime 1)', 60000)
+    c.log('fe-warm: merged 1 file(s) (full) · state 1 files · failed 0', 30000)
+    c.log('❯ Changes detected. Rebuilding...', 5000)
+    c.log('Incremental build results received.Added: 0, Modified: 0, Removed: 0. No test specifications to rerun.', 2000)
+    c.state()
+    st = W.load_json(os.path.join(c.logs, 'warm-state.json'), {})
+    st['full_at'] = NOW() - 30000
+    W.write_json(os.path.join(c.logs, 'warm-state.json'), st)
+    rc, out = c.run()
+    assert rc == 6 and 'first full build' in out[0], (rc, out)
+
+
 @case('a requested spec the state does not know → exit 5')
 def _(c):
     touch_old(c.spec)

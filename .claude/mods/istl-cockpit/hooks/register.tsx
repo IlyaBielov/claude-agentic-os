@@ -102,6 +102,7 @@ const followSession = async ($: EngineInterface, ctx: Ctx) => {
   if (id === ctx.session) return
   await $.process.run(['rm', '-f', claimFile(ctx)]).catch(() => undefined)
   ctx.session = id
+  if (G.__istlCockpit?.timer === timer) G.__istlCockpit = { timer, claim: claimFile(ctx) }
   await update($, mine, () => null)
   await recover($, ctx)
 }
@@ -280,6 +281,7 @@ const PLAIN_SYSTEM = `Ти пояснюєш критерії приймання 
 - "check": одне коротке речення — як це перевіряємо, людськими словами («пошук у коді не знаходить…», «юніт-тест перевіряє…», «у браузері на ширині 767 px…»);
 - "tests": назви тестів у тому ж порядку, перекладені коротко й зрозуміло українською.
 Назви з коду (компоненти, пакети, файли) лиши як є й не обгортай у \`code\`. Не вигадуй того, чого немає в тексті.
+Усередині текстів не став прямих лапок ": цитати бери в «ялинки».
 Пиши грамотною літературною українською: правильні відмінки й узгодження, без кальок з російської та англійської, без канцеляриту.
 Відповідай ЛИШЕ JSON-масивом: [{"n":1,"what":"…","check":"…","tests":["…"]}].`
 
@@ -296,6 +298,25 @@ const plainSig = (t: Ticket) => hash(JSON.stringify((t.acs?.items ?? []).map(a =
 // an instance a reload replaced — its call is gone, so it is started again instead of waiting forever.
 const telling = new Set<string>()
 const PLAIN_TIMEOUT_MS = 90_000
+// a ticket with 30+ criteria overruns one reply (cut mid-object), so they are retold in parallel batches
+const PLAIN_BATCH = 12
+
+// The model's array of criteria. A reply cut short or one object with a stray quote no longer sinks the rest:
+// each `{"n": …}` object is parsed on its own, and the ones that do not parse keep the ticket's own words.
+const parsePlain = (text: string): AcPlain[] => {
+  const body = text.slice(text.indexOf('['))
+  const keep = (list: unknown[]) => list.filter((i): i is AcPlain => typeof (i as AcPlain)?.n === 'number' && typeof (i as AcPlain)?.what === 'string')
+  try {
+    return keep(JSON.parse(body.slice(0, body.lastIndexOf(']') + 1)) as unknown[])
+  } catch {
+    const items = body.replace(/^\[\s*/, '').split(/(?<=\})\s*,\s*(?=\{\s*"n"\s*:)/).flatMap(piece => {
+      try { return [JSON.parse(piece.trim().replace(/\]$/, ''))] } catch { return [] }
+    })
+    if (items.length === 0) throw new Error('модель відповіла не JSON-масивом')
+
+    return keep(items)
+  }
+}
 
 const retell = async ($: EngineInterface, t: Ticket, isRetry = false) => {
   if (!t.acs || t.acs.items.length === 0 || telling.has(t.key)) return
@@ -314,26 +335,29 @@ const retell = async ($: EngineInterface, t: Ticket, isRetry = false) => {
   const pending: Plain = { sig, state: 'pending', items: [] }
   await update($, plain, all => ({ ...all, [t.key]: pending }))
   const ask = t.acs.items.map(a => ({ n: a.n, title: a.title, text: a.text, tests: a.tests.map(s => s.name) }))
+  const batches = Array.from({ length: Math.ceil(ask.length / PLAIN_BATCH) }, (_, i) => ask.slice(i * PLAIN_BATCH, (i + 1) * PLAIN_BATCH))
   const stop = new AbortController()
   const deadline = $.clock.after(PLAIN_TIMEOUT_MS, () => stop.abort())
   let next: Plain
   try {
-    const reply = await $.model.complete(
-      {
-        model: PLAIN_MODEL,
-        system: PLAIN_SYSTEM,
-        prompt: `Тікет ${t.key}: ${t.title}\n\nКритерії:\n${JSON.stringify(ask, null, 1)}`,
-        maxTokens: 8000,
-        effort: 'low',
-      },
-      { signal: stop.signal },
-    )
-    if (!reply.isAnswered) {
-      throw new Error(reply.reason === 'aborted' ? `модель не відповіла за ${PLAIN_TIMEOUT_MS / 1000} с` : reply.reason)
-    }
-    const json = reply.text.slice(reply.text.indexOf('['), reply.text.lastIndexOf(']') + 1)
-    const items = (JSON.parse(json) as AcPlain[]).filter(i => typeof i.n === 'number' && typeof i.what === 'string')
-    next = { sig, state: 'ready', items }
+    const told = await Promise.all(batches.map(async batch => {
+      const reply = await $.model.complete(
+        {
+          model: PLAIN_MODEL,
+          system: PLAIN_SYSTEM,
+          prompt: `Тікет ${t.key}: ${t.title}\n\nКритерії:\n${JSON.stringify(batch, null, 1)}`,
+          maxTokens: 8000,
+          effort: 'low',
+        },
+        { signal: stop.signal },
+      )
+      if (!reply.isAnswered) {
+        throw new Error(reply.reason === 'aborted' ? `модель не відповіла за ${PLAIN_TIMEOUT_MS / 1000} с` : reply.reason)
+      }
+
+      return parsePlain(reply.text)
+    }))
+    next = { sig, state: 'ready', items: told.flat() }
     await $.store.set(`plain:${t.key}`, next)
   } catch (err) {
     next = { sig, state: 'failed', items: [], error: err instanceof Error ? err.message : String(err) }
@@ -578,6 +602,11 @@ const fit = (text: string, room: number) => (text.length <= room ? text : `${tex
 let ctx: Ctx | undefined
 let timer: Timer | undefined
 let booting: Promise<void> | undefined
+// A /reload-plugins re-imports this module and the old instance's timer kept heart-beating the old session id,
+// so the ticket read as held by another session: one instance per process, the new one stops the old (L-093).
+const G = globalThis as { __istlCockpit?: { timer?: Timer; claim?: string } }
+// the previous instance's claim, taken down by the next boot (register has no engine to run `rm`)
+let stale: string | undefined
 
 // The refresh loop. session.start boots it; a /reload-plugins re-runs register but not session.start, so
 // the first render, turn or command after a reload boots it too — else the board freezes where it was.
@@ -596,7 +625,10 @@ const boot = async ($: EngineInterface, cwd: string) => {
   // is one such thing).
   ctx = next
   timer?.cancel()
+  if (stale && stale !== claimFile(next)) await $.process.run(['rm', '-f', stale]).catch(() => undefined)
+  stale = undefined
   timer = $.clock.every(EVERY_MS, () => void refresh($, next))
+  G.__istlCockpit = { timer, claim: claimFile(next) }
 
   // A resumed session: its ticket from the transcript.
   if (!(await read($, mine))) await recover($, next).catch(() => undefined)
@@ -623,6 +655,9 @@ const ensure = ($: EngineInterface) => {
 }
 
 export const register: Register = on => {
+  G.__istlCockpit?.timer?.cancel()
+  stale = G.__istlCockpit?.claim
+  G.__istlCockpit = undefined
   ctx = undefined
   timer = undefined
   booting = undefined

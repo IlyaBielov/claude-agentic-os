@@ -500,6 +500,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   say "${c_bld}e2e${c_rst} $scope ${c_dim}→${c_rst} $base ${c_dim}· api${c_rst} $api ${c_dim}· ${#files[@]} file(s) in $wt${c_rst}"
   printf '%s\n' "${files[@]}" | sed "s/^/  ${c_dim}·${c_rst} /"
   printf '# e2e %s key=%s started=%s\n' "$scope" "$key" "$(date +%s)" >"$run_log"
+  local run_iso; run_iso="$(date -Iseconds)"
   ln -sfn "runs/$key/run.log" "$ART_ROOT/run.log"
   # CF_ACCESS_* are blanked, not unset: dotenv fills only ABSENT keys, so an empty value keeps the
   # env file's service token out of the run — their helper warms up CF hosts whenever one is set.
@@ -517,6 +518,11 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   if [[ $code -eq 0 ]]; then result="${c_grn}PASS${c_rst}  $scope"
   else result="${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: bash .claude/scripts/e2e.sh report --key $key)${c_rst}
 ${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose REGRESSION vs STALE before touching it (rules/e2e-repo.md)${c_rst}"; fi
+  # a cut-short run is PARTIAL with the ids still owed, never a red verdict (L-111)
+  if [[ $code -ne 0 ]] && grep -qE '^  [0-9]+ (interrupted|did not run)' "$run_log"; then
+    local owed; owed="$(awk -F'\t' -v t="$run_iso" '$4 >= t && $2 == "skipped" {print $1}' "$led" 2>/dev/null | sort -u | paste -sd'|')"
+    result="${c_yel}PARTIAL${c_rst}  $scope — not run: ${owed:-?} ${c_dim}(run them: --grep '${owed}')${c_rst}"
+  fi
   say "$result"
   if [[ -n "$fp" && ( $code -eq 0 || $code -eq 1 ) ]] && grep -qE '^  [0-9]+ (passed|failed)' "$run_log"; then
     { awk '/^  [0-9]+ (failed|flaky|passed|skipped|did not run|interrupted)/{on=1} /^To open last HTML report/{on=0} on && !/^# exit /' "$run_log"
@@ -529,26 +535,29 @@ ${c_dim}a red test is two facts — the FE regressed, or the test's locator is s
 # ---------------------------------------------------------------- lint / status / pr
 
 cmd_lint() {            # $1 = KEY
-  local wt code=0
+  local wt code=0 fails=()
   wt="$(e2e_tree "$1")"; [[ -d "$wt" ]] || die "no e2e worktree for $1" 3
   need_deps
   ( cd "$wt" && npm run --silent lint ) 2>&1 | tail -40 || code=$?
-  [[ $code -eq 0 ]] || { say "${c_red}FAIL${c_rst}  lint (tsc + eslint)"; return 1; }
+  [[ $code -eq 0 ]] || fails+=("tsc + eslint")
   # a held click or a fixed wait waits out the app's own timing — the test then passes around a defect (L-048)
   local held
   held=$(git -C "$wt" diff origin/main -U0 -- '*.ts' | grep -E '^\+' | grep -E 'waitForTimeout\(|delay:[[:space:]]*[1-9][0-9]{2,}' | grep -v 'e2e-hold:' || true)
-  [[ -z "$held" ]] || { printf '%s\n' "$held" | head -5; say "${c_red}FAIL${c_rst}  timing hold in the ticket's tests — await the state, or end the line with \`// e2e-hold: <why>\`"; return 1; }
-  ( cd "$wt" && python3 "$wt/scripts/$ID_CHECK" --ci ) 2>&1 | tail -20 || { say "${c_red}FAIL${c_rst}  check_test_ids.py"; return 1; }
+  [[ -z "$held" ]] || { printf '%s\n' "$held" | head -5; fails+=("timing hold (L-048)"); }
+  ( cd "$wt" && python3 "$wt/scripts/$ID_CHECK" --ci ) 2>&1 | tail -20 || fails+=("test ids — their commit hook refuses")
   # uncommitted work (verify's edits, committed only at /dev-push): their pre-commit map check on a throwaway
   # index of the whole working tree, so the hook's refusal shows before verify returns (L-058)
   if [[ -n "$(git -C "$wt" status --porcelain)" ]]; then
     local idx; idx="$(mktemp)"; cp "$(git -C "$wt" rev-parse --path-format=absolute --git-path index)" "$idx"
     ( cd "$wt" && GIT_INDEX_FILE="$idx" git add -A && GIT_INDEX_FILE="$idx" python3 "$wt/scripts/$MAP_CHECK" --staged ) 2>&1 | tail -20 \
-      || { rm -f "$idx"; say "${c_red}FAIL${c_rst}  $MAP_CHECK --staged — their pre-commit hook refuses this commit"; return 1; }
+      || fails+=("$MAP_CHECK --staged")
     rm -f "$idx"
   fi
-  if [[ "$(git -C "$wt" rev-list --count origin/main..HEAD)" != "0" ]]; then
-    ci_range_gates "$wt" || return 1
+  local ahead; ahead="$(git -C "$wt" rev-list --count origin/main..HEAD)"
+  [[ "$ahead" == "0" ]] || ci_range_gates "$wt" || fails+=("map freshness / commit messages over origin/main..HEAD")
+  # every gate runs: a red eslint must not hide the id gate the e2e repo's commit hook enforces (L-091)
+  [[ ${#fails[@]} -eq 0 ]] || { local f j="${fails[0]}"; for f in "${fails[@]:1}"; do j+="; $f"; done; say "${c_red}FAIL${c_rst}  lint — $j"; return 1; }
+  if [[ "$ahead" != "0" ]]; then
     say "${c_grn}PASS${c_rst}  lint (tsc + eslint + test ids + map freshness and commit messages over origin/main..HEAD)"
   else say "${c_grn}PASS${c_rst}  lint (tsc + eslint + test ids)"; fi
 }

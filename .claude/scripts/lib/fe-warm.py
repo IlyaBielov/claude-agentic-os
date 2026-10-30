@@ -139,6 +139,20 @@ def latest_edit_ms(wt):
     return latest
 
 
+def edited_between(wt, a, b):
+    """True when a file under WATCH_ROOTS was last written in [a, b) ms — the watcher was not running yet."""
+    for root in WATCH_ROOTS:
+        for d, _dirs, fnames in os.walk(os.path.join(wt, root)):
+            for fn in fnames:
+                try:
+                    m = os.stat(os.path.join(d, fn)).st_mtime_ns // 1_000_000
+                except OSError:
+                    continue
+                if a <= m < b:
+                    return True
+    return False
+
+
 def is_start(text):
     return text.lstrip().startswith('❯') and any(s in text for s in START)
 
@@ -294,6 +308,14 @@ def cmd_test(logs, wt, timeout_s, expect, only, pidfile=''):
             print('🔴 warm runner — TIMEOUT: %s (log %s)' % (what, log_path))
             return 124
         time.sleep(0.5)
+
+    # an edit made while the first full build ran is invisible to the watcher, and a later cycle that rebuilt
+    # nothing («Modified: 0») does not cure it: the merged state still holds the old file (L-095)
+    start0 = next((t for t, x in lines if x.startswith('fe-warm: starting')), 0)
+    full_at = load_json(state_path, {}).get('full_at', 0)
+    if start0 and full_at > start0 and edited_between(wt, start0, full_at):
+        print('🟠 warm runner is stale: a file changed during its first full build, before the watcher ran')
+        return 6
 
     state = load_json(state_path, {'files': {}})
     files = {p: v for p, v in state.get('files', {}).items() if os.path.exists(p)}

@@ -33,7 +33,8 @@
 #      rule). A main-based feature never ran dev's test suite: pr-ci does not dispatch while GitHub
 #      thinks the PR is CONFLICTING, and the ticket worktree's suite is main's (308 specs), not
 #      dev's (780+). So `--push` builds the merge commit, then runs `tsc` + eslint on the files the
-#      merge changed + `npm run test:ci` ON THE MERGED TREE (what dev-ci runs after the push) and
+#      merge changed + `npm run test:ci` + `ng build` (dev config; the only step that type-checks templates,
+#      L-117) ON THE MERGED TREE (what dev-ci runs after the push) and
 #      pushes only when green. The lint step joined 2026-10-07: the ISTL-7700 merge edited dev-side
 #      specs while resolving and left prettier errors that turned dev-ci's lint job red.
 #      Red → the merge worktree is KEPT at .worktrees/.merge/<KEY>/ (exit 4) so the failures are
@@ -70,6 +71,7 @@ SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/lib/git-branch.sh"
 . "$SDIR/lib/deps-store.sh"
 . "$SDIR/lib/lint-tools.sh"
+. "$SDIR/lib/heavy.sh"
 ROOT="$(ws_root)"
 LOCK_NAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml'
 CONFLICT_RE='^(<{7} |={7}$|>{7} )'   # real conflict markers only — the repo legitimately has ======= lines
@@ -130,7 +132,10 @@ apply_provided() {
     f="${APPLY_PATHS[$i]}"; af="${APPLY_FILES[$i]}"
     [ -s "$af" ] || stop "provided content for $f is EMPTY ($af) — a truncated extraction, not a decision. Re-extract and re-run."
     ! grep -qE "$CONFLICT_RE" "$af" 2>/dev/null || stop "conflict markers present in the provided content for $f ($af) — resolve with the user."
-    [ -e "$SCRATCH/$f" ] || stop "--apply target does not exist in $DEV: $f — check the path."
+    # a path the merge DELETED (one side removed it, the other still uses it) is restored from the approved content (L-100)
+    [ -e "$SCRATCH/$f" ] || git -C "$REPO" cat-file -e "origin/$DEV:$f" 2>/dev/null || git -C "$REPO" cat-file -e "origin/$FEATURE:$f" 2>/dev/null \
+      || stop "--apply target is in neither $DEV nor $FEATURE: $f — check the path."
+    mkdir -p "$SCRATCH/$(dirname "$f")"
     cp "$af" "$SCRATCH/$f" 2>/dev/null && git -C "$SCRATCH" add -- "$f" 2>/dev/null \
       || stop "could not apply the provided content to $f — resolve with the user."
   done
@@ -396,8 +401,8 @@ red_on_base() {   # whose failure is it: each red spec (≤ 5) re-run on HEAD^1 
   git -C "$SCRATCH" worktree remove --force "$base" 2>/dev/null || rm -rf "$base"; rm -f "$LOG.base"
 }
 
-run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
-  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci + the feature's scripts/check-* …"
+run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test script + ng build, on the MERGED tree; full log → $LOG; 0 green · 1 red · 2 deps failed
+  echo "→ verifying the MERGED tree (what dev-ci runs after the push): tsc + eslint (changed files) + npm run test:ci + ng build + the feature's scripts/check-* …"
   ensure_deps || return 2
   : >"$LOG"
   local cfg rc i red=0 cfgs=() pids=()
@@ -417,11 +422,46 @@ run_checks() {   # tsc (app + spec) + eslint on the changed files + the CI test 
   [ "$red" -eq 0 ] || return 1
   echo "   tsc app+spec: clean"
   run_lint || return 1
+  heavy_enter "merge-to-dev ${KEY:-$FEATURE} suite" 1200 || { echo "🔴 heavy lock busy ($(cat "$(lock_path heavy).holder" 2>/dev/null)) — re-run --verify --continue"; return 1; }
   if grep -q '"test:ci"' "$SCRATCH/package.json" 2>/dev/null; then
-    ( cd "$SCRATCH" && npm run test:ci ) >>"$LOG" 2>&1; rc=$?
+    ( cd "$SCRATCH" && npm run test:ci ) >>"$LOG" 2>&1 6>&-; rc=$?
   else
-    ( cd "$SCRATCH" && npx ng test --no-watch ) >>"$LOG" 2>&1; rc=$?
+    ( cd "$SCRATCH" && npx ng test --no-watch ) >>"$LOG" 2>&1 6>&-; rc=$?
   fi
+  # red with timeouts in the log: the red files once more, alone; all green → flaky under load, shown at the gate (L-106)
+  if [ "$rc" -ne 0 ] && strip_ansi <"$LOG" | grep -q 'timed out in'; then
+    local reds=(); mapfile -t reds < <(strip_ansi <"$LOG" | grep -oE 'FAIL +([^ ]+ +)?src/[^ >]+\.spec\.ts' | awk '{print $NF}' | sort -u)
+    if [ "${#reds[@]}" -gt 0 ] && ( cd "$SCRATCH" && npx ng test --no-watch $(printf -- '--include %s ' "${reds[@]}") ) >"$LOG.rerun" 2>&1 6>&-; then
+      echo "   🟠 flaky under load ($(cut -d' ' -f1 /proc/loadavg)): ${#reds[@]} spec file(s) red in the full run, green alone — $LOG"; rc=0
+    fi
+  fi
+  # ng build in the configuration dev-ci builds: tsc never type-checks templates, so a .ts taken from one side
+  # and its .html merged clean from the other only fails here (ISTL-7895: legalUrls, dev-ci #1880 red) (L-117)
+  local brc=0 proj conf
+  if [ "$rc" -eq 0 ]; then
+    read -r proj conf < <(python3 -I - "$SCRATCH/angular.json" <<'PYB' 2>/dev/null
+import json, sys
+a = json.load(open(sys.argv[1]))
+for name, proj in a.get('projects', {}).items():
+    b = proj.get('architect', {}).get('build')
+    if not b: continue
+    confs = b.get('configurations', {})
+    print(name, next((c for c in ('dev', 'development') if c in confs), b.get('defaultConfiguration', ''))); break
+PYB
+) || true
+    if [ -n "${proj:-}" ]; then
+      ( cd "$SCRATCH" && npx ng build "$proj" ${conf:+--configuration="$conf"} --progress=false ) >"$LOG.build" 2>&1 6>&-; brc=$?
+      cat "$LOG.build" >>"$LOG"
+    fi
+  fi
+  heavy_leave
+  if [ "$brc" -ne 0 ]; then
+    echo "🔴 ng build $proj${conf:+ --configuration=$conf} FAILED on the merged tree (dev-ci's build-deploy would go red):"
+    strip_ansi <"$LOG.build" | grep -E -A2 '✘ \[ERROR\]|error TS|NG[0-9]{4}' | grep -v '^--$' | head -20 | sed 's/^/   /'
+    rm -f "$LOG.build"; return 1
+  fi
+  [ -n "${proj:-}" ] && [ "$rc" -eq 0 ] && echo "   ng build $proj${conf:+ --configuration=$conf}: green"
+  rm -f "$LOG.build"
   strip_ansi <"$LOG" | grep -E "Test Files|^\s*Tests " | tail -2 | sed 's/^/   /'
   if [ "$rc" -ne 0 ]; then
     echo "🔴 unit suite RED on the merged tree (full log: $LOG). Failing specs:"

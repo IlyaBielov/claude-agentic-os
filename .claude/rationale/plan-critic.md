@@ -26,3 +26,10 @@ asked whether the plan names each behavior the removed condition gave, but not o
 typing and Enter were checked and closing was not. The line now lists the transitions (open, update, close, clear,
 navigate) and is shorter than before (a consolidation of L-004's line). Not a script: what a removed condition
 guaranteed on each transition is the semantics of a computed and a template; grep finds the reads, not the guarantee.
+
+## L-103
+ISTL-7911 r1 (return retro-2): the plan replaced `lead-checkout-select-hold` with a view-model `holdChoiceOptions` with no
+price; the calls kept firing but `cart_lead_hold_option_click` now carried the static `HOLD_TIME` record (hold_price 50
+instead of the real 90). The scenario and spec pinned only `hold_type`, verify passed it. The L-004 lens named input /
+guard / flag / condition, not a replaced component and its calls' arguments. Widened in place; the header sentence
+«The planner carries each of these as a rule and still missed them…» moved here (−56 B net).

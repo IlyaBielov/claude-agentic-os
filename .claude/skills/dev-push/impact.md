@@ -1,14 +1,13 @@
-# FE-Impact — `/dev-push` step 8 (formerly its own step)
+# FE-Impact — `/dev-push` step 8
 
-The ticket's report for the team (QA · BE · PM), attached to Jira right after the PR opens — BE needs
-its asks as soon as the PR exists, not after a merge that may wait a day. A LIVING document: a later
+The ticket's report for the team (QA · BE · PM), attached to Jira right after the PR opens. A LIVING document: a later
 round rewrites it in place and re-uploads; never a second file. Nothing team-facing (pure tooling) →
 `state-log.sh <KEY> line "report-back skipped (no team impact): <ISO>"`.
 
 1. **Scaffold.** `bash .claude/scripts/dev-impact.sh <KEY> [--force]` writes
    `work/<KEY>/<KEY>-FE-IMPACT.md` from `skills/dev-push/fe-impact.md`: PR, branch, commit, file groups,
    diffstat and `## Entry points`. Its stdout `PR #<n>: …` CI line is for the selector only, never the
-   doc. An edited doc is kept (`SKIPPED (edited; --force to regenerate)`) and this run's render lands in
+   doc. An edited doc is kept and this run's render lands in
    `.fe-impact.fresh.md`: copy the changed facts from there and rewrite the affected prose. `--force`
    only when the doc is beyond repair (the old one → `.fe-impact.prev.md`).
 2. **Fill every `_fill_`** — from `plan.md`, `scenarios.md`, `review.md`, `verify.md`, `perf/compare.md`
@@ -19,9 +18,8 @@ round rewrites it in place and re-uploads; never a second file. Nothing team-fac
      the alternative rejected; `## Context for whoever picks this up next` — invariants and traps;
    - `## ⚠ Needs from Backend` is machine-read: keep `<!-- BE-ITEMS -->`, one
      `- [ ] BE-<n> — <endpoint / field / service>` per item, or exactly `None.`; resolve each against the
-     backend (`mcp__webstorm__search_symbol` / `analyze_calls`, `projectPath:
-     /home/ilya/WebstormProjects/ispeedtolead`; WebStorm closed → grep `istl-monorepo/`);
-   - facts only — never a reworded AC, never «PM decision».
+     backend (`mcp__webstorm__search_symbol` / `analyze_calls`; WebStorm closed → grep `istl-monorepo/`);
+   - facts only: each expected result in `## How to verify` is one a verify row saw or the diff makes; untouched behavior is «as before», no detail (L-094); never a reworded AC, never «PM decision».
 3. **🔒 Upload gate.** `state-log.sh <KEY> line "report-back done: <ISO> · agents:<n>"`, then the selector
    `header: "FE-Impact"`: the doc path, the BE items and the CI line in the question; each BE ask and each
    «why» claim the team will read is a dispute. Options (outward-facing — they name no command):
@@ -32,3 +30,4 @@ round rewrites it in place and re-uploads; never a second file. Nothing team-fac
    `note:` with the error, then this gate again — an approval must never stand for an upload that failed ·
    `Відредагувати` → edit, present again · `Не завантажувати` →
    `state-log.sh <KEY> line "report-back skipped (upload declined): <ISO>"`.
+4. **QA reply.** QA returns (`history.sh show <KEY>`) → a Jira comment, own gate, ADF mention of the QA: «Фейл: <case>» — the change + PR; «Не фейл: <case>» — why (L-096).

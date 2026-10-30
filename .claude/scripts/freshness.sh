@@ -17,8 +17,9 @@
 #                side is reported under the new name the other side never touched, so it is not counted (known gap).
 #   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
-#   NEEDS-DECISION (stale-branch|dev-conflicts, …) — the ticket branch is behind origin/main and not shipped,
-#                and/or the tree conflicts with origin/dev: the caller stops and asks
+#   NEEDS-DECISION (stale-branch|dev-conflicts|ticket-changed, …) — the ticket branch is behind origin/main and
+#                not shipped, and/or the tree conflicts with origin/dev, and/or the Jira ticket got a comment,
+#                attachment, description or field edit after research (тікет row): the caller stops and asks
 #   ERROR: … — no FE repo
 # Exit 0 on READY / NEEDS-DECISION (the last line is the verdict), 1 on ERROR.
 #
@@ -241,6 +242,16 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     fi
   fi
 
+  # ── a shipped branch behind origin/main: what merging main in costs, a merge-tree number, never a guess (L-098) ──
+  if [ "$SHIPPED" = true ] && [ "$BEHIND" != "0" ] && [ -n "$PROBE" ]; then
+    out="$(merge_probe "$WT" "origin/$DEF" "$PROBE")"; mapfile -t MC < <(conflicts_of "$out")
+    echo "🔵 влиття origin/$DEF у гілку — ${#MC[@]} конфлікт(ів)$([ "${#MC[@]}" -gt 0 ] && printf ': %s' "$(printf '%s\n' "${MC[@]##*/}" | head -5 | paste -sd' ' -)")"
+    # the dev sample: paths our own merges into dev changed by hand (evil-merge content) — the same files want the same hand
+    SAMPLE="$(git -C "$WT" log --merges --first-parent "origin/$DEV" --format=%H --grep="$KEY" \
+      | while read -r m; do git -C "$WT" show --cc --format= --name-only "$m"; done | sed '/^$/d' | sort -u)"
+    [ -z "$SAMPLE" ] || echo "   зразок $DEV — $(wc -l <<<"$SAMPLE") файл(ів) наші мержі правили руками: $(head -5 <<<"$SAMPLE" | xargs -n1 basename | paste -sd' ' -)"
+  fi
+
   # ── сусіди: the same tree vs every other open ticket's tree — advice only, the merge commit resolves it ──
   if [ -n "$PROBE" ]; then
     mapfile -t NEIGHBOURS < <(peer_list "$KEY")
@@ -268,6 +279,42 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 else
   echo "🟤 гілка — worktree ще немає ($WT)"
+fi
+
+# ── тікет: Jira змінився після research (L-105) — статус, виконавець, PR і наш FE-Impact не рахуються ─────
+TS="$ROOT/.claude/work/$KEY/.ticket-state.json"
+if [ -f "$TS" ]; then
+  P="$(bash "$SDIR/jira/jira-fetch.sh" "$KEY" --probe 2>/dev/null | tail -1)"
+  case "$P" in
+    FRESH*) echo "🟢 тікет — без змін від research" ;;
+    STALE*)
+      T="$(mktemp -d)"
+      if JIRA_OUTDIR="$T" bash "$SDIR/jira/jira-fetch.sh" "$KEY" >/dev/null 2>&1 && [ -f "$T/.ticket-state.json" ]; then
+        D="$(python3 -I - "$TS" "$T/.ticket-state.json" "$KEY" <<'PY'
+import json, sys
+old, new, key = json.load(open(sys.argv[1])), json.load(open(sys.argv[2])), sys.argv[3]
+oc = old.get("comment_fp", {})
+for i, fp in new.get("comment_fp", {}).items():
+    if oc.get(i) != fp:
+        print(f"коментар {i} · {new.get('comments', {}).get(i, '?')} · {'новий' if i not in oc else 'змінено'}")
+for i, n in new.get("attachments", {}).items():
+    if i not in old.get("attachments", {}) and not n.startswith(f"{key}-FE-IMPACT"):
+        print(f"вкладення {i} · {n}")
+if old.get("description") != new.get("description"):
+    print("опис змінено")
+for f, h in new.get("custom", {}).items():
+    if f != "Status category" and old.get("custom", {}).get(f) != h:
+        print(f"поле {f} змінено")
+PY
+)"
+        if [ -n "$D" ]; then
+          echo "🔴 тікет — змінився після research (/dev-research $KEY прочитає дельту):"; sed 's/^/   /' <<<"$D"
+          DECIDE+=("ticket-changed")
+        else echo "🟢 тікет — змінились лише статус / виконавець / PR"; fi
+      else echo "🟠 тікет — STALE, дельту не прочитано: /dev-research $KEY"; fi
+      rm -rf "$T" ;;
+    *) echo "🟠 тікет — ${P:-probe не відповів}" ;;
+  esac
 fi
 
 # ── reference trees the agents read ────────────────────────────────────────────────────────────────

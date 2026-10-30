@@ -133,7 +133,7 @@ A4. **A returning ticket.** `history: none` → nothing to do. Anything else (`h
    - the pending-caption count from A3 is `0` (an absent `INDEX.md` counts as clean);
    - **the cache is CURRENT and complete:**
      ```bash
-     grep -q '"layer": 4' .claude/work/<KEY>/.ticket-state.json \
+     grep -q '"layer": 5' .claude/work/<KEY>/.ticket-state.json \
        && bash .claude/scripts/jira/research-write.sh <KEY> digest   --has \
        && bash .claude/scripts/jira/research-write.sh <KEY> analysis --has \
        && bash .claude/scripts/jira/research-write.sh <KEY> overall  --has

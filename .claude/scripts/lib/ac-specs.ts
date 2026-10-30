@@ -122,9 +122,20 @@ const exactTitles = new Set(map.filter(r => r.route === 'unit').map(r => norm(r.
 let lastUnit: Hit | null = null
 const out: string[] = []
 const seen = new Set<string>()
+// a MODIFIED row is a test whose expectation the plan changes: owed until its spec file moved since the round's
+// base — the plan's first implement base (work/<KEY>/implement-base, the last `r<N>+` line; a fix round's own base
+// would re-owe a row an earlier round of the same plan already rewrote), so Red rewrites it before Green (L-109)
+const bases = read('implement-base').trim().split('\n').filter(l => l !== '')
+const baseTree = ([...bases].reverse().find(l => /\+$/.test(l)) ?? bases.at(-1) ?? '').split(' ')[1] ?? ''
+const untouched = (p: string) => {
+  if (baseTree === '') return false
+  try { execFileSync('git', ['-C', wt, 'diff', '--quiet', baseTree, '--', p]); return true } catch { return false }
+}
 const emit = (key: string, hit: Hit, scenario: string, row: MapRow) => {
+  const modified = 'path' in hit && /\bMODIFIED\b/.test(row.targetCell) && untouched(hit.path)
   const line = !('path' in hit) ? `${key}\t!${hit.miss}\t${hit.why}`
-    : namesScenario(hit.path, scenario, row) ? `${key}\t${hit.path}` : `${key}\t?${hit.path}\t${scenario}`
+    : !modified && namesScenario(hit.path, scenario, row) ? `${key}\t${hit.path}`
+    : `${key}\t?${hit.path}\t${scenario}${modified ? ' — MODIFIED: rewrite its assertions to the Assert cell' : ''}`
   if (!seen.has(line)) { seen.add(line); out.push(line) }
 }
 const scenarioOf = (row: MapRow) => row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()

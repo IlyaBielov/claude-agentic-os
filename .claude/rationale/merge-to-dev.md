@@ -32,3 +32,24 @@ feature never touches. dev CI was green on the same sha, so the main loop briefe
 feature's arrival changes this spec»; ~7.5 min later it showed the spec red on HEAD^1 = origin/dev locally on
 its own (`vi.useFakeTimers()` also fakes `requestIdleCallback`, replacing the spec's mock). The CI-vs-local
 difference stayed unexplained. The script now answers «whose failure» before anyone starts diagnosing.
+
+## L-100
+ISTL-7708 (2026-10-28, retro-6 friction 3): after main was merged into a shipped branch, main's ISTL-7761 revert deleted a pipe and two utils that dev still uses. The person approved restoring dev's versions. When dev advanced mid-gate, the rebuild with `--apply` refused the three deleted paths («does not exist in dev», though dev had them): the check looked at the merge tree, which is exactly where a restore is missing. Two extra merged-tree runs, a hand copy and a third Merge gate (~8 min). apply_provided now accepts a path the merge deleted when origin/dev or the feature still has it.
+
+## L-106 — flaky suite under load
+ISTL-7858 r2 (2026-10-28): the merged-tree verify went red on 20 × «Test timed out in 5000ms» in 15 files no side touched,
+at load average 44 from parallel sessions' warm runners and suites; the same tree re-run with no change was green
+(~2.5 min lost to diagnosis + a full re-run). The suite now takes the machine-wide heavy lock like fe-check's, and a red
+run with timeouts re-runs only its red files once, alone: all green → `🟠 flaky under load` at the gate, not a red tree.
+A real failure stays red in the alone run. Retro: history/ISTL-7858/retro-3.md.
+
+## L-117
+ISTL-7895, 2026-10-30. The merge took `set-password.component.ts` and `header-user.component.html` from dev
+(`--take-dev`, the branch never touched them), while their `.html` / `.scss` merged clean from main's side.
+The merged-tree verify ran tsc (app + spec), eslint and `test:ci` — all green, 3586/3586 — and the push went.
+dev-ci #1880 then failed in `build-deploy` and `Bundle stats`: TS2339 `legalUrls` in the template, which only
+the Angular compiler type-checks. The header-user `.scss` drift did not fail at all (the dropdown lost its
+position). Fixed on dev by 7812f28a6 (both files back to dev's pre-merge versions, the person's pick).
+Now `run_checks` runs `ng build` in the configuration dev-ci builds after the suite, inside the same heavy
+lock. Cost ~1.5 min per merge. Still open: a style file from one side next to a template from the other
+compiles — a `--take-dev` of one file of a component does not take its siblings.

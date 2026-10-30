@@ -57,8 +57,9 @@ def base_of(tree: Path) -> str:
 def changed_files(tree: Path) -> list[str]:
     """Tracked changes vs the merge-base (committed or not) + untracked files — nothing is committed before Push (/dev-push)."""
     base = base_of(tree)
-    names = set(git(tree, "diff", "--name-only", base).split())
-    names |= set(git(tree, "ls-files", "--others", "--exclude-standard").split())
+    names = set(git(tree, "diff", "--name-only", "-z", base).split("\0"))   # «LeadFeed page/…»: paths carry spaces (L-097)
+    names |= set(git(tree, "ls-files", "-z", "--others", "--exclude-standard").split("\0"))
+    names.discard("")
     return sorted(names)
 
 

@@ -246,6 +246,22 @@ test('the reader retells why a criterion left the round, and hides the raw plan 
   await ui.unmount()
 })
 
+test('a reply with a stray quote and a cut-off tail still retells the criteria that parse', async ($, on) => {
+  const broken = `[{"n":1,"what":"Брейкпоінти описані в одному місці.","check":"Збірка дає той самий CSS.","tests":[]},` +
+    `{"n":2,"what":"Див. "A/B test data".","check":"x","tests":[]},` +
+    `{"n":3,"what":"Обірвано на півсло`
+  engine(on, {}, [], { isAnswered: true, text: broken })
+  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await cockpit.press({ key: 'ac-ISTL-7709' })
+  await cockpit.unmount()
+  await settle()
+  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Не вдалося пояснити простими словами/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('a failed retelling says so and shows the ticket text', async ($, on) => {
   engine(on, {}, [], { isAnswered: false, reason: 'api-error' })
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })

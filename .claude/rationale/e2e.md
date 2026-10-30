@@ -19,3 +19,11 @@ ISTL-7858 (2026-10-23): (a) verify changed `subscriptions/requests.ts` and `resp
 
 ## L-080
 ISTL-7708 (2026-10-26): о 12:26 сесія аудиту OS за вибором «Усе, і на GitHub» запустила `e2e.sh teardown <KEY> --force` для шести тікетів, і серед них був ISTL-7708 посеред фікс-раунду 1 (`implement started` без `done`): e2e-worktree із 7 незакоміченими файлами і новим ★ UI-LEADFEED-PAGE-03 зник. Селектор тієї сесії показав його нейтральною 🔵, бо будувався з виводу git. Тести писали заново, red-proof повторили, ~14 хв. `--force` перевіряв лише git, а не те, чи тікет зараз у роботі. Тепер teardown відмовляє, коли останній рядок фази в `work/<KEY>/state.md` — `started`; обійти можна лише явним `--force-live`.
+
+## L-091 — lint runs every gate and names each that failed (ISTL-7911 retro-1)
+In verify round 1 `e2e.sh lint` went red on tsc + eslint («✖ 86 problems (75 errors, 11 warnings)»); `cmd_lint` was a
+chain of early `return 1`, so `check_test_ids.py` (and the L-058 map check after it) never ran. The last 3 lines
+(eslint's «0 errors and 1 warning potentially fixable») read as «1 warning» and were noted as non-blocking. At push
+the e2e repo's test-id hook refused the commit: 9 ids shared by 2–4 tests each; the ticket's e2e tests stayed
+uncommitted, no e2e PR. ~10 min plus a separate push gate. Every gate now runs; the last line lists all that failed
+(`FAIL  lint — tsc + eslint; test ids — their commit hook refuses`), so `verify-flow.js`'s tail shows them.
