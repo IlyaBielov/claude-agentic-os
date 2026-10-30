@@ -500,3 +500,183 @@
 - урок: Two runtime spec-map rows with one title on one route are a scenarios-lint finding at the plan gate: the own check goes into the ★ row's Assert or gets its own Scenario; the ac-ledger rowsOf exception becomes unnecessary
 - зміна: script · `.claude/scripts/scenarios-lint.sh` — new § 5c one title per runtime route; consolidate `.claude/scripts/lib/ac-ledger.ts` rowsOf exception removed · −197 B
 - причина: gap
+
+## L-088 · system · dev-plan · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: Gate answers and lint findings are point edits; a re-plan spawn after the gate returns only the changed sections and spec-map rows, never whole files
+- зміна: skill · .claude/skills/dev-plan/SKILL.md — point edits after the gate · −68 B
+- причина: gap
+
+## L-089 · system · reviewer · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: A fix: that swaps an RxJS operator or adds an error branch names what queued items see meanwhile and which step's error it catches
+- зміна: agent · .claude/agents/reviewer.md — async fix direction · −5 B
+- причина: gap
+
+## L-090 · system · implement-flow · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: A criterion's Implement scope includes every plan.md Amendments line that names one of its steps; the amendment overrides the step
+- зміна: script · .claude/workflows/implement-flow.js — Amendments in green and critic scope
+- причина: gap
+
+## L-091 · system · e2e · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: e2e lint runs every gate even after a red one, and its last line lists every gate that failed
+- зміна: script · .claude/scripts/e2e.sh — cmd_lint collects failures
+- причина: bug
+
+## L-092 · system · implement-flow · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: A Green stop on an existing spec whose source sibling a fix item of the round anchors is an outdated spec: spec-author rewrites it in-flow and Green runs again (extends L-052)
+- зміна: script · .claude/workflows/implement-flow.js — in-flow outdated rewrite on Green
+- причина: gap
+
+## L-093 · system · istl-cockpit · applied
+- з: ISTL-7911 retro-1 · 2026-10-28
+- урок: A reloaded cockpit module first stops the previous instance's heartbeat and drops its claim, then starts its own
+- зміна: script · .claude/mods/istl-cockpit/hooks/register.tsx — one instance per process + pane.test fixture
+- причина: bug
+
+## L-094 · system · dev-push · applied
+- з: ISTL-7710 retro-2 · 2026-10-28
+- урок: An expected result in FE-IMPACT How to verify is one a verify row saw or the diff makes; untouched behavior is as before, no detail
+- зміна: consolidate · .claude/skills/dev-push/impact.md — facts-only line sharpened, header why to rationale · −76 B
+- причина: adherence
+
+## L-095 · system · fe-check · applied
+- з: ISTL-7710 retro-2 · 2026-10-28
+- урок: A warm-runner result is no verdict when any file changed during its first full build: rc 6 and a restart
+- зміна: script · .claude/scripts/lib/fe-warm.py — edited_between + cmd_test check
+- причина: bug
+
+## L-096 · system · dev-push · applied
+- з: ISTL-7710 retro-2 · 2026-10-28
+- урок: Returns from a person closed by this round get one Jira reply at Push: an ADF mention of the reporter, Фейл / Не фейл per item, own gate
+- зміна: skill · .claude/skills/dev-push/impact.md — step 4 QA reply; pr-ci why to rationale · −4 B
+- причина: gap
+
+## L-097 · system · e2e · applied
+- з: ISTL-7710 retro-2 · 2026-10-28
+- урок: git output with paths is read with -z and split on NUL, never .split(): e2e repo paths carry spaces
+- зміна: script · .claude/scripts/e2e-affected.py — changed_files reads -z
+- причина: bug
+
+## L-098 · system · freshness · applied
+- з: ISTL-7708 retro-6 · 2026-10-28
+- урок: A branch already in dev and behind main gets a merge-tree count of merging main in, plus the files our dev merges changed by hand — never a guess
+- зміна: script · .claude/scripts/freshness.sh — merge-in probe for a shipped branch behind main
+- причина: gap
+
+## L-099 · system · dev-research · applied
+- з: ISTL-7708 retro-6 · 2026-10-28
+- урок: An open return's items are not fix-or-explain disputes until /dev-retro sorts them into ours, pre-existing and decided at a gate, each with git or history evidence
+- зміна: consolidate · .claude/skills/dev-research/returning.md — D9 rewritten · −16 B
+- причина: adherence
+
+## L-100 · system · merge-to-dev · applied
+- з: ISTL-7708 retro-6 · 2026-10-28
+- урок: --apply restores a path the merge deleted when one side still has it
+- зміна: script · .claude/scripts/merge-to-dev.sh — apply_provided accepts a deleted path present in dev or the feature
+- причина: bug
+
+## L-101 · system · fe-check · applied
+- з: ISTL-7708 retro-6 · 2026-10-28
+- урок: A package-lock that moved under the tree relinks node_modules from the deps store before fe-check's first step
+- зміна: script · .claude/scripts/fe-check.sh — deps_current check, relink before steps
+- причина: gap
+
+## L-102 · system · * · applied
+- з: ISTL-7911 retro-2 · 2026-10-28
+- урок: Decision, що відступає від критерію тікета або зважує один AC проти іншого без відповіді з гейту, ловить scenarios-lint — її переносять в Open questions
+- зміна: script · .claude/scripts/scenarios-lint.sh — § 7
+- причина: adherence
+
+## L-103 · system · * · applied
+- з: ISTL-7911 retro-2 · 2026-10-28
+- урок: Компонент, який план замінює, — теж removal: кожен його виклик зберігає джерело аргументів, або план записує зміну
+- зміна: consolidate · .claude/agents/plan-critic.md — лінза L-004 на замінений компонент і аргументи викликів · −56 B
+- причина: adherence
+
+## L-104 · system · * · applied
+- з: ISTL-7911 retro-2 · 2026-10-28
+- урок: Decision на передумові, яку сама називає недоведеною, ловить scenarios-lint — довести (код BE, документ stl-dev) або спитати
+- зміна: script · .claude/scripts/scenarios-lint.sh — § 7b
+- причина: adherence
+
+## L-105 · system · * · applied
+- з: ISTL-7858 retro-2 · 2026-10-28
+- урок: Перед кодом і перед push тікет перевіряють на зміни після research: новий коментар, вкладення, правка опису чи поля → NEEDS-DECISION, поки дельту не прочитано.
+- зміна: script · .claude/scripts/freshness.sh — рядок тікет + ticket-changed; dev-implement/SKILL.md § 1.2, dev-push/SKILL.md § (a) — будь-який інший NEEDS-DECISION → STOP · −41 B
+- причина: gap
+
+## L-106 · tech · * · applied
+- з: ISTL-7858 retro-3 · 2026-10-28
+- урок: Якщо повний набір тестів на merged tree червоний і в лозі є таймаути, червоні файли один раз проганяють окремо; усі зелені → 🟠 flaky під навантаженням; набір іде під heavy-локом.
+- зміна: script · .claude/scripts/merge-to-dev.sh — run_checks: heavy lock + rerun of timed-out reds
+- причина: bug
+
+## L-107 · system · * · applied
+- з: ISTL-7858 retro-3 · 2026-10-28
+- урок: Наявний (?) спек-файл свого критерію, що перестав компілюватись на Green (TSxxxx), — застарілий: spec-author переписує його в тому ж прогоні, як L-092 у fix-раундах.
+- зміна: script · .claude/workflows/implement-flow.js — Green stale branch on a first round
+- причина: gap
+
+## L-108 · system · * · applied
+- з: ISTL-7858 retro-3 · 2026-10-28
+- урок: Прогноз конфліктів із dev на push — рядок «Зверни увагу» з файлами, а не диспут; сторону обирають раз, на /dev-merge.
+- зміна: consolidate · .claude/skills/dev-push/SKILL.md — § 1(a) dev-conflicts · −17 B
+- причина: adherence
+
+## L-109 · system · implement · applied
+- з: ISTL-7911 retro-3 · 2026-10-30
+- урок: A spec-map row marking an existing spec MODIFIED is owed a test until its file moved since the round's base; Red rewrites it before Green
+- зміна: script · .claude/scripts/lib/ac-specs.ts — MODIFIED row untouched since implement-base emitted as ?<path>
+- причина: gap
+
+## L-110 · system · verify · applied
+- з: ISTL-7911 retro-3 · 2026-10-30
+- урок: Cheap static checks of test code run before the run that proves it: lint and its fixes before the one own-suite run
+- зміна: script · .claude/workflows/verify-flow.js — lint and author:lint before certifyOwn()
+- причина: gap
+
+## L-111 · system · e2e · applied
+- з: ISTL-7911 retro-3 · 2026-10-30
+- урок: A test interrupted or never started proves nothing: recorded skipped, the run ends PARTIAL with the ids still owed
+- зміна: script · .claude/scripts/lib/e2e-results.py + .claude/scripts/e2e.sh — interrupted → skipped, PARTIAL verdict
+- причина: bug
+
+## L-112 · system · implement-flow · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: A Green or Check stop on a spec the ticket's spec map owns (any criterion's Target) or whose source a fix item names is outdated: the spec-author rewrites it in-flow given the failing line; still red after the rewrite → stop without re-running the gate
+- зміна: script · .claude/workflows/implement-flow.js — one outdated-spec rule (spec-map Target or fix-item source) replaces the L-092/L-107 branches; rewrite gets the failing line, a red rewrite stops
+- причина: gap
+
+## L-113 · system · automatch-* · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: Capability trap (AutoMatch buyer page): the buyer's program in the new design is the automatch-program-card on /auto-match; subscription2-view is the old design the user never sees, and new blocks never go there
+- зміна: brief · lessons.md — planner reads it through plan.md § Brief for automatch-* tickets
+- причина: gap
+
+## L-114 · system · reviewer · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: A fix: for state stale after a mutation names the refresh path another mutation of that component already uses, with every step, not one field
+- зміна: agent · .claude/agents/reviewer.md — § Output fix: rule merged into the L-089 line; duplicate -C rule dropped from Start with the diff (+24 B net)
+- причина: gap
+
+## L-115 · system · scenarios-lint · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: An Amendments line ends with '· scenarios: <changed titles> | none — <why>'; scenarios-lint flags a line without that tail, and Implement does not start until the planner adds it
+- зміна: script · .claude/scripts/scenarios-lint.sh — § 7c amendment without a scenarios sweep; consolidate phase-report.md § 4 + skills/dev-implement/SKILL.md § 1 step 2 and § 3
+- причина: adherence
+
+## L-116 · system · verify · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: An own e2e test red while every row it carries PASSes by hand is STALE: the e2e-author updates it in the same review round, and the own re-run certifies it
+- зміна: script · .claude/workflows/verify-flow.js — own test red with all its rows PASS by hand joins stale for the author
+- причина: gap
+
+## L-117 · system · merge-to-dev · applied
+- з: ISTL-7895 retro-1 · 2026-10-30
+- урок: The merged-tree verify runs ng build in dev-ci's configuration: tsc never type-checks templates, so a .ts taken from one side with its .html merged clean from the other only fails in the build
+- зміна: script · .claude/scripts/merge-to-dev.sh run_checks — ng build after the suite; skills/dev-merge/SKILL.md copies
+- причина: gap

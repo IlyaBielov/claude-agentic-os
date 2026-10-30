@@ -1,0 +1,9 @@
+# check · round 5 · row 12 · Legacy hold step removal · No leftovers
+# cwd: /home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7911
+# tree: 5fa1a012d29dd471c45cc48d428ab5baa9106411
+# rc: 0 · 0.0 s
+# command:
+#   rg -n "48-hour hold" src/app/shared/components/lead-checkout -g '!**/lead-checkout-helpers/**'; rg -n "holdTimeValue: 48\|app-lead-checkout-select-hold\|lead-checkout-select-hold\.component\|lead-checkout-select-hold/\|hold_time_48h_price" src/app/shared/components/lead-checkout; test ! -d src/app/shared/components/lead-checkout/lead-checkout-components/lead-checkout-select-hold
+
+bash: line 1: rg: command not found
+bash: line 1: rg: command not found

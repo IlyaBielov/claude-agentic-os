@@ -2018,7 +2018,9 @@ An `istl-select` with `revealOnOpen` on SHALL scroll its open panel into view (`
 _Provenance:_ ISTL-7691 · `istl-select.component.spec.ts` · unit · ISTL-7691 · `filters-more.component.spec.ts` · unit · ISTL-7691 · `ISTL-7691.spec.ts` · e2e
 
 ### Requirement: Each entity declares the query keys it owns
-For an entity that declares `urlKeys`, the search-filters module SHALL hydrate from the route only those keys (after the entity's `deepLinkAliasKeys` rename; `search`, the saved-filter `filter` id and `page` keep their special handling) and SHALL treat every other query param as page-owned — never a filter, a chip or a count — preserving it untouched whenever the module writes the URL, except an alias key of `deepLinkAliasKeys`, which is consumed into its canonical filter and dropped from the address at the first write. Entities without `urlKeys` (leads, orders) SHALL keep today's deny-list hydration unchanged.
+For an entity that declares `urlKeys`, the search-filters module SHALL hydrate from the route only those keys (after the entity's `deepLinkAliasKeys` rename; `search`, the saved-filter `filter` id and `page` keep their special handling) and SHALL treat every other query param as page-owned — never a filter, a chip or a count — preserving it untouched whenever the module writes the URL, except an alias key of `deepLinkAliasKeys`, which is consumed into its canonical filter and dropped from the address at the first write. Entities without `urlKeys` (leads, orders) SHALL keep today's deny-list hydration unchanged, with one page-owned key on top of the deny-list: `coupon` — carried by the checkout, never a filter on any host — is refused at hydration and carried untouched through the module's own URL writes, exactly as a page-owned key of a host that declares `urlKeys`.
+
+_Was: an entity without `urlKeys` denied only `page`, `county`, `filter` and its `ignoredQueryParams`, so on `/leads` a `coupon` query key hydrated as a filter value and, not being page-owned, was dropped by the feed's first URL write (the r2 diagnostic row went red)._
 
 #### Scenario: Unlisted and legacy keys never hydrate
 - Given the `issues` config (which declares `urlKeys`) and the query `{ status: 'new', user_comment: 'true', opened: '1', entity_id: 'e1', utm_source: 'x' }` · When `hydrateUrlFilters` runs · Then the result holds `status` only — no `user_comment`, `opened`, `entity_id` or `utm_source` key
@@ -2041,7 +2043,10 @@ For an entity that declares `urlKeys`, the search-filters module SHALL hydrate f
 #### Scenario: First × clears the filter and the URL
 - Given the panel mounted on `/lead-hub` with `{ provider: 'p1' }` · When the Provider chip is removed (`store.removeFilter` / `clearFilters`) and the browser echoes the new query (`pushUrl({ page: '1' })`) · Then the next `Router.navigate` carries `queryParams` equal to `{ page: 1 }` (no `providers`, no `provider`), the store has no selected filters, and the echo produces no further emission carrying `providers`
 
-_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts`, `search-filters.component.spec.ts` · unit
+#### Scenario: A URL coupon stays page-owned on the feed
+- Given `/leads?state=TX&coupon=CODE` — конфіг `leads` без `urlKeys`, `ignoredQueryParams: []` · When фід гідрує фільтри з URL (`hydrateUrlFilters`) і пише свій URL (`pageOwnedUrlParams` → `router.navigate`) · Then `coupon` не є значенням фільтра (нема в результаті гідрації, нема чіпа, нема в запиті лідів), `state: 'TX'` гідрує як і раніше, а `coupon=CODE` лишається в адресі після першого запису фіду
+
+_Provenance:_ ISTL-7691 · `search-filters.utils.spec.ts`, `search-filters.component.spec.ts` · unit · ISTL-7911 · `search-filters.utils.spec.ts` · unit
 
 ### Requirement: Credential-gated filters are refused at the URL door
 At hydration the module SHALL drop every key whose credential in `config.filterCredentials` the user does not hold, so a deep link can never apply a filter the modal would not offer that user; a credential holder SHALL keep the deep link; and the modal's gated sections SHALL read the SAME map, so one declaration gates both doors.

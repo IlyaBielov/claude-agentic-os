@@ -125,7 +125,9 @@ The MyCRM board (Syncfusion Kanban) SHALL be split out of the `my-leads` chunk b
 _Provenance:_ ISTL-7710 · `UI-LEADFEED-PERF-10` · e2e · ISTL-7710 · verify · running app @ `/my-leads` → Board — not e2e: the suite has no fixture giving its user an order without a payment or a shared-data write · ISTL-7710 · check · `npm run build:stats`
 
 ### Requirement: Preload on intent
-A `routerLink` inside the shell navigation (sidebar, sidebar submenu, header) SHALL, on `pointerenter` or `focus`, load the chunk of the first not-yet-loaded lazy route on its target path, once per route; it SHALL load nothing when the link has no target, when no route matches, when the route is already loaded, or when Data Saver / 2g is reported.
+A `routerLink` inside the shell navigation (sidebar, sidebar submenu, header) SHALL, on `pointerenter`, `touchstart` (registered as a passive listener) or `focus`, load the chunk of the first not-yet-loaded lazy route on its target path, once per route; it SHALL load nothing when the link has no target, when no route matches, when the route is already loaded, or when Data Saver / 2g is reported.
+
+_Was: the same, triggered on `pointerenter` or `focus` only — no `touchstart`, so a touch on a menu link preloaded nothing (QA TC-REQ-16.1)._
 
 #### Scenario: Hover loads the chunk before the click, once
 - Given a wholesaler on `/leads` and a sidebar item that is a `routerLink` and whose route carries no preload flag («DealSpeed», or «Coupon Club» for a non-member — «Auto Coupon Club» for a member is a `div role=button` with no `routerLink`, a recorded exception, verify gate 2026-10-14) · When the pointer enters the item · Then a same-origin `*.js` request is issued within 2 s, before any click · When the pointer leaves and enters again · Then no further `*.js` request is issued within 2 s · When the item is clicked · Then the URL changes to the item's route and no `*.js` request is issued between the click and the render
@@ -136,8 +138,17 @@ A `routerLink` inside the shell navigation (sidebar, sidebar submenu, header) SH
 #### Scenario: Keyboard focus triggers the same preload
 - Given a wholesaler on `/leads` · When Tab is pressed until that sidebar link is `document.activeElement` · Then a same-origin `*.js` request is issued within 2 s, before any Enter or click
 
+#### Scenario: Дотик до пункту меню тягне чанк до кліку, один раз
+- Given wholesaler на `/leads`, фоновий burst завершився (≥ 1 same-origin `*.js` після `load`, далі 2 с тиші), пункт sidebar «DealSpeed» (той самий, що в hover-сценарії) · When на пункті спрацьовує лише `touchstart` (без touchend/click) · Then протягом 2 с іде same-origin `*.js` запит, URL лишається `/leads`, навігації нема · When на тому ж пункті знову `touchstart`, а потім `pointerenter` · Then за 2 с жодного нового `*.js` запиту (один раз на маршрут — `strategy.ts:82`)
+
+#### Scenario: Дотик під Data Saver нічого не вантажить
+- Given той самий користувач із `navigator.connection.saveData = true` (init script), картка на `/leads` видима, burst тихий · When на пункті «DealSpeed» спрацьовує `touchstart` · Then за 2 с жодного same-origin `*.js` запиту (гейт `strategy.ts:83`)
+
 #### Scenario: Directive forwards pointerenter and focus to the strategy
 - Given a host template `<a routerLink="/foo/1">` under an `ActivatedRoute` whose `routeConfig.children` holds `{ path: 'foo/:id', loadComponent }` and `{ path: 'bar', loadChildren }` · When `pointerenter` is dispatched on the anchor · Then `preloadRoute` is called once with the `foo/:id` route object · When `focus` is dispatched · Then it is called again with the same route
+
+#### Scenario: Директива передає touchstart у стратегію через passive-слухач
+- Given той самий host-шаблон `<a routerLink="/foo/1">control</a><a [routerLink]="link">go</a>` і шпигун на `EventTarget.prototype.addEventListener`, встановлений до рендера · When на `control` диспатчиться `new Event('touchstart')` · Then `preloadRoute` викликано один раз із об'єктом маршруту `foo/:id` · When `touchstart` диспатчиться на `go` з `[routerLink]="null"` · Then кількість викликів не зростає · Then серед викликів `addEventListener` є `('touchstart', <fn>, { passive: true })` на елементі лінка
 
 #### Scenario: Directive stays silent without a target
 - Given `<a [routerLink]="null">` (a parent menu item) and, as a second case, `<a routerLink="/nowhere">` with no matching route · When `pointerenter` is dispatched · Then `preloadRoute` is not called
@@ -148,4 +159,4 @@ A `routerLink` inside the shell navigation (sidebar, sidebar submenu, header) SH
 #### Scenario: preloadRoute honours the network gate but not the tier gate
 - Given a route recorded in the registry without any flag · When `preloadRoute` is called under `effectiveType: '3g'` · Then its `load` is called at once (no idle wait) · When it is called under `saveData: true` for another recorded route · Then `load` is not called · When it is called for a route the preloader never offered (already loaded) · Then nothing happens
 
-_Provenance:_ ISTL-7710 · `flag-based-preloading.strategy.spec.ts` · unit · ISTL-7710 · `match-route.spec.ts` · unit · ISTL-7710 · `preload-on-intent.directive.spec.ts` · unit · ISTL-7710 · `UI-LEADFEED-PERF-08` · e2e · ISTL-7710 · `UI-LEADFEED-PERF-11` · e2e · ISTL-7710 · `UI-LEADFEED-PERF-12` · e2e · ISTL-7710 · verify · running app @ `/leads`, sidebar + header focus path
+_Provenance:_ ISTL-7710 · `flag-based-preloading.strategy.spec.ts` · unit · ISTL-7710 · `match-route.spec.ts` · unit · ISTL-7710 · `preload-on-intent.directive.spec.ts` · unit · ISTL-7710 · `UI-LEADFEED-PERF-08` · e2e · ISTL-7710 · `UI-LEADFEED-PERF-11` · e2e · ISTL-7710 · `UI-LEADFEED-PERF-12` · e2e · ISTL-7710 · verify · running app @ `/leads`, sidebar + header focus path · ISTL-7710 · `UI-LEADFEED-PERF-14` · e2e
