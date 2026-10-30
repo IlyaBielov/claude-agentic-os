@@ -244,6 +244,7 @@ const groupsP = Promise.all(groups.map(g => driveGroup(g.name, g.rows, 'drive'))
 
 // the round's e2e run, detached, then its triage; red e2e-wait rows go to a driver of their own
 const e2eRed = []
+let ownStale = []
 const suiteP = (async () => {
   if (A.suite === false) return { suite: null, triage: null, red: [] }
   const suite = await agent(
@@ -273,13 +274,19 @@ const suiteP = (async () => {
   return { suite, triage, red }
 })().then(async s => {
   if (s.red.length > 0) await driveGroup('e2e-red', s.red, 'drive')
+  // an own test red while every row it carries PASSes by hand is old, not the app: STALE for the author (L-116)
+  const byTest = new Map()
+  for (const r of s.red.filter(r => s.triage && (s.triage.redRows || []).includes(r.k) && r.testId))
+    byTest.set(r.testId, [...(byTest.get(r.testId) || []), r])
+  for (const [id, rows] of byTest) if (!(s.triage.stale || []).some(x => x.startsWith(id)) && rows.every(r => (outcomes.get(r.k) || {}).outcome === 'PASS'))
+    ownStale.push(`${id} — STALE: own test red while its rows PASS by hand (${rows.map(r => `«${r.name}»`).join(', ')})`)
   return s
 })
 
 const [, , S] = await Promise.all([checkP, groupsP, suiteP])
 const triage = S.triage
 const knownRed = [...((triage && triage.knownRed) || [])]
-const stale = (triage && triage.stale) || []
+const stale = [...((triage && triage.stale) || []), ...ownStale]
 const regressions = [...((triage && triage.regressions) || [])]
 
 // ── author: separate from the drivers, sequential (one e2e worktree), criterion order ──────────────────
@@ -354,7 +361,6 @@ const certifyOwn = async () => {
 }
 if (changed.length > 0) {
   phase('Certify')
-  await certifyOwn()
   const lintOnce = () => agent(
     `Transport only — no judgement, no edits. Run \`bash ${WS}/.claude/scripts/e2e.sh lint ${KEY}\` (one Bash call, timeout 600000). ` +
     'Return verdict PASS when it exits 0, FAIL on a lint / id / map finding, ERROR when it could not run; lines = its last 30 lines, verbatim.',
@@ -366,10 +372,13 @@ if (changed.length > 0) {
       `${CONTEXT}\n\nThe e2e worktree: ${E2E_WT}. \`e2e.sh lint ${KEY}\` failed on this round's e2e code — fix what it names (the test code only), then re-run only the tests you touched:\n${lint.lines.join('\n')}`,
       { label: 'author:lint', phase: 'Certify', agentType: 'e2e-author', schema: AUTHOR_SCHEMA },
     )
-    // a lint fix that moved test code moves what the own run proved: its users run once more
-    if (res && (res.changed || []).length > 0) { changed.push(...res.changed); await certifyOwn() }
+    if (res) changed.push(...(res.changed || []))
     lint = await lintOnce()
   }
+  // lint (seconds) before the own run (20+ min): its fixes land before the one run that proves them (L-110)
+  const moved = changed.length
+  await certifyOwn()
+  if (changed.length > moved) lint = await lintOnce()   // a repair in the own run moved test code after lint
   if (lint === null || lint.verdict !== 'PASS') coverage.push(`e2e lint: ${lint ? `${lint.verdict} — ${lint.lines.slice(-3).join(' / ')}` : 'the transport agent died'}`)
 }
 

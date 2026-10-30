@@ -26,7 +26,7 @@ Loaded by the MAIN loop of `/dev-research` when `history.sh show <KEY> --brief` 
      timestamps, a same-day merge needs the hour) — those are filed and marked `dup`; «X still broken» dated after
      it is a NEW `open` return: the fix did not work.
      New scope that is not a defect («додайте ще й …») is NOT a return — leave it to the plan.
-   - D9's launch question then offers `Розібрати повернення → /dev-retro <KEY> --return` FIRST, recommended
-     (the flag is in the label: a bare `<KEY>` is the session retro, and the guard refuses a flag the pick
-     does not name; the escape's regression scenario then reaches the plan), `Далі → /dev-plan` second. `history.sh show <KEY> --brief` again after filing gives the
-     `повернень n (відкритих m)` count for the question.
+   - D9 puts no fix-or-explain dispute on an `open` return's items — `/dev-retro` sorts them first (ours ·
+     pre-existing · decided at a gate, each with git or history evidence; L-099). Its launch offers `Розібрати повернення
+     → /dev-retro <KEY> --return` FIRST, recommended (a bare `<KEY>` is the session retro), `Далі → /dev-plan`
+     second, with `повернень n (відкритих m)` from `history.sh show <KEY> --brief`.

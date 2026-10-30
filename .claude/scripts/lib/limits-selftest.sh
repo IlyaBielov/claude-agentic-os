@@ -6,6 +6,7 @@
 #   2. heavy lock: serial, nested (ISTL_HEAVY_HELD), wait timeout 75, command timeout 124, fd not inherited
 #   3. res_check: caps from env → READY / NEEDS-DECISION, never kills
 #   4. e2e-affected.py planned: section missing → 4; spec path, backticked path with spaces, test id, ticket key ignored
+#   5. e2e-affected.py changed_files: a path with a space stays one name (git -z)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; S="$(cd "$HERE/.." && pwd -P)"
 pass=0 fail=0
@@ -54,6 +55,19 @@ check 'planned: "### e2e to check: none" (colon form) → an empty list, exit 0'
 printf '### e2e to check: `tests/UI/Home/home.spec.ts`\n' >"$T/p3.md"
 out="$(python3 -I "$S/e2e-affected.py" planned "$T/p3.md" "$E" --paths 2>/dev/null | paste -sd'|' -)"
 check "planned: a spec named on the heading line counts" "$out" "tests/UI/Home/home.spec.ts"
+
+# 5 ── changed_files keeps a path with a space whole (L-097): «LeadFeed page/…» split into two names before
+git -C "$E" -c user.email=t@t -c user.name=t commit -qm base && git -C "$E" update-ref refs/remotes/origin/main HEAD
+printf "test('UI-GUEST-BUY-02 more', () => {})\n" >>"$E/tests/UI/Guest Buy/guest.spec.ts"
+mkdir -p "$E/tests/A B" && printf "test('UI-AB-01 x', () => {})\n" >"$E/tests/A B/x.spec.ts"
+out="$(python3 -I - "$S/e2e-affected.py" "$E" <<'PY' | paste -sd'|' -
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("ea", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print("\n".join(m.changed_files(Path(sys.argv[2]))))
+PY
+)"
+check "changed_files: modified + untracked paths with spaces stay whole" "$out" "tests/A B/x.spec.ts|tests/UI/Guest Buy/guest.spec.ts"
 
 echo "limits selftest: $pass passed · $fail failed"
 [ "$fail" -eq 0 ]

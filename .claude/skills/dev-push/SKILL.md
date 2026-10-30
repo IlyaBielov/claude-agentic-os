@@ -52,8 +52,8 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
      Note `git -C <worktree> rev-parse origin/main` — step 6 skips the second setup run when it has not moved.
      Then `bash .claude/scripts/freshness.sh <KEY>` (the setup run just fetched): the conflict forecast vs
      `origin/dev` on the tree about to ship, plus the reference trees. `READY:` → proceed ·
-     `NEEDS-DECISION (dev-conflicts)` → a dispute at the ship gate naming the files (resolved in the merge
-     commit at `/dev-merge`, never by merging dev in) · `NEEDS-DECISION (stale-branch)` → STOP and ask.
+     `NEEDS-DECISION (dev-conflicts)` → a `Зверни увагу` line naming the files (`/dev-merge` resolves them;
+     never merge dev in) · any other `NEEDS-DECISION` → STOP and ask.
    - (b) **Reviewed = shipped:**
      `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
@@ -179,9 +179,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    Then, after the push + PR, `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "ship done: <ISO> · agents:<n> · PR #<n>"`
    (token stays `ship`; the PR number is REQUIRED) — it pairs with the gate recorded at step 4.
    **Merge pre-check (read-only).** Right after, `bash .claude/scripts/merge-to-dev.sh <KEY>` (no flags =
-   dry-run: real git merge against `origin/dev` in a throwaway worktree, nothing pushed). pr-ci does not run
-   while GitHub shows the PR CONFLICTING, so without this a conflict with dev stays invisible until merge
-   day. Its result is one line in the closing `Далі` question: `🟢 мерж у dev чистий` ·
+   dry-run, nothing pushed). Its result is one line in the closing `Далі` question: `🟢 мерж у dev чистий` ·
    `🟢 конфлікт лише в package-lock.json, перегенерується` · `🟠 конфлікт з dev: <files>` (exit 3 — resolving
    still happens at `/dev-merge`, never here) · `🔵 <the script's stop line>` for anything else.
 8. **FE-Impact (ticket flow, after the PR)** — `skills/dev-push/impact.md`: scaffold, fill, its own 🔒

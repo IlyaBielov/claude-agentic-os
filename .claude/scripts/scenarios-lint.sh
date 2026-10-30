@@ -247,6 +247,25 @@ while IFS= read -r b; do
   done
 done < <(awk '/^## Spec [Mm]ap/{m=1;next} m&&/^##? /{m=0} m&&/^\|/' "$F" | grep -oE '[A-Za-z0-9._-]+\.spec\.ts' | sort -u)
 
+# ── 7. plan.md Decisions: one that departs from or weighs the ticket's criteria is the reporter's call
+# (planner.md Hard rule 4) unless it cites a gate answer — a Decision is never asked at the gate (L-102)
+P="$(dirname "$F")/plan.md"
+decisions() { awk '/^### Decisions/{d=1;next} d&&/^###? /{d=0} d{print NR":"$0}' "$P"; }
+if [ -f "$P" ]; then
+  while IFS=: read -r ln _; do
+    N=$((N+1)); printf '%s:%s  %s\n' "$P" "$ln" "a Decision departs from a criterion — move it to ### Open questions, the ticket's rule recommended (planner.md Hard rule 4), or cite the gate answer"
+  done < <(decisions | grep -E 'AC ?[0-9]+' | grep -iE 'суперечить|всупереч|відступ|свідом[аий] змін|contradict|depart' | grep -viE '\buser\b|gate|гейт')
+  # 7b. a Decision resting on a premise it calls unproven: prove it (BE code, one stl-dev document) or ask it (L-104)
+  while IFS=: read -r ln _; do
+    N=$((N+1)); printf '%s:%s  %s\n' "$P" "$ln" "a Decision rests on a premise it calls unproven — prove it (BE code, one stl-dev document) or make it an Open question"
+  done < <(decisions | grep -iE 'не доведено|не перевірено|не встановлено|unproven' | grep -viE 'інакше|leave')
+  # ── 7c. an Amendments line names its scenario sweep: a line without `· scenarios:` was written past the planner
+  # (phase-report § 4) and the scenarios / e2e rows it moves still say the old behavior (ISTL-7895: 19 → 22 chips; L-115)
+  while IFS=: read -r ln line; do
+    N=$((N+1)); printf '%s:%s  %s\n' "$P" "$ln" "7c amendment without a scenarios sweep: $(LC_ALL=C.UTF-8 bash -c 'printf %s "${1:0:90}"' _ "$line")"
+  done < <(awk '/^### Amendments/{a=1;next} /^#/{a=0} a && /^- / && !/· scenarios: /{print NR":"$0}' "$P")
+fi
+
 # ── report ────────────────────────────────────────────────────────────────
 REQ=$(grep -c "^### Requirement: " "$F" || true)
 SCN=$(grep -c "^#### Scenario: " "$F" || true)

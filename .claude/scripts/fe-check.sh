@@ -301,6 +301,13 @@ warm_stop() {
   rm -f "$WARM_PIDF" "$LOGS/warm-state.json"
   [ ! -f "$LOGS/warm.log" ] || mv -f "$LOGS/warm.log" "$LOGS/warm.prev.log"   # a dead runner's cycles must not answer anyone
 }
+. "$HERE/lib/deps-store.sh"
+# a lock that moved under the tree (main merged in, a pulled dependency) relinks node_modules before any step (L-101)
+if ! deps_current "$WT"; then
+  warm_alive >/dev/null 2>&1 && warm_stop   # the runner holds the old modules (worktree-setup.sh)
+  echo "→ package-lock.json moved since node_modules was built — relinking from the deps store"
+  deps_link "$WT" "$LOGS/npm-ci.log" >/dev/null || { echo "ERROR: deps relink failed — log $LOGS/npm-ci.log"; exit 2; }
+fi
 # A cold ng test next to a live warm runner starves both (seen 2026-10-13: a cold suite beside two runners
 # turned a typing spec red on a 49 s timeout, load 9+ on 16 cores). So every cold ng test here freezes
 # THIS ticket's runner (SIGSTOP on its group: inotify queues the edits, it catches up on SIGCONT) and
@@ -629,7 +636,8 @@ echo "fe-check $KEY · $([ "$GATE" = 1 ] && echo "gate: ")${STEPS[*]} · budget 
 # build error, never behavior — a non-test file changed since that tree turns the gate red, so the flow stops
 if [ "$GATE" = 1 ] && [ -s "$WORK/check.md" ] && [ -n "$TREE" ]; then
   since=$(grep '^implement started:' "$WORK/state.md" 2>/dev/null | tail -1 | awk '{print $3}')
-  red=$(grep -E '^## round .* · FAIL \([^)]*suite[^)]*\)$' "$WORK/check.md" | tail -1)
+  # a later PASS round (a flaky suite re-run green) clears the red: only the last suite verdict counts
+  red=$(grep -E '^## round .* · (FAIL \([^)]*suite[^)]*\)|PASS)$' "$WORK/check.md" | tail -1 | grep -E ' · FAIL ')
   rts=$(awk '{print $5}' <<<"$red"); rt=$(awk '{print $8}' <<<"$red")
   if [ -n "$red" ] && [ -n "$since" ] && [[ "$rts" > "$since" ]] && [ "$rt" != "$TREE" ]; then
     moved=$(git -C "$WT" diff-tree -r --name-only "$rt" "$TREE" 2>/dev/null | grep -vE '\.spec\.ts$|\.mock\.ts$|\.fixture\.ts$|/testing/' | paste -sd' ')

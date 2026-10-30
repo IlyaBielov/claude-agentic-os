@@ -95,7 +95,9 @@ The `/my-leads` page SHALL render the search-filters module instead of the legac
 _Provenance:_ ISTL-7443 · verify · running app `/my-leads` @1440/375 vs `/leads` (Certify skipped — no unit spec)
 
 ### Requirement: Orders More Filters modal section set
-The orders More Filters modal SHALL render exactly the MyCRM filter set as inline multi-select chip groups, bucket ranges and a date range — shared lead_params groups (Listing status, Selling urgency, Seller owner/agent, Seller motivation, Occupancy, Property type, Bedrooms, Bathrooms, Repair scope), ranges (Square footage, Lot size, Years of ownership), Source, DealPredictor Score, MyCRM-specific (Status, Contract status, Refund Status, Year built, date range over date_created) and an admin block (Type, Has Dead Deal Comment, Has Rating, Has Feedback, Providers) — with no dropdown except the pre-existing admin Providers search select, no County, no Lead price, and no premium block or paywall blur.
+The orders More Filters modal SHALL render exactly the MyCRM filter set as inline multi-select chip groups, bucket ranges and a date range — shared lead_params groups (Listing status, Selling urgency, Seller owner/agent, Seller motivation, Occupancy, Property type, Bedrooms, Bathrooms, Repair scope), ranges (Square footage, Lot size, Years of ownership), Source, DealPredictor Score, MyCRM-specific (Status, Contract status, Refund Status, Year built, date range over date_created) and an admin block (Type, Has Dead Deal Comment, Has Rating, Has Feedback, Providers, Warm transfer — one single-select chip group) — with no dropdown except the pre-existing admin Providers search select, no County, no Lead price, and no premium block or paywall blur.
+
+_Was: the admin block ended with Providers; no Warm transfer section._
 
 #### Scenario: Schema resolves the orders section set
 - Given the section schema for entity `orders`
@@ -112,7 +114,10 @@ The orders More Filters modal SHALL render exactly the MyCRM filter set as inlin
 - When it renders
 - Then layout, sticky header/footer, 2-column desktop/tablet grid, single-column mobile sheet, chips and ranges match the post-ISTL-7405 `/leads` modal, and no filter renders as a dropdown
 
-_Provenance:_ ISTL-7443 · verify · running app `/my-leads` More Filters @1440/768/375 (Certify skipped — no unit spec)
+#### Scenario: Секція Warm transfer в адмін-блоці
+- Given адмін на `/my-leads` · When All filters · Then після Providers є секція «Warm transfer» з однією групою з 22 чіпів (In progress · 8 outcome · Skipped · 12 причин, остання — «AutoConnect call on this lead»), single-select, без dropdown; Given покупець · Then секції нема
+
+_Provenance:_ ISTL-7443 · verify · running app `/my-leads` More Filters @1440/768/375 (Certify skipped — no unit spec) · ISTL-7895 · `UI-AUTOMATCH-FILTER-01` · e2e
 
 ### Requirement: Orders request payload is unchanged by the redesign
 A given filter selection on `/my-leads` SHALL produce the same `/orders` query params as before the redesign — in particular Lot size as semicolon-joined `lead_details[lot_size]` (never `lot_size_range`), the date range as `date_start`/`date_end`, and `jv_statuses`/`year_built` comma-joined.
@@ -185,7 +190,9 @@ _Provenance:_ ISTL-7443 · verify · running app `/my-leads` @1440/375 + `/leads
 _Provenance:_ ISTL-7443 · verify · running app `/leads` ↔ `/my-leads` round-trip (Certify skipped — no unit spec)
 
 ### Requirement: Chips label MyCRM values with human labels
-Selected-filter chips for `jv_statuses`, `refund_status`, `order_type`, `has_rating` and `has_feedback` SHALL show human-readable labels (e.g. `contract_signed` → its JvStatuses title, `'null'` refund status → `None`, `has_rating: true` → `Has Rating`) — never raw values — including when the value arrives as a raw deep-linked string.
+Selected-filter chips for `jv_statuses`, `refund_status`, `order_type`, `has_rating`, `has_feedback` and `warm_transfer` SHALL show human-readable labels (e.g. `contract_signed` → its JvStatuses title, `'null'` refund status → `None`, `has_rating: true` → `Has Rating`, `needs_review` → `Needs review`, `buyer_missed` → `Client didn't answer`, `program_not_ready` → `Program has no Callr number`, `in_progress` → `In progress`) — never raw values — including when the value arrives as a raw deep-linked string.
+
+_Was: the list ended with `has_feedback`._
 
 #### Scenario: Raw values resolve through the label table
 - Given raw stored values `jv_statuses='contract_signed'`, `refund_status='null'`, `has_rating='true'`
@@ -197,7 +204,10 @@ Selected-filter chips for `jv_statuses`, `refund_status`, `order_type`, `has_rat
 - When the chip builds
 - Then it falls back to the prettified raw value (existing fallback preserved)
 
-_Provenance:_ ISTL-7443 · verify · running app `/my-leads` selected-filter chips row (Certify skipped — no unit spec)
+#### Scenario: Чіп WT з людським лейблом
+- Given `/my-leads?warm_transfer=buyer_missed` · When рядок чіпів будується · Then чіп «Client didn't answer», не `buyer_missed`; Given `?warm_transfer=program_not_ready` · Then «Program has no Callr number»; Given `?warm_transfer=outside_calling_window` · Then «Outside calling hours»
+
+_Provenance:_ ISTL-7443 · verify · running app `/my-leads` selected-filter chips row (Certify skipped — no unit spec) · ISTL-7895 · `UI-AUTOMATCH-FILTER-01` · e2e
 
 ### Requirement: Orders modal footer shows a live result count
 The orders modal footer SHALL show two actions — "Reset all filters", enabled whenever at least one filter is selected regardless of the result count, and "Show {N} results" with N the live, debounced orders match count for the draft selection — and no "Save filters" button; with nothing selected both buttons are disabled and the label reads "Show results" with no number. For a personal account N SHALL come from exactly one `GET /orders/count` per debounced draft, carrying the same filter params the list request carries (the user-timezone shift of `date_start`/`date_end`, nulls dropped, the trimmed `search`, the page-owned `user`/`category`/`is_archived`/`hide_refunded` scoping) and no `page`/`limit`/sort, with no one-document `/orders/all` request — EXCEPT in three cases where N SHALL still come from the orders list request's `totalDocs` with `limit=1`, because the count route would disagree with the list: a company account is active (the count does not run under the company owner the way the list does), the sort is DealPredictor (`predictor_contract_score`: the list adds `predictor_rate_number ≠ null`, the count does not), or the user holds `orders_list` and the draft carries a non-empty search (the list matches tags, the count only text); a search without `orders_list` stays on the count. In every case N SHALL equal the `totalDocs` the orders list returns once the draft is applied. "Show results" is disabled when the draft matches nothing or when there is no promotable change; a failed probe of either kind leaves the label countless.
@@ -457,3 +467,23 @@ The orders More Filters "Date range" picker SHALL impose no minimum selectable d
 - Then days older than 60 days are still disabled — the shared component's default is unchanged and only the orders modal opts out
 
 _Provenance:_ ISTL-7556 · `filters-more.component.spec.ts` · unit (Orders modal binds a null minimum) · `orders-list-filters.spec.ts` · e2e (Days older than 60 days are selectable) · verify · running app `/my-leads` More Filters date range as wholesaler (Older purchases become reachable) · LeadFeed Publish Date keeps its 60-day minimum — code-verified only (`dateRange` section absent from the leads config; `istl-data-range` default untouched), not driven at runtime
+
+### Requirement: Admin orders list filters by warm transfer
+The MyCRM list (`/my-leads`) for an admin SHALL offer a single-select «Warm transfer» chip group with the values In progress, the 8 outcomes (incl. Needs review), Skipped and the 12 skip reasons (incl. `outside_calling_window` «Outside calling hours» and, last, `autoconnect_live` «AutoConnect call on this lead»), SHALL send the chosen value as `warm_transfer=<value>` on `/orders/all` and `/orders/count` and in the URL, SHALL count the draft with the same key so «Show N results» equals the list's `totalDocs`, SHALL restore it from a deep link, reload and Back, and SHALL drop it on chip ×.
+
+#### Scenario: Фільтр у запиті та URL
+- Given адмін на `/my-leads` · When All filters → Warm transfer → «Needs review» · Then `GET /orders/count` з `warm_transfer=needs_review`; When Apply · Then `GET /orders/all` з `warm_transfer=needs_review`, URL містить ключ, чіп «Needs review»; When «Seller declined» · Then попередній чіп знято, запит з `warm_transfer=seller_declined` (один вибір); When «Program has no Callr number» · Then `warm_transfer=program_not_ready`; When «Outside calling hours» · Then `warm_transfer=outside_calling_window`, чіп «Outside calling hours»; When × на чіпі · Then наступний запит і URL без `warm_transfer`
+
+#### Scenario: Лічильник футера збігається зі списком
+- Given `ilya-admin@`, `page.route` відповідає `/orders/count` числом 7 і `/orders/all` `totalDocs: 7` лише з `warm_transfer=needs_review`, інакше 226 · When All filters → «Needs review» · Then рівно один `/orders/count` з ключем, «Show 7 results»; When клік · Then `/orders/all` з тим самим ключем, `totalDocs: 7` = N
+
+#### Scenario: Deep link, reload і Back
+- Given `/my-leads?warm_transfer=needs_review` · Then перший `/orders/all` уже з ключем, чіп «Needs review»; When reload · Then те саме; When × потім Back · Then ключ знову в URL, чіп активний; When Forward · Then без ключа
+
+#### Scenario: Секція лише для адміна і лише для orders
+- Given покупець на `/my-leads` · When All filters · Then `[data-testid=filters-field-warm_transfer]` нема; Given адмін на `/auto-match` · Then нема
+
+#### Scenario: Мапер фільтрів
+- Given `{ warm_transfer: 'needs_review' }` · When `toOrderFilters(state, pageOwned)` · Then `warm_transfer: 'needs_review'`; Given без нього · Then ключа нема; Given старі ключі `warm_transfer_status` у snapshot · Then ігноруються (не з'являються в результаті)
+
+_Provenance:_ ISTL-7895 · `my-leads-filters.utils.spec.ts` · unit · ISTL-7895 · `UI-AUTOMATCH-FILTER-01` · e2e · ISTL-7895 · `UI-AUTOMATCH-FLOW-01` · e2e

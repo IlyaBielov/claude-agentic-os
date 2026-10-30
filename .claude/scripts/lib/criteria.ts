@@ -25,8 +25,12 @@ export const ticketCriteria = (ticketMd: string): { n: number; text: string }[] 
 const listAfter = (ticketMd: string, head: RegExp): { n: number; text: string }[] => {
   const at = ticketMd.search(head)
   if (at === -1) return []
-  const rest = ticketMd.slice(at).split('\n').slice(1)
-  const end = rest.findIndex(l => /^#{1,3} /.test(l))
+  const lines = ticketMd.slice(at).split('\n')
+  // A description heading (#### Acceptance criteria) ends at the next heading of its level or higher, so its own
+  // sub-headings (##### Variant A) stay inside and the next section (#### Open questions) is no criterion.
+  const level = Math.max(3, /^(#+)/.exec(lines[0] ?? '')?.[1]?.length ?? 0)
+  const rest = lines.slice(1)
+  const end = rest.findIndex(l => new RegExp(`^#{1,${level}} `).test(l))
   const out: { n: number; text: string }[] = []
   // `1. …` / `1) …`, else top-level bullets `- …` / `* …` / `• …` numbered in order (Jira often lists them so —
   // without this the plan's own list became the only one, and a dropped criterion was invisible to every script)

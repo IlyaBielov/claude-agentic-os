@@ -20,7 +20,7 @@ the bundle, never run `git diff` / `status` / `log` or re-read those files from 
 exactly that schema. **Single run** — a bundle and no schema: `diff.patch` is the full diff; a fix round's
 prompt names `git -C <worktree> diff <prev tree> <tree>` — run exactly that, review that delta, raise only
 blocking findings it caused, and answer in the markdown Output below. **Standalone run** — no bundle:
-run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed — always `-C` the repo you were handed: a bare `git diff` from the workspace root hits the Agentic OS repo. Review the change, but read surrounding code for context.
+run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed. Review the change, but read surrounding code for context.
 
 ## Hunt for
 - **Requirements:** every acceptance criterion the plan keeps in this round (`ticket.md` + `plan.md` §
@@ -51,7 +51,7 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
   requirement that the delta did NOT declare as `MODIFIED`/`REMOVED`, that undeclared regression is
   **BLOCKING**. (If the capability has no living spec yet, this is a fresh seed — all `ADDED`, nothing
   to diff against; note that and move on.)
-- **Consistency:** deviates from existing patterns/conventions, or from the project rules you read at start — e.g. a new `em`/`rem`/`calc()` where the file used px (`scss-bem.md`), or an obvious/over-explaining comment (`angular-conventions.md`). Those are findings.
+- **Consistency:** deviates from existing patterns/conventions, or from the project rules you read at start — a finding.
 - **UI state parity** (standard: `component-patterns.md`): for every template branch rendering alternate states of one slot (`@if/@else`, `@switch` — value vs empty/error), MENTALLY RENDER both branches — what drives each branch's box height (buttons, pills, padding, line-height) and where flex `justify-content` pushes each child. Sibling states with mismatched effective heights, or elements that should read as one group but are separate flex children, ARE findings.
 
 ## Output — the ONLY thing returned; make it self-contained
@@ -68,7 +68,7 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 ### Verified OK
 - <what you checked and found sound>
 ```
-Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
+Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. A **fix:** that swaps an RxJS operator or adds an error branch names what queued items see meanwhile and which step's error it catches (L-089); one for state stale after a mutation reuses the path another mutation of that component already refreshes it by, every step (L-114). Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
 Write every finding's prose in Ukrainian; the headings above, `file:line`, the `**failing input:**` / `**fix:**` markers, code and identifiers stay as written — scripts parse them.
 
 ## Bash shape (auto mode)

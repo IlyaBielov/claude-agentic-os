@@ -56,3 +56,6 @@ two gates — CI (`npm run lint`, `src/` only) and the commit hook (`.ts` throug
 any directory). Now `prettier --check` (and `fix`'s `--write`) takes the ticket's changed files that match
 `.lintstagedrc.json`'s prettier globs, any directory, matched by the worktree's micromatch; eslint stays on CI's
 scope and whole-tree mode widens eslint only.
+
+## L-101
+ISTL-7708 (2026-10-28, retro-6 friction 5): merging origin/main into the ticket branch added @datadog/browser-rum* to package-lock. fe-check ran tsc + lint for 141 s on the old node_modules and failed on TS2307; worktree-setup.sh had to be re-run to relink. Only worktree-setup.sh and merge-to-dev.sh checked lock freshness. fe-check now relinks from the deps store (stopping the warm runner first) when deps_current says the lock moved.

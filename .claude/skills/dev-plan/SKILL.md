@@ -60,9 +60,7 @@ the code map (scout, unless `map` is passed) → the living spec ∥ the unit-te
 each pins today and their fakes · Page Objects, UI specs, test ids, the API client) → **Plan** — ONE `planner` with those facts inline →
 **Critique** — checkers answer the questions against the plan ∥ a premise prover proves or refutes every
 claim its Decisions / Open questions / Risks rest on (`file:line`, BE on `origin/dev`) → **Revise** — one
-planner pass over the planner-owned blocking gaps, only when there are some. Measured on the ISTL-7793 r2
-backtest: 7 agents, ~26 min without a map; the critic alone caught the escapes of ISTL-7793 and
-ISTL-7689 that each cost a round (`history/<KEY>/retro-1.md`).
+planner pass over the planner-owned blocking gaps, only when there are some.
 
 `args`: `key` · `ws` (workspace root) · `work` (absolute `work/<KEY>`) · `worktree` (absolute
 `.worktrees/<KEY>` — cut from `origin/main`, the code before this round) · `map` (step 1, when reused) ·
@@ -117,7 +115,8 @@ never leave two copies that disagree. A gate change to the scenarios is made in 
 a scenario the answer adds or rewrites gets its criterion in the AC cell: `AC<n> — plan gate: <the pick>`
 when it proves the ticket's criterion (it may be the `★`), `AC<n> · user — plan gate: <the pick>` when it
 exists only because of the decision (`rules/tdd-bdd.md` § The loop).
-Pass the user's answers to a re-plan as such, so the planner tags what they decided `user`.
+Gate answers and lint findings are point edits; a change of approach is one `planner` spawn with the answers
+verbatim (tagged `user`) that returns only the changed sections and spec-map rows, never whole files (L-088).
 
 ## 3 — Append `## Brief` to plan.md (in the SAME turn as presenting the gate)
 

@@ -78,14 +78,14 @@ is `hidden-decision` (sync or mock is the person's call).
 
 ## Mode `lessons` — § Lesson checks
 Run only in mode `lessons` (its own slot, so an overflow never costs the premise proofs; `premises` skips
-them). Return one `checks` entry per item (`id` = the L-id, `pass` · `gap` · `n/a` with evidence). The planner carries each of these as a rule and still missed them (the writer reads its plan through the
-reasoning that wrote it). Answer each one that the ticket touches against the plan in your prompt AND the
+them). Return one `checks` entry per item (`id` = the L-id, `pass` · `gap` · `n/a` with evidence). Answer each one that the ticket touches against the plan in your prompt AND the
 code; skip one the change cannot reach. A failed check is a gap with its evidence (`file:line` or the
 plan section missing it), `kind: missing-scenario` (`owner: planner`) unless noted, `ac` = the criterion
 it hurts or `plan`. Each id is a row of `.claude/history/lessons.md`.
-- **L-004 Removal** — for every input, guard, flag or condition the plan removes or loosens: grep its reads;
-  does what it gave on EACH transition that reads it (open, update, close, clear, navigate) keep a scenario,
-  a Decision or a paired-negative row? A removed opt-out keeps each host's `navigate` (`canActivate` + a row). (L-051)
+- **L-004 Removal** — for every input, guard, flag, condition or component the plan removes, replaces or loosens:
+  grep its reads and its calls; does what it gave on EACH transition (open, update, close, clear, navigate),
+  each call's arguments from the same source, keep a scenario, a Decision or a paired-negative row? A removed
+  opt-out keeps each host's `navigate` (`canActivate` + a row). (L-051, L-103)
 - **L-016 Changed shared method** — for every exported method whose args, defaults or return the plan
   changes: `git grep -n '\.<method>(' -- src/app` on the worktree; does every caller outside the ticket
   have a `unit` row with ITS input shape, or is the change opt-in?

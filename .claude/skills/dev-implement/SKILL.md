@@ -33,9 +33,8 @@ Otherwise a **first round**: the plan is the scope.
    and on a fix round only when `.worktrees/<KEY>` is missing. `READY:` → go on · `NEEDS-DECISION` /
    `REFUSED` / `ERROR:` → STOP and ask. Everything below needs the worktree.
 2. One parallel message:
-   - `bash .claude/scripts/freshness.sh <KEY> --fetch` — `NEEDS-DECISION (stale-branch)` → STOP and ask
-     before any code is written; `dev-conflicts` is settled in the merge commit at `/dev-merge` — carry it as
-     a `🔵` into the step-4 note and go on;
+   - `bash .claude/scripts/freshness.sh <KEY> --fetch` — `dev-conflicts` is settled in the merge commit at
+     `/dev-merge` (a `🔵` in the step-4 note); any other `NEEDS-DECISION` → STOP and ask before any code is written;
    - `bash .claude/scripts/worktree-serve.sh <KEY>` (plain; it detaches) — `NEEDS-DECISION (res-cap)` →
      nothing started, the person picks what to stop at the review gate;
    - `bash .claude/scripts/fe-check.sh <KEY> warm` — `🟠 warm runner not started` → `ac <n>` runs cold
@@ -49,6 +48,7 @@ Otherwise a **first round**: the plan is the scope.
      criterion its spec files; `AC<n>\t!<name>\t<why>` (no spec file) and `AC<n>\t?<path>\t<scenario>`
      (the file exists, no block names the scenario) are unit rows WITHOUT a test; a criterion with no line
      at all has no unit rows.
+   - `bash .claude/scripts/scenarios-lint.sh <KEY>` — a `7c` line → the planner spawn of `phase-report.md` § 4 first; other findings are the Plan gate's.
 3. `plan.md` says `measure: needed`, first round, no `before` yet → once the serve answered `READY:`,
    `bash .claude/scripts/perf/perf.sh <KEY> before --only <modules>` — on the untouched tree.
    First round only: no `work/<KEY>/specs.red/.meta` and the branch already changed specs → `spec-tamper.sh <KEY>
@@ -85,8 +85,7 @@ in the background; wait for its notification, never poll.
 
 Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tree is known red; the gate and
 `--prove` would pay a cold suite for nothing — so `--regression` runs with `RED_PROOF_NO_FALLBACK=1`), then
-**Stopped**. `stage: check | done` → first `note: outdated spec rewritten: <path>` for each path of its `outdated` (a
-`stillRed` spec the plan names: the workflow rewrote it and re-ran the gate, L-052), then all of these
+**Stopped**. `stage: check | done` → first `note: outdated spec rewritten: <path>` for each path of its `outdated`, then all of these
 (`red-proof.sh --regression` after them, below):
 
 - `bash .claude/scripts/ac-status.sh <KEY>` — every criterion of the round that HAS unit rows `✓` on its
@@ -127,8 +126,7 @@ or the gate is not PASS:
    implementer may run `test <spec>`) — go UNDER the open fix-list round when there is one (a fix round or a
    retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>`;
 2. `state-log.sh <KEY> line "note: implement stopped — <stage>: <why>"`;
-   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3; a `stillRed`
-   spec the plan names never gets here — the workflow rewrites those itself and returns them in `outdated`):
+   **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/phase-report.md` § 3):
    - a mechanical stop — an agent returned nothing, a `TIMEOUT`, a stop the critic's gap lines say one more
      implementer can close → step 2's workflow again on the same round;
    «the same round» keeps its type: `retry: true` only for a `from check` round — a fix round re-runs as a fix

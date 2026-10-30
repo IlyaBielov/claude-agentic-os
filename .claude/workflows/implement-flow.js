@@ -242,6 +242,30 @@ function proofOf() {
   }
 }
 
+// existing specs a planned change or a fix item outdates — rewritten in-flow by the spec-author (L-052)
+const specOf = s => (/[\w./-]+\.spec\.ts/.exec(s) || [s.split(/\s/)[0]])[0]
+let outdated = []
+const rewriteOutdated = (specs, stage, failing) => agent(`${INPUTS}\n\nRewrite these existing specs to the new behavior the plan ` +
+  `(its latest ### Amendments line first) or this round's fix items name: ${specs.join(', ')}. They failed with:\n${failing}\n` +
+  `Run each with \`${FE_CHECK} test <spec>\` until it is green. ` +
+  'Do NOT run spec-tamper snapshot/accept; append nothing to specs.red.md. Return the files.',
+  { label: 'outdated:spec-author', phase: stage, agentType: 'spec-author', schema: RED_SCHEMA })
+// the plan's basenames (Scope/Steps + MODIFIED/REMOVED Targets) and every Target `*.spec.ts` of the spec map — one
+// scout, read once, only when a stop needs it
+let mapMemo = null
+const mapOf = async () => mapMemo || (mapMemo = await (async () => {
+  const m = (await agent(
+    `Read ${WORK}/plan.md and ${WORK}/scenarios.md. Return the BASENAMES (e.g. \`a.component.ts\`) of every file ` +
+      'named in plan.md `### Scope` and `### Steps` (all its `####` groups), plus every file in the Target cell of a ' +
+      'spec-map row whose Requirement is marked MODIFIED or REMOVED; and in `specs` every `*.spec.ts` path in the ' +
+      'Target cell of ANY spec-map row. Nothing else; no judgement.',
+    { label: 'outdated:planned', phase: 'Check', agentType: 'scout', effort: 'low',
+      schema: { type: 'object', properties: { basenames: { type: 'array', items: { type: 'string' } },
+        specs: { type: 'array', items: { type: 'string' } } }, required: ['basenames', 'specs'] } },
+  )) || {}
+  return { basenames: m.basenames || [], specs: m.specs || [] }
+})())
+
 // ── Green — one fresh implementer per criterion, in order ───────────────────
 phase('Green')
 const done = []
@@ -259,7 +283,8 @@ for (const [i, ac] of A.acs.entries()) {
       (regress.includes(ac) ? 'The regression tests these items ask for were written by the spec-author before you and are red on ' +
         `the code as it stands (${WORK}/specs.red.md, its last round): turn them green — never write them again. ` : '') +
       'Never add, edit or delete a `*.spec.ts` in a fix round: its tests are the spec-author\'s; a test you think is missing goes in `notes`.'
-    : `Implement the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' — and `#### Foundation` first (what an earlier attempt left of it), it comes before AC' + ac.n : ''}. ` +
+    : `Implement the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' — and `#### Foundation` first (what an earlier attempt left of it), it comes before AC' + ac.n : ''}` +
+      `, plus every \`### Amendments\` line that names one of its steps — an amendment overrides the step it names (L-090). ` +
       (done.length > 0 ? `AC${done.map(d => d.n).join(', AC')} are already green — keep them green.` : '') +
       (items.length > 0 ? `\nAn earlier attempt stopped here — cover these too:\n${items.join('\n')}` : '')
   const run = (extra) => agent(
@@ -292,15 +317,29 @@ for (const [i, ac] of A.acs.entries()) {
     log(`AC${ac.n} still red — one fresh attempt`)
     r = judge(await run(`\n\nA previous attempt stopped red: ${r.lastResult} — ${r.stopReason}. Start from the code as it stands.`))
   }
+  // a stop on a spec the ticket's spec map owns, or whose source a fix item anchors, is outdated (L-052 · L-092 · L-107 · L-112)
+  const base = p => p.slice(p.lastIndexOf('/') + 1).replace(/\.spec\.ts$/, '.ts')
+  const said = r ? `${r.stopReason || ''} ${r.lastResult || ''}` : ''
+  const named = !r || r.verdict === 'PASS' ? [] : [...new Set(said.match(/[\w./-]+\.spec\.ts/g) || [])]
+  const owned = named.length > 0 ? (await mapOf()).specs : []
+  const stale = named.filter(sp => owned.some(p => p.endsWith(sp.slice(sp.lastIndexOf('/') + 1))) || (isFix && items.some(f => f.includes(base(sp)))))
+  if (stale.length > 0) {
+    log(`AC${ac.n}: outdated specs: ${stale.join(', ')} — rewritten in-flow`)
+    const w = await rewriteOutdated(stale, 'Green', said)
+    if (!w || w.red > 0) return { stage: 'green', red, acs: [...done, { n: ac.n, verdict: 'STOPPED', stopReason: `outdated rewrite left red: ${stale.join(', ')}` }], check: null, outdated, proof: proofOf() }
+    outdated.push(...stale)
+    r = judge(await run(`\n\nThe outdated spec(s) ${stale.join(', ')} were rewritten to the new contract. Start from the code as it stands.`))
+  }
   if (!r || r.verdict !== 'PASS') {
     log(`AC${ac.n}: ${r ? r.verdict : 'no answer'} — the flow stops here`)
-    return { stage: 'green', red, acs: [...done, { n: ac.n, ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, proof: proofOf() }
+    return { stage: 'green', red, acs: [...done, { n: ac.n, ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() }
   }
   // the specs are green; whether every step is built, and every claim backed, is the critic's — writer ≠ certifier
   // (rationale/impl-critic.md). Gaps → one revise implementer, one re-check; still gaps → the person's call
   const critique = (x) => agent(
     `Ticket ${KEY}. Worktree: ${TREE}. Work dir: ${WORK}. Criterion AC${ac.n} «${ac.title}».\n` +
-      `Its scope:\n${isFix ? items.join('\n') : `the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' and `#### Foundation`' : ''} in ${WORK}/plan.md` +
+      `Its scope:\n${isFix ? items.join('\n') : `the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' and `#### Foundation`' : ''} in ${WORK}/plan.md, plus every ` +
+        '`### Amendments` line that names one of its steps — an amendment overrides the step it names (L-090)' +
         (items.length > 0 ? `, plus these items of an earlier attempt:\n${items.join('\n')}` : '')}\n` +
       `${ac.units === false ? `AC${ac.n} has NO unit rows — nothing but you judges it before Review.` : `\`fe-check ac ${ac.n}\` PASS: ${x.lastResult}`}\n` +
       `The implementer's answer:\n${JSON.stringify({ files: x.files, fixed: x.fixed, evidence: x.evidence, notes: x.notes }, null, 2)}`,
@@ -333,7 +372,7 @@ for (const [i, ac] of A.acs.entries()) {
       const cat = (k) => [...new Set([...(r[k] || []), ...((fixR && fixR[k]) || [])])]
       const last = fixR && fixR.verdict === 'PASS' ? r : { ...(fixR || r), files: cat('files'), evidence: cat('evidence'), fixed: cat('fixed'), notes: cat('notes') }
       return { stage: 'green', red, acs: [...done, { n: ac.n, ...last, verdict: 'STOPPED', critic: c,
-        stopReason: `critic: ${left.length} gap(s) after one revise${fixR && fixR.verdict !== 'PASS' ? ` (the revise ended ${fixR.verdict}: ${fixR.stopReason})` : ''}\n${gapLines(left)}` }], check: null, proof: proofOf() }
+        stopReason: `critic: ${left.length} gap(s) after one revise${fixR && fixR.verdict !== 'PASS' ? ` (the revise ended ${fixR.verdict}: ${fixR.stopReason})` : ''}\n${gapLines(left)}` }], check: null, outdated, proof: proofOf() }
     }
   }
   // a dead critic is a coverage gap, not a clean result — the review gate shows it
@@ -356,7 +395,7 @@ if (ownFix.length > 0) {
   )
   if (!r || r.verdict !== 'PASS') {
     log(`own items: ${r ? r.verdict : 'no answer'} — the flow stops here`)
-    return { stage: 'green', red, acs: [...done, { n: 'own', ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, proof: proofOf() }
+    return { stage: 'green', red, acs: [...done, { n: 'own', ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() }
   }
   done.push({ n: 'own', ...r })
 }
@@ -376,25 +415,18 @@ const CHECK_PROMPT =
 let check = await agent(CHECK_PROMPT, { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA })
 
 // a stillRed spec whose file or source sibling the plan names (A.planned: Scope/Steps + MODIFIED/REMOVED Target
-// basenames — read from plan.md / scenarios.md by a scout when the args do not carry it) is outdated, not a
-// finding: rewritten in-flow, the gate runs once more; only the rest reaches the selector (L-052)
-const specOf = s => (/[\w./-]+\.spec\.ts/.exec(s) || [s.split(/\s/)[0]])[0]
-let outdated = []
+// basenames — else mapOf()'s scout), or that the spec map owns (L-112), is outdated, not a finding: rewritten
+// in-flow, the gate runs once more; a rewrite left red stops without it; only the rest reaches the selector (L-052)
 if (check && (check.stillRed || []).length > 0) {
-  const planned = Array.isArray(A.planned) ? A.planned : ((await agent(
-    `Read ${WORK}/plan.md and ${WORK}/scenarios.md. Return the BASENAMES (e.g. \`a.component.ts\`) of every file ` +
-      'named in plan.md `### Scope` and `### Steps` (all its `####` groups), plus every file in the Target cell of a ' +
-      'spec-map row whose Requirement is marked MODIFIED or REMOVED. Nothing else; no judgement.',
-    { label: 'outdated:planned', phase: 'Check', agentType: 'scout', effort: 'low',
-      schema: { type: 'object', properties: { basenames: { type: 'array', items: { type: 'string' } } }, required: ['basenames'] } },
-  )) || {}).basenames || []
-  const named = s => { const b = specOf(s).slice(specOf(s).lastIndexOf('/') + 1); return planned.some(p => p === b || p === b.replace(/\.spec\.ts$/, '.ts')) }
-  outdated = [...new Set(check.stillRed.filter(named).map(specOf))]
-  if (outdated.length > 0) {
-    log(`outdated specs the plan changes: ${outdated.join(', ')} — rewritten in-flow`)
-    await agent(`${INPUTS}\n\nRewrite these existing specs to the new behavior the plan names (the step or MODIFIED scenario ` +
-      `that changes each): ${outdated.join(', ')}. Do NOT run spec-tamper snapshot/accept; append nothing to specs.red.md. ` +
-      'Return the files.', { label: 'outdated:spec-author', phase: 'Check', agentType: 'spec-author', schema: RED_SCHEMA })
+  const planned = Array.isArray(A.planned) ? A.planned : (await mapOf()).basenames
+  const owned = (await mapOf()).specs
+  const named = s => { const b = specOf(s).slice(specOf(s).lastIndexOf('/') + 1); return planned.some(p => p === b || p === b.replace(/\.spec\.ts$/, '.ts')) || owned.some(p => p.endsWith(b)) }
+  const stale = [...new Set(check.stillRed.filter(named).map(specOf))]
+  if (stale.length > 0) {
+    log(`outdated specs: ${stale.join(', ')} — rewritten in-flow`)
+    const w = await rewriteOutdated(stale, 'Check', check.stillRed.join('\n'))
+    if (!w || w.red > 0) return { stage: 'check', red, acs: done, check, outdated: [...outdated, ...stale], proof: proofOf() }
+    outdated = [...new Set([...outdated, ...stale])]
     check = await agent(CHECK_PROMPT, { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA })
   }
 }

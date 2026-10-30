@@ -26,8 +26,10 @@ set -euo pipefail
 #   3 = absolute dates only · edited-comment / description / field and removed-attachment / link deltas ·
 #       mention scan restricted to known project prefixes · related tickets in one /search/jql read
 #   4 = those prefixes include every project key on the site (an unlinked PRDT-360 in a comment survives)
-# ⚠ /dev-research's fast path greps `"layer": 4` — bump both together.
-LAYER=4
+#   5 = <ol> numbering continues across headings (ADF attrs.order) · nested bullets stay bullets ·
+#       description headings rendered as ####+ (the criteria list ends at the next one)
+# ⚠ /dev-research's fast path greps `"layer": 5` — bump both together.
+LAYER=5
 
 usage() { echo "usage: jira-fetch.sh <ISSUE-KEY> [--probe|--if-changed]" >&2; exit 2; }
 [[ -n "${1:-}" ]] || usage
@@ -179,21 +181,54 @@ def adf_text(node):
         return "- " + inner.lstrip()
     return inner
 
-def _numbered(m):
+def adf_ol_starts(node):
+    # The rendered HTML drops <ol start>: a list split by a heading ("6." under the second heading) comes back as
+    # a second "1.", so the ticket's AC 6 read as AC 1. ADF keeps it in attrs.order — one entry per orderedList,
+    # in document order, the same order the rendered <ol>s appear in.
+    out = []
+    def walk(n):
+        if isinstance(n, list):
+            for x in n:
+                walk(x)
+        elif isinstance(n, dict):
+            if n.get("type") == "orderedList":
+                out.append(int((n.get("attrs") or {}).get("order") or 1))
+            walk(n.get("content") or [])
+    walk(node)
+    return tuple(out)
+
+def _numbered(m, start=1):
     # Keep <ol> numbers: QA cites "point 2", and a reordered list must read as a different requirement.
-    n = [0]
-    def li(_):
-        n[0] += 1
-        return f"\n{n[0]}. "
-    return re.sub(r'(?i)<li[^>]*>', li, m.group(1))
+    # Only the list's own items are numbered; a nested <ul>/<ol> inside an item stays bullets of that item.
+    n = [start - 1]
+    depth = [0]
+    def tag(t):
+        close, name = t.group(1), t.group(2).lower()
+        if name in ("ul", "ol"):
+            depth[0] += -1 if close else 1
+            return t.group(0)
+        if close:
+            return t.group(0)
+        if depth[0] == 0:
+            n[0] += 1
+            return f"\n{n[0]}. "
+        return "\n- "
+    return re.sub(r'(?i)<(/?)(ul|ol|li)\b[^>]*>', tag, m.group(1))
+
+def _heading(m):
+    # Description headings as markdown, deep enough (####+) never to collide with ticket.md's own ##/### sections,
+    # so a reader can tell where "Acceptance criteria" ends ("Open questions" is not a criterion).
+    return "\n" + "#" * min(6, max(4, int(m.group(1)) + 2)) + " "
 
 @functools.lru_cache(maxsize=None)
-def _h2t(s):
+def _h2t(s, ol_starts=()):
     s = re.sub(r'(?i)<br\s*/?>', '\n', s)
     s = re.sub(r'(?is)<a\b[^>]*href=["\']([^"\']*)["\'][^>]*>(.*?)</a>', _anchor, s)
     s = re.sub(r'(?i)</t[dh]>', ' | ', s)         # cell break — AC tables are the common case
+    s = re.sub(r'(?i)<h([1-6])\b[^>]*>', _heading, s)
     s = re.sub(r'(?i)</(p|div|h[1-6]|tr)>', '\n', s)
-    s = re.sub(r'(?is)<ol[^>]*>(.*?)</ol>', _numbered, s)
+    starts = iter(ol_starts)
+    s = re.sub(r'(?is)<ol[^>]*>(.*?)</ol>', lambda m: _numbered(m, next(starts, 1)), s)
     s = re.sub(r'(?i)<li[^>]*>', '\n- ', s)
     s = re.sub(r'<[^>]+>', '', s)
     s = html.unescape(s)
@@ -202,9 +237,10 @@ def _h2t(s):
     s = re.sub(r'\n{3,}', '\n\n', s)
     return s.strip()
 
-def html2text(s):
+def html2text(s, adf=None):
     # renderedFields is usually an HTML string, but some field types render as a dict/list.
-    return _h2t(s) if isinstance(s, str) and s else ""
+    # adf = the same field's ADF, when the caller has it — only its <ol> starts are taken from it.
+    return _h2t(s, adf_ol_starts(adf) if adf else ()) if isinstance(s, str) and s else ""
 
 def day(iso):
     # Absolute dates only: a relative "2d ago" baked into a cached file is wrong the next day.
@@ -732,7 +768,7 @@ write_atomic(os.path.join(OUTDIR, "attachments", "manifest.tsv"), "\n".join(rows
 note("attachments/manifest.tsv written", True, f"{len(atts_ordered)} row(s)")
 
 # --- 7. description text -----------------------------------------------------
-desc = html2text(RENDERED.get("description")) or adf_text(F.get("description")).strip()
+desc = html2text(RENDERED.get("description"), F.get("description")) or adf_text(F.get("description")).strip()
 
 # --- 8. informal mention scan ------------------------------------------------
 # Only known project prefixes (this KEY's + the formal links' + the site's project keys): a bare
