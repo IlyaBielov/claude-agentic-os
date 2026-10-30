@@ -111,7 +111,7 @@ expected; no up-front reverse-engineering.
 | `bundle-budgets` | 7 | ISTL-7696 | 2026-10-07 |
 | `third-party-scripts` | 8 | ISTL-7698 | 2026-10-05 |
 | `fonts` | 6 | ISTL-7708 | 2026-10-26 |
-| `shopping-cart-analytics` | 4 | ISTL-7399 | 2026-08-12 |
+| `shopping-cart-analytics` | 6 | ISTL-7923 | 2026-10-30 |
 | `admin-categories` | 1 | ISTL-7684 | 2026-10-14 |
 | `admin-coupons` | 1 | ISTL-7684 | 2026-10-14 |
 | `lead-edit` | 1 | ISTL-7684 | 2026-10-14 |
@@ -123,3 +123,5 @@ expected; no up-front reverse-engineering.
 | `lead-checkout-hold` | 17 | ISTL-7911 | 2026-10-30 |
 | `automatch-warm-transfer` | 5 | ISTL-7895 | 2026-10-30 |
 | `mycrm-warm-transfer-result` | 5 | ISTL-7895 | 2026-10-30 |
+| `lead-checkout-analytics` | 3 | ISTL-7923 | 2026-10-30 |
+| `webview-analytics` | 1 | ISTL-7923 | 2026-10-30 |
