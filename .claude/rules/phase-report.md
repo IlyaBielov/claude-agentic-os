@@ -113,11 +113,11 @@ lists what mattered under `Вирішено сам` (≤ 3 lines, the rest count
   no internal tokens (`PROVES-NOTHING`, `unit-red`, `★`, an e2e id, a package named without what it does).
   A question that cannot be put that way is not the person's — decide it;
 - `options` = the recommended one first (`Рекомендую` + why) · the real alternative; `Обговорити` only when
-  the choice needs explaining (free text always works); a compact before/after in `preview`;
+  the choice needs explaining; a compact before/after in `preview`;
 - nothing disputable → no dispute questions, `Спірного нема` in the launch question. Never pad;
 - a question handed to a person (`Спитати <who>`, a typed «спитай X») carries the message in `preview` — the
   reader's words, one example, the ticket link, a screenshot of what is on screen in `work/<KEY>/screens/`
-  as a full `file://` path (the person attaches it); picked → shown to send that turn + `note: wait: <who> since <ISO>`.
+  as a full `file://` path; picked → shown to send that turn + `note: wait: <who> since <ISO>`, and no approval binds its options (L-119).
 
 Disputes and the launch go in ONE call. An answer against the first option is applied in the same turn and
 the launch picked with it still launches — unless the answer changes which launch options are right (the

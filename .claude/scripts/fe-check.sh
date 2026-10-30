@@ -14,7 +14,8 @@
 #   tsc         tsc --noEmit on tsconfig.app.json and tsconfig.spec.json (whichever exist)
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
 #               vs origin/dev when that ref exists — CI lints the PR against dev; working tree and untracked
-#               included) — never on an empty list (that sweeps the repo)
+#               included) — never on an empty list (that sweeps the repo); then lib/rule_scan.py on the ADDED lines
+#               of those .ts files (deep-relative · effect-writes → `file:line — rules/<file>.md`, a FAIL; L-120)
 #   fix         eslint --fix + prettier --write on the same list, then lint
 #   test        ng test --no-watch. Given spec files → exactly those (`--include`, the spec-author's slice).
 #               None given → the FULL suite, with the affected specs (changed spec files + the sibling spec
@@ -211,10 +212,20 @@ step_lint() { # $1 = fix|check
   fi
   if [ ${#lintable[@]} -gt 0 ]; then run lint "$BIN/eslint" "${lintable[@]}" || rc=$?; fi
   if [ $rc -ne 124 ] && [ ${#pretty[@]} -gt 0 ]; then run lint "$BIN/prettier" --check "${pretty[@]}" || { local p=$?; [ $rc -eq 0 ] && rc=$p; }; fi
+  # the project rules a reviewer used to catch, on the ADDED lines only (lib/rule_scan.py, L-120)
+  local rules="" rrc=0
+  if [ $rc -ne 124 ] && [ ${#lintable[@]} -gt 0 ]; then
+    rules="$(python3 -I "$HERE/lib/rule_scan.py" "$WT" "$(git -C "$WT" merge-base origin/main HEAD 2>/dev/null || echo origin/main)" "${lintable[@]}" 2>&1)" || rrc=$?
+  fi
+  if [ $rc -eq 0 ] && [ $rrc -ne 0 ]; then
+    echo "🔴 lint — eslint + prettier clean, project rules refuse $(grep -c . <<<"$rules") added line(s):"
+    head -15 <<<"$rules" | sed 's/^/    /'; return 1
+  fi
   case $rc in
-    0)   echo "🟢 lint — eslint + prettier clean on ${#files[@]} file(s)$([ "$1" = fix ] && echo ', after --fix')";;
+    0)   echo "🟢 lint — eslint + prettier + project rules clean on ${#files[@]} file(s)$([ "$1" = fix ] && echo ', after --fix')";;
     124) echo "🔴 lint — TIMEOUT"; tail_log lint 8;;
-    *)   echo "🔴 lint — residue on ${#files[@]} file(s)"; tail_log lint 20;;
+    *)   echo "🔴 lint — residue on ${#files[@]} file(s)"; tail_log lint 20
+         [ $rrc -eq 0 ] || { echo "    project rules:"; head -15 <<<"$rules" | sed 's/^/    /'; };;
   esac
   return $rc
 }

@@ -18,3 +18,16 @@ The full refresh path (`refund()`, `order-edit.component.ts:557-561`) was there 
 patched the symptom the reviewer saw. ~20 min (round 9 whole, part of round 8). A `fix:` for state stale after a
 mutation now names the path another mutation of that component already refreshes it by, every step. The duplicate
 `-C` rule left «Start with the diff» — § Bash shape owns it. Retro: history/ISTL-7895/retro-1.md.
+
+## L-118 — an RxJS pipe fix walks the pipe's start states, a red-spec each (ISTL-7923 retro-1)
+Fix round 1 built «no `user_added_coupon` until the post-coupon price arrives» as a price filter after
+`distinctUntilChanged`: a coupon whose price re-fetch failed counted as «seen», and after the retry the event never
+went (review round 2: «перевірка `!!store.leadPrices()` стоїть після distinctUntilChanged…»). Round 2's reviewer gave
+the fix code — move the price condition into the trigger; on it the baseline never settled when an auto-coupon from the
+URL was accepted and its price re-fetch failed, so `skip(1)` ate the person's first coupon (review round 3, «регресія
+цього раунду»). Only round 4 was clean. ~31 min (implement r3 + review r3 + implement r4 + review r4). The `fix:`
+checked one input; it never walked the states the pipe starts from (no coupon · auto-coupon with a price · auto-coupon
+whose price failed · retry after a failure), and the fix round's `red-spec:` pinned only the input that had already
+failed. L-089's trigger («swaps an operator or adds an error branch») did not cover a filter, nor the start state.
+Paid for by the duplicate «Tests:» hunt line (BDD/TDD conformance owns it) and the generic «read surrounding code»
+phrase. Retro: history/ISTL-7923/retro-1.md.

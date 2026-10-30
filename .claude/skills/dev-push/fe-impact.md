@@ -1,6 +1,6 @@
 # {{KEY}} — {{SUMMARY}}
 
-> **FE report for the team** (QA · BE · PM). Written for someone who has NOT seen this work:
+> **FE report for the team** (QA · BE). Written for someone who has NOT seen this work:
 > what changed, why it was decided that way, and what is still owed by other teams.
 > Last updated **{{DATE}}** · PR {{PR_MD}} → `dev` · branch `{{BRANCH}}` · commit `{{COMMIT}}`
 >

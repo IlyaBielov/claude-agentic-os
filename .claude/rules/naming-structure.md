@@ -12,7 +12,7 @@ paths:
 - `core/` = app-wide singletons (interceptors, guards, root config). `shared/` = reusable pieces (`shared/ui`, `shared/components`, pipes, directives, validators, …). Everything else lives in its feature.
 
 ## Imports
-- Use path aliases (`@core/…`, `@shared/…`, `@ui/…` = `shared/ui`, `@components/…` = `shared/components`, `@modules/…`, `@properties/…`) for cross-feature imports. **No deep relative climbs** (`../../../`) across feature boundaries — a `reviewer` finding.
+- Use path aliases (`@core/…`, `@shared/…`, `@ui/…` = `shared/ui`, `@components/…` = `shared/components`, `@modules/…`, `@properties/…`) for cross-feature imports. **No deep relative climbs** (`../../../`) across feature boundaries — `fe-check lint` refuses.
 - Import order, blank line between groups: (1) Angular, (2) RxJS / third-party, (3) aliased app imports, (4) relative imports.
 - Avoid re-export barrel `index.ts` files that create import cycles; prefer direct imports.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dev-impact.sh <ISSUE-KEY>
+# dev-impact.sh <ISSUE-KEY> [--force | --decisions]
 # Generates work/<KEY>/<KEY>-FE-IMPACT.md from .claude/skills/dev-push/fe-impact.md — the FE-impact
 # doc attached to Jira at report-back (via jira-upload.sh). Fills the DETERMINISTIC fields
 # (PR, branch, commit, changed-file groups, diffstat) from the worktree + state.md; the
@@ -18,13 +18,49 @@
 #     → the worktree route file that names it). Code facts only — Jira-bound, so no tooling words.
 #   - one `PR #<n>: <state> · mergeable … · checks …` line on STDOUT (never in the doc: it goes stale within
 #     the hour) for the gate's question and the `Далі` CI call. gh missing / offline → a line saying so.
+#   - a `decisions:` block on STDOUT (2026-10-30, L-121): what people answered — state.md's `note: … settled — …`
+#     lines and the `note: <token> gate: <header> — <answer>` answers of the phases that shape the doc (not ship /
+#     report-back / merge / close) — and each `note: wait: <who> …` no later settled / gate line names <who>'s
+#     first word in (open). The gate shows it, so the person sees which talks went into the doc and what is still
+#     open. `dev-impact.sh <KEY> --decisions` prints only that block and writes nothing.
 set -euo pipefail
+
+# decisions <state.md> — the stdout block above; nothing when state.md is missing
+decisions() {
+  [[ -f "$1" ]] || { echo "decisions: none — no state.md"; return 0; }
+  python3 -I - "$1" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+SKIP = {"ship", "report-back", "merge", "close"}
+cut = lambda t: t if len(t) <= 140 else t[:139] + "…"
+settled, answers, waits = [], [], []
+for i, l in enumerate(lines):
+    m = re.match(r"note: (?:(\S+) )?settled — (.*)", l)
+    if m:
+        settled.append((i, m.group(1) or "", m.group(2))); continue
+    m = re.match(r"note: (\S+) gate: (.+? — .*)", l)
+    if m and m.group(1) not in SKIP:
+        answers.append((i, m.group(1), m.group(2))); continue
+    m = re.match(r"note: wait: (\S+)(.*)", l)
+    if m:
+        waits.append((i, m.group(1), m.group(1) + m.group(2)))
+said = settled + answers
+open_ = [w for w in waits if not any(j > w[0] and re.search(r"(?<!\w)" + re.escape(w[1]) + r"(?!\w)", t) for j, _, t in said)]
+print("decisions: %d settled · %d gate answers · %d open" % (len(settled), len(answers), len(open_)))
+for _, tok, t in settled:
+    print("  settled%s — %s" % (" · " + tok if tok else "", cut(t)))
+for _, tok, t in answers:
+    print("  gate · %s — %s" % (tok, cut(t)))
+for _, _, t in open_:
+    print("  open — wait: %s" % cut(t))
+PY
+}
 
 FORCE="${2:-}"
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=jira/_jira-lib.sh
 source "$SDIR/jira/_jira-lib.sh"
-KEY="$(jira_key "${1:-}" 2>/dev/null)" || { echo "usage: dev-impact.sh <ISSUE-KEY> [--force]" >&2; exit 2; }
+KEY="$(jira_key "${1:-}" 2>/dev/null)" || { echo "usage: dev-impact.sh <ISSUE-KEY> [--force | --decisions]" >&2; exit 2; }
 
 ROOT="$(jira_root)"
 WT="$ROOT/.worktrees/$KEY"
@@ -33,11 +69,12 @@ TPL="$ROOT/.claude/skills/dev-push/fe-impact.md"
 OUT="$WORK/$KEY-FE-IMPACT.md"
 STATE="$WORK/state.md"
 
+[[ "${2:-}" != --decisions ]] || { decisions "$STATE"; exit 0; }
 [[ -d "$WT" ]]  || { echo "ERROR: no worktree at $WT — run worktree-setup.sh $KEY first" >&2; exit 4; }
 [[ -f "$TPL" ]] || { echo "ERROR: template missing at $TPL" >&2; exit 4; }
 mkdir -p "$WORK"
 
-[[ -z "$FORCE" || "$FORCE" == --force ]] || { echo "usage: dev-impact.sh <ISSUE-KEY> [--force]" >&2; exit 2; }
+[[ -z "$FORCE" || "$FORCE" == --force ]] || { echo "usage: dev-impact.sh <ISSUE-KEY> [--force | --decisions]" >&2; exit 2; }
 SCAFF="$WORK/.fe-impact.scaffold.md"   # the scaffold as last written to $OUT (the "untouched" fingerprint)
 FRESH="$WORK/.fe-impact.fresh.md"      # this run's render, left behind when the doc is kept
 PREV="$WORK/.fe-impact.prev.md"        # the doc as it was before a --force overwrite
@@ -248,6 +285,7 @@ else:
 print(s)' <<<"$js" || echo "PR #$PRN: CI unknown — unreadable gh output"
 }
 pr_ci
+decisions "$STATE"
 if [[ -f "$OUT" && -z "$FORCE" ]] && ! cmp -s "$OUT" "$RENDER" \
    && ! { [[ -f "$SCAFF" ]] && cmp -s "$OUT" "$SCAFF"; }; then
   cp "$RENDER" "$FRESH"
