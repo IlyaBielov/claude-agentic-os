@@ -1,12 +1,12 @@
 # FE-Impact — `/dev-push` step 8
 
-The ticket's report for the team (QA · BE · PM), attached to Jira right after the PR opens. A LIVING document: a later
+The ticket's report for the team, attached to Jira right after the PR opens. A LIVING document: a later
 round rewrites it in place and re-uploads; never a second file. Nothing team-facing (pure tooling) →
 `state-log.sh <KEY> line "report-back skipped (no team impact): <ISO>"`.
 
 1. **Scaffold.** `bash .claude/scripts/dev-impact.sh <KEY> [--force]` writes
    `work/<KEY>/<KEY>-FE-IMPACT.md` from `skills/dev-push/fe-impact.md`: PR, branch, commit, file groups,
-   diffstat and `## Entry points`. Its stdout `PR #<n>: …` CI line is for the selector only, never the
+   diffstat and `## Entry points`. Its stdout (CI line, `decisions:`) is for the selector only, never the
    doc. An edited doc is kept and this run's render lands in
    `.fe-impact.fresh.md`: copy the changed facts from there and rewrite the affected prose. `--force`
    only when the doc is beyond repair (the old one → `.fe-impact.prev.md`).
@@ -21,7 +21,7 @@ round rewrites it in place and re-uploads; never a second file. Nothing team-fac
      backend (`mcp__webstorm__search_symbol` / `analyze_calls`; WebStorm closed → grep `istl-monorepo/`);
    - facts only: each expected result in `## How to verify` is one a verify row saw or the diff makes; untouched behavior is «as before», no detail (L-094); never a reworded AC, never «PM decision».
 3. **🔒 Upload gate.** `state-log.sh <KEY> line "report-back done: <ISO> · agents:<n>"`, then the selector
-   `header: "FE-Impact"`: the doc path, the BE items and the CI line in the question; each BE ask and each
+   `header: "FE-Impact"`: the doc path, the BE items, the CI line and `decisions:` in the question; each BE ask and each
    «why» claim the team will read is a dispute. Options (outward-facing — they name no command):
    `Завантажити в Jira` → `state-log.sh <KEY> approve report-back` +
    `bash .claude/scripts/jira/jira-upload.sh <KEY> .claude/work/<KEY>/<KEY>-FE-IMPACT.md`: exit 0 → done ·

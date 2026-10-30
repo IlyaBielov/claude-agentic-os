@@ -680,3 +680,27 @@
 - урок: The merged-tree verify runs ng build in dev-ci's configuration: tsc never type-checks templates, so a .ts taken from one side with its .html merged clean from the other only fails in the build
 - зміна: script · .claude/scripts/merge-to-dev.sh run_checks — ng build after the suite; skills/dev-merge/SKILL.md copies
 - причина: gap
+
+## L-118 · system · reviewer · applied
+- з: ISTL-7923 retro-1 · 2026-10-30
+- урок: A fix: that changes an RxJS pipe (an operator, its order, an error branch) walks the states the pipe starts from (value set · unset · its request failed) and the retry after a failure, a red-spec: each
+- зміна: consolidate · `.claude/agents/reviewer.md` — § Output L-089 fix: line widened to the pipe start states; duplicate Tests: hunt line and the Start-with-the-diff context phrase dropped · −43 B
+- причина: gap
+
+## L-119 · system · phase-report · applied
+- з: ISTL-7923 retro-1 · 2026-10-30
+- урок: A question handed to a person (Спитати <who>) stays open until that person answers; no approval binds its recommended option
+- зміна: rule · `.claude/rules/phase-report.md` — § 3 Спитати line: no approval binds its options; two parentheticals dropped · −7 B
+- причина: gap
+
+## L-120 · system · fe-check · applied
+- з: ISTL-7923 retro-1 · 2026-10-30
+- урок: A rule whose violation shows in the added lines is checked by fe-check lint at implement, not by the reviewer
+- зміна: script · `.claude/scripts/fe-check.sh` — § step_lint runs new lib/rule_scan.py (deep-relative, effect-writes) on added lines; async-signals.md:13 and naming-structure.md:15 point at it · −1 B
+- причина: adherence
+
+## L-121 · system · dev-push · applied
+- з: ISTL-7923 retro-1 · 2026-10-30
+- урок: The FE-Impact gate shows which answers of people went into the doc and which questions are still open
+- зміна: script · `.claude/scripts/dev-impact.sh` — stdout decisions: block from state.md settled / gate: / open wait: lines; impact.md § 3 puts it in the question; fe-impact.md header QA · BE · −8 B
+- причина: gap

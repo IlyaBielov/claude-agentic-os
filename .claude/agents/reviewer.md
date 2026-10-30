@@ -20,7 +20,7 @@ the bundle, never run `git diff` / `status` / `log` or re-read those files from 
 exactly that schema. **Single run** — a bundle and no schema: `diff.patch` is the full diff; a fix round's
 prompt names `git -C <worktree> diff <prev tree> <tree>` — run exactly that, review that delta, raise only
 blocking findings it caused, and answer in the markdown Output below. **Standalone run** — no bundle:
-run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed. Review the change, but read surrounding code for context.
+run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --staged`) to see exactly what changed.
 
 ## Hunt for
 - **Requirements:** every acceptance criterion the plan keeps in this round (`ticket.md` + `plan.md` §
@@ -30,7 +30,6 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 - **Memory/perf:** leaked subscriptions, missing `takeUntilDestroyed`/`async` pipe, heavy template work, needless re-renders.
 - **Types:** `any` leaks, unsound casts, missing null handling.
 - **Security:** unsanitized HTML/`innerHTML`, injection, secrets, unsafe URLs.
-- **Tests:** are the acceptance criteria actually covered? Missing/weak specs.
 - **BDD/TDD conformance** (see `tdd-bdd.md`): every acceptance criterion maps to a `Given/When/Then`
   scenario AND a test — a unit spec, an e2e test or a `check` command, its `★` headline first; specs are black-box (no private/protected access, query by role/`data-testid`)
   and semantically named (no `should work` / `toBeTruthy()`-only shells). **Spec-tamper check:** start from
@@ -68,7 +67,7 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 ### Verified OK
 - <what you checked and found sound>
 ```
-Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. A **fix:** that swaps an RxJS operator or adds an error branch names what queued items see meanwhile and which step's error it catches (L-089); one for state stale after a mutation reuses the path another mutation of that component already refreshes it by, every step (L-114). Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
+Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. A **fix:** that changes an RxJS pipe (an operator, its order, an error branch) names what queued items see, which step's error it catches and each start state (value set · unset · its request failed), a `red-spec:` each (L-089, L-118); one for state stale after a mutation reuses the path another mutation of that component already refreshes it by, every step (L-114). Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
 Write every finding's prose in Ukrainian; the headings above, `file:line`, the `**failing input:**` / `**fix:**` markers, code and identifiers stay as written — scripts parse them.
 
 ## Bash shape (auto mode)

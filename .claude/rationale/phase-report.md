@@ -36,3 +36,14 @@ script: whether a question is about the screen is in its content, not in a line 
 Moved here in exchange (−143 B of the rule file): «Auto gates» came from the person on 2026-10-20 («гейти тільки
 коли справді незрозуміло»); the launch question's ≤ 90-character lines exist because longer `AskUserQuestion`
 calls failed to parse; a REFUSED from `state-log.sh` or the guard meant an older install without `auto`.
+
+## L-119 — a question handed to a person stays open; no approval binds it (ISTL-7923 retro-1)
+The 12:41 Plan selector asked «Зупиняємось до відповіді Nane?» with «Затвердити → /dev-implement» first; the person
+picked it. The main loop then told the amendment planner «APPROVED at the Plan gate with these answers (tag them
+`user`, they bind): 1. Open question 1 (cart_leads fields): variant A — FE loads the top-3 leads…» — the very
+question just sent to Nane (`note: wait: Nane` and `plan gate: approved` in the same second). Nane answered «варіант
+Б, зі знімка», and the second amendment threw out the lead fetch, its 5 s timeout and their scenarios. ~5 min.
+§ 3 recorded `note: wait:` but never said the handed-over question stays open, so the approval read as its answer
+too. Not a script: no line of `state.md` says which Open question went to whom. Paid for by «(the person attaches
+it)» (the line already says the message carries the screenshot) and «(free text always works)» (§ 5 owns it).
+Retro: history/ISTL-7923/retro-1.md.

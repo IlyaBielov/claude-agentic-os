@@ -59,3 +59,17 @@ scope and whole-tree mode widens eslint only.
 
 ## L-101
 ISTL-7708 (2026-10-28, retro-6 friction 5): merging origin/main into the ticket branch added @datadog/browser-rum* to package-lock. fe-check ran tsc + lint for 141 s on the old node_modules and failed on TS2307; worktree-setup.sh had to be re-run to relink. Only worktree-setup.sh and merge-to-dev.sh checked lock freshness. fe-check now relinks from the deps store (stopping the warm runner first) when deps_current says the lock moved.
+
+## L-120 — rules visible in the added lines are checked by lint, not the reviewer (ISTL-7923 retro-1)
+Implement shipped two `effect()`s writing state through `patchState` and deep relative imports
+`../../pages/leads/…` in `shared/utils`. The impl-critic saw the imports and deferred them («layering — Review»);
+review made both 🔴, and fix round 1 carried the trigger's rewrite to `rxMethod` and three moved helpers (−1487
+lines, 7 files outside the fix-list → `fix-scope.sh` DRIFT). That rewritten trigger then broke twice (L-118). ~10 min.
+Both rules ended in «a `reviewer` finding»: nothing mechanical checked them, so a violation surfaced only when the
+fix cost a round. `step_lint` now runs `lib/rule_scan.py` on the ADDED lines of the changed .ts files (specs are
+spec-tamper's): `deep-relative` — a `../../` specifier landing in another top-level `src/app/<dir>` than the
+importer's; `effect-writes` — inside an `effect(` callback (parentheses matched, strings and comments masked) a
+`patchState(` or a `.set(` / `.update(` on a signal the file declares. Each hit is a lint FAIL `file:line —
+rules/<file>.md`, so `fe-check ac <n>` / `gate` go red inside the implementer's loop. Only added lines, so an old
+violation in a touched file never blocks the ticket. Selftest: `bash lib/rule_scan-selftest.sh`.
+Retro: history/ISTL-7923/retro-1.md.
