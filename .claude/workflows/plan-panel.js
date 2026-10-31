@@ -25,7 +25,10 @@ export const meta = {
 //   plannerModel / plannerEffort: optional — a planner model / effort override,
 //   lane: optional — 'S' (/dev-plan step 2's S-lane, 2026-10-16 user): Facts + ONE planner, no blind
 //        questions, no Critique, no Revise — the plan returns with empty disputes and markdown saying so,
-//   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt }
+//   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt,
+//   budget: optional — 'warn' | 'block' (/dev-plan passes its PLAN_BUDGET; absent = the old panel, os-rebuild
+//        step 2): the planner gets planner.md § Budget, the BE reader returns the FE↔BE table, the checkers
+//        follow plan-critic.md § Budget, and a planner-owned missing-scenario gap with no ticket.md quote is advisory }
 //
 // WHY. Retros 2026-10: of the escapes traced to a step, most were born at Plan — a scenario nobody
 // wrote for a boundary, a rule of the ticket's people the plan overrode as a «Decision», a BE «fact»
@@ -48,6 +51,7 @@ const CRITIC = A.criticType || 'plan-critic'
 const BRIEF = A.criticBrief ? `\n\n${A.criticBrief}\n` : ''
 const SPECS = A.specs || `${WS}/.claude/specs`
 const S_LANE = A.lane === 'S'
+const BUDGET = A.budget === 'warn' || A.budget === 'block' ? A.budget : ''
 const PLANNER_OPTS = { ...(A.plannerModel ? { model: A.plannerModel } : {}), ...(A.plannerEffort ? { effort: A.plannerEffort } : {}) }
 
 // ── the critic core ─────────────────────────────────────────────────────────
@@ -234,6 +238,9 @@ async function critique(questions, planRef) {
   const critique = await parallel([
     ...chunks.map((cs, i) => () => agent(
       `Mode: check.${BRIEF}\n${WHERE}\n\n${planRef}\n\nPeople's rules found on the ticket:\n${rulesBlock}\n\n` +
+      (BUDGET ? `PLAN_BUDGET is on: plan-critic.md § Budget binds — «covered by the same test <name>» or «accepted risk, ` +
+        `a line in Ризики» answers a question; a gap blocks only with a ticket.md quote; an FE↔BE row marked ` +
+        `\`розбіжність\` is a \`contradicts\`.\n\n` : '') +
       `Answer EVERY question below against the plan (id → answered | gap | contradicts, with where), then ` +
       `return the gaps — ONLY for the criteria below (other checkers own the rest), and a gap's \`ac\` is ` +
       `one of their ids verbatim (${cs.map(c => c.ac).join(', ')}). At most 10 gaps, blocking first.\n\n${renderQs(cs)}`,
@@ -311,6 +318,13 @@ async function critique(questions, planRef) {
     })
   }
   for (const g of gaps) if (g.kind === 'false-premise') g.owner = 'planner'
+
+  // PLAN_BUDGET on (plan-critic.md § Budget): the critic does not dictate scenarios — a missing scenario blocks only
+  // when the ticket itself describes the behavior, so a planner-owned missing-scenario gap with no ticket.md quote
+  // in its evidence or summary goes to the advisory list. Off → nothing changes.
+  if (BUDGET) for (const g of gaps) {
+    if (g.kind === 'missing-scenario' && g.owner !== 'person' && g.severity === 'blocking' && !/ticket\.md:\d+/.test(`${g.summary} ${g.evidence}`)) g.severity = 'advisory'
+  }
 
   // Severity is not the critic's call for three kinds: each one means the gate would ask the person a
   // wrong question or none at all, and asking costs one dispute while missing it costs a round. The 7793
@@ -514,7 +528,11 @@ const [requirements, beContract, found] = await Promise.all([
     `handler and its guards on origin/dev and report: the route, the guard condition verbatim with ` +
     `file:line, what it returns for each case the ticket cares about, and whether the working checkout ` +
     `has it (grep HEAD vs origin/dev). A behavior the ticket expects that origin/dev lacks: say so. Plain ` +
-    `markdown, ≤ 40 lines, file:line on every row. Read-only: git grep / git show / Read only.`,
+    `markdown, ≤ 40 lines, file:line on every row. Read-only: git grep / git show / Read only.` +
+    (BUDGET ? `\n\nThen the FE↔BE table, one row per field the FE sends or reads: ` +
+      `\`| поле | тип FE | тип BE | валідація FE | валідація BE | джерело (file:line) |\` — the FE side from the ` +
+      `worktree's model / form / service, the BE side from the DTO / schema / handler on origin/dev. A row whose ` +
+      `two sides differ (a type, a default, null vs a value, a bound) ends with \`розбіжність: <FE> vs <BE>\`.` : ''),
     { label: 'facts:be-contract', phase: 'Facts', agentType: 'scout', model: 'sonnet' },
   ),
   mapAndTests(),
@@ -545,6 +563,9 @@ const planText = await agent(
   `arrange data) — your verify·e2e Targets and ### e2e to check start here:\n${e2eMap || '(not mapped — read e2e-tests yourself)'}\n` +
   (A.precedent ? `\nSimilar past work (claude-db.sh precedent, by content — read a cited file only when it bears ` +
     `on this ticket; it is context, never a decision to copy):\n${A.precedent}\n` : '') +
+  (BUDGET ? `\nPLAN_BUDGET=${BUDGET}: the plan budget is ON — follow planner.md § Budget (tiers, caps, the cut order ` +
+    `into \`### Ризики, не перевіряємо\`, one spec file per criterion, comments as AC edits, the FE↔BE table in ` +
+    `### BE contract, design-check rows, \`### Slices\`). scenarios-lint.sh prints every overrun at the gate.\n` : '') +
   (A.hot ? `\nFiles origin/dev changed that main lacks (freshness.sh hot) — intersect with your file list, ` +
     `each hit goes into ### Risks with the dev-side change named:\n${A.hot}\n` : '') +
   (S_LANE

@@ -13,6 +13,10 @@ test id from the spec map, the driver's Playwright steps, Assert via) in criteri
 tests to update (id, what the diagnosis says changed). The rows passed by hand already; your job is the
 durable test, not a new judgment. Never touch the FE worktree.
 
+Under `PLAN_BUDGET` (the workflow's `budget` arg) the rows you get are only the ★ and `P1` rows: a P2/P3 row proven
+by hand stays a hand proof this round and comes back as `handOnly`, not to you. Never author a row you were not
+handed, even when its steps are in a driver's notes — only the person turns a P2/P3 row into a test.
+
 `LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/ac-ledger.sh` — verify.md is written only
 through it (`record` / `note`, the round's lock); never edit verify.md yourself.
 

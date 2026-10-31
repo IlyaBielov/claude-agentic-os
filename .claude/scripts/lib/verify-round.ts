@@ -13,10 +13,12 @@
 // check   stdin = the command of check row k; run in the worktree (`--ws`: the workspace root) in its own process
 //         group, 300 s; output, exit code and tree id kept in checks/r<N>-row<k>.txt — the evidence `record` asks for
 // close   the `### Verdict:` line, counted from the rows: a FAILED row → FAIL, a `⏳` left → PARTIAL, else PASS
+//         (PLAN_BUDGET on: a FAILED `verify·manual` row that is not the ★ is EVIDENCE — named, never the round's FAIL)
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { normalize } from 'node:path'
 import type { MapRow } from './criteria.ts'
+import { isEvidenceRow, planBudget } from './criteria.ts'
 
 type Ctx = { dir: string; wt: string; ws: string; tree: string; map: MapRow[]; scenariosMd: string; opts: string[]; fail: (why: string) => never }
 
@@ -163,7 +165,9 @@ const rowsJson = (c: Ctx) => {
     const test = m.route === 'e2e' ? e2eTest(m, r.md, c.ws, key) : { id: '', files: [], stopped: false }
     const id = test.id
     const files = test.files
-    const owed = m.route === 'e2e' && !m.isTestDeferred && files.length === 0 && !test.stopped
+    // PLAN_BUDGET on: only a ★ or a P1 row is owed a durable test; a P2/P3 e2e row is proven by hand (step 2.9)
+    const authorable = planBudget() === '' || m.headline || m.tier === 'P1'
+    const owed = m.route === 'e2e' && !m.isTestDeferred && files.length === 0 && !test.stopped && authorable
     // a judged row stays out, except a PASS e2e row still owed its test (a run cut off before its author)
     if (s.state !== 'open' && !(owed && s.state === 'pass')) continue
     const mode = m.route === 'check' ? 'check' : m.route === 'e2e' && !m.isTestDeferred ? (owed ? 'author' : files.length > 0 ? 'e2e-wait' : 'drive') : 'drive'
@@ -171,7 +175,7 @@ const rowsJson = (c: Ctx) => {
     rows.push({
       k: s.k, name: m.name, route: m.route, headline: m.headline, mode, judged: s.state !== 'open', group: ac === undefined ? 'own' : `AC${ac}`,
       acs: m.parents, target: m.targetCell, assert: assertOf(c, m), files: m.files, testId: id, testFiles: files,
-      deferred: m.isTestDeferred, manualHead: m.isManualHead === true, shared: runtime(c).filter(x => x.name === m.name).length > 1,
+      deferred: m.isTestDeferred, manualHead: m.isManualHead === true, tier: m.tier, shared: runtime(c).filter(x => x.name === m.name).length > 1,
     })
   }
   return { round: r.n, tree: r.tree, closed: r.closed, rows }
@@ -398,16 +402,21 @@ const close = (c: Ctx) => {
   const driven = all.filter(x => !x.carried && !x.extra)
   // an [extra] finding judged twice under one name counts by its latest record (a retraction is a PASS after it)
   const extra = [...new Map(all.filter(x => x.extra).map(x => [x.name, x.state])).values()]
-  const failed = all.filter(x => !x.extra && x.state === 'fail').length + extra.filter(s => s === 'fail').length
+  // PLAN_BUDGET on: a hand read that is not the ★ is EVIDENCE under its criterion — it stays in verify.md and at the
+  // gate, but never makes the round FAIL nor opens a fix-list item (skills/dev-review/SKILL.md)
+  const mapOf = (x: Line) => { const same = runtime(c).filter(m => m.name === x.name); return same.find(m => x.route !== '' && m.route === x.route) ?? same[0] }
+  const evidence = all.filter(x => !x.extra && x.state === 'fail' && (m => m !== undefined && isEvidenceRow(m))(mapOf(x)))
+  const failed = all.filter(x => !x.extra && x.state === 'fail').length - evidence.length + extra.filter(s => s === 'fail').length
   const open = driven.filter(x => x.state === 'open' || x.state === 'other').length
   const skipped = driven.filter(x => x.state === 'skipped').length
   const word = failed > 0 ? 'FAIL' : open > 0 ? 'PARTIAL' : 'PASS'
   const why = c.opts.join(' ').trim()
   const carried = all.filter(x => x.carried).length
   while ((lines[lines.length - 1] ?? '') === '') lines.pop()
-  lines.push('', `### Verdict: ${word} (${driven.length - open}/${driven.length} judged · ${failed} FAILED · ${skipped} 🟤 · ${carried} carried${extra.length > 0 ? ` · ${extra.length} extra` : ''}${open > 0 ? ` · ${open} ⏳` : ''})${why === '' ? '' : ` — ${why}`}`, '')
+  lines.push('', `### Verdict: ${word} (${driven.length - open}/${driven.length} judged · ${failed} FAILED · ${skipped} 🟤 · ${carried} carried${extra.length > 0 ? ` · ${extra.length} extra` : ''}${open > 0 ? ` · ${open} ⏳` : ''}${evidence.length > 0 ? ` · ${evidence.length} EVIDENCE FAILED` : ''})${why === '' ? '' : ` — ${why}`}`, '')
   write(c, lines)
   if (r.tree !== '' && c.tree !== r.tree) console.log(`🟠 the worktree moved since round ${r.n} opened (${r.tree.slice(0, 9)} → ${c.tree.slice(0, 9)}): its rows judged the older code`)
+  for (const x of evidence) console.log(`🔵 EVIDENCE «${x.name}» — FAILED вручну: видно у verify.md і на гейті, у вердикт і fix-list не йде`)
   console.log(`CLOSED: round ${r.n} — ${word}`)
 }
 

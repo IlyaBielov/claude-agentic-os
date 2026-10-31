@@ -63,3 +63,25 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
 - **Blocked precondition ≠ failure.** When a scenario needs something only the user may authorize
   (a global setting, a cron trigger, a DB fixture), the plan names it up front; at verify an unmet
   precondition is `🟤 SKIPPED (<gate>)`, never FAILED.
+
+## Budget — `PLAN_BUDGET=warn|block` (os-rebuild step 2; unset = none of this binds)
+The set is sized to the diff, and what is cut is named, never dropped silently (`scenarios-lint.sh` § 8 counts it).
+- **Tier per row** in the AC cell — `AC3 · P2`, `AC3 · own · P3 — <why>` (`lib/criteria.ts` reads it):
+  **P1** = the ★, every spec-negative («must not / only / skip» in the AC's own words) and the smoke-ring;
+  **P2** = a boundary, a state, depth; **P3** = the rest.
+- **Per criterion:** the ★ plus at most two rows under it. `AC · own` — at most one per criterion, and only `unit`.
+- **Ceiling of the set** by the surfaces of the diff (a component · an endpoint · a store), from plan.md
+  `### Scope` (`- Surfaces: <n> — <names>`; absent → counted from `Files to modify`): 1 → 25 scenarios, 2 → 40,
+  3+ → 60. Over it only with `BUDGET-OVERRIDE: <the concrete risk>` under `### Decisions`.
+- **Cut order** when it overflows: robustness → extra boundaries → INHERITED → ADJACENT; the ★ and a
+  spec-negative are never cut. Every cut row becomes one line of `### Ризики, не перевіряємо` in plan.md — the
+  Plan gate shows that block under «Зверни увагу».
+- **One spec file per criterion:** two criteria's unit rows never share a Target file; what they share is a
+  `#### Foundation` step with its own spec.
+- **A shared component:** one row for the component itself plus one smoke on the host the ticket names; every
+  other host is a line in Ризики.
+- **A hand read is EVIDENCE:** a `verify·manual` row that is not the ★ stands under its criterion as evidence —
+  `ac-ledger.sh close` does not count its FAILED in the round, `/dev-review` opens no fix-list item on it, it
+  stays visible in `verify.md`, at the gate and in `ac-status.sh` (`◇ EVIDENCE`).
+- **e2e authoring:** only the ★ and P1 rows become durable tests; a P2/P3 row is proven by hand in the round
+  and is not authored unless the person says so.

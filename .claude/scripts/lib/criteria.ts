@@ -128,20 +128,34 @@ export type MapRow = {
   readings: number[]
   /** The cell's words after ` — `: what is ours in it, the risk, the gate. */
   why: string
+  /** `AC3 · P2`: the plan budget's tier (rules/flow-verify-design.md § Budget) — P1 ★ / spec-negative / smoke-ring ·
+   *  P2 a boundary, a state, depth · P3 the rest; '' when the row names none (a map from before the budget). */
+  tier: '' | 'P1' | 'P2' | 'P3'
 }
+
+/** `PLAN_BUDGET=warn|block` (os-rebuild step 2): unset = the old behavior everywhere it is read. */
+export const planBudget = (): '' | 'warn' | 'block' => {
+  const v = (process.env.PLAN_BUDGET ?? '').trim().toLowerCase()
+  return v === 'warn' || v === 'block' ? v : ''
+}
+/** Under the budget a `verify·manual` row that is not the criterion's ★ is EVIDENCE: shown, never a FAIL of the round. */
+export const isEvidenceRow = (row: Pick<MapRow, 'route' | 'headline'>): boolean => planBudget() !== '' && row.route === 'manual' && !row.headline
 
 // `AC1, AC3* — 6 pages, our pick` · `own — risk: logo.png is the push icon` · `user — plan gate`.
 // A row naming no criterion and no origin (a map written before the tags) is ours.
-export const acCell = (cell: string): Pick<MapRow, 'acs' | 'parents' | 'origin' | 'readings' | 'why'> => {
+export const acCell = (cell: string): Pick<MapRow, 'acs' | 'parents' | 'origin' | 'readings' | 'why' | 'tier'> => {
   const at = cell.search(/\s+—\s+/)
-  const tags = at === -1 ? cell : cell.slice(0, at)
+  const tagged = at === -1 ? cell : cell.slice(0, at)
+  // `AC3 · P2` · `AC3 · own · P3`: the tier is a tag of its own, cut before the origin is read off the tail
+  const tier = (/(?:^|[\s·,])(P[123])(?=$|[\s·,])/.exec(tagged)?.[1] ?? '') as MapRow['tier']
+  const tags = tagged.replace(/(?:^|\s*[·,]?\s*)\bP[123]\b(?=$|[\s·,])/g, '').replace(/[\s·,]+$/, '')
   const why = at === -1 ? '' : cell.slice(at).replace(/^\s+—\s+/, '').trim()
   const refs = [...tags.matchAll(/AC\s*(\d+)(\*?)/gi)]
   const acs = refs.map(m => Number(m[1]))
   const readings = refs.filter(m => m[2] === '*').map(m => Number(m[1]))
   // `user` / `own` as a tag of their own (`AC3 · user`, a bare `own`), never inside a word like `user-facing`
   const origin = /(?:^|[\s·,])user\s*$/i.test(tags.trim()) ? 'user' : /(?:^|[\s·,])own\s*$/i.test(tags.trim()) || acs.length === 0 ? 'own' : 'ticket'
-  return { acs: origin === 'ticket' ? acs : [], parents: [...new Set(acs)], origin, readings, why }
+  return { acs: origin === 'ticket' ? acs : [], parents: [...new Set(acs)], origin, readings, why, tier }
 }
 
 // `new UI-ASSETS-SMOKE` / `UI-LEADFEED-FLOW-04` · `src/app/x/x.component.spec.ts (component, NEW)` → its file name ·
@@ -626,6 +640,7 @@ export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'p
       origin: row.origin, why: row.origin === 'ticket' ? '' : row.why, headline: row.headline, target: row.target, parents: row.parents, key: row.name,
       isTestDeferred: row.isTestDeferred,
       home: homeOf(row, stands),
+      ...(isEvidenceRow(row) ? { evidence: true } : {}),
     }
   }
   const fates = planFates(docs.plan, ([...(docs.state ?? '').matchAll(/^plan done: (\S+)/gm)].pop()?.[1] ?? '') >= '2026-10-18')
@@ -663,7 +678,10 @@ export const criteria = (docs: AcDocs): { items: AcItem[]; source: 'ticket' | 'p
     const children: AcScenario[] = map
       .filter(row => row.origin !== 'ticket' && row.parents.includes(n))
       .map(row => ({ ...judged(row), headline: false, reading: row.readings.includes(n) ? row.why : null }))
-    const worstOf = (l: readonly AcScenario[]) => l.reduce((w, s) => (RANK[s.state] > RANK[w] ? s.state : w), 'pass' as AcScenario['state'])
+    // EVIDENCE (a hand read under PLAN_BUDGET) is shown beside the criterion and never moves its state
+    // (a criterion proven by nothing else keeps them: no ★ is acLint's finding, never a silent pass)
+    const counted = (l: readonly AcScenario[]) => (l.some(s => s.evidence !== true) ? l.filter(s => s.evidence !== true) : l)
+    const worstOf = (l: readonly AcScenario[]) => counted(l).reduce((w, s) => (RANK[s.state] > RANK[w] ? s.state : w), 'pass' as AcScenario['state'])
     // ours and the person's hold a criterion back — failed, partly, not judged — but a skipped one never does
     const held = worstOf(children.filter(s => s.state !== 'skipped'))
     let state: AcState
@@ -831,4 +849,66 @@ export const acLint = (docs: AcDocs, computed?: ReturnType<typeof criteria>): Ac
     out.push({ kind: 'unjudged', text: `сценарій «${short(m.name)}» (${m.route}) без рядка в останньому раунді verify.md`, scenario: short(m.name), route: m.route, ...pending })
   }
   return out
+}
+
+/**
+ * The plan budget (os-rebuild step 2, rules/flow-verify-design.md § Budget) — what `scenarios-lint.sh` prints under
+ * `PLAN_BUDGET=warn` and turns into NEEDS-DECISION under `block`. Pure: the two files in, the violations out.
+ * - ceiling: the set (`#### Scenario:` blocks) against the surfaces of `### Scope` — 1 → 25 · 2 → 40 · 3+ → 60;
+ *   a `BUDGET-OVERRIDE: <risk>` line under `### Decisions` lifts it (named, not counted)
+ * - per criterion: the ★ plus at most two rows under it (`over`: the rows past ★+2, summed)
+ * - `AC · own`: at most one per criterion and only `unit` (`own`: their count against the criteria)
+ * - one spec file per criterion: two criteria's unit rows never share a Target file (a shared one goes to Foundation)
+ */
+export type BudgetReport = {
+  scenarios: number; rows: number; surfaces: number; surfacesFrom: 'scope' | 'guess'; ceiling: number; override: string
+  over: number; overByAc: { n: number; rows: number }[]
+  own: number; ownAllowed: number; ownTwice: number[]; ownNotUnit: number
+  sharedSpecs: { file: string; acs: number[] }[]; untiered: number
+  violations: string[]
+}
+const SURFACE_KINDS: [string, RegExp][] = [
+  ['component', /\.component\.(?:ts|html|scss|\{)/],
+  ['store', /\.store\.ts|\.feature\.ts|\/store\//],
+  ['endpoint', /(?:^|\/)(?:api|endpoints?|http)[/.-]|[.-]api\.|\.resource\./],
+]
+export const planBudgetReport = (scenariosMd: string, planMd: string): BudgetReport => {
+  const map = specMap(scenariosMd)
+  const scenarios = (scenariosMd.match(/^#### Scenario: /gm) ?? []).length
+  const scope = /^### Scope\s*\n([\s\S]*?)(?=^###? |(?![\s\S]))/m.exec(planMd)?.[1] ?? ''
+  const declared = /^\s*-\s*(?:Surfaces|Поверхні)\s*:\s*(\d+)/im.exec(scope)?.[1]
+  const modify = /Files to modify[\s\S]*?(?=^\s*-\s*Files to read|^\s*-\s*Acceptance criteria|(?![\s\S]))/m.exec(scope)?.[0] ?? ''
+  const paths = [...modify.matchAll(/`([^`]+)`/g)].map(m => m[1] ?? '')
+  const guessed = SURFACE_KINDS.filter(([, re]) => paths.some(p => re.test(p))).length
+  const surfaces = declared !== undefined ? Number(declared) : Math.max(1, guessed)
+  const ceiling = surfaces <= 1 ? 25 : surfaces === 2 ? 40 : 60
+  const decisions = /^### Decisions\s*\n([\s\S]*?)(?=^###? |(?![\s\S]))/m.exec(planMd)?.[1] ?? ''
+  const override = /BUDGET-OVERRIDE:\s*(.+)/.exec(decisions)?.[1]?.trim() ?? ''
+  // a row stands under its first criterion (the tree's home); rows under none are «Поза AC» and outside the per-AC cap
+  const byAc = new Map<number, MapRow[]>()
+  for (const r of map) { const n = r.parents[0]; if (n !== undefined) byAc.set(n, [...(byAc.get(n) ?? []), r]) }
+  const overByAc = [...byAc].filter(([, l]) => l.length > 3).map(([n, l]) => ({ n, rows: l.length })).sort((a, b) => a.n - b.n)
+  const over = overByAc.reduce((s, a) => s + a.rows - 3, 0)
+  const ownRows = map.filter(r => r.origin === 'own' && r.parents.length > 0)
+  const listed = [...new Set(planCriteria(planMd).map(a => a.n))]
+  const ownAllowed = listed.length > 0 ? listed.length : byAc.size
+  const ownTwice = [...new Set(ownRows.map(r => r.parents[0] as number))].filter(n => ownRows.filter(r => r.parents[0] === n).length > 1).sort((a, b) => a - b)
+  const ownNotUnit = ownRows.filter(r => r.route !== 'unit').length
+  const specAcs = new Map<string, Set<number>>()
+  for (const r of map) {
+    const n = r.parents[0]
+    if (r.route !== 'unit' || n === undefined || r.target === '') continue
+    specAcs.set(r.target, new Set([...(specAcs.get(r.target) ?? []), n]))
+  }
+  const sharedSpecs = [...specAcs].filter(([, s]) => s.size > 1).map(([file, s]) => ({ file, acs: [...s].sort((a, b) => a - b) }))
+  const untiered = map.filter(r => r.tier === '').length
+  const violations: string[] = []
+  if (scenarios > ceiling) violations.push(`${scenarios} рядків проти стелі ${ceiling} (${surfaces} поверхн${surfaces === 1 ? 'я' : 'і'}${declared === undefined ? ' за Files to modify' : ''})${override === '' ? '' : ` — BUDGET-OVERRIDE: ${override}`}`)
+  if (over > 0) violations.push(`${over} понад ★+2 (${overByAc.map(a => `AC${a.n}: ${a.rows}`).join(', ')})`)
+  if (ownRows.length > ownAllowed || ownTwice.length > 0) violations.push(`own ${ownRows.length} > ${ownAllowed}${ownTwice.length > 0 ? ` (більше одного під ${ownTwice.map(n => `AC${n}`).join(', ')})` : ''}`)
+  if (ownNotUnit > 0) violations.push(`own не unit: ${ownNotUnit} рядк${ownNotUnit === 1 ? '' : 'и'} — \`AC · own\` лише unit`)
+  for (const s of sharedSpecs) violations.push(`один spec-файл на ${s.acs.length} AC: ${s.file} (${s.acs.map(n => `AC${n}`).join(', ')}) — спільне у Foundation з власним spec`)
+  // an override names the risk that lifts the ceiling — that line alone is not a violation
+  const counted = override === '' ? violations : violations.filter(v => !v.includes('BUDGET-OVERRIDE'))
+  return { scenarios, rows: map.length, surfaces, surfacesFrom: declared === undefined ? 'guess' : 'scope', ceiling, override, over, overByAc, own: ownRows.length, ownAllowed, ownTwice, ownNotUnit, sharedSpecs, untiered, violations: counted }
 }

@@ -6,6 +6,8 @@
 #   dropped: a missing file · an earlier round's file · a `../` escape · a clip that is not a .webm
 #   hints:   a hand row with no clip (🔵) · none for a PASS (e2e: …) row or a check row
 #   re-record: same verdict keeps the shots and adds the clip · FAILED drops the PASS media
+#   evidence (PLAN_BUDGET on): a FAILED verify·manual row that is not the ★ → the round still PASS, the row stays
+#     visible in verify.md and ac-status marks it EVIDENCE; unset → the same row makes the round FAIL (the old way)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 pass=0 fail=0
@@ -97,6 +99,37 @@ EOF
 )"
 r="$(round)"
 hasnt "$(grep -A3 'Phone layout — FAILED' <<<"$r")" 'shot:' "a FAILED re-check drops the PASS pictures"
+
+# ── EVIDENCE: a hand read under PLAN_BUDGET is never the round's FAIL ─────────────────────────────────────
+evidence_round() {   # $1 = PLAN_BUDGET value ('' = unset) → prints the close output; verify.md left in $D
+  rm -f "$D/verify.md"
+  cat > "$D/scenarios.md" <<'EOF2'
+## Spec map
+
+| Requirement · Scenario | AC | Route | Target | Assert via | Files |
+|-------------------------|----|-------|--------|------------|-------|
+| Search · Build is green | AC1 · P1 | ★ check | `npm run build` | exit 0 | `src/a.ts` |
+| Search · Panel spacing | AC1 · P3 | verify·manual | `/leads` | 16px gap | `src/a.ts` |
+EOF2
+  printf '### Acceptance criteria\n1. The build is green\n' > "$D/ticket.md"
+  printf 'Search · Build is green\nSearch · Panel spacing\n' > "$T/drive2.txt"
+  L open --drive "$T/drive2.txt" >/dev/null 2>&1
+  L record >/dev/null 2>&1 <<'EOF2'
+- [x] Search · Build is green — PASS: built
+  by hand: no serve in this test
+- [ ] Search · Panel spacing — FAILED: the gap is 12px
+EOF2
+  if [ -n "$1" ]; then PLAN_BUDGET="$1" L close 2>&1; else (unset PLAN_BUDGET; L close 2>&1); fi
+}
+out="$(evidence_round warn)"
+has "$out" 'CLOSED: round 1 — PASS' 'PLAN_BUDGET=warn: a FAILED hand read (not the ★) leaves the round PASS'
+has "$out" '🔵 EVIDENCE «Search · Panel spacing»' '…and is named as EVIDENCE at close'
+has "$(cat "$D/verify.md")" 'Search · Panel spacing — FAILED: the gap is 12px' '…and stays visible in verify.md'
+has "$(cat "$D/verify.md")" '1 EVIDENCE FAILED' '…and is counted on the verdict line'
+st="$(PLAN_BUDGET=warn NODE_NO_WARNINGS=1 node "$HERE/../lib/ac-status.ts" "$D" 2>&1)"
+has "$st" '◇ EVIDENCE 1' 'ac-status shows the hand read under its own EVIDENCE mark'
+out="$(evidence_round '')"
+has "$out" 'CLOSED: round 1 — FAIL' 'PLAN_BUDGET unset: the same FAILED hand read makes the round FAIL (old behavior)'
 
 echo "verify-media selftest: $pass passed · $fail failed"
 [ "$fail" -eq 0 ]

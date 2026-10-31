@@ -20,7 +20,10 @@ export const meta = {
 //   vocabulary: '<the new test-id DOMAIN/GROUP the person approved at the plan gate, or empty>',
 //   concurrency: browsers at once (default 2: logins, shared dev data and one ng serve),
 //   only: 'red-proof' with redProof: { ac: 'AC1', testId: 'UI-…', spec: '<e2e-relative spec path>' },
-//   only: 'check-edits' with editRows: [k…] — the round's `editRows`, once the code review has returned }
+//   only: 'check-edits' with editRows: [k…] — the round's `editRows`, once the code review has returned,
+//   budget: optional — 'warn' | 'block' (/dev-review passes its PLAN_BUDGET; absent = every proven e2e row is authored):
+//        only a ★ or a `P1` row becomes a durable test; a P2/P3 row proven by hand stays a hand proof this round
+//        (`handOnly` in the result) unless the person said otherwise (os-rebuild step 2.9, agents/e2e-author.md) }
 // The round must be open (`ac-ledger.sh <KEY> open`, or an open round left by a run that was cut off — this
 // workflow drives only what is still ⏳, so a re-launch IS the resume). The workflow never writes verify.md
 // itself: its agents record through ac-ledger.sh, and the main loop closes the round. Rationale:
@@ -48,7 +51,7 @@ const ROWS_SCHEMA = {
           k: { type: 'integer' }, name: { type: 'string' }, route: { type: 'string' }, mode: { type: 'string' },
           group: { type: 'string' }, target: { type: 'string' }, assert: { type: 'string' }, testId: { type: 'string' },
           testFiles: { type: 'array', items: { type: 'string' } }, headline: { type: 'boolean' },
-          judged: { type: 'boolean' }, shared: { type: 'boolean' },
+          judged: { type: 'boolean' }, shared: { type: 'boolean' }, tier: { type: 'string', description: 'P1 · P2 · P3 · empty' },
         },
         required: ['k', 'name', 'route', 'mode', 'group', 'judged', 'shared'],
       },
@@ -290,7 +293,12 @@ const stale = [...((triage && triage.stale) || []), ...ownStale]
 const regressions = [...((triage && triage.regressions) || [])]
 
 // ── author: separate from the drivers, sequential (one e2e worktree), criterion order ──────────────────
-const proven = [...owed, ...driven.filter(r => r.mode === 'author' && (outcomes.get(r.k) || {}).outcome === 'PASS')].sort((a, b) => a.k - b.k)
+const provenAll = [...owed, ...driven.filter(r => r.mode === 'author' && (outcomes.get(r.k) || {}).outcome === 'PASS')].sort((a, b) => a.k - b.k)
+// PLAN_BUDGET on: authoring is for the ★ and P1 only (ac-ledger rows already stop owing a P2/P3 test under the same
+// flag; this keeps the rule when a row came back as `author` from a run before it)
+const BUDGET = A.budget === 'warn' || A.budget === 'block'
+const proven = BUDGET ? provenAll.filter(r => r.headline || r.tier === 'P1') : provenAll
+const handOnly = provenAll.filter(r => !proven.includes(r)).map(r => r.name)
 const authored = []
 const stopped = []
 const changed = []
@@ -405,6 +413,7 @@ return {
   authored: authored.map(t => `${t.id}${t.spec ? ` → ${t.spec}` : ''}`),
   authoringStopped: stopped.map(t => `${t.id} — ${t.why || 'stopped'}`),
   authorPending,
+  handOnly,
   changed: [...new Set(changed)],
   ownRerun: ownRerun ? ownRerun.verdict : null,
   lint: lint ? lint.verdict : null,

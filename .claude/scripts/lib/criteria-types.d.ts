@@ -48,6 +48,8 @@ export type AcScenario = {
   /** Screenshots and videos verify took while proving it (`shot:` / `clip:` under its row), relative to work/<KEY>/. */
   shots?: { path: string; caption: string }[]
   clips?: { path: string; caption: string }[]
+  /** PLAN_BUDGET on: a `verify·manual` row that is not the ★ — evidence under the criterion, never its FAIL. */
+  evidence?: boolean
 }
 
 /** Where the criteria files disagree: what the pane and the gate must not paper over. */

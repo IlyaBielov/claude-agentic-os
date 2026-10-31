@@ -71,3 +71,15 @@ A desktop-only design for components whose SCSS already has `@media` rules (or a
 mobile) needs a mobile frame or an explicit answer — `/dev-figma` asks before Plan (`breakpoints:`
 line in `design.md`); otherwise it records that it did not ask. The FE's ladder: `≤ 767` mobile · `768–991`
 tablet · `992–1199` laptop · `≥ 1200` desktop.
+
+## Design checklist (`PLAN_BUDGET=warn|block`; unset → not written)
+`/dev-figma` writes under each node of `design.md` a `### Checklist` table — what a design check measures, one
+row per element × breakpoint × state × property:
+`| елемент | селектор або data-testid | брейкпоінт | стан | властивість | очікуване |` (e.g.
+`| кнопка «Go» | [data-testid=pager-go] | 991 | default | height | 40px |`).
+- **Breakpoints** — the ones the design names, plus every `@media` width the repo's SCSS uses ≥ 20 times
+  (`grep -rhoE "@media[^{]*[0-9]+px" src --include=*.scss | sort | uniq -c` in the worktree; today 767, 991, 1199).
+- **States** — only those the frame has: default, hover, focus, active, disabled, empty, loading, error.
+- **Values** in our units (SCSS px, tokens by name); a row with no frame behind it is never written.
+The planner adds one `check` row «design-check PASS» under each UI criterion; the check itself runs in step 4.6.
+

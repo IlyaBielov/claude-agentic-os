@@ -29,9 +29,9 @@ call. A script's full usage and the WHY of each rule live in its header — this
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all eight: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all nine: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
-  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts` media).
+  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
   the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
 - **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.

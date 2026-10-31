@@ -103,6 +103,25 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
   slot inherits the original's box — name what drives its height/padding/alignment and how the new branch
   matches it (e.g. `min-height` on the shared container), plus its adjacency.
 
+## Budget — only when the prompt says `PLAN_BUDGET=warn|block` (else skip this section)
+`rules/flow-verify-design.md` § Budget is the rule; what it adds to your output:
+- **Spec map:** a tier in every AC cell (`AC3 · P2`, `AC3 · own · P3 — <why>`); ★ + ≤ 2 rows per criterion;
+  `AC · own` ≤ 1 per criterion and only `unit`; one Target spec file per criterion (shared logic → `#### Foundation`
+  with its own spec); a shared component = one row for it + one smoke on the host the ticket names.
+- **`### Scope`** gets `- Surfaces: <n> — <component / endpoint / store names>`; the ceiling follows it (25 · 40 · 60);
+  over it only with `BUDGET-OVERRIDE: <risk>` in `### Decisions`.
+- **`### Ризики, не перевіряємо`** (after `### Risks`): one line per row you cut (robustness → extra boundaries →
+  INHERITED → ADJACENT; never the ★ or a spec-negative) and per host of a shared component left unsmoked.
+- **Comments as AC edits:** the digest's `змінює AC<n>: <що>` verdicts go into the AC lines of `### Scope` as
+  `AC<n> — коментар <автор> <дата>: <що>`; one that contradicts the description is an `### Open questions` item.
+- **`### BE contract`** (a ticket with BE): the panel's FE↔BE table verbatim (`поле · тип FE · тип BE · валідація FE
+  · валідація BE · джерело`); a `розбіжність` row is an Open question or a step that closes it, never a Risk.
+- **Design:** `work/<KEY>/design.md` has a checklist table → one `check` row «design-check PASS» under each UI
+  criterion (Target `design.md` checklist, run in step 4.6), not counted in the ★ + 2.
+- **`### Slices`** when the ticket has ≥ 15 AC or ≥ 3 surfaces: Foundation + groups of AC that each give one
+  observable behavior, in build order (`- S1 «<behavior>» — AC1, AC4 · <files>`); the gate asks, Implement runs
+  slice by slice.
+
 ## Output — the ONLY thing the orchestrator receives: complete and self-contained
 The prose is Ukrainian — steps, decisions, risks, the AC titles and the words after a fate token, scenario
 titles, Given/When/Then bodies, the AC cell's words after ` — `. The skeleton below stays English: headings,

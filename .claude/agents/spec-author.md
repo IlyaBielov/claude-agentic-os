@@ -81,6 +81,9 @@ have no spec yet; you run them and freeze them yourself.
   green from the start, counted in `green` and marked «guard» in specs.red.md (spec-tamper's `PROVES-NOTHING`
   on it is expected and not a dispute).
 - Don't weaken a scenario because it's hard to test — flag it instead.
+- Under `PLAN_BUDGET` (the spec map carries tiers `AC3 · P2`): don't put two criteria's tests in one spec file —
+  one Target file per criterion (`scenarios-lint.sh` § 8); a test of shared logic goes into the Foundation step's
+  own spec. A map that still shares a file → flag it back, don't merge the criteria yourself.
 
 **Fix round** (your prompt names REGRESSION tests or specs to rewrite): a regression test is an `it` you ADD to the
 criterion's spec file, inside the `Scenario:` block whose behavior it pins, BEFORE the implementer fixes the bug — so it

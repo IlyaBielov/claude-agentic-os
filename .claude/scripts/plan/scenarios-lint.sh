@@ -9,6 +9,9 @@
 #
 # Usage: scenarios-lint.sh <KEY | path/to/scenarios.md> [--spec <living spec path>]
 # Exit: 0 = clean, 1 = findings, 2 = REFUSED (no scenarios.md). Every finding names the exact line.
+# PLAN_BUDGET (os-rebuild step 2, rules/flow-verify-design.md § Budget; unset = none of this runs):
+#   warn  § 8 prints the budget's violations (`budget: …`) — they are no findings, the exit stays the same
+#   block the same lines, then the last line `NEEDS-DECISION (plan-budget): …` and exit 1
 set -uo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -266,6 +269,23 @@ if [ -f "$P" ]; then
   done < <(awk '/^### Amendments/{a=1;next} /^#/{a=0} a && /^- / && !/· scenarios: /{print NR":"$0}' "$P")
 fi
 
+# ── 8. the plan budget (PLAN_BUDGET=warn|block): the set's ceiling by surfaces, ★+2 per criterion, one `own` per
+# criterion and only unit, one spec file per criterion — lib/criteria.ts planBudgetReport counts it, the map's own parser
+BUDGET_MODE=$(printf '%s' "${PLAN_BUDGET:-}" | tr '[:upper:]' '[:lower:]')
+BUDGET_V=""
+if [ "$BUDGET_MODE" = warn ] || [ "$BUDGET_MODE" = block ]; then
+  BUDGET_OUT=$(NODE_NO_WARNINGS=1 node --input-type=module -e '
+    import { readFileSync, existsSync } from "node:fs"
+    const { planBudgetReport } = await import(process.argv[1])
+    const [f, p] = process.argv.slice(2)
+    const r = planBudgetReport(readFileSync(f, "utf8"), existsSync(p) ? readFileSync(p, "utf8") : "")
+    console.log(`budget: ${r.scenarios} сценаріїв · ${r.rows} рядків мапи · ${r.surfaces} поверхн. (${r.surfacesFrom === "scope" ? "Scope" : "за Files to modify"}) → стеля ${r.ceiling}${r.override ? ` · BUDGET-OVERRIDE: ${r.override}` : ""}${r.untiered ? ` · без тиру P1|P2|P3: ${r.untiered}` : ""}`)
+    for (const v of r.violations) console.log(`budget-violation: ${v}`)
+  ' "$WS/.claude/scripts/lib/criteria.ts" "$F" "$(dirname "$F")/plan.md" 2>&1)
+  printf '%s\n' "$BUDGET_OUT"
+  BUDGET_V=$(grep -c '^budget-violation: ' <<<"$BUDGET_OUT" || true)
+fi
+
 # ── report ────────────────────────────────────────────────────────────────
 REQ=$(grep -c "^### Requirement: " "$F" || true)
 SCN=$(grep -c "^#### Scenario: " "$F" || true)
@@ -281,7 +301,13 @@ else
   done
 fi
 echo "requirements=$REQ scenarios=$SCN findings=$N"
-[ "$N" -eq 0 ] && { echo "CLEAN"; exit 0; }
+budget_verdict() {   # block + a violation → the last line asks; warn → the lines above were the whole of it
+  [ "$BUDGET_MODE" = block ] && [ "${BUDGET_V:-0}" -gt 0 ] || return 0
+  echo "NEEDS-DECISION (plan-budget): $BUDGET_V порушень бюджету — зрізати (robustness → зайві межі → INHERITED → ADJACENT, у ### Ризики, не перевіряємо) або BUDGET-OVERRIDE: <ризик> у ### Decisions"
+  exit 1
+}
+[ "$N" -eq 0 ] && { echo "CLEAN"; budget_verdict; exit 0; }
 echo "FINDINGS=$N — fix these at the Plan gate; every one of them is either dropped silently at"
 echo "/dev-close or becomes a BLOCKING finding at Review."
+budget_verdict
 exit 1

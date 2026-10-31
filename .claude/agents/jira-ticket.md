@@ -239,7 +239,7 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       перший — де тікет зараз і передісторія) · `Критерії приймання` (повна назва, НЕ «AC» —
       вимоги/критерії, tasks; one item per criterion of the ticket's list, in its order, each led by
       the ticket's number — `1) …` · `2) …`: later steps read item n as criterion n) · `Проблема` (що зламано — bugs) · `Варіанти фіксу` (запропоновані в
-      тікеті варіанти — bugs) · `Рішення` · `Пул реквести`. A row whose content the ticket simply does
+      тікеті варіанти — bugs) · `Рішення` · `Пул реквести` · `Коментарі` (below). A row whose content the ticket simply does
       not have is OMITTED (a bug with no PRs has no `Пул реквести` row); never pad with empty rows,
       never substitute a synonym label. Separate items inside a row with " · " (≥3 items render as a
       vertical list). The `Пул реквести` row: one item per PR — `[#N](url) — звідки він (перший PR /
@@ -247,6 +247,8 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       titles + the ticket's comments; ⛔ NEVER fetch, diff, or parse the PR's code. The `Рішення` row:
       one item per settled question — `**<автор питання>: питання, як воно стояло в коментарях** →
       <автор рішення>: ухвалене рішення[ — виконує <хто>]` (question bold, decision after the arrow).
+      `Коментарі` (only if `$PLAN_BUDGET` is set): each comment after the description by a PM/BA/QA
+      (`.claude/team/team.json`) or the author → `<who> <dd.mm>: підтверджує AC<n> | змінює AC<n>: <what> | не про AC`[ — суперечить опису].
       The «виконує …» tail appears ONLY when the ticket itself names the executor (a tagged person,
       «окремою таскою на бекенд») — ⛔ never guess an owner. Unanswered questions belong in ❓
       uncertainties, never here. **Every list item is SELF-CONTAINED** — a full sentence with its own

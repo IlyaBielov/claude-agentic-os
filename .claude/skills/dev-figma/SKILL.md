@@ -49,6 +49,12 @@ Assets / Responsive frames. This skill's own steps:
    - **Assets** — icons/images to export.
    - **Structure** — the component/section breakdown and state variants.
    - **Hints applied** — which hint source each choice came from, in `rules/flow-figma.md`'s priority order.
+6. **Design checklist** — only when `echo "${PLAN_BUDGET:-}"` prints `warn` or `block` (os-rebuild step 2.7;
+   unset → no table): `### Checklist` per node, the table `rules/flow-figma.md` § Design checklist defines —
+   `елемент · селектор або data-testid · брейкпоінт · стан · властивість · очікуване`. Breakpoints = the ones the
+   design names plus the repo's own (`grep -rhoE "@media[^{]*[0-9]+px" src --include=*.scss | sort | uniq -c` in
+   the worktree, ≥ 20 uses — today 767, 991, 1199); states only those the frame has (default, hover, focus,
+   active, disabled, empty, loading, error). The planner hangs one `design-check PASS` row on it per UI criterion.
 
 ## Cache format — `.claude/work/<KEY>/design.md`
 One section per node; a re-run appends a new section, prior nodes are never overwritten:
@@ -60,6 +66,8 @@ screenshot: .claude/work/<KEY>/design/<node-id>.png
 <design-tokens.sh resolve table>
 ### Reuse · Assets · Structure · Hints
 …
+### Checklist            ← PLAN_BUDGET only (step 6)
+| елемент | селектор або data-testid | брейкпоінт | стан | властивість | очікуване |
 ```
 No KEY → report the digest inline and cache nothing.
 

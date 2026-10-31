@@ -133,7 +133,10 @@ second launch while one runs (another session's included: `reference_parallel_se
 
 **Close the round** after the result: `bash .claude/scripts/check/ac-ledger.sh <KEY> close` — the `### Verdict:` line
 counted from the rows (a FAILED row, `[extra]` ones too → FAIL, a ⏳ left → PARTIAL, else PASS); the workflow's
-own counts never decide it. Nothing to drive (no ⏳ row and none owed a test) → no workflow; `close` alone (the
+own counts never decide it. Under `PLAN_BUDGET` (`rules/flow-verify-design.md` § Budget) a FAILED `verify·manual`
+row that is not the ★ is EVIDENCE: `close` names it (`🔵 EVIDENCE …`) and leaves it out of FAIL, it opens no
+fix-list item, and the gate shows it under «Зверни увагу»; verify-flow gets `budget` (`echo "${PLAN_BUDGET:-}"`)
+and authors only the ★ / P1 rows (`handOnly` = the rest, one `🔵` line). Nothing to drive (no ⏳ row and none owed a test) → no workflow; `close` alone (the
 carried rows stand).
 
 **The red-proof** — spent once, on code that ships: `close` said `CLOSED: round N — PASS`, this round's code review

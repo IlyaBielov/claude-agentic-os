@@ -31,7 +31,11 @@ export const meta = {
 //   retry: true on a retry after a stop — every criterion gets its plan group, the stop items appended,
 //   foundation: true when plan.md has a `#### Foundation` group (first round, or a retry before any criterion passed),
 //   frozen: true when work/<KEY>/specs.red/.meta exists — a later round adds to the frozen set (`accept`)
-//        instead of re-freezing everything (`snapshot` would make a spec weakened earlier the reference) }
+//        instead of re-freezing everything (`snapshot` would make a spec weakened earlier the reference),
+//   slices: (optional, PLAN_BUDGET — plan.md `### Slices` the person approved at the Plan gate) [{ name: 'S1 «…»',
+//        acs: [n…] }, …] in build order: Green runs slice by slice — a slice's criteria in its order, then `ac` on every
+//        criterion built so far before the next slice starts; a criterion in no slice runs after them. Absent → the
+//        plan order, as before (os-rebuild step 2.8; step 4's epochs run inside a slice) }
 //
 // WHY. One agent on a whole ticket fills its context and stops half way; a criterion at a time,
 // each in a fresh context, with the verdict from fe-check (a script) and not from the agent's
@@ -42,6 +46,13 @@ for (const k of ['key', 'ws', 'worktree', 'work', 'acs']) {
   if (!A[k]) throw new Error(`implement-flow: \`${k}\` arg is required`)
 }
 const KEY = A.key
+// slices reorder Green only; every other stage reads A.acs as given
+const SLICES = Array.isArray(A.slices) && A.slices.length > 0 ? A.slices : null
+const SLICE_OF = new Map(SLICES ? SLICES.flatMap((sl, si) => (sl.acs || []).map(n => [n, si])) : [])
+const GREEN_ORDER = SLICES
+  ? [...A.acs].sort((a, b) => (SLICE_OF.get(a.n) ?? SLICES.length) - (SLICE_OF.get(b.n) ?? SLICES.length)
+      || (SLICES[SLICE_OF.get(a.n)]?.acs || []).indexOf(a.n) - (SLICES[SLICE_OF.get(b.n)]?.acs || []).indexOf(b.n))
+  : A.acs
 const WORK = A.work
 const TREE = A.worktree
 const FE_CHECK = `bash ${A.ws}/.claude/scripts/check/fe-check.sh ${KEY}`
@@ -269,7 +280,12 @@ const mapOf = async () => mapMemo || (mapMemo = await (async () => {
 // ── Green — one fresh implementer per criterion, in order ───────────────────
 phase('Green')
 const done = []
-for (const [i, ac] of A.acs.entries()) {
+for (const [i, ac] of GREEN_ORDER.entries()) {
+  if (SLICES && (i === 0 || SLICE_OF.get(GREEN_ORDER[i - 1].n) !== SLICE_OF.get(ac.n))) {
+    const si = SLICE_OF.get(ac.n)
+    log(`Slice ${si === undefined ? '(поза зрізами)' : SLICES[si].name}: AC${GREEN_ORDER.filter(x => SLICE_OF.get(x.n) === si).map(x => x.n).join(', AC')}`)
+  }
+  const sliceStart = SLICES && i > 0 && SLICE_OF.get(GREEN_ORDER[i - 1].n) !== SLICE_OF.get(ac.n)
   const items = (ac.fix || []).filter(f => !isRedItem(f))
   if (items.length === 0 && rewrite.includes(ac)) items.push(`- AC${ac.n} · its specs were rewritten by the spec-author: run \`ac ${ac.n}\`; change code only where it is red`)
   const isFix = items.length > 0 && !A.retry
@@ -286,6 +302,7 @@ for (const [i, ac] of A.acs.entries()) {
     : `Implement the plan's \`#### AC${ac.n}\` group${i === 0 && A.foundation ? ' — and `#### Foundation` first (what an earlier attempt left of it), it comes before AC' + ac.n : ''}` +
       `, plus every \`### Amendments\` line that names one of its steps — an amendment overrides the step it names (L-090). ` +
       (done.length > 0 ? `AC${done.map(d => d.n).join(', AC')} are already green — keep them green.` : '') +
+      (sliceStart ? ` A new slice starts with you: first run \`ac\` on AC${done.map(d => d.n).join(', AC')} once, so the slice before is whole.` : '') +
       (items.length > 0 ? `\nAn earlier attempt stopped here — cover these too:\n${items.join('\n')}` : '')
   const run = (extra) => agent(
     `${INPUTS}\n\nYou own ONE criterion: AC${ac.n} «${ac.title}».\n${scope}\n\n` +

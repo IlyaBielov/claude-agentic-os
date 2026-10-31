@@ -64,7 +64,8 @@ planner pass over the planner-owned blocking gaps, only when there are some.
 
 `args`: `key` · `ws` (workspace root) · `work` (absolute `work/<KEY>`) · `worktree` (absolute
 `.worktrees/<KEY>` — cut from `origin/main`, the code before this round) · `map` (step 1, when reused) ·
-`hot` · `precedent` (step 1) · `plannerPrompt`:
+`hot` · `precedent` (step 1) · `budget` (`echo "${PLAN_BUDGET:-}"` — `warn` / `block`; empty → leave it out, the
+old panel) · `plannerPrompt`:
 
 "Read `work/<KEY>/research.md` FIRST — ONE file, in order: `digest` (the ticket's oriented summary — що
 просять · PR-и · рішення · передісторія, the orientation the human approved) · `user-context` (the
@@ -175,6 +176,22 @@ MODIFIED/REMOVED (spec-sync STOPs), a scenario-less requirement. Findings → se
 `scenarios.md` before the gate — except a new e2e DOMAIN/GROUP missing from the e2e registry (5c): a § 4
 dispute at this gate (`Нова група тестів <D>-<G>` · `Взяти наявну <…>`), and only that answer writes
 ` (new vocabulary — user, plan gate)` right after the id in the row.
+
+**Plan budget** (`PLAN_BUDGET=warn|block`, `rules/flow-verify-design.md` § Budget; unset → skip this paragraph):
+- `scenarios-lint.sh` prints `budget:` / `budget-violation:` lines — under `warn` each goes to the launch question
+  as one `🟠` line (the planner may cut first: one spawn, the cut rows into `### Ризики, не перевіряємо`); under
+  `block` its `NEEDS-DECISION (plan-budget)` sends the planner back to cut, or a `BUDGET-OVERRIDE` stands — never
+  an auto gate while it is unanswered.
+- `### Ризики, не перевіряємо` is shown under «Зверни увагу» in the launch question (its count and the 1–3
+  weightiest lines) — what the round deliberately does not prove, so the person can pull a row back.
+- A digest `Коментарі` item `… — суперечить опису` the plan carried as `AC<n> — коментар …` is a § 4 dispute
+  (the description's rule vs the comment's, its author and date), never settled by the planner.
+- A plan with UI criteria gets the dispute **«Сторінка-ціль»** (header `Сторінка`): where on dev the component
+  lands, `preview` = a screenshot of that dev page (`work/<KEY>/screens/target-page.png`, full `file://` path); the
+  answer is recorded as `note: plan gate: target page — <answer>` (step 4.6 reads it later).
+- `### Slices` (≥ 15 AC or ≥ 3 surfaces) is a § 4 dispute: `Йти зрізами` (recommended, the slices listed) ·
+  `Одним раундом`; the pick is recorded as `note: plan gate: slices — <answer>`, and on `Йти зрізами`
+  `/dev-implement` passes the approved slices to `implement-flow.js` as `slices: [{ name, acs }]`.
 
 Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector,
 and close every open `work/<KEY>/fix-list.md` round (`closed: superseded by plan <ISO>`) — the new plan is the

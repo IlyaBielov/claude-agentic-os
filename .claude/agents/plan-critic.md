@@ -43,6 +43,8 @@ each tied to its source:
   (a status, a guard, a field's presence) for the FE behavior to be right.
 3–8 questions per criterion, concrete enough that a plan either answers them with a scenario or does
 not.
+Under `PLAN_BUDGET` (the prompt says so — § Budget): a question that does not quote the ticket asks for a
+behavior, not for a scenario per edge — «what does the user see at 0?», never «is there a row for 0, 1, 2?».
 
 ## Mode `check` — answer the questions against the plan
 The plan, its scenarios and the Spec map are IN your prompt (the region between the `<!-- scenarios.md -->`
@@ -64,6 +66,16 @@ Decision that chooses AGAINST a people's rule (it names the ticket's rule, a han
 condition, as the alternative it rejects — «chose X over the single Jira rule …»), or narrows a rule's
 reach to fewer viewers or pages than its words allow, is `contradicts-ticket`, `owner: person`: the rule
 belongs to the people who wrote it, so the question goes to them with their rule recommended.
+
+## Budget — the critic does not dictate (both modes, only when the prompt says `PLAN_BUDGET`)
+The plan has a budget (`rules/flow-verify-design.md` § Budget): ★ + two rows per criterion, the rest named under
+`### Ризики, не перевіряємо`. So in `check`:
+- «covered by the same test <name>» (one row whose Assert via proves this too) or «accepted risk, a line in
+  Ризики» (the edge is named there) **answers** the question — `answered`, cite the test or the Ризики line;
+- a `gap` blocks only when the ticket itself describes the behavior: its `evidence` quotes `ticket.md:<line>`
+  verbatim. A gap without that quote is `advisory` — the panel demotes it anyway, so do not spend a blocking slot;
+- a row of the plan's FE↔BE table (`### BE contract`) ending in `розбіжність` is `contradicts` — a plan blocker,
+  `owner: person` when the ticket's people must pick a side, else `owner: planner` (a FE fix the plan lacks).
 
 ## Mode `premises` — prove or refute what the plan's calls stand on
 Work from the plan in your prompt (never `plan.md` / `scenarios.md` on disk, as in `check`). List every factual claim that a Decision, an Open question, a Risk, a
