@@ -9,7 +9,7 @@
 # hangs under each UI criterion closes on this output in verify.
 #
 # Usage:
-#   design-check.sh <KEY> [--node <id>] [--route </path>] [--bp <w>]… [--measure <measured.json>] [--tree <dir>]
+#   design-check.sh <KEY> [--node <id>] [--route </path>] [--bp <w>]… [--measure <measured.json>] [--tree <dir>] [--url <origin>]
 #       each row: `елемент · брейкпоінт · стан · очікувано · є · PASS|FAIL|SKIPPED`; last line
 #       `RESULT: PASS` · `RESULT: FAIL (n)` · `RESULT: SKIPPED (<why>)` (no checklist, no serve, no playwright-cli).
 #       Browser: `playwright-cli -s=<KEY>-design` from the workspace root — logged in like a fix-round repro
@@ -18,6 +18,8 @@
 #       The route: --route, else the node section's `route:` line in design.md, else `/`.
 #       --measure: a measured JSON ([{i, found, value}]) instead of the browser — the selftest's fixture.
 #       --tree: the tree whose tokens resolve colours (default .worktrees/<KEY>).
+#       --url: measure a deployed build instead of the ticket's serve (the dev smoke after the merge, os-rebuild 6):
+#       the login from .claude/browser/.state/<host>/*.json; no serve needed; an unreachable origin → SKIPPED.
 #   design-check.sh <KEY> --sheet [--shots <dir>] [same options]
 #       the contact sheet (4.7): one screenshot per breakpoint × state (default · hover · focus — the checklist's)
 #       → work/<KEY>/screens/sheet.png, a labelled grid; rings notify.sh `ask` and leaves screens/sheet.pending.
@@ -33,7 +35,7 @@ KEY=${1:-}
 [[ "$KEY" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { sed -n '12,30p' "$0" >&2; echo "ERROR: usage: design-check.sh <KEY> […]"; exit 2; }
 shift
 WS="$(ws_root)"; WORK="$WS/.claude/work/$KEY"; TREE="$WS/.worktrees/$KEY"; SCR="$WORK/screens"
-NODE="" ROUTE="" BPS=() MEASURE="" SHEET=0 SHOTS="" ANSWER="" WAIT=""
+NODE="" ROUTE="" URL="" BPS=() MEASURE="" SHEET=0 SHOTS="" ANSWER="" WAIT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --node) NODE=${2:-}; shift 2 ;;      --route) ROUTE=${2:-}; shift 2 ;;
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --tree) TREE=${2:-}; shift 2 ;;      --sheet) SHEET=1; shift ;;
     --shots) SHOTS=${2:-}; shift 2 ;;    --sheet-answer) ANSWER=${2-}; shift 2 ;;
     --sheet-wait) WAIT=${2:-}; shift 2 ;;
+    --url) URL=${2:-}; URL=${URL%/}; shift 2 ;;
     *) echo "ERROR: unknown argument: $1"; exit 2 ;;
   esac
 done
@@ -74,11 +77,18 @@ else : >"$TMP/tokens.tsv"; fi
 PW() { ( cd "$WS" && timeout 60 playwright-cli -s="$KEY-design" "$@" ) 2>&1; }
 browser_up() {
   command -v playwright-cli >/dev/null || skip "playwright-cli not on PATH"
-  local port; port="$(port_of "$KEY")"
-  [ -n "$port" ] && port_listening "$port" || skip "no serve for $KEY (worktree-serve.sh $KEY first)"
-  SERVE="http://localhost:$port"
+  local port stdir
+  if [ -n "$URL" ]; then
+    [[ "$URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "ERROR: --url takes an origin (https://host)"; exit 2; }
+    [ "$(curl -s -o /dev/null -m 8 -w '%{http_code}' "$URL/" 2>/dev/null)" != 000 ] || skip "env: $URL does not answer"
+    SERVE="$URL"; stdir="$WS/.claude/browser/.state/$(sed -E 's#^https?://##; s#:#-#' <<<"$URL")"
+  else
+    port="$(port_of "$KEY")"
+    [ -n "$port" ] && port_listening "$port" || skip "no serve for $KEY (worktree-serve.sh $KEY first)"
+    SERVE="http://localhost:$port"; stdir="$WS/.claude/browser/.state/localhost-$port"
+  fi
   PW goto "$SERVE/auth/login" >/dev/null
-  local st; st="$(ls -t "$WS/.claude/browser/.state/localhost-$port/"*.json 2>/dev/null | head -1)"
+  local st; st="$(ls -t "$stdir/"*.json 2>/dev/null | head -1)"
   [ -z "$st" ] || PW state-load "$st" >/dev/null
   PW goto "$SERVE$ROUTE" >/dev/null || skip "the route $SERVE$ROUTE did not open"
 }

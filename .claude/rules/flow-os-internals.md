@@ -29,12 +29,12 @@ call. A script's full usage and the WHY of each rule live in its header — this
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all fourteen: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all fifteen: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
   (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8) · `bash wf-result-selftest.sh` (`wf-result.sh`, `fix-list.sh`, the workflows' short return) · `bash epoch-selftest.sh`
   (`lib/epoch.sh`, the tree cap, `fe-check --tree`) · `bash design-check-selftest.sh` (`design-check.sh`, `lib/design-check.ts`)
   · `bash implement-epochs-selftest.sh` (`implement-flow.js`'s control flow, EPOCHS on and off) · `bash micro-rounds-selftest.sh`
-  (MICRO_ROUNDS=1: `fix-list.sh micro*`, `fix-scope.sh --micro`, `ac-ledger plan --touched|--adjacent`, the design row, review-flow's micro path).
+  (MICRO_ROUNDS=1: `fix-list.sh micro*`, `fix-scope.sh --micro`, `ac-ledger plan --touched|--adjacent`, the design row, review-flow's micro path) · `bash dev-smoke-selftest.sh` (`merge-to-dev.sh --smoke*`, `lib/dev-smoke.*`, `design-check.sh --url`).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
   the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
 - **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.
@@ -116,7 +116,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   agent's work — never handed back to paste.
 - **`merge-to-dev.sh`** — contract in `skills/dev-merge/procedure.md`; `--push` needs the `merge` gate held and a
   checked merged tree; after a push it polls GitHub (≤ `MERGE_PR_WAIT` s) and prints `PR #<n> MERGED …` plus
-  a `RECORD: merge done: …` line; `--pr-state` is read-only. Exit 3 leaves every conflicted file under
+  a `RECORD: merge done: …` line; `--pr-state` is read-only; `--smoke` · `--smoke-record` · `--smoke-close` is the dev smoke after the merge (`lib/dev-smoke.sh`), building and pushing nothing. Exit 3 leaves every conflicted file under
   `.worktrees/.merge/<KEY>.conflicts/`.
 - **`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [build] [gate] [warm] [cold]`** —
   the ONLY way agents run tsc / lint / unit specs / the build: one foreground call, 540 s (a heavy-lock wait is

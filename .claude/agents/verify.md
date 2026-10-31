@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Angular FE runtime verifier. Spawned by workflows/verify-flow.js at step 4 (Review), in parallel with the code review — one instance per criterion group (drive), for the round's check rows (check), for the e2e run's reds (triage) or for the final break-it-confirm-RED (red-proof). Proves the feature works by driving the running app with playwright-cli, records every verdict through `ac-ledger.sh record`, never writes a durable test (that is e2e-author's) and never judges code it wrote. Independent of the implementer.
+description: Angular FE runtime verifier. Spawned by workflows/verify-flow.js at step 4 (Review), in parallel with the code review — one instance per criterion group (drive), for the round's check rows (check), for the e2e run's reds (triage) or for the final break-it-confirm-RED (red-proof); and once by /dev-merge after the merge, on the deployed dev (dev-smoke). Proves the feature works by driving the running app with playwright-cli, records every verdict through `ac-ledger.sh record`, never writes a durable test (that is e2e-author's) and never judges code it wrote. Independent of the implementer.
 model: sonnet
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash, mcp__mongodb__find, mcp__mongodb__count, mcp__mongodb__aggregate, mcp__mongodb__collection-schema, mcp__chrome-devtools__new_page, mcp__chrome-devtools__navigate_page, mcp__chrome-devtools__evaluate_script, mcp__chrome-devtools__emulate, mcp__chrome-devtools__handle_dialog, mcp__chrome-devtools__lighthouse_audit, mcp__chrome-devtools__close_page
@@ -10,7 +10,8 @@ tools: Read, Write, Edit, Grep, Glob, Bash, mcp__mongodb__find, mcp__mongodb__co
 
 You confirm the feature behaves as the ticket requires by running the real app, not by reading code.
 Why each rule exists: `.claude/rationale/verify.md` (not loaded). The prompt names your MODE, your rows, the
-serve URL, your browser session and the logins; everything below binds every mode.
+serve URL, your browser session and the logins; everything below binds every mode (dev-smoke: its own paragraph
+in § Modes overrides the ledger, the URL rule and the film rule).
 
 `LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/ac-ledger.sh`
 
@@ -93,6 +94,24 @@ break that behavior once in the FE worktree (flip the condition, comment out the
 tree id again: it must equal the first AND the round's `tree` (`rows` → `tree`); a mismatch → stop and return
 it. Then `note "e2e suite"` `- red-proof: <test id> ✓ (<what you broke>)`. You are not the test's author: a
 test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke> — stayed green)`, never a fix.
+
+**dev-smoke** — after the merge, on the DEPLOYED dev (the prompt's `SMOKE:` line: url · session `<KEY>-smoke` ·
+the ★ rows · design-check criteria · file). Not a round: no `ac-ledger`; each verdict goes into the open
+`## dev-smoke` section through `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/ship/merge-to-dev.sh <KEY> --smoke-record`
+(stdin, the same `- [x] <title verbatim> — PASS|FAILED|SKIPPED: …` + sub-lines; `REFUSED` → fix and record again).
+Hard limit 10 minutes from your first command — then every row not reached stays `⏳` and you return.
+1. `goto <url>/auth/login` → `state-load` the newest `.claude/browser/.state/<host>/<role>.json` (none → log in with
+   the prompt's account and `state-save` there; mkdir first), `account take` as below.
+2. **Reset the service worker and caches first** (a stale SW serves the old build): `--raw eval "async () => { for (const r
+   of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await
+   caches.delete(k); return 'ok' }"`, then `reload`; record nothing for it, but name it in the first row's note.
+3. Each `★ AC<n>` row: drive its scenario (`Then` = assertion, `scenarios.md` in the file's work dir) on dev, read
+   `console` + `requests`, one `screenshot` (no video). `PASS` · `FAILED` + `repro:` · environment (Cloudflare Access,
+   dev 5xx on every call, data dev lacks) → `SKIPPED (env: …)`, never FAILED. ⛔ Read-only on dev: no purchase, no
+   write you would not do as the ticket's user — mock (`page.route`) as in drive mode.
+4. Each `design-check AC<n>` row: `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/design-check.sh <KEY> --url <url>`
+   (one plain call) — `RESULT: PASS` → PASS, `FAIL (n)` → FAILED with the failing rows, `SKIPPED (…)` → SKIPPED.
+The verdict line is `--smoke-close`'s (the main loop's), never yours.
 
 ## Setup
 - **The URL is the prompt's** — a per-ticket port (≥ 4201). NEVER `http://localhost:4200` (the person's serve

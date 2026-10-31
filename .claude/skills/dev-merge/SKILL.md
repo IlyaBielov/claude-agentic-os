@@ -45,6 +45,10 @@ procedure.md § Flow 3 (fixes folded with `--verify --continue`, the gate asked 
 --title "<KEY>: <subject>" --body-file <file>` (procedure.md § 3b).
 
 **4 — Report + `Далі` + STOP:** the push prints `PR #<n> MERGED …` and `RECORD: merge done: …` →
-`state-log.sh <KEY> line "<the RECORD text>"`. The `Далі` selector: `Закрити → /dev-close` · `Без ретро → /dev-close
+`state-log.sh <KEY> line "<the RECORD text>"`. Then **the dev smoke** (procedure.md § Dev smoke):
+`merge-to-dev.sh <KEY> --smoke` (600 s; `WAITING:` → call again, ≤ 15 min after the merge) → `READY:` → ONE `verify`
+agent, mode `dev-smoke`, its prompt = the `SMOKE:` line + the test account → `merge-to-dev.sh <KEY> --smoke-close`.
+`RESULT: FAILED` → its fix-list round `from dev-smoke` is the selector's first line `🔴 dev-smoke — …` and
+`Виправити → /dev-implement <KEY>` its first option, before the ticket goes to QA; `SKIPPED (…)` → a `🟤` line. The `Далі` selector: `Закрити → /dev-close` · `Без ретро → /dev-close
 --no-retro` · `Поки що зупинитися`. A dev-only lint fix after a pushed merge: `--format-dev` (procedure.md § The
 strong rule, last item), behind the same gate.

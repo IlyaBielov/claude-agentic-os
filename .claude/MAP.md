@@ -10,7 +10,7 @@
 | 3 Implement | `/dev-implement` | skills/dev-implement/SKILL.md | implement-flow.js | implementer, spec-author, scout, impl-critic | worktree-setup.sh, freshness.sh, worktree-serve.sh, fe-check.sh, red-proof.sh, be-status.sh, scenarios-lint.sh, perf.sh, epoch.sh, design-check.sh, ac-status.sh, spec-tamper.sh, ac-ledger.sh | ac-runs.md, fix-list.md, implement.result.json |
 | 4 Review | `/dev-review` | skills/dev-review/SKILL.md | review-flow.js, review-panel.js, verify-flow.js | reviewer, verify | review-bundle.sh, ac-ledger.sh, be-status.sh, worktree-stop.sh, worktree-serve.sh, e2e.sh, baseline.sh, floor-guard.sh, fix-scope.sh, coderabbit.sh, spec-tamper.sh | ticket.md, plan.md, coderabbit.md, design.md, review.md, fix-list.md |
 | 5 Push | `/dev-push` | skills/dev-push/SKILL.md | — | — | worktree-setup.sh, freshness.sh, review-bundle.sh, ship-preflight.sh, fe-check.sh, state-log.sh, merge-to-dev.sh, phase-times.sh, dev-impact.sh, jira-upload.sh | state.md, <KEY>-FE-IMPACT.md |
-| 6 Merge | `/dev-merge` | skills/dev-merge/SKILL.md | — | implementer | merge-to-dev.sh, state-log.sh, deps-store.sh, e2e.sh | state.md |
+| 6 Merge | `/dev-merge` | skills/dev-merge/SKILL.md | — | verify, implementer | merge-to-dev.sh, state-log.sh, deps-store.sh, e2e.sh, dev-smoke.sh | state.md, verify.md |
 
 **Поза потоком**
 

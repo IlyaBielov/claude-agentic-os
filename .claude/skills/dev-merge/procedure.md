@@ -216,6 +216,21 @@ Ticket flow only.
    capability spec, then `work/<KEY>/` and the worktree removed — one gate) · `Без ретро → /dev-close
    --no-retro` · `Поки що зупинитися`.
 
+## Dev smoke (after the push — os-rebuild step 6)
+What QA opens is the deployed dev build, not the merged tree. Contract in `scripts/lib/dev-smoke.sh`'s header.
+1. `bash .claude/scripts/ship/merge-to-dev.sh <KEY> --smoke` (plain call, 600 s): waits ≤ 540 s per call for dev to
+   serve a `main-*.js` newer than the merge commit; `WAITING:` → the same call again; 15 min after the merge with no
+   deploy → `RESULT: SKIPPED (deploy pending)`. No WARP / dev down → `SKIPPED (env: …)`. Never a failure.
+   It checks the bundle, the merge's new assets (`curl -sI`) and the hosts FE-IMPACT names, and opens
+   `## dev-smoke` in `work/<KEY>/verify.md` (a closed ticket: `.worktrees/.merge/<KEY>.smoke.md`) with one `⏳` row per
+   runtime ★ (e2e / manual) and per design-check criterion. Builds and pushes nothing; any merged ticket can run it.
+2. `READY:` → ONE `verify` agent, mode `dev-smoke`: the `SMOKE:` line verbatim, the test account of the role, 10 min.
+   It resets the service worker and caches, drives the ★ rows on dev, runs `design-check.sh <KEY> --url <dev>` on the
+   UI criteria and records through `--smoke-record`.
+3. `merge-to-dev.sh <KEY> --smoke-close` → `### Verdict:` + `RESULT: PASS|FAILED|PARTIAL|SKIPPED`. FAILED with a live
+   work dir → `fix-list.md` round `from dev-smoke` (`- AC<n> · 🔴 FAILED «<row>» — <observed>`); the `Далі` selector
+   leads with it and offers `Виправити → /dev-implement <KEY>` first. PARTIAL (the agent hit its limit) → a `🟠` line.
+
 ## Human-approved resolution flags (all land INSIDE the merge commit)
 Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names
 exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`

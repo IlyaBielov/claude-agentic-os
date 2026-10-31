@@ -4,6 +4,7 @@
 #                 [--rm <path|@list>]... [--apply <path>=<file>]...
 # merge-to-dev.sh <KEY | feature-branch> --format-dev <path|@list>... [--push]
 # merge-to-dev.sh <KEY | feature-branch> --pr-state
+# merge-to-dev.sh <KEY> --smoke | --smoke-record (stdin) | --smoke-close      the dev smoke after the merge (lib/dev-smoke.sh)
 #
 # Professional, SAFE feature→dev merge for the Agentic OS. Merges are the project's chronic pain
 # point (dev-side *-old renames, dependency/lock-file migrations, AB-duplicated cards), so this tool
@@ -49,7 +50,11 @@
 #      after a push, the PR's state from GitHub as one `PR #<n> MERGED <at> <url>` line plus the
 #      `RECORD: merge done: …` text for state.md (gh polled ≤ MERGE_PR_WAIT s, default 30 — GitHub marks a PR
 #      merged a few seconds after the push; gh missing or offline → a line, never a failure). `--pr-state`
-#      prints the same line on its own. On a conflict stop (exit 3) every file that needs a human is
+#      prints the same line on its own. `--smoke` (os-rebuild step 6) is the phase after `PR #<n> MERGED`: it waits for
+#      dev to deploy a build newer than the merge commit (≤ 15 min, then `SKIPPED (deploy pending)`), checks the
+#      bundle / the merge's new assets / the FE-IMPACT hosts and opens `## dev-smoke` for ONE verify agent
+#      (mode dev-smoke) to drive the ★ rows on dev; `--smoke-close` counts it (FAILED → fix-list round
+#      `from dev-smoke`). It builds and pushes nothing — callable on any already-merged ticket. On a conflict stop (exit 3) every file that needs a human is
 #      exported to .worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks} with a one-line
 #      summary per file (hunks, conflicted lines, a rename / delete on either side), so the conflict
 #      selector is built from files instead of `git show :1:/:2:/:3:` by hand. A clean run, a push and
@@ -110,7 +115,7 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 # LIST FORM: --take-dev, --take-feature, --rm and --format-dev also accept `@<file>` — a newline-separated list of
 #   repo-relative paths (blank lines and `#` comments ignored). A sweep-scale merge decides hundreds
 #   of paths by one rule, and 300 repeated flags on a command line is how a typo silently drops one.
-ARG=""; DO_PRSTATE=0; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
+ARG=""; DO_SMOKE=""; DO_PRSTATE=0; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
 
 # read_list <@file|path> — echo one path per line (expands the @file form)
 read_list() {
@@ -145,6 +150,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --push) DO_PUSH=1 ;;
     --pr-state) DO_PRSTATE=1 ;;
+    --smoke) DO_SMOKE=open ;;
+    --smoke-record) DO_SMOKE=record ;;
+    --smoke-close) DO_SMOKE=close ;;
     --verify) DO_VERIFY=1 ;;
     --continue) DO_CONTINUE=1 ;;
     --abandon) DO_ABANDON=1 ;;
@@ -175,6 +183,7 @@ done
 [ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push]"
 [ "$DO_PUSH" -eq 1 ] && [ "$DO_VERIFY" -eq 1 ] && die "--push and --verify are exclusive (--push already verifies)"
 [ "$DO_PRSTATE" -eq 1 ] && [ $(( DO_PUSH + DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} + ${#FORMAT_PATHS[@]} )) -gt 0 ] && die "--pr-state only reads the PR's state — it takes no other mode or resolution flag"
+[ -n "$DO_SMOKE" ] && [ $(( DO_PRSTATE + DO_PUSH + DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} + ${#FORMAT_PATHS[@]} )) -gt 0 ] && die "--smoke* reads dev after a merge — it takes no other mode or resolution flag (only --dev)"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_ABANDON" -eq 1 ] && die "--continue and --abandon are exclusive"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_PUSH" -eq 0 ] && [ "$DO_VERIFY" -eq 0 ] && die "--continue needs --push (ship the fixed merge) or --verify (re-check it)"
 # the resolution flags BUILD a merge; --continue reuses a built one — they would be silently ignored there
@@ -207,6 +216,13 @@ GREEN_MARK="$MERGE_ROOT/$SLUG.green"
 # the retry this run should print: before the Merge gate (a dry-run / --verify) nothing pushes — --verify --continue
 if [ "$DO_PUSH" -eq 1 ]; then NEXTC="--push --continue"; else NEXTC="--verify --continue"; fi
 CONFLICTS="$MERGE_ROOT/$SLUG.conflicts"   # exit-3 export (export_conflicts); survives the worktree's removal
+
+# ── --smoke*: the dev smoke after the merge — builds no merge worktree, takes no merge lock ─────────────────
+if [ -n "$DO_SMOKE" ]; then
+  . "$SDIR/../lib/dev-smoke.sh"
+  case "$DO_SMOKE" in open) smoke_open ;; record) smoke_record ;; close) smoke_close ;; esac
+  exit 0
+fi
 
 # ── Locks: parallel sessions may run this for several tickets at once ──────────────────────────
 # fd 8 = per-KEY, held for the whole run: every mode (dry-run included) builds and drops
@@ -514,11 +530,18 @@ do_push() {   # $1 = "lock" when package-lock.json was regenerated
   git -C "$SCRATCH" push origin "HEAD:$DEV" 2>&1 | sed 's/^/   /' \
     || stop "push to origin/$DEV rejected (dev advanced mid-merge). Re-run — it re-checks against the new tip."
   rm -rf "$CONFLICTS"
+  # the dev bundle before this merge deploys: --smoke counts the deploy done when dev serves another one
+  local dweb dmain; dweb="$(. "$SDIR/../lib/dev-smoke.sh" && smoke_web)"
+  if [ -n "$dweb" ]; then
+    dmain="$(curl -s -m 8 "$dweb/" 2>/dev/null | grep -oE 'main-[A-Za-z0-9_-]+\.js' | head -n 1)"
+    [ -z "$dmain" ] || printf '%s %s\n' "$dmain" "$(git -C "$SCRATCH" rev-parse HEAD)" >"$MERGE_ROOT/$SLUG.devmain"
+  fi
   echo "→ confirming the PR on GitHub (≤ ${MERGE_PR_WAIT:-30} s) …"
   local prl; prl="$(pr_state "${MERGE_PR_WAIT:-30}")"   # captured, not piped: a pipe would run it in a subshell
   sed 's/^/   /' <<<"$prl"
   PR_NUM="$(sed -nE 's/^PR #([0-9]+) .*/\1/p' <<<"$prl")"
   echo "   RECORD: merge done: $(date -u +%Y-%m-%dT%H:%M:%SZ) · agents:0 · PR #${PR_NUM:-?} → dev $NEW_SHA"
+  [[ "$ARG" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && echo "   next: bash .claude/scripts/ship/merge-to-dev.sh $ARG --smoke   (the ★ rows on the deployed dev)"
   if [ "${1:-}" = "lock" ]; then
     echo "🟢 merged: origin/$DEV  $DEV_SHA → $NEW_SHA   (feature $FEA_SHA folded in; package-lock.json regenerated; merged tree verified)."
     echo "   ▲ lock was auto-regenerated — worth a CI/dep sanity check. GitHub will mark the PR merged shortly."
