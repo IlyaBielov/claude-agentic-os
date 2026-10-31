@@ -6,13 +6,13 @@ import type { Board, Reviews } from '../types'
 // Sound and a desktop banner when the session needs the person: a gate (AskUserQuestion), a permission
 // prompt or an idle reminder, a script's NEEDS-DECISION · REFUSED · ERROR, a hook refusing a command, a
 // long turn that ended — and news on a ticket's PR the board and GitHub report. Every policy — which sound, quiet while the window is active, no repeat within
-// 20 s, mute — lives in .claude/scripts/notify.sh; this module only says what happened.
+// 20 s, mute — lives in .claude/scripts/env/notify.sh; this module only says what happened.
 //
 // Main loop only: a subagent's question or failing script is its own loop's business, and the workflow it
 // runs in ends in the main loop's gate or turn end anyway. Advisory like the rest of the cockpit: a
 // failure here never touches the call it heard about.
 
-const NOTIFY = '.claude/scripts/notify.sh'
+const NOTIFY = '.claude/scripts/env/notify.sh'
 // a turn shorter than this ended while the person was still watching
 const LONG_TURN_MS = 120_000
 // the verdict line of an OS script (CLAUDE.md § What binds on every call)

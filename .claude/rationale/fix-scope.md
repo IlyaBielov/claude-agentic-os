@@ -2,7 +2,7 @@
 
 ## L-044 — a fix direction a rule forbids (ISTL-7793 retro-2)
 Review r2 proposed «effect on !isLoading → untracked set(null)»; the main loop copied that `fix:` verbatim into
-fix-list round 4 and the implementer built exactly that — a breach of rules/async-signals.md:13 that review r3
+fix-list round 4 and the implementer built exactly that — a breach of rules/code-async-signals.md:13 that review r3
 opened as a blocker, costing round 5 (~15 min). fix-scope.sh pushes toward copying the reviewer's text (any
 other direction is a `departs`), so the check against the binding rules now sits in the same script.
 

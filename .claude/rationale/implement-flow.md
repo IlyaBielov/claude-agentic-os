@@ -30,7 +30,7 @@ Fix round 3 turned `cart.store.ts:511` into a serial queue; the old `cart.store.
 and the AC31 implementer stopped («expects 2 PATCH, the serial queue (fix item :511) sends 1 — contradicts the new
 spec :310»). The main loop showed «Спек застарів — оновити», a spec-author rewrote the test, Implement ran again
 (~10 min, 08:43 → 08:56). L-052 rewrites such a spec in-flow, but only for Check's `stillRed`; which spec-tamper
-verdict to accept is the agent's call (`phase-report.md` § 3). On a fix round, a Green stop whose `stopReason` names
+verdict to accept is the agent's call (`flow-phase-report.md` § 3). On a fix round, a Green stop whose `stopReason` names
 an existing spec whose source sibling a fix item names now goes through the same `outdated:spec-author` rewrite
 (`rewriteOutdated`, shared with Check), lands in `outdated`, and Green runs once more.
 

@@ -198,7 +198,7 @@ if (flag === '--ship') {
     const files = [...new Set(ledger.map(l => l.file).filter(f => f !== ''))]
     if (files.length === 0) return new Map()
     try {
-      const out = execFileSync('bash', [join(import.meta.dirname, '..', 'e2e.sh'), 'code-id', ewt, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = execFileSync('bash', [join(import.meta.dirname, '..', 'e2e', 'e2e.sh'), 'code-id', ewt, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       return new Map(out.split('\n').filter(l => l.includes('\t')).map(l => { const [id = '', f = ''] = l.split('\t'); return [f, id] as [string, string] }))
     } catch { return null }
   })()
@@ -355,7 +355,11 @@ for (const a of items) {
   const tests = all.filter(s => s.headline === true || s.route !== 'manual').sort((x, y) => Number(y.headline === true) - Number(x.headline === true))
   for (const s of tests) console.log(`        ${MARK[s.state]} ${sign(s)} ${s.route.padEnd(6)} ${s.target ? `${s.target}  ` : ''}${cut(s.name, 60)}${basis(s)}`)
   const byHand = all.filter(s => s.headline !== true && s.route === 'manual')
-  if (byHand.length > 0) console.log(`        вручну ${byHand.length}: ${byHand.map(s => `${MARK[s.state]}${basis(s)}`).join(' ')}`)
+  // PLAN_BUDGET on: the hand reads are EVIDENCE — their own mark, counted apart, never the criterion's FAIL
+  const evidence = byHand.filter(s => s.evidence === true)
+  const hand = byHand.filter(s => s.evidence !== true)
+  if (hand.length > 0) console.log(`        вручну ${hand.length}: ${hand.map(s => `${MARK[s.state]}${basis(s)}`).join(' ')}`)
+  if (evidence.length > 0) console.log(`        ◇ EVIDENCE ${evidence.length} (вручну, не рахується у вердикт): ${evidence.map(s => `${MARK[s.state]}${basis(s)}`).join(' ')}`)
   if (a.note !== '' && (a.state === 'fail' || a.state === 'partial' || a.state === 'skipped')) console.log(`        ↳ ${cut(a.note, 100)}`)
 }
 if (extras.length > 0) console.log('поза AC:')

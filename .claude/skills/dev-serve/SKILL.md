@@ -1,6 +1,6 @@
 ---
 name: dev-serve
-description: 'Start / restart the dev server for a ticket worktree (or all worktrees) on its stable per-ticket port. Serves against the REMOTE dev API by default (nothing to start locally); --local (the local backend) only on the person's word — agents read BE code, never run it. Thin wrapper over scripts/worktree-serve.sh (+ worktree-stop.sh for --restart) — idempotent, a listening port just reports its URL. Use PROACTIVELY whenever a ticket''s app must actually be running: runtime verification, reproducing a bug, checking a change in the browser. :4200 is reserved for the user.'
+description: 'Start / restart the dev server for a ticket worktree (or all worktrees) on its stable per-ticket port. Serves against the REMOTE dev API by default (nothing to start locally); --local (the local backend) only on the person's word — agents read BE code, never run it. Thin wrapper over scripts/ticket/worktree-serve.sh (+ worktree-stop.sh for --restart) — idempotent, a listening port just reports its URL. Use PROACTIVELY whenever a ticket''s app must actually be running: runtime verification, reproducing a bug, checking a change in the browser. :4200 is reserved for the user.'
 argument-hint: "[TICKET-KEY] [--all] [--restart] [--local|--remote]"
 ---
 
@@ -8,8 +8,8 @@ argument-hint: "[TICKET-KEY] [--all] [--restart] [--local|--remote]"
 
 Runs in MAIN context. Brings up the Angular dev server for a ticket's worktree on its STABLE
 per-ticket port (≥4201 — `:4200` is reserved for the user's own serve of the main checkout).
-Wraps `scripts/worktree-serve.sh` (which owns port assignment + the `.ports` lock), plus
-`scripts/worktree-stop.sh` for `--restart`.
+Wraps `scripts/ticket/worktree-serve.sh` (which owns port assignment + the `.ports` lock), plus
+`scripts/ticket/worktree-stop.sh` for `--restart`.
 
 ## Flags
 - **(none)** — start ONE worktree; if it's already listening, just report the URL (idempotent, no restart).
@@ -36,10 +36,10 @@ Wraps `scripts/worktree-serve.sh` (which owns port assignment + the `.ports` loc
    `node_modules` is missing, tell the user to run `/dev-research <KEY>` first (its worktree step) (worktree-setup owns
    creation) — do not create the worktree from this skill. On `--all`, skip such a key with a note
    and continue the rest.
-3. **`--restart` only:** first `bash .claude/scripts/worktree-stop.sh <KEY> --keep-warm` (fast,
+3. **`--restart` only:** first `bash .claude/scripts/ticket/worktree-stop.sh <KEY> --keep-warm` (fast,
    foreground) to kill the listener + watcher — `--keep-warm` leaves the ticket's warm unit-test runner
    alone (a restart mid-implement must not cost the implementer a cold start) — then proceed to start.
-4. **Start** — `bash .claude/scripts/worktree-serve.sh <KEY> [--local|--remote]` as a plain FOREGROUND
+4. **Start** — `bash .claude/scripts/ticket/worktree-serve.sh <KEY> [--local|--remote]` as a plain FOREGROUND
    call (`timeout: 150000`). The script detaches `ng serve` itself (setsid, log in
    `.worktrees/.serves/<KEY>.log`) and returns once the port binds — ⛔ never `run_in_background`: a
    background task owning the serve is what hung agents and got serves killed at the task time limit.

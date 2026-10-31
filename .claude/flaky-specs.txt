@@ -1,0 +1,4 @@
+# flaky-specs.txt — unit specs the full suite leaves out (fe-check.sh suite: `--exclude`, `🟤 flaky skipped: n`).
+# One spec path per line, relative to the Angular repo root (src/app/…/x.spec.ts); `#` starts a comment.
+# Only the person adds a line here, or a retro after the same flake twice (the moratorium, agents/retro.md).
+# A line here is a known hole in the suite: name the ticket and the date beside it, and remove it once fixed.

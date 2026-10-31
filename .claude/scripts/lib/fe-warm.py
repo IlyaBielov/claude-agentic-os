@@ -23,7 +23,7 @@ later reader, which could miss a report between two calls).
   status <LOGS>                                one line: last cycle, files, failures
   first  <state.json>                          the first spec file the watcher knows (fe-warm.sh's prime target)
 
-Self-test: lib/fe-warm-selftest.py (synthetic logs, no worktree) — run it after any change here.
+Self-test: tests/fe-warm-selftest.py (synthetic logs, no worktree) — run it after any change here.
 """
 import json
 import os

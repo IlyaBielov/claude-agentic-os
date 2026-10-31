@@ -43,7 +43,7 @@ digest = R.strip_stamp(BLOCKS["digest"]).rstrip("\n")
 DG_KEYS = ('parse', 'title', 'body', 'context', '🔴 signals', '❓ uncertainties',
            'design', 'PR', 'completeness', 'gate', 'artifacts')
 CANON_LABELS = ('Статус', 'Критерії приймання', 'AC', 'Проблема', 'Варіанти фіксу',
-                'Пул реквести', 'Рішення')  # 'AC' = legacy alias
+                'Пул реквести', 'Рішення', 'Коментарі')  # 'AC' = legacy alias · 'Коментарі' = PLAN_BUDGET's comment verdicts
 dg, cur = {'header': []}, 'header'
 for ln in digest.split("\n"):
     if ln.strip().startswith("```"): continue

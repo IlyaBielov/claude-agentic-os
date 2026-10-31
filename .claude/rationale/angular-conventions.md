@@ -1,4 +1,4 @@
-# rules/angular-conventions.md — why its lines exist
+# rules/code-angular-conventions.md — why its lines exist
 ## L-071
 ISTL-7707 migrated ≈133 `<img>` tags to `ngSrc`, many to `fill`. A `fill` image leaves the flow, so every
 wrapper without its own height collapsed or jumped: fix rounds 7 (photo block with no height), 10 (17px step

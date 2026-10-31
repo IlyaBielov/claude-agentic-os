@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""floor_guard.py <worktree> <base sha> — the findings of scripts/floor-guard.sh, one per line:
+"""floor_guard.py <worktree> <base sha> — the findings of scripts/check/floor-guard.sh, one per line:
 `<category>\t<file>\t<line>\t<text>`. WHY and the contract live in floor-guard.sh's header; this file is
 the parsing.
 

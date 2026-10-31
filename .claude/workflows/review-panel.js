@@ -5,18 +5,21 @@ export const meta = {
   phases: [
     { title: 'Review', detail: 'one adversarial finder per dimension, in parallel, over the shared bundle — plus CodeRabbit on the ticket\'s live diff' },
     { title: 'Refute', detail: 'ONE clean-prior refuter judges the blocking + security findings, CodeRabbit\'s critical / major among them; everything else is surfaced as unrefuted, never dropped' },
+    { title: 'Save', detail: 'with a key: the full result → work/<KEY>/review.result.json (wf-result.sh); the main loop gets verdict + ≤ 10 lines' },
   ],
 }
 
 // ── args ────────────────────────────────────────────────────────────────────
-// { bundle:  ABSOLUTE path to the dir written by `.claude/scripts/review-bundle.sh` (REQUIRED),
+// { bundle:  ABSOLUTE path to the dir written by `.claude/scripts/check/review-bundle.sh` (REQUIRED),
 //   worktree: absolute repo path (for reading UNCHANGED files the bundle doesn't carry),
 //   base: git ref the bundle was cut against (display only), extensions: e.g. ["ts","html"],
 //   hasSpecsRed / hasSpecTamper / hasScenarios: booleans — do evidence/specsRed.md, specTamper.md,
 //   scenarios.md exist,
 //   capabilitySpec: ABSOLUTE path to .claude/specs/<capability>/spec.md (may not exist yet),
 //   scope: one-line human description of what changed,
-//   key: the ticket KEY — with it CodeRabbit runs as one more finder (coderabbit: false turns it off) }
+//   key: the ticket KEY — with it CodeRabbit runs as one more finder (coderabbit: false turns it off),
+//   micro: true — MICRO_ROUNDS=1 (os-rebuild 5.2): every finder also returns `blastRadius` (unchanged neighbours the diff
+//          reaches); the panel merges them (deduped by neighbour, ≤ 6) into the result for review-flow's smoke ring }
 //
 // WHY A BUNDLE. Measured over 24 real runs: the panel spent 8.6M tokens on refuters that killed
 // 12% of findings, and every finder independently re-ran the same three `git diff`s, re-read the
@@ -26,7 +29,7 @@ const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 if (!A.bundle) {
   throw new Error(
     'review-panel: `bundle` arg is required. Run first (costs ~0 tokens, prints 5 short lines):\n' +
-    '  bash .claude/scripts/review-bundle.sh <worktree> <base> <outdir> [specsRed=<path> scenarios=<path>]\n' +
+    '  bash .claude/scripts/check/review-bundle.sh <worktree> <base> <outdir> [specsRed=<path> scenarios=<path>]\n' +
     '  (verify=<path> only on a standalone re-review AFTER a verify round — /dev-review runs verify in parallel, so the\n' +
     '  panel normally has no runtime evidence yet)\n' +
     'then pass BUNDLE=… as `bundle` and EXTS=… as `extensions`.',
@@ -89,12 +92,12 @@ const FINDER_CONTEXT =
 // (rule files / a baseline diff), where sonnet loses nothing.
 const DIMENSIONS = [
   { key: 'correctness', prompt: 'Logic errors, unhandled edge cases, wrong async/RxJS control flow (races, wrong operator), signal/change-detection mistakes, off-by-one, null/undefined paths.' },
-  { key: 'rxjs-signals', prompt: 'Per rules/async-signals.md: leaked/unsubscribed streams, bare .subscribe without takeUntilDestroyed, nested subscribes, an effect() that writes a signal (should be computed), missing async pipe/toSignal, resource()/httpResource pulled into a component.' },
+  { key: 'rxjs-signals', prompt: 'Per rules/code-async-signals.md: leaked/unsubscribed streams, bare .subscribe without takeUntilDestroyed, nested subscribes, an effect() that writes a signal (should be computed), missing async pipe/toSignal, resource()/httpResource pulled into a component.' },
   { key: 'security', prompt: 'Unsanitized HTML/innerHTML, injection, secrets in code, unsafe URLs, missing DTO→viewmodel mapping leaking backend shapes, raw HttpClient in a component.' },
-  { key: 'a11y', model: 'sonnet', prompt: 'Per rules/accessibility.md: interactive controls keyboard-reachable/operable with a visible focus ring, dynamic changes announced, correct roles/labels, and a data-testid on interactive/verified nodes.' },
-  { key: 'rules-conformance', model: 'sonnet', prompt: `Per the rule files in the bundle: SCSS+BEM px-only (no Tailwind/em/rem/calc where px is used), typed reactive forms only (no ngModel/Signal Forms), Angular 22 conventions (no @Input/@Output/@HostListener decorators, no *ngIf/*ngFor, inject() not constructor, OnPush, class/style not ngClass/ngStyle, no NG8113 unused imports), NgRx Signal Store for shared state, naming/structure, WHY-not-WHAT comments. Tokens: when ${BUNDLE}/evidence/hexAudit.md exists, every row whose hex already has a CSS token is a non-blocking finding (use the first token listed; rules/figma.md § Tokens) unless the source shows a legitimate exception (a token definition, an SVG/asset colour that must stay literal); a new colour with no token is a question, not a finding.` },
-  { key: 'ui-parity', model: 'sonnet', prompt: 'Per rules/component-patterns.md: for every template branch rendering alternate states of one slot (@if/@else, @switch value-vs-empty/error), mentally render BOTH — mismatched effective box heights, or elements that should read as one group but are separate flex children, are findings.' },
-  { key: 'spec-quality', model: 'sonnet', prompt: 'Per rules/tdd-bdd.md and the angular-unit-testing skill — for CHANGED *.spec.ts files ONLY (if none changed, return no findings): (1) Regression contract — each spec would FAIL if the behavior under test were deleted; a spec that only asserts values you stubbed in (certifying the fake, not the unit) or a toBeTruthy()/"should work" shell is a finding. (2) Faking discipline — fakes are TYPED SUBSETS of the real dep (Mocked<T>/Pick/satisfies Partial), never `as any`; over-broad fakes that re-implement the dependency logic, and untyped fakes that can silently drift, are findings; a spec should assert BOTH the produced result AND the collaborator call (toHaveBeenCalledWith). (3) An expect() INSIDE a subscribe/callback (vacuous pass if the stream never emits) is a finding — results are captured then asserted OUTSIDE. (4) Every error-capable stream needs its unhappy-path spec, not just the happy one. (5) Coverage integrity — a /* v8 ignore */ or /* istanbul ignore */ comment that masks REAL logic, or filler tests added only to lift the number, is a BLOCKING finding (gaming the denominator); an ignore is legitimate ONLY for a genuinely undriveable framework artifact, each justified in-line.' },
+  { key: 'a11y', model: 'sonnet', prompt: 'Per rules/code-accessibility.md: interactive controls keyboard-reachable/operable with a visible focus ring, dynamic changes announced, correct roles/labels, and a data-testid on interactive/verified nodes.' },
+  { key: 'rules-conformance', model: 'sonnet', prompt: `Per the rule files in the bundle: SCSS+BEM px-only (no Tailwind/em/rem/calc where px is used), typed reactive forms only (no ngModel/Signal Forms), Angular 22 conventions (no @Input/@Output/@HostListener decorators, no *ngIf/*ngFor, inject() not constructor, OnPush, class/style not ngClass/ngStyle, no NG8113 unused imports), NgRx Signal Store for shared state, naming/structure, WHY-not-WHAT comments. Tokens: when ${BUNDLE}/evidence/hexAudit.md exists, every row whose hex already has a CSS token is a non-blocking finding (use the first token listed; rules/flow-figma.md § Tokens) unless the source shows a legitimate exception (a token definition, an SVG/asset colour that must stay literal); a new colour with no token is a question, not a finding.` },
+  { key: 'ui-parity', model: 'sonnet', prompt: 'Per rules/code-component-patterns.md: for every template branch rendering alternate states of one slot (@if/@else, @switch value-vs-empty/error), mentally render BOTH — mismatched effective box heights, or elements that should read as one group but are separate flex children, are findings.' },
+  { key: 'spec-quality', model: 'sonnet', prompt: 'Per rules/flow-tdd-bdd.md and the angular-unit-testing skill — for CHANGED *.spec.ts files ONLY (if none changed, return no findings): (1) Regression contract — each spec would FAIL if the behavior under test were deleted; a spec that only asserts values you stubbed in (certifying the fake, not the unit) or a toBeTruthy()/"should work" shell is a finding. (2) Faking discipline — fakes are TYPED SUBSETS of the real dep (Mocked<T>/Pick/satisfies Partial), never `as any`; over-broad fakes that re-implement the dependency logic, and untyped fakes that can silently drift, are findings; a spec should assert BOTH the produced result AND the collaborator call (toHaveBeenCalledWith). (3) An expect() INSIDE a subscribe/callback (vacuous pass if the stream never emits) is a finding — results are captured then asserted OUTSIDE. (4) Every error-capable stream needs its unhappy-path spec, not just the happy one. (5) Coverage integrity — a /* v8 ignore */ or /* istanbul ignore */ comment that masks REAL logic, or filler tests added only to lift the number, is a BLOCKING finding (gaming the denominator); an ignore is legitimate ONLY for a genuinely undriveable framework artifact, each justified in-line.' },
 ]
 // specTamper.md exists even when Implement wrote no RED specs: it then guards main's existing specs.
 if (A.hasSpecsRed || A.hasSpecTamper) {
@@ -151,6 +154,16 @@ const FINDINGS_SCHEMA = {
         required: ['severity', 'file', 'summary', 'rationale'],
       },
     },
+    blastRadius: {
+      type: 'array',
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { file: { type: 'string' }, neighbour: { type: 'string' }, why: { type: 'string' } },
+        required: ['file', 'neighbour', 'why'],
+      },
+    },
   },
   required: ['dimension', 'findings'],
 }
@@ -178,7 +191,7 @@ const BATCH_VERDICT_SCHEMA = {
 }
 
 // CodeRabbit — an outside reviewer on the same change (the ticket's live worktree, not the bundle). A workflow
-// has no shell, so one cheap agent is the transport: it starts .claude/scripts/coderabbit.sh, waits for the
+// has no shell, so one cheap agent is the transport: it starts .claude/scripts/check/coderabbit.sh, waits for the
 // verdict and hands back the script's own JSON. Severity is mapped here, never by a model: critical / major →
 // blocking, so the refuter judges them like any finder's blocker; minor → non-blocking; trivial / info dropped
 // (counted in the log). A SKIP / ERROR is a coverage gap, never «clean»; INCOMPLETE is a partial one.
@@ -263,7 +276,7 @@ log(`Reviewing ${SCOPE} across ${activeDimensions.length} dimensions over the pr
 // All finders in one wave — they are independent and the concurrency cap already queues them. CodeRabbit
 // (2–15 min) rides in the same wave, so it costs no wall-clock beyond the slowest finder.
 const WS_ROOT = A.ws || WORKTREE.replace(/\/\.worktrees\/[^/]+\/?$/, '')   // <ws>/.worktrees/<KEY> → <ws>
-const CR_SCRIPT = `${WS_ROOT}/.claude/scripts/coderabbit.sh`
+const CR_SCRIPT = `${WS_ROOT}/.claude/scripts/check/coderabbit.sh`
 const crRun = CR_ON
   ? agent(
       `Transport only — no judgement, no edits. Run CodeRabbit for ticket ${A.key} with these Bash calls, in order:\n` +
@@ -284,7 +297,9 @@ const reviews = await parallel(activeDimensions.map(d => () =>
     `\`file\` MUST be the repo-relative path (\`src/app/...\`), and \`line\` MUST be the line number in ` +
     `the CURRENT SOURCE — i.e. in \`${BUNDLE}/sources/<that path>\` — NEVER a line number inside ` +
     `diff.patch. file:line is how findings from different dimensions are recognised as the same ` +
-    `defect; a patch-relative line reports one bug as several.`,
+    `defect; a patch-relative line reports one bug as several.` +
+    (A.micro ? '\n\nMICRO_ROUNDS=1: also return `blastRadius` (agents/reviewer.md § Blast radius) — the unchanged neighbours ' +
+      'the diff reaches through your dimension, at most 6; none → an empty array.' : ''),
     {
       label: `review:${d.key}`, phase: 'Review', agentType: 'reviewer', schema: FINDINGS_SCHEMA,
       ...(d.model ? { model: d.model } : {}), ...(d.effort ? { effort: d.effort } : {}),
@@ -302,6 +317,13 @@ for (let i = 0; i < activeDimensions.length; i++) {
   if (!slot || !slot.review) { coverageGaps.push(key); continue }
   dimsThatRan.push(key)
   for (const f of (slot.review.findings || [])) allFindings.push({ ...f, dimension: key })
+}
+// MICRO_ROUNDS=1: the finders' blast radius, one entry per neighbour
+const blastRadius = []
+if (A.micro) {
+  for (const slot of reviews) for (const b of ((slot && slot.review && slot.review.blastRadius) || [])) {
+    if (b && b.neighbour && !blastRadius.some(x => x.neighbour === b.neighbour) && blastRadius.length < 6) blastRadius.push(b)
+  }
 }
 
 // CodeRabbit's findings join the same list. Its line is a RANGE (startLine–endLine) where a finder names one
@@ -400,6 +422,46 @@ if (!toRefute.length) {
   })
 }
 
+
+// ── short return (os-rebuild 3.3) ───────────────────────────────────────────
+// The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
+// writes it and scripts/check/wf-result.sh checks the copy against this checksum — and the main loop gets
+// `{ verdict, file, lines }` (≤ 10 lines) and reads any other field from the file with jq. A copy that does
+// not match is never a result: the full result then rides inline as `full`, as before.
+const SAVE_SCHEMA = { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] }
+const djb2 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) >>> 0; return h }
+async function shortReturn(ws, key, kind, full, verdict, lines, extra) {   // extra: a few small fields a caller branches on
+  const out = { verdict, file: null, lines: (lines || []).filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)), ...(extra || {}) }
+  if (!ws || !key) return { ...out, full }
+  const json = JSON.stringify(full)
+  const dir = `${ws}/.claude/work/${key}/.wf`
+  const res = await agent(
+    `Transport only — no judgement. 1) \`mkdir -p ${dir}\`. 2) Write the text between the BEGIN and END marker lines to ` +
+    `\`${dir}/${kind}.json\` with the Write tool EXACTLY as given — character for character, no reformatting, nothing added or dropped. ` +
+    `3) Run \`bash ${ws}/.claude/scripts/check/wf-result.sh ${key} save ${kind} ${dir}/${kind}.json --sum ${djb2(json)} --len ${json.length}\` ` +
+    `(one Bash call). Return line = its last line, verbatim.\n----- BEGIN -----\n${json}\n----- END -----`,
+    { label: `save:${kind}`, phase: 'Save', model: 'haiku', effort: 'low', schema: SAVE_SCHEMA },
+  )
+  if (res && /^SAVED: /.test(res.line || '')) return { ...out, file: `${ws}/.claude/work/${key}/${kind}.result.json` }
+  return { ...out, lines: [...out.lines.slice(0, 9), `🟠 result not saved (${res ? res.line : 'the transport agent died'}) — the full result is inline`], full }
+}
+// review-panel's verdict + lines; the ticket's workspace from its worktree (<ws>/.worktrees/<KEY>). Standalone (no key)
+// the result stays inline — there is no work dir to save it in.
+const RP_WS = A.key && A.worktree && /\/\.worktrees\/[^/]+\/?$/.test(A.worktree) ? A.worktree.replace(/\/\.worktrees\/[^/]+\/?$/, '') : null
+const finish = r => {
+  const block = (r.findings || []).filter(f => f.severity === 'blocking')
+  const lines = [
+    `blocking ${r.blocking} confirmed · ${r.unverified} unverified · ${r.unrefuted} non-blocking unrefuted · ${r.preExisting} pre-existing · ${r.refutedCount} refuted`,
+    ...block.slice(0, 6).map(f => `${f.verdict ? '🔴' : '⚠'} ${shortFile(f.file)}${f.line ? ':' + f.line : ''} — ${String(f.summary).slice(0, 150)}`),
+    (r.coverageGaps || []).length ? `coverageGaps: ${r.coverageGaps.join(', ')}` : '',
+    r.coderabbit && r.coderabbit.verdict ? `coderabbit: ${r.coderabbit.verdict}` : '',
+  ]
+  const v = r.blocking > 0 || block.some(f => !f.verdict) ? 'FAIL' : (r.coverageGaps || []).length ? 'GAPS' : 'PASS'
+  return shortReturn(RP_WS, A.key, 'review', r, `REVIEW: ${v}`, lines,
+    { blocking: r.blocking, unverifiedBlocking: block.filter(f => !f.verdict).length, coverageGaps: (r.coverageGaps || []).length,
+      ...((r.blastRadius || []).length ? { blastRadius: r.blastRadius } : {}) })
+}
+
 // ── Synthesize, deterministically ──────────────────────────────────────────
 // This used to be a haiku agent (~43k tokens a run) whose prompt had to BEG it not to drop
 // findings. Formatting a known list is templating, not judgement — so it is plain JS now:
@@ -439,7 +501,7 @@ if (!survivors.length && !coverageGaps.length && !preExisting.length) {
     (skippedDims.length ? `\n🟤 Skipped as N/A for this diff's file types: ${skippedDims.join(', ')}\n` : '')
 }
 
-return {
+return await finish({
   blocking,
   total: survivors.length,
   unrefuted: unrefuted.length,
@@ -452,5 +514,6 @@ return {
   skippedDims,
   findings: survivors,
   preExistingFindings: preExisting,
+  ...(blastRadius.length ? { blastRadius } : {}),
   markdown,
-}
+})

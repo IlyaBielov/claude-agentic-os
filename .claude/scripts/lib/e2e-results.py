@@ -18,7 +18,7 @@ import re
 import subprocess
 import sys
 
-E2E_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "e2e.sh")
+E2E_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "e2e", "e2e.sh")
 
 ID = re.compile(r"^((?:UI|API|INT)-[A-Z0-9_]+(?:-[A-Z0-9_]+)*-\d+[a-z]?)\b")
 

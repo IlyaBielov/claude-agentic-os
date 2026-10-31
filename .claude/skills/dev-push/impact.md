@@ -4,7 +4,7 @@ The ticket's report for the team, attached to Jira right after the PR opens. A L
 round rewrites it in place and re-uploads; never a second file. Nothing team-facing (pure tooling) →
 `state-log.sh <KEY> line "report-back skipped (no team impact): <ISO>"`.
 
-1. **Scaffold.** `bash .claude/scripts/dev-impact.sh <KEY> [--force]` writes
+1. **Scaffold.** `bash .claude/scripts/ship/dev-impact.sh <KEY> [--force]` writes
    `work/<KEY>/<KEY>-FE-IMPACT.md` from `skills/dev-push/fe-impact.md`: PR, branch, commit, file groups,
    diffstat and `## Entry points`. Its stdout (CI line, `decisions:`) is for the selector only, never the
    doc. An edited doc is kept and this run's render lands in

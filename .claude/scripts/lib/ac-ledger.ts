@@ -135,6 +135,54 @@ if (mode === 'unmapped') {
   process.exit(0)
 }
 
+// ── plan --touched [--since <tree>] [--acs "1 3"] (MICRO_ROUNDS=1, os-rebuild 5.1): the criteria a micro fix touched —
+// every map row whose Files cover a runtime file changed since <tree> (default: the last verify round's), or the
+// criteria named — and their ★ rows; the micro fix re-runs only those (a unit ★ by `fe-check ac <n>` with
+// AC_SPECS_HEADLINE_ONLY=1, a runtime ★ in the full round after the last micro fix). Read-only; the last line is
+// `READY: {"since","files","acs","star":[{ac,name,route}]}` for implement-flow's transport.
+if (mode === 'plan' && opts.includes('--touched')) {
+  const named = opt('--acs').split(/[\s,]+/).map(Number).filter(n => Number.isInteger(n) && n > 0)
+  const since = opt('--since') || last?.tree || ''
+  let moved: string[] = []
+  if (named.length === 0) {
+    const m = changedSince(since)
+    if (m === null) fail(`--touched: no usable tree to compare with (${since === '' ? 'no verify round and no --since' : since.slice(0, 9)})`)
+    moved = m
+  }
+  const acs = named.length > 0 ? named
+    : [...new Set(map.filter(r => (files?.get(r.name) ?? []).length === 0 ? moved.length > 0 : (files?.get(r.name) ?? []).some(re => moved.some(f => re.test(f)))).flatMap(r => r.parents))].sort((a, b) => a - b)
+  const star = map.filter(r => r.headline && r.parents.some(n => acs.includes(n))).map(r => ({ ac: r.parents[0], name: r.name, route: r.route }))
+  console.log(`ac-ledger touched · since ${since.slice(0, 9) || '—'} · ${moved.length} runtime file(s) moved · AC ${acs.join(' ') || '—'}`)
+  for (const s of star) console.log(`★ AC${s.ac} · ${s.route} · ${s.name}`)
+  console.log(`READY: ${JSON.stringify({ since, files: moved, acs, star })}`)
+  process.exit(0)
+}
+
+// ── plan --adjacent <review result json> (MICRO_ROUNDS=1, os-rebuild 5.2): the smoke ring from the code review's
+// `blastRadius` [{file, neighbour, why}] — one `[extra] ADJACENT (diff) · <neighbour>` row per unchanged neighbour,
+// deduped, at most 6. Never a ★, never a map row: `record` takes an [extra] title as it is and adds it; a FAILED one
+// fails the round like any [extra] row. Read-only; the last line is `READY: {"rows":[{title,file,neighbour,why}]}`.
+if (mode === 'plan' && opts.includes('--adjacent')) {
+  const path = opt('--adjacent')
+  if (path === '' || !existsSync(path)) fail(`--adjacent: no file ${path}`)
+  let r: { full?: unknown; blastRadius?: { file?: string; neighbour?: string; why?: string }[] } = {}
+  try { r = JSON.parse(readFileSync(path, 'utf8')) } catch { fail(`--adjacent: ${path} is not JSON`) }
+  const br = ((r.full as typeof r | undefined)?.blastRadius ?? r.blastRadius ?? [])
+  const clean = (t: string) => t.replace(/[—–]/g, '-').replace(/\s+/g, ' ').trim()
+  const seen = new Set<string>()
+  const rows = []
+  for (const b of br) {
+    const nb = clean(String(b.neighbour ?? ''))
+    if (nb === '' || seen.has(nb) || rows.length >= 6) continue
+    seen.add(nb)
+    rows.push({ title: `[extra] ADJACENT (diff) · ${nb}`, file: clean(String(b.file ?? '')), neighbour: nb, why: clean(String(b.why ?? '')) })
+  }
+  console.log(`ADJACENT ${rows.length}${br.length > rows.length ? ` (of ${br.length} — deduped, at most 6)` : ''}`)
+  for (const x of rows) console.log(`- ${x.title} — smoke · own · ADJACENT (diff): ${x.file} — ${x.why}`)
+  console.log(`READY: ${JSON.stringify({ rows })}`)
+  process.exit(0)
+}
+
 // ── rows the caller forces (--drive / --carry): the map's own names, or the scenario part ─────────────
 // Only RUNTIME rows are candidates — verify never drives or carries a unit row. A manual row often repeats
 // its criterion's ★ unit title word for word (ISTL-7689: «Support sees which teammate wrote» is both the

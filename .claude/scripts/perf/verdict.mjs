@@ -3,7 +3,7 @@
 // a neutral change is not a win and a number without its source is not a measurement.
 //   bundle (prod build, deterministic) — exact: any byte smaller is KEEP, equal NEUTRAL, bigger WORSE
 //   lab (dev serve vitals / network)   — noisy: inside the band → NEUTRAL; the band is max(NOISE_MIN %, the
-//                                        spread of that metric's own runs, before or after) — rules/measurement.md § Noise
+//                                        spread of that metric's own runs, before or after) — rules/flow-measurement.md § Noise
 // Lower is better for every metric compare.md judges (bytes, ms, requests, errors).
 export const NOISE_MIN = 10;
 export const SRC = { bundle: 'bundle · prod build', lab: 'lab · dev serve' };

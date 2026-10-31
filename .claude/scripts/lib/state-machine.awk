@@ -1,5 +1,5 @@
 # lib/state-machine.awk — THE round/gate semantics of work/<KEY>/state.md, in one place.
-# Rule text: .claude/rules/state-machine.md § The state machine. Included (as program text, no extra
+# Rule text: .claude/rules/flow-state-machine.md § The state machine. Included (as program text, no extra
 # fork) by state-log.sh (approve / status) and statusline.sh (the 🔒), so the board and a resume can
 # never disagree about whether a gate is cleared. Plain POSIX awk (mawk is the system awk).
 #

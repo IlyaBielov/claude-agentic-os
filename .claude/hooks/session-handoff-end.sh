@@ -4,6 +4,7 @@
 # only. This hook:
 #   (A) rewrites the `## handoff` section of work/_session.md — an open-work snapshot surfaced next
 #       time by session-resume-start.sh — keeping its `## note` section (/dev-exit's) untouched,
+#       plus a `- sweep:` row naming work/<KEY>/ caches no phase ever ran in (→ /dev-sweep),
 #   (B) reconciles .worktrees/.ports — drops entries whose worktree dir is gone.
 # A ticket's e2e worktree (e2e-tests/.worktrees/<KEY>, rules/e2e-repo.md) rides on its row when it holds
 # uncommitted or unpushed tests; one with no FE worktree left gets a row of its own — tests written at
@@ -123,6 +124,14 @@ fi
       "$key" "$(git -C "$d" branch --show-current 2>/dev/null || echo '?')" "$e2e" "$key" "$key"
   done
   [ "$found" = "1" ] || echo "- (none)"
+  # work/<KEY>/ caches no phase ever ran in (no state.md, or no `<token> done|started` line): /dev-sweep's
+  stale=""
+  for d in "$WORK"/*-[0-9]*/; do
+    [ -d "$d" ] || continue
+    grep -qE '^[a-z-]+ (done|started)' "$d/state.md" 2>/dev/null && continue
+    stale="$stale $(basename "$d")"
+  done
+  [ -n "$stale" ] && printf -- '- sweep:%s  work/ cache with no phase line (no state.md or no done/started) · NEXT: /dev-sweep\n' "$stale"
 } > "$SESSION.tmp" 2>/dev/null || true
 # Atomic publish: a mid-loop kill (SessionEnd's ~1.5s budget, raised to timeout:15 in settings.local.json)
 # leaves the .tmp, never a truncated _session.md the next session would read.

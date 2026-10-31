@@ -10,9 +10,9 @@ In the flow the session retro is part of `/dev-close` (after `/dev-merge`, befor
 `work/<KEY>/` and the transcripts are still fresh); it uses § Session S1–S3 and § 4 below as its mechanics.
 This command runs the rest: a RETURN, `--scan`, `--stats`, and a session retro ad hoc. Runs in the MAIN loop:
 it reads Slack (the MCP does not reach subagents), spawns `retro` and holds the gate. Follow
-`.claude/rules/phase-report.md` (resident): one selector per end, no report text outside it.
+`.claude/rules/flow-phase-report.md` (resident): one selector per end, no report text outside it.
 
-The ledger is `.claude/history/` (format: its `README.md`; the only writer is `scripts/history.sh`).
+The ledger is `.claude/history/` (format: its `README.md`; the only writer is `scripts/close/history.sh`).
 `/dev-close` and `/dev-sweep` archive `work/<KEY>/` there before they delete it, so the plan,
 scenarios, verify/review evidence and every gate decision of a shipped round survive the teardown.
 
@@ -30,7 +30,7 @@ approves each lesson; only then does the main loop edit a system file.
 - **`<slack link | text>` without a KEY** — a report that names no ticket («після релізу фільтр не
   скидається»): step 0 matches it to a shipped ticket, then the return mode.
 - **`--scan [--days 45]`** — sweep every shipped ticket for returns nobody filed yet (§ Scan).
-- **`--stats`** — `bash .claude/scripts/history.sh stats`, printed as a short report (CLAUDE.md
+- **`--stats`** — `bash .claude/scripts/close/history.sh stats`, printed as a short report (CLAUDE.md
   § Output style): returns, escapes by step, session frictions by class and **«Де болить Agentic OS»** —
   the system files session retros named, costliest first, with their tickets. No gate.
 
@@ -47,8 +47,8 @@ the round is the latest `history/<KEY>/r<N>/`, nothing is written to a state.md.
 
 **S1 — The trace**, one Bash call:
 ```bash
-bash .claude/scripts/session-trace.sh <KEY> --out <work/<KEY>/session-trace.md | <scratchpad>/session-trace-<KEY>.md>
-bash .claude/scripts/history.sh next-retro <KEY>; bash .claude/scripts/history.sh show <KEY> --brief
+bash .claude/scripts/close/session-trace.sh <KEY> --out <work/<KEY>/session-trace.md | <scratchpad>/session-trace-<KEY>.md>
+bash .claude/scripts/close/history.sh next-retro <KEY>; bash .claude/scripts/close/history.sh show <KEY> --brief
 ```
 `сесій 0` (transcripts pruned, or the run predates them) → say so and STOP: a retro from `state.md` alone
 guesses, and a guessed lesson costs more than none. An `open` return in `show --brief` → name it in the launch question
@@ -64,7 +64,7 @@ your ≤12-line summary."
 
 Read back only the summary — the file is the artifact.
 
-**S3 — 🔒 GATE** (one `AskUserQuestion` call, `rules/phase-report.md § 1`):
+**S3 — 🔒 GATE** (one `AskUserQuestion` call, `rules/flow-phase-report.md § 1`):
 - **One question per proposed lesson** (≤3, costliest first; a recurring area outranks a one-off;
   the rest named in the launch question), `header: "Урок"`. `question`: what happened and what it cost,
   the class and the OS file, the lesson — ≤400 characters, plain text. `preview`: the exact change (a
@@ -79,8 +79,8 @@ Read back only the summary — the file is the artifact.
   what it replaces is offered only as a script check or a `consolidate`.
 - **The launch question, last**, `header: "Ретро"`, ≤900 characters: `<KEY> · Ретро сесії` · Готово
   (робота · чекання · втрачено ~n хв; тертя за класом: system a · tech b · business c · decision d; the
-  top OS file) · Зверни увагу (a recurring area and its KEYs; a `hook` lesson — hooks change only on the
-  user's own typed words; low confidence) · the question. Options:
+  top OS file) · Зверни увагу (a recurring area and its KEYs; a `hook` lesson — the main loop edits it,
+  then hooks-contract-test; low confidence) · the question. Options:
   - `Записати й зупинитися` · `Поки що зупинитися` (records nothing).
 
 **S4 — After the answer, in the SAME turn**: lessons exactly as § 4.1 below (`--class` = the friction's
@@ -93,7 +93,7 @@ say in the closing line that the user's typed «онови хук <name> …» a
 
 ## 0 — No KEY: whose ticket is this?
 Read the message (`slack_read_thread` for a permalink — the report is usually the parent plus 1–3
-replies). `bash .claude/scripts/history.sh candidates --days 60` lists shipped tickets (live `work/` and
+replies). `bash .claude/scripts/close/history.sh candidates --days 60` lists shipped tickets (live `work/` and
 archived) with PR, merge date, capabilities and title. Match by: a KEY or PR number in the thread · the
 route / screen / feature words against titles and capabilities · the timing (the report after the merge).
 Ask ONE selector (`header: "Тікет"`): ≤3 candidates, best first, each description = why it matches;
@@ -101,9 +101,9 @@ plus `Не з наших тікетів` (→ STOP, record nothing: a bug no shi
 return — say so in one line). Free text naming a KEY = that KEY.
 
 ## 1 — The return(s) — modes `<KEY> <input>` and `<KEY> --return`
-1a. **Record what came in.** `bash .claude/scripts/history.sh show <KEY>`. Then file each NEW report:
+1a. **Record what came in.** `bash .claude/scripts/close/history.sh show <KEY>`. Then file each NEW report:
    ```bash
-   bash .claude/scripts/history.sh return <KEY> --source dm|slack|jira|user --by "<who>" --at <ISO> \
+   bash .claude/scripts/close/history.sh return <KEY> --source dm|slack|jira|user --by "<who>" --at <ISO> \
      --link <permalink> --text "<what is wrong, one line, a short quote in the original language>"
    ```
    `dm` = a direct message to the user, `slack` = a channel, `jira` = a comment or a Bug ticket, `user` =
@@ -118,7 +118,7 @@ return — say so in one line). Free text naming a KEY = that KEY.
    (free text), and STOP if they do not.
 
 ## 2 — The retro agent
-Next file: `bash .claude/scripts/history.sh next-retro <KEY>`. Spawn `retro` (opus) with:
+Next file: `bash .claude/scripts/close/history.sh next-retro <KEY>`. Spawn `retro` (opus) with:
 
 "KEY <KEY>. mode: return. Retro file: <path>. Returns: <each open R — id · source · who · date · text · link · the
 quote you read>. Archived round(s): `.claude/history/<KEY>/r<N>/` — start with `round.md`. FE repo:
@@ -130,7 +130,7 @@ retro file and return your ≤12-line summary."
 Read back only its summary — the file is the artifact. A summary without a `would-catch: yes` on an
 escape means no lesson for that escape.
 
-## 3 — 🔒 GATE (one `AskUserQuestion` call, `rules/phase-report.md § 1`)
+## 3 — 🔒 GATE (one `AskUserQuestion` call, `rules/flow-phase-report.md § 1`)
 - **One question per proposed lesson** (≤3; more → the 3 with the cheapest change kind, the rest named
   in the launch question), `header: "Урок"`. `question`: what slipped and at which step, the evidence in
   one line, the lesson — ≤400 characters, plain text. `preview`: the exact change (a `diff` fence of the
@@ -165,10 +165,10 @@ escape means no lesson for that escape.
    retro-<n> · <ours|not-ours> · уроки <L-… | немає>"` and append the regression scenario to
    `user-context` (`printf '%s\n' "### <ISO> — retro-<n>" "<the scenario>" | bash .claude/scripts/jira/research-write.sh <KEY> user-context --append`),
    so `/dev-plan` puts it in the delta. No work dir yet → `/dev-research` picks the retro up from history.
-4. A system file edited → `bash .claude/scripts/system-doctor.sh` once (a clean run is `findings: 0`);
+4. A system file edited → `bash .claude/scripts/health/system-doctor.sh` once (a clean run is `findings: 0`);
    a 🔴 or 🟠 it reports is fixed before the launch — a lesson that changed one copy of a fact must change
-   its owner and every copy (`rules/os-internals.md` § 10, system-doctor). A hook or `settings.local.json` edited → also
-   `bash .claude/scripts/hooks-contract-test.sh`, all passed.
+   its owner and every copy (`rules/flow-os-internals.md` § 10, system-doctor). A hook or `settings.local.json` edited → also
+   `bash .claude/scripts/health/hooks-contract-test.sh`, all passed.
 5. Launch per the pick (`phase-launch-guard.sh`), or STOP with one line.
 
 ## Scan — `--scan [--days 45]`

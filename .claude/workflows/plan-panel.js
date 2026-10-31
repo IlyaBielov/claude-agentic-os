@@ -7,6 +7,7 @@ export const meta = {
     { title: 'Plan', detail: 'ONE planner with the facts inline' },
     { title: 'Critique', detail: 'CoV checkers answer the questions against the plan ∥ one premise prover · a merger from 2 blocking gaps' },
     { title: 'Revise', detail: 'ONE planner pass over the planner-owned blocking gaps — skipped when there are none' },
+    { title: 'Save', detail: 'the full result → work/<KEY>/plan.result.json + plan.md · scenarios.md · plan-critic.md (wf-result.sh); the main loop gets verdict + ≤ 10 lines' },
   ],
 }
 
@@ -25,7 +26,10 @@ export const meta = {
 //   plannerModel / plannerEffort: optional — a planner model / effort override,
 //   lane: optional — 'S' (/dev-plan step 2's S-lane, 2026-10-16 user): Facts + ONE planner, no blind
 //        questions, no Critique, no Revise — the plan returns with empty disputes and markdown saying so,
-//   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt }
+//   criticType: agent type (default 'plan-critic'), criticBrief: extra text for the critic's prompt,
+//   budget: optional — 'warn' | 'block' (/dev-plan passes its PLAN_BUDGET; absent = the old panel, os-rebuild
+//        step 2): the planner gets planner.md § Budget, the BE reader returns the FE↔BE table, the checkers
+//        follow plan-critic.md § Budget, and a planner-owned missing-scenario gap with no ticket.md quote is advisory }
 //
 // WHY. Retros 2026-10: of the escapes traced to a step, most were born at Plan — a scenario nobody
 // wrote for a boundary, a rule of the ticket's people the plan overrode as a «Decision», a BE «fact»
@@ -48,6 +52,7 @@ const CRITIC = A.criticType || 'plan-critic'
 const BRIEF = A.criticBrief ? `\n\n${A.criticBrief}\n` : ''
 const SPECS = A.specs || `${WS}/.claude/specs`
 const S_LANE = A.lane === 'S'
+const BUDGET = A.budget === 'warn' || A.budget === 'block' ? A.budget : ''
 const PLANNER_OPTS = { ...(A.plannerModel ? { model: A.plannerModel } : {}), ...(A.plannerEffort ? { effort: A.plannerEffort } : {}) }
 
 // ── the critic core ─────────────────────────────────────────────────────────
@@ -234,6 +239,9 @@ async function critique(questions, planRef) {
   const critique = await parallel([
     ...chunks.map((cs, i) => () => agent(
       `Mode: check.${BRIEF}\n${WHERE}\n\n${planRef}\n\nPeople's rules found on the ticket:\n${rulesBlock}\n\n` +
+      (BUDGET ? `PLAN_BUDGET is on: plan-critic.md § Budget binds — «covered by the same test <name>» or «accepted risk, ` +
+        `a line in Ризики» answers a question; a gap blocks only with a ticket.md quote; an FE↔BE row marked ` +
+        `\`розбіжність\` is a \`contradicts\`.\n\n` : '') +
       `Answer EVERY question below against the plan (id → answered | gap | contradicts, with where), then ` +
       `return the gaps — ONLY for the criteria below (other checkers own the rest), and a gap's \`ac\` is ` +
       `one of their ids verbatim (${cs.map(c => c.ac).join(', ')}). At most 10 gaps, blocking first.\n\n${renderQs(cs)}`,
@@ -302,7 +310,7 @@ async function critique(questions, planRef) {
   // the prover REFUTED «the local BE has no target_area_required … a real-400 check is user's call» with
   // origin/dev's file:line, raised no gap for it, and the gate would have stayed silent. The merger folds
   // the copy when the prover did raise one. A refuted premise is a FACT the planner corrects, wherever it sits:
-  // «the code says otherwise — what do we do?» asked the person what the revise pass can answer (rules/phase-report.md
+  // «the code says otherwise — what do we do?» asked the person what the revise pass can answer (rules/flow-phase-report.md
   // § 3). A real choice the corrected fact leaves open comes back from the revise as an Open question.
   for (const p of premises.filter(x => x.verdict === 'refuted')) {
     gaps.push({
@@ -311,6 +319,13 @@ async function critique(questions, planRef) {
     })
   }
   for (const g of gaps) if (g.kind === 'false-premise') g.owner = 'planner'
+
+  // PLAN_BUDGET on (plan-critic.md § Budget): the critic does not dictate scenarios — a missing scenario blocks only
+  // when the ticket itself describes the behavior, so a planner-owned missing-scenario gap with no ticket.md quote
+  // in its evidence or summary goes to the advisory list. Off → nothing changes.
+  if (BUDGET) for (const g of gaps) {
+    if (g.kind === 'missing-scenario' && g.owner !== 'person' && g.severity === 'blocking' && !/ticket\.md:\d+/.test(`${g.summary} ${g.evidence}`)) g.severity = 'advisory'
+  }
 
   // Severity is not the critic's call for three kinds: each one means the gate would ask the person a
   // wrong question or none at all, and asking costs one dispute while missing it costs a round. The 7793
@@ -377,7 +392,7 @@ async function critique(questions, planRef) {
   // the merger's «person when any copy is» must not undo the rule above: a refuted premise is a fact the revise corrects (L-040)
   for (const g of uniq) if (g.kind === 'false-premise') g.owner = 'planner'
   // A person-owned gap the ticket, the Slack sweep, the standing decisions or an earlier gate answer already
-  // settles is no question (rules/phase-report.md § 3): ISTL-7711 r2's plan gate re-asked three Research-gate
+  // settles is no question (rules/flow-phase-report.md § 3): ISTL-7711 r2's plan gate re-asked three Research-gate
   // answers. One cheap reader looks each up; a settled gap becomes the planner's, with the source as its fix.
   // contradicts-ticket is left out: the ticket IS its source (the rule the plan departs from), never its answer
   const askable = uniq.filter(g => g.owner === 'person' && g.severity === 'blocking' && g.kind !== 'contradicts-ticket')
@@ -443,7 +458,7 @@ const mapAndTests = async () => {
   const map = A.map || await agent(
     `Read ${WORK}/ticket.md and ${WORK}/research.md (digest + analysis). Locate in the FE tree ${TREE} the ` +
     `components / services / stores / routes / styles the ticket touches — index first (\`bash ` +
-    `${WS}/.claude/scripts/claude-db.sh find|component|service|uses|route <name>\`; it indexes origin/main, ` +
+    `${WS}/.claude/scripts/index/claude-db.sh find|component|service|uses|route <name>\`; it indexes origin/main, ` +
     `so confirm each row in the tree with \`git -C ${TREE} grep -n\`), grep only for what it cannot answer. ` +
     `For each symbol you land on add its \`claude-db.sh uses\` rows (who injects / renders it). Return a ` +
     `deduplicated file:line map, one line each: \`path:line — what it is\`, ≤ 60 lines.`,
@@ -514,7 +529,11 @@ const [requirements, beContract, found] = await Promise.all([
     `handler and its guards on origin/dev and report: the route, the guard condition verbatim with ` +
     `file:line, what it returns for each case the ticket cares about, and whether the working checkout ` +
     `has it (grep HEAD vs origin/dev). A behavior the ticket expects that origin/dev lacks: say so. Plain ` +
-    `markdown, ≤ 40 lines, file:line on every row. Read-only: git grep / git show / Read only.`,
+    `markdown, ≤ 40 lines, file:line on every row. Read-only: git grep / git show / Read only.` +
+    (BUDGET ? `\n\nThen the FE↔BE table, one row per field the FE sends or reads: ` +
+      `\`| поле | тип FE | тип BE | валідація FE | валідація BE | джерело (file:line) |\` — the FE side from the ` +
+      `worktree's model / form / service, the BE side from the DTO / schema / handler on origin/dev. A row whose ` +
+      `two sides differ (a type, a default, null vs a value, a bound) ends with \`розбіжність: <FE> vs <BE>\`.` : ''),
     { label: 'facts:be-contract', phase: 'Facts', agentType: 'scout', model: 'sonnet' },
   ),
   mapAndTests(),
@@ -545,6 +564,9 @@ const planText = await agent(
   `arrange data) — your verify·e2e Targets and ### e2e to check start here:\n${e2eMap || '(not mapped — read e2e-tests yourself)'}\n` +
   (A.precedent ? `\nSimilar past work (claude-db.sh precedent, by content — read a cited file only when it bears ` +
     `on this ticket; it is context, never a decision to copy):\n${A.precedent}\n` : '') +
+  (BUDGET ? `\nPLAN_BUDGET=${BUDGET}: the plan budget is ON — follow planner.md § Budget (tiers, caps, the cut order ` +
+    `into \`### Ризики, не перевіряємо\`, one spec file per criterion, comments as AC edits, the FE↔BE table in ` +
+    `### BE contract, design-check rows, \`### Slices\`). scenarios-lint.sh prints every overrun at the gate.\n` : '') +
   (A.hot ? `\nFiles origin/dev changed that main lacks (freshness.sh hot) — intersect with your file list, ` +
     `each hit goes into ### Risks with the dev-side change named:\n${A.hot}\n` : '') +
   (S_LANE
@@ -558,16 +580,53 @@ const planText = await agent(
 if (!planText) throw new Error('plan-panel: the planner returned nothing')
 const plan1 = planText.includes('## Plan:') ? planText.slice(planText.indexOf('## Plan:')) : planText
 
+
+// ── short return (os-rebuild 3.3) ───────────────────────────────────────────
+// The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
+// writes it and scripts/check/wf-result.sh checks the copy against this checksum — and the main loop gets
+// `{ verdict, file, lines }` (≤ 10 lines) and reads any other field from the file with jq. A copy that does
+// not match is never a result: the full result then rides inline as `full`, as before.
+const SAVE_SCHEMA = { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] }
+const djb2 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) >>> 0; return h }
+async function shortReturn(ws, key, kind, full, verdict, lines, extra) {   // extra: a few small fields a caller branches on
+  const out = { verdict, file: null, lines: (lines || []).filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)), ...(extra || {}) }
+  if (!ws || !key) return { ...out, full }
+  const json = JSON.stringify(full)
+  const dir = `${ws}/.claude/work/${key}/.wf`
+  const res = await agent(
+    `Transport only — no judgement. 1) \`mkdir -p ${dir}\`. 2) Write the text between the BEGIN and END marker lines to ` +
+    `\`${dir}/${kind}.json\` with the Write tool EXACTLY as given — character for character, no reformatting, nothing added or dropped. ` +
+    `3) Run \`bash ${ws}/.claude/scripts/check/wf-result.sh ${key} save ${kind} ${dir}/${kind}.json --sum ${djb2(json)} --len ${json.length}\` ` +
+    `(one Bash call). Return line = its last line, verbatim.\n----- BEGIN -----\n${json}\n----- END -----`,
+    { label: `save:${kind}`, phase: 'Save', model: 'haiku', effort: 'low', schema: SAVE_SCHEMA },
+  )
+  if (res && /^SAVED: /.test(res.line || '')) return { ...out, file: `${ws}/.claude/work/${key}/${kind}.result.json` }
+  return { ...out, lines: [...out.lines.slice(0, 9), `🟠 result not saved (${res ? res.line : 'the transport agent died'}) — the full result is inline`], full }
+}
+// plan-panel's verdict + lines: the gate's disputes and gaps, without the plan text (wf-result.sh `save plan` writes
+// plan.md · scenarios.md · plan-critic.md from the saved result — /dev-plan § 2)
+const finish = r => {
+  const ds = r.disputes || []
+  const lines = [
+    ...ds.slice(0, 6).map((d, i) => `dispute ${i + 1}: [${d.ac || '—'} · ${d.kind || '—'}] ${String(d.question || d.summary || '').slice(0, 160)}`),
+    ds.length > 6 ? `… ${ds.length - 6} more dispute(s) in the file` : '',
+    (r.coverageGaps || []).length ? `coverageGaps: ${r.coverageGaps.length}` : '',
+    (r.unanswered || []).length ? `unanswered: ${r.unanswered.length}` : '',
+    `fixedByRevise: ${(r.fixedByRevise || []).length} · advisory: ${(r.advisory || []).length}`,
+  ]
+  return shortReturn(WS, KEY, 'plan', r, `PLAN: ${ds.length} dispute(s) · ${r.lane === 'S' ? 'S-lane, no critic' : r.revised ? 'revised once' : 'first draft'}`, lines)
+}
+
 // ── S-lane: the plan goes to the gate unchecked, and says so ──────────────────
 if (S_LANE) {
   log('S-lane: no Critique, no Revise — the plan goes to the gate as the planner wrote it.')
-  return {
+  return await finish({
     plan: plan1, revised: false, lane: 'S', disputes: [], fixedByRevise: [],
     advisory: [], premises: [], coverageGaps: [], unanswered: [],
     map: map || null, unitMap: unitMap || null, e2eMap: e2eMap || null, specMap: specMap || null,
     markdown: `## Plan critic — not run (S-lane)\n\nThe ticket met /dev-plan's S-lane bar, so the plan went to ` +
       `the gate without the Chain-of-Verification critic.\n`,
-  }
+  })
 }
 
 // ── Critique ────────────────────────────────────────────────────────────────
@@ -618,7 +677,7 @@ if (crit.plannerGaps.length) {
 const disputes = crit.personGaps.concat(revised ? [] : crit.plannerGaps)
   .map(g => ({ ...g, question: g.question || `${g.summary} — що робимо?` }))
 
-return {
+return await finish({
   plan: revised || plan1,
   revised: Boolean(revised),
   disputes,
@@ -634,4 +693,4 @@ return {
   markdown: crit.markdown.replace('### 🔴 Planner-owned blocking', revised
     ? '### 🟢 Planner-owned blocking — fixed in the revise pass'
     : '### 🔴 Planner-owned blocking'),
-}
+})

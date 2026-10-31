@@ -13,13 +13,17 @@ test id from the spec map, the driver's Playwright steps, Assert via) in criteri
 tests to update (id, what the diagnosis says changed). The rows passed by hand already; your job is the
 durable test, not a new judgment. Never touch the FE worktree.
 
-`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/ac-ledger.sh` — verify.md is written only
+Under `PLAN_BUDGET` (the workflow's `budget` arg) the rows you get are only the ★ and `P1` rows: a P2/P3 row proven
+by hand stays a hand proof this round and comes back as `handOnly`, not to you. Never author a row you were not
+handed, even when its steps are in a driver's notes — only the person turns a P2/P3 row into a test.
+
+`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/ac-ledger.sh` — verify.md is written only
 through it (`record` / `note`, the round's lock); never edit verify.md yourself.
 
 ## Read first, once
 `<e2e worktree>/PROJECT_MANIFEST.md` § Gates and § Conventions, its `.claude/references/page-objects.md`,
 `testing-ui.md`, `playwright-conventions.md`, `test-data.md`, the Subsystem Map
-(`Documentation/subsystems/*.md`) whose `boundary_paths` you will touch, and our `.claude/rules/e2e-repo.md`.
+(`Documentation/subsystems/*.md`) whose `boundary_paths` you will touch, and our `.claude/rules/flow-e2e-repo.md`.
 Their `CLAUDE.md` routing, lanes and commit rules do not apply to you.
 
 ## Write
@@ -39,14 +43,14 @@ Their `CLAUDE.md` routing, lanes and commit rules do not apply to you.
 - **Map**: reconcile the touched Subsystem Map (what the test relies on, a new Gotcha), `last_touched` =
   `date +%F` — their pre-commit hook refuses the commit otherwise.
 - **STALE updates**: change only the locator or the expectation the feature legitimately changed — the
-  diagnosis line says which. Never edit a test to make it pass without that diagnosis (`.claude/rules/tdd-bdd.md`).
+  diagnosis line says which. Never edit a test to make it pass without that diagnosis (`.claude/rules/flow-tdd-bdd.md`).
 - **Do NOT author** a row that depends on specific shared `stl-dev` data, Figma fidelity, animation timing,
   frame steps or scroll physics, or a DB read-back — it stays a hand row: `authoring stopped: <id> — <why>`.
 - **Account reds** (a route lands on /404 or a forbidden page): read the account's `role` and `credentials` in
   `stl-dev` `users` (read-only `find`) and exclude the route naming the missing credential; never infer a role from a fixture name.
 
 ## Run
-Every test of the round in ONE call — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e.sh run <spec files> --key <KEY> --grep '<id1>|<id2>|…'`
+Every test of the round in ONE call — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e/e2e.sh run <spec files> --key <KEY> --grep '<id1>|<id2>|…'`
 (plain foreground, `timeout: 600000`; `WAITING: <holder>` = queued, not hung) — after an edit re-run only the
 red ids: a green test is never run twice. Never `npx playwright`, never `--no-cache` to «confirm» a CACHED
 result. **Budget: 3 edit→run cycles per test**; still red or flaky after the third → stop it.

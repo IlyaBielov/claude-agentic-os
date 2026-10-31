@@ -2,7 +2,7 @@
 # perf.sh — before/after measurements for ONE ticket, same method every time, so two tickets' numbers compare.
 #
 # One method for every ticket, so no ticket hand-builds its own incomparable harness under work/<KEY>/.
-# Used only when the plan says `measure: needed` (rules/measurement.md decides that; the human approves it
+# Used only when the plan says `measure: needed` (rules/flow-measurement.md decides that; the human approves it
 # at the Plan gate). `before` runs at the start of /dev-implement on the untouched tree, `after` + `compare`
 # at /dev-review. Read-only against the app and the DB: it navigates and reads, it never clicks or writes.
 #

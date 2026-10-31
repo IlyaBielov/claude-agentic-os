@@ -6,7 +6,7 @@ Runs after research's gate (or right away when research had none). The decision 
 
 ## Worktree
 
-`bash .claude/scripts/worktree-setup.sh <KEY> <slug>` — idempotent. Use the `setup:` line
+`bash .claude/scripts/ticket/worktree-setup.sh <KEY> <slug>` — idempotent. Use the `setup:` line
 `work/<KEY>/git.md` computed in step 1 (same rule, same slug, plus `WORKTREE_BRANCH=<name>` if the
 Research gate resolved a multi-branch pick). The main checkout ALWAYS stays on main; the ticket lives
 in `<workspace>/.worktrees/<KEY>` on `feature/<KEY>-<slug>`. The script runs `npm ci --force` itself
@@ -88,7 +88,7 @@ in step 1, so what Research reported is what this step does (rules + order: the 
 
 ## Serve
 
-`bash .claude/scripts/worktree-serve.sh <KEY>` — plain call; it detaches `ng serve` itself and returns
+`bash .claude/scripts/ticket/worktree-serve.sh <KEY>` — plain call; it detaches `ng serve` itself and returns
 `READY:` / `STARTING:` / `FAILED:` (never `run_in_background`), or `NEEDS-DECISION (res-cap)` when a new
 serve would pass the caps — handled as in `/dev-serve` step 4: the person picks what to stop, nothing
 stops unasked. Assigns a STABLE port from 4201, persisted

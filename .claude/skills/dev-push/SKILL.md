@@ -1,12 +1,12 @@
 ---
 name: dev-push
-description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — plus the ticket's commit in the company e2e repo — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick or Review's auto gate (rules/phase-report.md § 2, phase-launch-guard.sh)."
+description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — plus the ticket's commit in the company e2e repo — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick or Review's auto gate (rules/flow-phase-report.md § 2, phase-launch-guard.sh)."
 argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
 ---
 
 # /dev-push — step 5 of 6 (Push)  🔒 GATE
 
-In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
+In the ticket flow, follow `.claude/rules/flow-phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (no KEY / no work dir) it skips steps 0, 7 and 8 (no state.md).
 
 Runs in MAIN context, inside the repo/worktree where the work happened (a ticket
@@ -45,17 +45,17 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
 0. **Pre-flight (ticket flow only).** tsc · lint · the suite · the build ran once at Implement
    (`check.md`) and the browser verify at Review; this step checks that they judged the tree it ships
    (step 1's `## check` and `## ac`). (a) then (b).
-   - (a) **Freshness:** `bash .claude/scripts/worktree-setup.sh <KEY>` — `READY:` proceed ·
+   - (a) **Freshness:** `bash .claude/scripts/ticket/worktree-setup.sh <KEY>` — `READY:` proceed ·
      `NEEDS-DECISION` STOP and ask. It only fast-forwards (uncommitted changes ride along unless the
      incoming commits touch them → `skipped-dirty`, files named) or stops; it never rebases. Divergence
      is resolved by a human-approved rebase only, never by merging the base in.
      Note `git -C <worktree> rev-parse origin/main` — step 6 skips the second setup run when it has not moved.
-     Then `bash .claude/scripts/freshness.sh <KEY>` (the setup run just fetched): the conflict forecast vs
+     Then `bash .claude/scripts/ticket/freshness.sh <KEY>` (the setup run just fetched): the conflict forecast vs
      `origin/dev` on the tree about to ship, plus the reference trees. `READY:` → proceed ·
      `NEEDS-DECISION (dev-conflicts)` → a `Зверни увагу` line naming the files (`/dev-merge` resolves them;
      never merge dev in) · any other `NEEDS-DECISION` → STOP and ask.
    - (b) **Reviewed = shipped:**
-     `bash .claude/scripts/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
+     `bash .claude/scripts/check/review-bundle.sh --check .claude/work/<KEY>/review-bundle`
      (after (a), which may fast-forward the branch — the same change on a moved base still reads `FRESH`). `STALE` means the tree moved
      after Review.
      Every runtime file in `CHANGED_SINCE_REVIEW:` becomes a § 4 dispute question at the step-4 gate (a file the
@@ -64,7 +64,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
      зупинитися` — a dispute label never launches). No bundle (review skipped, standalone) → say so and move on.
      Step 1's `review: n runtime file(s) changed after the code review` reason is this same dispute, from the script.
 1. **Survey + scan — ONE call** (ticket flow), after step 0:
-   `bash .claude/scripts/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
+   `bash .claude/scripts/ship/ship-preflight.sh <KEY>` — read-only, ~1 s. It prints `## branch` (ahead / behind
    origin/main, own commits already in origin/dev, foreign dev commits), `## tree` (staged / modified /
    untracked, changed files by area), `## scan` (ADDED lines only: secret · debug · focus · fa-icon ·
    key-comment · localhost — Implement's check cleared them, so a hit here means the tree moved), `## e2e` (the ticket's e2e
@@ -93,7 +93,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    criterion; a unit ★ that is red → the fix-list round `## round N — from push · <ISO>` (`- AC<n> · 🔴 <spec> —
    <failing assertion>`) first, then `Виправити → /dev-implement`.
    `check: …` (no check round, its last round not PASS, or the tree moved since — the files listed) → run
-   the check here, once, on the tree to ship: `bash .claude/scripts/fe-check.sh <KEY> fix gate`
+   the check here, once, on the tree to ship: `bash .claude/scripts/check/fe-check.sh <KEY> fix gate`
    (`timeout: 600000`, plain call). PASS → re-run `review-bundle.sh --check` and `ac-status.sh <KEY> --ship`
    on the tree as it now stands (a runtime file that moved since the review is the step-0(b) dispute), then go on; FAIL → commit
    nothing, a launch call `header: "Лінт і тести"` with the failing steps: `Виправити → /dev-implement`
@@ -109,13 +109,13 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
 2. **Secret scan** — part of step 1 (`## scan` → `secret`). Standalone: grep the diff for obvious creds
    (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
 3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, the scan's hits, commented-out code) → list it and ask whether to include.
-   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/e2e-repo.md`):
+   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/flow-e2e-repo.md`):
    `ISTL-NNNN: <imperative subject>`, English, no body unless it carries something, no AI trailer — e.g.
    `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
    the reconciled Subsystem Map); never `node_modules` or `env/`. It goes in the same `preview` as the FE
    commit(s), as a second fenced block headed `e2e-tests`.
 4. **GATE: show the proposed commit(s) and get explicit approval** — ONE `AskUserQuestion` call, the `ship`
-   selector (shape per `rules/phase-report.md § 1`), disputes first — what is left out of the
+   selector (shape per `rules/flow-phase-report.md § 1`), disputes first — what is left out of the
    commit · the grouping when > 1 commit · the step-0 (b) `Рев'ю` and step-1 `Докази` disputes (a call holds
    at most 4 questions: with Q1 + Q2 that leaves 2 disputes — more → a questions-only call first, its answers
    applied, then this one):
@@ -128,8 +128,8 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    the `review.md` findings they name), write `## round N — from push · <ISO>` with those items ending
    ` (user: Спершу виправити)`, `note: ship gate: Спершу виправити`, then launch — nothing is committed.
    Pre-flight facts go in the question, with Implement's `note: implement — …` line (the step had no gate).
-   **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
-   `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
+   **Recording (ship's gate PRECEDES its done — `rules/flow-state-machine.md` § The state machine):** Q2
+   `Push + відкрити PR → dev` → `bash .claude/scripts/ticket/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
    `/dev-push`, or `Тільки коміт, без push`) writes no `ship` line at all — nothing left the machine.
    Any other answer → `… line "note: ship gate: <option> — <notes>"`.
@@ -142,10 +142,10 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    opens the PR. The double gate on anything leaving the machine is deliberate — do not loosen it.) Before
    pushing: freshness per the pull rule — `git -C <worktree> fetch -q origin main`; when `origin/main` is
    still the sha step 0(a) noted, the branch is as fresh as it was and the second
-   `bash .claude/scripts/worktree-setup.sh <KEY>` is skipped; moved → re-run it (gate on `READY:` final
+   `bash .claude/scripts/ticket/worktree-setup.sh <KEY>` is skipped; moved → re-run it (gate on `READY:` final
    line; `NEEDS-DECISION` → STOP and ask — after step 5's commit a moved main reads `critical-diverged`, and
    a rebase the user then approves moves the tree → `/dev-review` again before pushing).
-   **The commit IS the checked tree:** `bash .claude/scripts/ship-preflight.sh
+   **The commit IS the checked tree:** `bash .claude/scripts/ship/ship-preflight.sh
    <KEY> --pre-push` must end `READY:` — the worktree clean, the last review round not FAIL, HEAD's tree = check.md's
    last PASS tree. `REFUSED:` → stop and ask (a file left out of the commit — a helper, a template, an `.scss` — was
    part of the tree the check and the review judged: add it in its commit, or remove it and run `fe-check.sh <KEY>
@@ -155,7 +155,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    branches `--no-track`, so this first push is what sets the branch's real upstream (`origin/<branch>`).
 
 7. **Open the PR (ticket flow, after a successful push).** First check for an existing one:
-   `bash .claude/scripts/ship-preflight.sh <KEY> --pr-only` (the `## pr` section alone; its last line reads
+   `bash .claude/scripts/ship/ship-preflight.sh <KEY> --pr-only` (the `## pr` section alone; its last line reads
    `READY: PR #<n> open → dev` · `READY: PR #<n> merged — a push needs a NEW follow-up PR` · `READY: no PR yet`
    · `READY: PR unknown` when gh failed — then fall back to `gh pr list -R "$GHR" --head <branch> --state all`).
    with `GHR="$(cat "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/gh-repo")"` — `gh` has no `-C`, and from the workspace
@@ -176,15 +176,15 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    Jira-integrated views). ALWAYS set the assignee. No quotes and **no AI attribution** in title or body.
    If `gh pr edit` fails with a GraphQL Projects-classic deprecation error, fall back to
    `gh api repos/<owner>/<repo>/pulls/<n> -X PATCH` / `.../issues/<n>/assignees -X POST`.
-   Then, after the push + PR, `state.md` ← `bash .claude/scripts/state-log.sh <KEY> line "ship done: <ISO> · agents:<n> · PR #<n>"`
+   Then, after the push + PR, `state.md` ← `bash .claude/scripts/ticket/state-log.sh <KEY> line "ship done: <ISO> · agents:<n> · PR #<n>"`
    (token stays `ship`; the PR number is REQUIRED) — it pairs with the gate recorded at step 4.
-   **Merge pre-check (read-only).** Right after, `bash .claude/scripts/merge-to-dev.sh <KEY>` (no flags =
+   **Merge pre-check (read-only).** Right after, `bash .claude/scripts/ship/merge-to-dev.sh <KEY>` (no flags =
    dry-run, nothing pushed). Its result is one line in the closing `Далі` question: `🟢 мерж у dev чистий` ·
    `🟢 конфлікт лише в package-lock.json, перегенерується` · `🟠 конфлікт з dev: <files>` (exit 3 — resolving
    still happens at `/dev-merge`, never here) · `🔵 <the script's stop line>` for anything else.
 8. **FE-Impact (ticket flow, after the PR)** — `skills/dev-push/impact.md`: scaffold, fill, its own 🔒
    upload gate. Then the closing `Далі` selector: the merge dry-run line, the CI line, the FE-Impact
-   outcome, and `bash .claude/scripts/phase-times.sh <KEY>`'s totals in the question;
+   outcome, and `bash .claude/scripts/ticket/phase-times.sh <KEY>`'s totals in the question;
    `Далі → /dev-merge` once CI is green · `Поки що зупинитися`.
 
 ## Reliability rules

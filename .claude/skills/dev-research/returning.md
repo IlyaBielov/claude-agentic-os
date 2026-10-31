@@ -12,12 +12,12 @@ Loaded by the MAIN loop of `/dev-research` when `history.sh show <KEY> --brief` 
      weighed against the ship date: a `reopened / QA failed / QA found` comment AFTER it is a return.
    - B2's `"<KEY>"` search also keeps hits after the ship date that describe wrong behavior (a DM from QA,
      a chat message) — people report bugs in Slack long before Jira hears about them.
-   - Pass B's message also runs `bash .claude/scripts/history.sh scan-jira --key <KEY>`: Jira comments
+   - Pass B's message also runs `bash .claude/scripts/close/history.sh scan-jira --key <KEY>`: Jira comments
      after the ship, Bug tickets naming the KEY, and every human review / comment on the ticket's PR
      after the ship. Each 🔴 / 🟡 line is a return candidate for Pass D, exactly like a Slack hit —
      QA reviews the merged PR before it writes anywhere else.
    - In Pass D, every such report the digest or the sweep found becomes a return record,
-     `bash .claude/scripts/history.sh return <KEY> --source jira|slack|dm --by "<who>" --at <ISO>
+     `bash .claude/scripts/close/history.sh return <KEY> --source jira|slack|dm --by "<who>" --at <ISO>
      --link <url> --text "<what is wrong, one line>"` (deduplicated by link, so a resume re-files nothing). A hit that
      describes a bug an `open` return already names (`history.sh show <KEY>`: same behavior, any source) is filed
      and then `history.sh mark <KEY> <R…> dup`. A return an earlier fix round already answered (`retro-<n>`, `names r<k>`) is a

@@ -13,10 +13,15 @@
 // check   stdin = the command of check row k; run in the worktree (`--ws`: the workspace root) in its own process
 //         group, 300 s; output, exit code and tree id kept in checks/r<N>-row<k>.txt — the evidence `record` asks for
 // close   the `### Verdict:` line, counted from the rows: a FAILED row → FAIL, a `⏳` left → PARTIAL, else PASS
+//         (PLAN_BUDGET on: a FAILED `verify·manual` row that is not the ★ is EVIDENCE — named, never the round's FAIL)
+// design  MICRO_ROUNDS=1 (os-rebuild 5.4): a `check` row «design-check PASS» (the planner's design-checklist row) runs
+//         design-check.sh itself — `rows` gives it `command`, `check <k>` runs that command when stdin names none — so a
+//         script measures the checklist, never a driver by eye
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { normalize } from 'node:path'
 import type { MapRow } from './criteria.ts'
+import { isEvidenceRow, planBudget } from './criteria.ts'
 
 type Ctx = { dir: string; wt: string; ws: string; tree: string; map: MapRow[]; scenariosMd: string; opts: string[]; fail: (why: string) => never }
 
@@ -25,6 +30,11 @@ const VERDICT = /^### Verdict[^:\n]*(?::[ \t]*|[ \t]*\n)(PARTIAL-PASS|PASS|FAIL|
 const SECTIONS = ['Console / network', 'Performance', 'e2e suite']
 // `  route: manual` under a row: which map row a title shared by two runtime rows is (ac-ledger open writes it)
 const ROUTE_SUB = /^\s+route:\s*(\w+)\s*$/
+// MICRO_ROUNDS=1 (os-rebuild step 5): unset = the old behavior everywhere it is read
+const microRounds = (): boolean => (process.env.MICRO_ROUNDS ?? '').trim() === '1'
+const DESIGN_CHECK = new URL('../check/design-check.sh', import.meta.url).pathname
+const isDesignRow = (m: MapRow | undefined): boolean => m !== undefined && m.route === 'check' && /design-check/i.test(`${m.name} ${m.targetCell}`)
+const designCommand = (c: Ctx): string => `bash ${DESIGN_CHECK} ${c.dir.split('/').pop() ?? ''}`
 const stdin = (): string => { try { return readFileSync(0, 'utf8').replace(/\r\n?/g, '\n') } catch { return '' } }
 
 // ── the round: its place in verify.md and its rows ────────────────────────────────────────────────────────
@@ -102,7 +112,7 @@ export const e2eTestFiles = (ws: string, key: string, id: string): string[] => {
 // cell's. An exact id (`…-NN`) is written once a test file holds it; an existing family (`UI-LEADFEED-PERF`) once any
 // test of it does; a NEW family (`new UI-ASSETS-PAGE`) only by the id its own row recorded — the family may already
 // exist on main, and two rows may share it. `stopped`: the author gave up on it (`  test: stopped — <why>` under the
-// row's latest line), so the row is no longer owed its test — the gate decides (rules/verify-design.md).
+// row's latest line), so the row is no longer owed its test — the gate decides (rules/flow-verify-design.md).
 export const e2eTest = (m: MapRow, verifyMd: string, ws: string, key: string): { id: string; files: string[]; stopped: boolean } => {
   const lines = verifyMd.split('\n')
   let recorded = ''
@@ -163,7 +173,9 @@ const rowsJson = (c: Ctx) => {
     const test = m.route === 'e2e' ? e2eTest(m, r.md, c.ws, key) : { id: '', files: [], stopped: false }
     const id = test.id
     const files = test.files
-    const owed = m.route === 'e2e' && !m.isTestDeferred && files.length === 0 && !test.stopped
+    // PLAN_BUDGET on: only a ★ or a P1 row is owed a durable test; a P2/P3 e2e row is proven by hand (step 2.9)
+    const authorable = planBudget() === '' || m.headline || m.tier === 'P1'
+    const owed = m.route === 'e2e' && !m.isTestDeferred && files.length === 0 && !test.stopped && authorable
     // a judged row stays out, except a PASS e2e row still owed its test (a run cut off before its author)
     if (s.state !== 'open' && !(owed && s.state === 'pass')) continue
     const mode = m.route === 'check' ? 'check' : m.route === 'e2e' && !m.isTestDeferred ? (owed ? 'author' : files.length > 0 ? 'e2e-wait' : 'drive') : 'drive'
@@ -171,7 +183,8 @@ const rowsJson = (c: Ctx) => {
     rows.push({
       k: s.k, name: m.name, route: m.route, headline: m.headline, mode, judged: s.state !== 'open', group: ac === undefined ? 'own' : `AC${ac}`,
       acs: m.parents, target: m.targetCell, assert: assertOf(c, m), files: m.files, testId: id, testFiles: files,
-      deferred: m.isTestDeferred, manualHead: m.isManualHead === true, shared: runtime(c).filter(x => x.name === m.name).length > 1,
+      deferred: m.isTestDeferred, manualHead: m.isManualHead === true, tier: m.tier, shared: runtime(c).filter(x => x.name === m.name).length > 1,
+      ...(microRounds() && isDesignRow(m) ? { command: designCommand(c), design: true } : {}),
     })
   }
   return { round: r.n, tree: r.tree, closed: r.closed, rows }
@@ -179,7 +192,7 @@ const rowsJson = (c: Ctx) => {
 
 // ── record ────────────────────────────────────────────────────────────────────────────────────────────────
 const checkFile = (c: Ctx, n: number, k: number) => `${c.dir}/checks/r${n}-row${k}.txt`
-// `shot:` / `clip:` sub-lines (rules/verify-media.md) keep only a file of THIS round's screens/r<N>/ that exists, as a
+// `shot:` / `clip:` sub-lines (rules/flow-verify-media.md) keep only a file of THIS round's screens/r<N>/ that exists, as a
 // path relative to the work dir: an earlier round's picture under a re-check would show the person a PASS this round
 // never saw, and a missing file is a dead link. A dropped line is named, never a refusal — media is not proof.
 const MEDIA_SUB = /^(\s+)(shot|clip):\s*`?(\S+?)`?(\s+[—–-]\s+.*)?$/
@@ -265,7 +278,7 @@ const record = (c: Ctx) => {
     }
     // the shared-title marker survives the rewrite: the next reader must still tell the two rows apart
     if (slot.route !== '') text.splice(1, 0, `  route: ${slot.route}`)
-    // a row driven by hand this round with no video: the person sees no take of it (rules/verify-media.md)
+    // a row driven by hand this round with no video: the person sees no take of it (rules/flow-verify-media.md)
     const isByHand = (slot.map?.route === 'manual' || slot.map?.route === 'e2e') && !/^PASS \(e2e:/.test(rest)
     if (slot.state === 'open' && word !== 'SKIPPED' && isByHand && !sub.some(s => /^\s+clip:/.test(s))) {
       warnings.push(`🔵 «${split.name}»: no clip — a row driven by hand gets screens/r${r.n}/row${slot.k}.webm (record it again with the clip: line once video-stop wrote it)`)
@@ -304,7 +317,7 @@ const record = (c: Ctx) => {
       const keep = groups.filter(g => g.kind !== '' && !given.has(g.kind) && g.kind !== 'route' && g.kind !== 'earlier'
         && (sameWord || (g.kind !== 'shot' && g.kind !== 'clip'))).flatMap(g => g.lines)
       text = [...text, ...keep, ...(said !== '' && said !== now2 ? [`  earlier: ${said}`] : [])]
-      // a clip added to the shots kept from before still goes last: shots first, then the video (rules/verify-media.md)
+      // a clip added to the shots kept from before still goes last: shots first, then the video (rules/flow-verify-media.md)
       const isMedia = (l: string) => /^ {2}(shot|clip):/.test(l)
       const sub = text.slice(1)
       text = [text[0] ?? '', ...sub.filter(l => !isMedia(l)), ...sub.filter(l => l.startsWith('  shot:')), ...sub.filter(l => l.startsWith('  clip:'))]
@@ -363,7 +376,10 @@ const check = (c: Ctx) => {
   const row = slots(c, r.lines, r.start).find(x => x.k === k)
   if (row === undefined) c.fail(`no driven row k=${k} in round ${r.n}`)
   if (row.map?.route !== 'check') c.fail(`row k=${k} «${row.name}» is a ${row.map?.route ?? 'unknown'} row, not a check`)
-  const cmd = stdin().trim()
+  const given = stdin().trim()
+  // a design row (MICRO_ROUNDS=1) runs design-check.sh — the caller's own design-check call (a --route, a --bp) is kept
+  const design = microRounds() && isDesignRow(row.map)
+  const cmd = design && !/design-check\.sh/.test(given) ? designCommand(c) : given
   if (cmd === '') c.fail('no command on stdin')
   const cwd = c.opts.includes('--ws') ? c.ws : c.wt
   const t0 = process.hrtime.bigint()
@@ -398,16 +414,21 @@ const close = (c: Ctx) => {
   const driven = all.filter(x => !x.carried && !x.extra)
   // an [extra] finding judged twice under one name counts by its latest record (a retraction is a PASS after it)
   const extra = [...new Map(all.filter(x => x.extra).map(x => [x.name, x.state])).values()]
-  const failed = all.filter(x => !x.extra && x.state === 'fail').length + extra.filter(s => s === 'fail').length
+  // PLAN_BUDGET on: a hand read that is not the ★ is EVIDENCE under its criterion — it stays in verify.md and at the
+  // gate, but never makes the round FAIL nor opens a fix-list item (skills/dev-review/SKILL.md)
+  const mapOf = (x: Line) => { const same = runtime(c).filter(m => m.name === x.name); return same.find(m => x.route !== '' && m.route === x.route) ?? same[0] }
+  const evidence = all.filter(x => !x.extra && x.state === 'fail' && (m => m !== undefined && isEvidenceRow(m))(mapOf(x)))
+  const failed = all.filter(x => !x.extra && x.state === 'fail').length - evidence.length + extra.filter(s => s === 'fail').length
   const open = driven.filter(x => x.state === 'open' || x.state === 'other').length
   const skipped = driven.filter(x => x.state === 'skipped').length
   const word = failed > 0 ? 'FAIL' : open > 0 ? 'PARTIAL' : 'PASS'
   const why = c.opts.join(' ').trim()
   const carried = all.filter(x => x.carried).length
   while ((lines[lines.length - 1] ?? '') === '') lines.pop()
-  lines.push('', `### Verdict: ${word} (${driven.length - open}/${driven.length} judged · ${failed} FAILED · ${skipped} 🟤 · ${carried} carried${extra.length > 0 ? ` · ${extra.length} extra` : ''}${open > 0 ? ` · ${open} ⏳` : ''})${why === '' ? '' : ` — ${why}`}`, '')
+  lines.push('', `### Verdict: ${word} (${driven.length - open}/${driven.length} judged · ${failed} FAILED · ${skipped} 🟤 · ${carried} carried${extra.length > 0 ? ` · ${extra.length} extra` : ''}${open > 0 ? ` · ${open} ⏳` : ''}${evidence.length > 0 ? ` · ${evidence.length} EVIDENCE FAILED` : ''})${why === '' ? '' : ` — ${why}`}`, '')
   write(c, lines)
   if (r.tree !== '' && c.tree !== r.tree) console.log(`🟠 the worktree moved since round ${r.n} opened (${r.tree.slice(0, 9)} → ${c.tree.slice(0, 9)}): its rows judged the older code`)
+  for (const x of evidence) console.log(`🔵 EVIDENCE «${x.name}» — FAILED вручну: видно у verify.md і на гейті, у вердикт і fix-list не йде`)
   console.log(`CLOSED: round ${r.n} — ${word}`)
 }
 

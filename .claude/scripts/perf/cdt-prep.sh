@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cdt-prep.sh — everything a chrome-devtools MCP diagnosis needs before its first tool call, checked by a script.
 #
-# The chrome-devtools MCP explains WHY a number is bad (rules/measurement.md § Diagnosis); perf.sh owns the numbers.
+# The chrome-devtools MCP explains WHY a number is bad (rules/flow-measurement.md § Diagnosis); perf.sh owns the numbers.
 # A diagnosis run under other conditions than perf.sh's, on a page the login never reached, or next to a build
 # explains a different load — and reads just as convincing. This script refuses those starts:
 #   · the ticket's serve (port from .worktrees/.ports, never :4200) must answer;

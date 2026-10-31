@@ -1,6 +1,6 @@
 ---
 name: dev-be-serve
-description: Start the SHARED local backend — legacy BE :3000 v1 + only the NestJS monorepo services a ticket needs (:3001 v2, against stl-dev) — for a worktree the PERSON served --local. Agents never run it on their own (user rule 2026-10-19 — the BE runs on remote dev, its code is only read locally, to save memory). Thin wrapper over scripts/be-serve.sh — idempotent, HTTP-health-probed, flock-guarded, safe to re-run. Invoke only when the person asks for the local backend.
+description: Start the SHARED local backend — legacy BE :3000 v1 + only the NestJS monorepo services a ticket needs (:3001 v2, against stl-dev) — for a worktree the PERSON served --local. Agents never run it on their own (user rule 2026-10-19 — the BE runs on remote dev, its code is only read locally, to save memory). Thin wrapper over scripts/env/be-serve.sh — idempotent, HTTP-health-probed, flock-guarded, safe to re-run. Invoke only when the person asks for the local backend.
 disable-model-invocation: true
 argument-hint: "[--for <KEY>] [--svc a,b] [--be] [--mono] [--all-svc] [--swagger] [--sync]"
 ---
@@ -43,7 +43,7 @@ shrunk. A service set `false` in the person's `services.config.json` is reported
   prints a `🟠 … behind origin/dev — /dev-be-serve --sync` hint; pulling is the user's call.
 
 ## Steps
-1. **Start in the BACKGROUND** — `bash .claude/scripts/be-serve.sh --for <KEY> [flags]` with
+1. **Start in the BACKGROUND** — `bash .claude/scripts/env/be-serve.sh --for <KEY> [flags]` with
    `run_in_background: true`. The monorepo's first docker build can take minutes; never block on it.
    The script is idempotent and detaches each service with `setsid` (own session, logfile under `.worktrees/.be/`, lock fd closed), so ending the background task does not take the backend down.
 2. **Report** each service per `CLAUDE.md § Output style` (ports in `code`, `🟢` up · `🟠` still
@@ -57,10 +57,10 @@ shrunk. A service set `false` in the person's `services.config.json` is reported
      user-owned) crashes again;
    - `nodemon is alive … but :3000 is unbound — the app crashed` — no second nodemon is started;
    - `listening … but /api/settings/version isn't answering — Mongo not connected?`.
-3. **Readiness** — after kicking it off, you may poll `bash .claude/scripts/be-status.sh` to confirm
+3. **Readiness** — after kicking it off, you may poll `bash .claude/scripts/env/be-status.sh` to confirm
    `:3000`/`:3001` came up before telling the user a worktree is ready to serve. The status line's
    `local BE` row also flips 🟤→🟢 on the next render.
-4. **Refresh the BE API index** — once `:3001` is answering, run `bash .claude/scripts/claude-be-index.sh`
+4. **Refresh the BE API index** — once `:3001` is answering, run `bash .claude/scripts/index/claude-be-index.sh`
    (it enumerates services from the monorepo checkout and probes the live gateway — no swagger needed)
    to pull each live service's OpenAPI into `project.db` (`be_endpoints`/`be_schemas` + the FE↔BE
    `contract` view), so structural BE questions and drift checks use the backend you just started. Skips

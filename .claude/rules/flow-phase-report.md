@@ -1,0 +1,148 @@
+# Phase report — how every `/dev-*` phase ends
+
+Resident rule. The flow is six steps (`CLAUDE.md` § The ticket flow); this file is how each one ends
+and how a 🔒 gate is held. Each phase's own options live in its `SKILL.md`.
+
+## 1 — One selector, then STOP
+
+A phase ends with ONE `AskUserQuestion` call made in the main loop (or an auto gate, § 2), and nothing after it: no report
+text in the chat (the status line is the board, the result goes into the selector). The turn then ends,
+or the picked command starts. A question in prose, a chain of calls, or an agent holding the gate is
+never a gate.
+
+- **Questions:** 0–3 disputes first (§ 3), the LAUNCH question last. The guard reads only the last
+  question's answer.
+- **Launch question:** plain text, ≤ 900 characters, lines ≤ 90:
+  ```
+  ISTL-7698 · План готовий                       ← KEY · what happened, in words
+
+  Готово                                         ← 2–4 lines, concrete, with numbers
+  🟢 план — 6 кроків у 6 файлах, plan.md
+  🟢 сценарії — 7 unit-тестів і 2 перевірки в браузері
+
+  Зверни увагу                                   ← 0–3 lines; none → left out
+  🔵 dev-сервер :4202 ще збирається
+
+  Вирішено сам                                   ← 0–3 lines (§ 3); none → left out
+  🔵 тест AC2 — unit, браузер його не досягає
+
+  Затверджуємо план і 9 сценаріїв?               ← the one decision, one line
+  ```
+- **Options:** recommended first, ≤ 4, Ukrainian labels; every option that continues ends in
+  `→ /dev-<skill>` (plus its flag, `→ /dev-push --push`); the last is always `Поки що зупинитися`.
+- **Context first** (before every selector): `bash .claude/scripts/env/statusline.sh --ctx` — the context this
+  session's status line last saw. `over 200000` → `Продовжити в новій сесії` is the FIRST option, `Рекомендую`
+  (context past 200k makes the next phase slow and forgetful); its pick → `note: <token> gate: Нова сесія`, then
+  ask the person to type `/dev-exit <KEY>` and `/exit` (`/dev-exit` writes the handoff; the next session starts
+  from `work/_session.md`), STOP. `unknown` → nothing changes.
+- **A step with nothing left to launch** (`/dev-close` of a ticket that does not go on) ends with its report
+  and no selector.
+- **Exception — outward-facing gates** (push, the FE-Impact upload, merge) and Research's D7 questions are
+  their own calls before the closing `Далі` call: their options name no command (the action follows the
+  answer) and need no stop option.
+  Approve + launch is one click. With a `preview`, labels ≤ 20 characters.
+- **`header`** ≤ 12 chars: `Дослідження` `План` `Рев'ю` `Push і PR` `FE-Impact` `Мерж` `Закриття` `Ретро`;
+  `Далі` for a step with nothing to judge; a dispute → its subject in one word.
+- **Style:** literate Ukrainian, a real question with «?», one thought per line, no markdown in the
+  question text (only a bare URL is clickable), colors only from the leading dots
+  🟢 🟠 🔴 🔵 🟤. `Рекомендую` starts the recommended option's description.
+
+## 2 — Gates
+
+| Step | Gate | What the person judges |
+|---|---|---|
+| 1 Research | 🔒 only on a 🔴 signal, open uncertainties, or a branch decision | the ticket is understood |
+| 2 Plan | 🔒 only with a dispute left (§ 3) | the plan and the scenarios — they become the contract |
+| 3 Implement | — | nothing: done is a script verdict; it chains into Review by itself |
+| 4 Review | 🔒 only with a dispute left, a PARTIAL, or a third fix round in a row | the review findings and the browser verdict |
+| 5 Push | 🔒 before anything leaves the machine; again before the FE-Impact upload | what is pushed and what Jira gets |
+| 6 Merge | 🔒 | PR → dev |
+
+After the six: `/dev-close` (🔒 the lessons, the spec diff and keep-or-clean in one call). Outside the flow:
+`/dev-retro` (🔒 each lesson — a return, a scan, an ad-hoc retro) · `/dev-sweep` (🔒 what to delete).
+
+**Recording.** The phase writes its `done` line BEFORE the selector. Then:
+- a launch or approve pick → `state-log.sh <KEY> approve <token>` and the launch, same turn;
+- a loop-back or a re-run (`Виправити → /dev-implement`, `Повторити → /dev-implement`, `Рев'ю ще раз →
+  /dev-review`, `Перевірити ще раз → /dev-review`, `Довести → /dev-review`) approves nothing:
+  `note: <token> gate: <label>`, then the launch;
+- an option without a command (`Змінити план`, `Відредагувати`) → do it (ask what to change when it needs
+  input), then present the same selector again;
+- a typed next command IS the approval: its first action is `approve <prev> --if-pending`;
+- any other answer → `state-log.sh <KEY> line "note: <token> gate: <header> — <answer>"`, the gate
+  stays 🔒;
+- `Esc` / no answer → nothing recorded, STOP.
+⛔ An agent never writes `gate: approved` through `approve` on its own; a missing marker means the gate is
+presented again. The one exception is the auto gate below — `state-log.sh auto`, its own checked path.
+
+**Auto gates**. A Plan or Review gate with no
+dispute left after § 3 is not shown: the phase prints its launch question as plain text (what the person would
+have read), records it and launches the next step in the same turn — the launch only after the `auto` call has
+returned, never in the same parallel message (the guard reads that line) —
+- Plan → `state-log.sh <KEY> auto plan "<why>"` → `Skill(dev-implement, <KEY>)`;
+- Review PASS → `auto review "<why>"` → `Skill(dev-push, <KEY> --push)` — push still asks before anything leaves
+  the machine, so that question is the person's one look at the round;
+- Review FAIL → the fix-list round, `auto review-fix "<n items>"` → `Skill(dev-implement, <KEY>)`; the script
+  refuses a third in a row with no answer of the person's between → the selector.
+A REFUSED from `state-log.sh` or the guard → the normal selector, nothing lost. A
+dispute, a PARTIAL, a 🔴 the agent cannot settle, a coverage gap (a critic or finder that died twice) → the
+selector, as before.
+
+**Automatic links** (`hooks/phase-launch-guard.sh`): `/dev-implement` writes `implement done (clean): …` and
+calls `Skill(dev-review, <KEY>)` itself — the pick (or typed command) that launched Implement covers Review's
+start, across turns: the workflow runs in the background and the person may type meanwhile. The auto gates
+above are the others: each holds while its auto line is the KEY's last phase line and its phase was the KEY's
+last launch. Every other launch needs a human pick or a typed command.
+
+## 3 — Disputes: ask only what no source answers
+
+A dispute is a question only the person can answer. Before asking, look it up: the ticket (`ticket.md` —
+description, ACs, comments), the Slack sweep and the standing decisions (`research.md` `slack-sweep`,
+`user-context`), every earlier gate answer of this ticket (`state.md` `… gate:` notes, any phase), the
+project rules and memory. Found → apply it, never ask it again: `note: <token> settled — <source>` (no `gate:` —
+it is not the person's answer).
+What is left is asked only when it is:
+- **product** — what a user sees or can do, and the ticket and Slack do not say it;
+- **a ticket departure** — the result cannot meet a rule the ticket's people wrote, or the plan departs from one;
+- **scope** — a criterion moves later or out, work beyond the ticket, a BE change the FE waits on;
+- **a person's action** — a login, a push sent by hand, a message to PM / BE / a teammate.
+
+Everything else is the agent's call, decided by the rules and its own recommendation, never asked: how it is
+built, how it is proven (unit or e2e, the ★, test ids — but a hand read as a criterion's only proof is the
+person's, `flow-verify-design.md`), which spec-tamper / red-proof verdict to accept, the
+reviewer's fix or another, a pre-existing bug left alone, a mock instead of a missing BE. The launch question
+lists what mattered under `Вирішено сам` (≤ 3 lines, the rest counted); a free-text answer reverses one (§ 5).
+- ≤ 3 disputes (more → the 3 riskiest asked, the rest named); every `plan.md ### Open questions` item and plan-panel dispute that
+  survives the lookup is asked, split into a first call when they do not fit;
+- in the person's words: what changes for the user or the ticket under each option, one concrete example;
+  no internal tokens (`PROVES-NOTHING`, `unit-red`, `★`, an e2e id, a package named without what it does).
+  A question that cannot be put that way is not the person's — decide it;
+- `options` = the recommended one first (`Рекомендую` + why) · the real alternative; `Обговорити` only when
+  the choice needs explaining; a compact before/after in `preview`;
+- nothing disputable → no dispute questions, `Спірного нема` in the launch question. Never pad;
+- a question handed to a person (`Спитати <who>`, a typed «спитай X») carries the message in `preview` — the
+  reader's words, one example, the ticket link, a screenshot of what is on screen in `work/<KEY>/screens/`
+  as a full `file://` path; picked → shown to send that turn + `note: wait: <who> since <ISO>`, and no approval binds its options (L-119).
+
+Disputes and the launch go in ONE call. An answer against the first option is applied in the same turn and
+the launch picked with it still launches — unless the answer changes which launch options are right (the
+only blocker rejected turns a FAIL into a PASS; a criterion added or dropped): then apply, record and present
+the gate again.
+
+## 4 — Loops
+
+A 🔴 review finding or a FAILED verify row → a round in `work/<KEY>/fix-list.md`
+(`## round N — from review · <ISO>`, one `- AC<n> · <severity> <file:line> — <what> — fix: <how>` item
+each; a FAILED row `- AC<n> · 🔴 FAILED «<row>» — <observed vs expected>`) → `/dev-implement` (only those items) → `/dev-review` again (the fix delta, one reviewer; verify
+re-drives only the rows the fix touched).
+
+New behavior the approved plan never had — a gate answer, a BE merge — is an amendment: one `planner` spawn returns
+its `### Amendments` line ending `· scenarios: <titles> | none — <why>`, scenarios and Open questions. (L-050, L-115)
+
+## 5 — Free text and notes
+
+Free text answers nothing: it is an instruction or a question. Record `note: <token> gate: Other — …`,
+do what it asks if it is within this phase, and present the same selector again. Only a bare
+`/dev-<skill> <KEY>` launches. A note on a picked option amends that option.
+`Обговорити` → present the same call again with that question rewritten: one concrete example and what
+each option changes for the user.
