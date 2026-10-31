@@ -13,7 +13,8 @@
 #       each row: `елемент · брейкпоінт · стан · очікувано · є · PASS|FAIL|SKIPPED`; last line
 #       `RESULT: PASS` · `RESULT: FAIL (n)` · `RESULT: SKIPPED (<why>)` (no checklist, no serve, no playwright-cli).
 #       Browser: `playwright-cli -s=<KEY>-design` from the workspace root — logged in like a fix-round repro
-#       (goto /auth/login → state-load the newest .claude/browser/.state/localhost-<port>/*.json → goto the route),
+#       (open /auth/login headless → state-load the newest .claude/browser/.state/localhost-<port>/*.json → goto the route;
+#       the session is closed on exit, session-scoped, never close-all; a «not open» / `### Error` answer is an error),
 #       `resize <bp> 900` per breakpoint, hover / focus per state row, `eval` getBoundingClientRect + getComputedStyle.
 #       The route: --route, else the node section's `route:` line in design.md, else `/`.
 #       --measure: a measured JSON ([{i, found, value}]) instead of the browser — the selftest's fixture.
@@ -75,6 +76,12 @@ else : >"$TMP/tokens.tsv"; fi
 
 # ── the browser ──────────────────────────────────────────────────────────────────────────────────────
 PW() { ( cd "$WS" && timeout 60 playwright-cli -s="$KEY-design" "$@" ) 2>&1; }
+# PWOK <cmd>… → PW, but a non-zero rc or an error answer («is not open», `### Error`) fails it — playwright-cli
+# answers a command to a session that was never opened with a hint, and that must not read as a page that loaded
+PWOK() { local o rc; o="$(PW "$@")"; rc=$?; printf '%s\n' "$o"
+  [ "$rc" -eq 0 ] && ! grep -qE "is not open|^### Error|^Error:" <<<"$o"; }
+PW_OPEN=0
+pw_close() { [ "$PW_OPEN" = 1 ] && ( cd "$WS" && timeout 15 playwright-cli -s="$KEY-design" close >/dev/null 2>&1 ); PW_OPEN=0; }
 browser_up() {
   command -v playwright-cli >/dev/null || skip "playwright-cli not on PATH"
   local port stdir
@@ -87,11 +94,23 @@ browser_up() {
     [ -n "$port" ] && port_listening "$port" || skip "no serve for $KEY (worktree-serve.sh $KEY first)"
     SERVE="http://localhost:$port"; stdir="$WS/.claude/browser/.state/localhost-$port"
   fi
-  PW goto "$SERVE/auth/login" >/dev/null
+  # a session left by an earlier killed run would keep its old page and viewport: close it, open fresh (headless —
+  # playwright-cli's default; the same `open` the verify drivers use), and close it on every exit
+  ( cd "$WS" && timeout 15 playwright-cli -s="$KEY-design" close >/dev/null 2>&1 )
+  trap 'pw_close; rm -rf "$TMP"' EXIT
+  local out; out="$(PWOK open "$SERVE/auth/login")" || { echo "$out" | tail -5 >&2; echo "ERROR: playwright-cli could not open the browser session $KEY-design"; exit 1; }
+  PW_OPEN=1
   local st; st="$(ls -t "$stdir/"*.json 2>/dev/null | head -1)"
-  [ -z "$st" ] || PW state-load "$st" >/dev/null
-  PW goto "$SERVE$ROUTE" >/dev/null || skip "the route $SERVE$ROUTE did not open"
+  if [ -n "$st" ]; then PWOK state-load "$st" >/dev/null || { echo "ERROR: playwright-cli state-load $st failed"; exit 1; }; fi
+  PWOK goto "$SERVE$ROUTE" >/dev/null || skip "the route $SERVE$ROUTE did not open"
 }
+# settle <bp> — after `resize`, a breakpoint observer swaps templates a few frames later: measuring at once reads the
+# old layout or «немає елемента» (seen live on ISTL-7918 at 767). Wait ≤ 4 s until every selector of the breakpoint's
+# rows is in the DOM, then two frames; a selector that never shows stays a real «немає елемента».
+settle() { local sels; sels="$(jq -c --argjson b "$1" '[.[] | select(.bp == $b) | .sel] | unique' "$TMP/rows.json")"
+  PW eval "async () => { const s = $sels; const t0 = Date.now();
+    while (Date.now() - t0 < 4000 && !s.every(x => document.querySelector(x))) await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return Date.now() - t0; }" >/dev/null; }
 # eval_json <fn> [<target>] → the JSON the function returned (playwright-cli --raw prints it, possibly quoted)
 eval_json() { PW --raw eval "$@" | python3 -I -c '
 import json,sys
@@ -107,11 +126,11 @@ if [ "$SHEET" = 1 ]; then
   if [ -z "$SHOTS" ]; then
     browser_up; SHOTS="$SCR/design"
     for bp in $(jq -r '[.[].bp] | unique | .[]' "$TMP/rows.json"); do
-      PW resize "$bp" 900 >/dev/null
+      PW resize "$bp" 900 >/dev/null; settle "$bp"
       for state in default hover focus; do
         sel="$(jq -r --argjson b "$bp" --arg s "$state" '[.[] | select(.bp == $b and .state == $s)][0].sel // empty' "$TMP/rows.json")"
         [ "$state" = default ] || [ -n "$sel" ] || continue
-        PW goto "$SERVE$ROUTE" >/dev/null
+        PW goto "$SERVE$ROUTE" >/dev/null; settle "$bp"
         case "$state" in hover) PW hover "$sel" >/dev/null ;; focus) PW eval "el => el.focus()" "$sel" >/dev/null ;; esac
         PW screenshot --filename="$SHOTS/$bp-$state.png" >/dev/null
       done
@@ -153,7 +172,7 @@ if [ -z "$MEASURE" ]; then
   browser_up
   echo '[]' >"$TMP/measured.json"
   for bp in $(jq -r '[.[].bp] | unique | .[]' "$TMP/rows.json"); do
-    PW resize "$bp" 900 >/dev/null
+    PW resize "$bp" 900 >/dev/null; settle "$bp"
     # default rows: one eval for the breakpoint
     if [ "$(jq --argjson b "$bp" '[.[] | select(.bp == $b and .state == "default")] | length' "$TMP/rows.json")" -gt 0 ]; then
       eval_json "$($DC evalfn "$TMP/rows.json" "$bp" default)" >"$TMP/m.json"
