@@ -9,7 +9,7 @@ export const meta = {
 }
 
 // ── args ────────────────────────────────────────────────────────────────────
-// { bundle:  ABSOLUTE path to the dir written by `.claude/scripts/review-bundle.sh` (REQUIRED),
+// { bundle:  ABSOLUTE path to the dir written by `.claude/scripts/check/review-bundle.sh` (REQUIRED),
 //   worktree: absolute repo path (for reading UNCHANGED files the bundle doesn't carry),
 //   base: git ref the bundle was cut against (display only), extensions: e.g. ["ts","html"],
 //   hasSpecsRed / hasSpecTamper / hasScenarios: booleans — do evidence/specsRed.md, specTamper.md,
@@ -26,7 +26,7 @@ const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 if (!A.bundle) {
   throw new Error(
     'review-panel: `bundle` arg is required. Run first (costs ~0 tokens, prints 5 short lines):\n' +
-    '  bash .claude/scripts/review-bundle.sh <worktree> <base> <outdir> [specsRed=<path> scenarios=<path>]\n' +
+    '  bash .claude/scripts/check/review-bundle.sh <worktree> <base> <outdir> [specsRed=<path> scenarios=<path>]\n' +
     '  (verify=<path> only on a standalone re-review AFTER a verify round — /dev-review runs verify in parallel, so the\n' +
     '  panel normally has no runtime evidence yet)\n' +
     'then pass BUNDLE=… as `bundle` and EXTS=… as `extensions`.',
@@ -178,7 +178,7 @@ const BATCH_VERDICT_SCHEMA = {
 }
 
 // CodeRabbit — an outside reviewer on the same change (the ticket's live worktree, not the bundle). A workflow
-// has no shell, so one cheap agent is the transport: it starts .claude/scripts/coderabbit.sh, waits for the
+// has no shell, so one cheap agent is the transport: it starts .claude/scripts/check/coderabbit.sh, waits for the
 // verdict and hands back the script's own JSON. Severity is mapped here, never by a model: critical / major →
 // blocking, so the refuter judges them like any finder's blocker; minor → non-blocking; trivial / info dropped
 // (counted in the log). A SKIP / ERROR is a coverage gap, never «clean»; INCOMPLETE is a partial one.
@@ -263,7 +263,7 @@ log(`Reviewing ${SCOPE} across ${activeDimensions.length} dimensions over the pr
 // All finders in one wave — they are independent and the concurrency cap already queues them. CodeRabbit
 // (2–15 min) rides in the same wave, so it costs no wall-clock beyond the slowest finder.
 const WS_ROOT = A.ws || WORKTREE.replace(/\/\.worktrees\/[^/]+\/?$/, '')   // <ws>/.worktrees/<KEY> → <ws>
-const CR_SCRIPT = `${WS_ROOT}/.claude/scripts/coderabbit.sh`
+const CR_SCRIPT = `${WS_ROOT}/.claude/scripts/check/coderabbit.sh`
 const crRun = CR_ON
   ? agent(
       `Transport only — no judgement, no edits. Run CodeRabbit for ticket ${A.key} with these Bash calls, in order:\n` +

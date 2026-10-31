@@ -6,7 +6,7 @@ argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
 
 # /dev-review — step 4 of 6  🔒 GATE
 
-`rules/phase-report.md` binds in the ticket flow. Writer ≠ certifier: the reviewer and the verify agent
+`rules/flow-phase-report.md` binds in the ticket flow. Writer ≠ certifier: the reviewer and the verify agent
 are separate invocations from whoever wrote the code. Neither runs tsc, lint or the suite — Implement's
 check did (`check.md`). Every path handed to an agent or a workflow is absolute.
 
@@ -53,25 +53,25 @@ nothing is left to ask, else the selector).
 ## 1 — Facts
 
 One parallel message:
-- `bash .claude/scripts/review-bundle.sh <abs worktree> origin/main <abs ws>/.claude/work/<KEY>/review-bundle
+- `bash .claude/scripts/check/review-bundle.sh <abs worktree> origin/main <abs ws>/.claude/work/<KEY>/review-bundle
   specsRed=<abs specs.red.md> scenarios=<abs scenarios.md> specTamper=<abs spec-tamper.md>` (each only if
   it exists) — keep its lines: `BUNDLE=` · `FILES= LINES=` · `EXTS=` · `TREE=`.
-- `bash .claude/scripts/ac-ledger.sh <KEY> plan` — which runtime rows this round drives (DRIVE), carries
+- `bash .claude/scripts/check/ac-ledger.sh <KEY> plan` — which runtime rows this round drives (DRIVE), carries
   (CARRY) or skips. `NEEDS-DECISION (round N has no verdict yet …)` → a run that was cut off (a closed
   session, a killed workflow): no new round, no `open` — step 2b launches verify-flow on that same round, and
   it drives only the rows still ⏳ there (the workflow's `resumeFromRunId` when this session still has the run).
-- `bash .claude/scripts/be-status.sh` · a fresh serve: `bash .claude/scripts/worktree-stop.sh <KEY>
-  --keep-warm && bash .claude/scripts/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
-  stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
+- `bash .claude/scripts/env/be-status.sh` · a fresh serve: `bash .claude/scripts/ticket/worktree-stop.sh <KEY>
+  --keep-warm && bash .claude/scripts/ticket/worktree-serve.sh <KEY>` (a serve that lived through Implement may hold a
+  stale bundle — a new folder, ENOSPC — and the browser would judge old code under the new tree) · `bash .claude/scripts/e2e/e2e.sh setup <KEY>` (+ `e2e.sh doctor --key <KEY>`
   on round 1: a ✗ on env or hooks is the person's one-time step — say so; until then no authoring).
 - `bash .claude/scripts/perf/baseline.sh check <KEY>` — the Check stage's build vs origin/main's bundle; a `🟠`
   (grew past min(1 %, 2 KB)) is one `Зверни увагу` line at the gate, never a fix item by itself.
-- `bash .claude/scripts/floor-guard.sh <KEY>` — a check loosened in code or config (eslint-disable, `any`, a raised
+- `bash .claude/scripts/check/floor-guard.sh <KEY>` — a check loosened in code or config (eslint-disable, `any`, a raised
   budget …); `NEEDS-DECISION (floor: n)` goes to step 4.
-- Fix round: `bash .claude/scripts/fix-scope.sh <KEY>` — files moved outside the fix list and dropped
+- Fix round: `bash .claude/scripts/check/fix-scope.sh <KEY>` — files moved outside the fix list and dropped
   failing inputs go to step 4, which settles them.
 
-Then: `bash .claude/scripts/ac-ledger.sh <KEY> open [same flags]` (the round header + carried rows into
+Then: `bash .claude/scripts/check/ac-ledger.sh <KEY> open [same flags]` (the round header + carried rows into
 `verify.md`). `plan.md` says `measure: needed` → once the serve answers, `perf.sh <KEY> after --only
 <modules>` + `perf.sh <KEY> compare`, BEFORE step 2 starts anything (a suite next to it is noise).
 `ac-ledger.sh <KEY> rows` says per ⏳ row what verify does with it (`mode`: `check` · `drive` · `e2e-wait` — its
@@ -94,7 +94,7 @@ test exists · `author` — a `verify·e2e` row with no test yet, driven and the
   raises only blocking findings the delta caused.
 - Small full round of a ticket (the single reviewer — never a fix round, reviews are rate-limited; never
   `--staged` / `--range`) → CodeRabbit beside it, ONE Bash call
-  with `run_in_background: true`: `bash <abs ws>/.claude/scripts/coderabbit.sh <KEY>` (2–15 min; writes
+  with `run_in_background: true`: `bash <abs ws>/.claude/scripts/check/coderabbit.sh <KEY>` (2–15 min; writes
   `work/<KEY>/coderabbit.md`). `SKIP:` = not reviewed (one `🟤` line at the gate, never «clean»); `· ORG …` = the free limits applied (one `🟠` line).
 
 **b. Verify** — `workflows/verify-flow.js` (only when the open round has a `⏳` row), once the restarted serve
@@ -131,7 +131,7 @@ verify-flow once more on the same round (it drives only what is still ⏳).
 reverts and proves the tree id while nothing else reads the worktree. One verify-flow per KEY at a time — never a
 second launch while one runs (another session's included: `reference_parallel_sessions`).
 
-**Close the round** after the result: `bash .claude/scripts/ac-ledger.sh <KEY> close` — the `### Verdict:` line
+**Close the round** after the result: `bash .claude/scripts/check/ac-ledger.sh <KEY> close` — the `### Verdict:` line
 counted from the rows (a FAILED row, `[extra]` ones too → FAIL, a ⏳ left → PARTIAL, else PASS); the workflow's
 own counts never decide it. Nothing to drive (no ⏳ row and none owed a test) → no workflow; `close` alone (the
 carried rows stand).
@@ -147,7 +147,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
 
 ## 3 — 🔒 GATE
 
-1. `bash .claude/scripts/review-bundle.sh --check <BUNDLE>` — `STALE` → re-bundle and re-run the review
+1. `bash .claude/scripts/check/review-bundle.sh --check <BUNDLE>` — `STALE` → re-bundle and re-run the review
    before any finding counts. A single-reviewer round's CodeRabbit run still going → wait for its notification
    (its last line, READY / SKIP / ERROR) before the selector: a gate shown without it could approve a
    `critical` it never offered. `INCOMPLETE` / `SKIP` / `ERROR` → one `🟠` / `🟤` line, never «clean».
@@ -156,7 +156,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
    row FAILED, a confirmed 🔴 finding is open, a blocker sits under `⚠ Unverified blocking` (the refuter returned no
    verdict — open until fixed or the step-4 reviewer refutes it), or verify ended `PARTIAL` (⏳ rows never driven are no PASS;
    a gap verify-flow can still close — a serve that came up — is relaunched on the round before `close`). `/dev-push` refuses to approve a FAIL round.
-4. **Settle before asking** (`rules/phase-report.md` § 3 — the main loop decides; each call one `Вирішено сам`
+4. **Settle before asking** (`rules/flow-phase-report.md` § 3 — the main loop decides; each call one `Вирішено сам`
    line when it matters, else counted):
    - a blocker the refuter disputed — read both reasonings and the code; real → it stays 🔴, else it stays refuted;
    - each blocker under `⚠ Unverified blocking` — ONE `reviewer` judges them all («refute or confirm each, a
@@ -187,7 +187,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
      `**fix:**` → `  - departs (agent: <why>): <how>`; a single-reviewer round's CodeRabbit `critical` / `major`
      the reviewer did not raise → the main loop reads the code: real → a fix-list item `— CodeRabbit: <title>`,
      else counted.
-   **Auto gate** (`rules/phase-report.md` § 2) — no dispute is left, the verdict is not PARTIAL and no coverage gap
+   **Auto gate** (`rules/flow-phase-report.md` § 2) — no dispute is left, the verdict is not PARTIAL and no coverage gap
    stands (a finder dead twice, any CodeRabbit verdict other than `READY` — panel or single reviewer, an Implement
    `critic: AC<n> UNCHECKED`): print the launch question as
    plain text, then — PASS → `state-log.sh <KEY> auto review "PASS · 0 disputes"` and `Skill(dev-push, <KEY> --push)`
@@ -197,7 +197,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
    `Skill(dev-implement, <KEY>)` — each `Skill` only after its `state-log.sh auto` call has returned, never in the
    same parallel message (the guard reads that line). A REFUSED (the third fix round in a row, an older guard) or a fix-scope
    `NEEDS-DECISION` → the selector below.
-   **The selector** — ONE `AskUserQuestion` call (`rules/phase-report.md` § 1), `header: "Рев'ю"`. Disputes
+   **The selector** — ONE `AskUserQuestion` call (`rules/flow-phase-report.md` § 1), `header: "Рев'ю"`. Disputes
    (≤ 3, the rest named) only for what is left: a result that cannot meet a rule the ticket's people wrote
    (a size, a limit, a «unchanged») · a behavior the ticket and Slack leave open · a scope move · a person's
    action (a login, a hand-sent push, a question to PM / BE) · a new e2e `known-red:` line (`Відомий червоний` ·
@@ -214,7 +214,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
    fails, write a fresh `review done (PASS, …)` line, `closed: resolved at gate <ISO>` under the fix-list round
    written for the FAIL, then present the gate again with the PASS options.
 5. **Answers.**
-   - A spec-tamper dispute answered «keep the change» → `bash .claude/scripts/spec-tamper.sh <KEY> accept
+   - A spec-tamper dispute answered «keep the change» → `bash .claude/scripts/check/spec-tamper.sh <KEY> accept
      <worktree-relative paths>`, so later rounds compare against the accepted text.
    - The red-proof (step 4, no question): `Довести зараз` → `note: review: Довести зараз`, verify-flow
      `only: 'red-proof'` (step 2b), its `red-proof:` line noted into the round (even a closed one), before the
@@ -237,6 +237,6 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
      <answer>) \`<file:line>\`` under the round; a failing input they waived → `  - failing-input-waived
      \`<file:line>\` (user: <answer>)` — so `fix-scope.sh` never asks it again; every `resolved at gate (agent: …)` line
      step 4 wrote for this review round (in `review.md` on a PASS) is copied under the round too. Then `state-log.sh <KEY> line
-     "note: review gate: Виправити"`, then `bash .claude/scripts/fix-scope.sh <KEY>` on the round just written:
+     "note: review gate: Виправити"`, then `bash .claude/scripts/check/fix-scope.sh <KEY>` on the round just written:
      `NEEDS-DECISION` (a dropped failing input, a `departs` never asked, a nits-only round) → those disputes now,
      the round amended, before the launch; `READY:` / `SKIP:` → launch.

@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import { notifications, notifyStart, notifyTurn, prNews, reviewNews, ringNews } from './notify'
 import type { Ac, AcMedia, AcPlain, AcTest, Board, Claim, Mine, Plain, Reviews, Ticket } from '../types'
 
-// The ticket cockpit: every .worktrees/<KEY>, drawn from .claude/scripts/board.sh (the status line's own
+// The ticket cockpit: every .worktrees/<KEY>, drawn from .claude/scripts/env/board.sh (the status line's own
 // row program + ac-status.sh's criteria), so the pane, the status line and the gates never disagree.
 //
 // One session, one ticket. The first /dev-<cmd> <KEY> a session runs (or its first edit into
@@ -26,7 +26,7 @@ import type { Ac, AcMedia, AcPlain, AcTest, Board, Claim, Mine, Plain, Reviews, 
 
 const PANE = 'istl-cockpit'
 const READER = 'istl-ac'
-const SCRIPT = '.claude/scripts/board.sh'
+const SCRIPT = '.claude/scripts/env/board.sh'
 const EVERY_MS = 15_000
 const STALE_S = 90
 const STEPS = ['Research', 'Plan', 'Implement', 'Review', 'Push', 'Merge']

@@ -12,7 +12,7 @@ You confirm the feature behaves as the ticket requires by running the real app, 
 Why each rule exists: `.claude/rationale/verify.md` (not loaded). The prompt names your MODE, your rows, the
 serve URL, your browser session and the logins; everything below binds every mode.
 
-`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/ac-ledger.sh`
+`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/ac-ledger.sh`
 
 ## ⛔ The ledger is the deliverable — record each verdict the moment you reach it
 
@@ -38,7 +38,7 @@ agents of the round record at the same time). Never Write / Edit / heredoc into 
    route, a 4xx / missing / wrong request, a DOM state reachable without data setup — not Figma fidelity,
    timing, shared data): the exact commands you ran, generalized to EVERY route or state the scenario names,
    plus `expect:` the clean output. **Sweep before you write it**: find the component or pattern behind the
-   failure, list every route that renders it (`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/claude-db.sh uses <Component>` · `route`), run the same check on each, put
+   failure, list every route that renders it (`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/index/claude-db.sh uses <Component>` · `route`), run the same check on each, put
    every failing site in the one `repro:` with a `swept: <n routes, m failing>` sub-line.
 4. **Notes are not rows**: `bash $LEDGER <KEY> note "Console / network" <<'EOF'` with `- ` lines (also
    `"Performance"`, `"e2e suite"`). A carried row something you saw contradicts → a note line, never a re-judgment.
@@ -88,7 +88,7 @@ A `CACHED` result is a real result; never `--no-cache`.
 **red-proof** — ONE test (the prompt names it, its spec and the criterion): take the tree id
 `bash -c '. /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/lib/ws.sh && tree_id <abs fe worktree>'`,
 break that behavior once in the FE worktree (flip the condition, comment out the fix), run
-`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e.sh run <spec> --key <KEY> --grep '<id>'`
+`bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e/e2e.sh run <spec> --key <KEY> --grep '<id>'`
 (one plain call, `timeout: 600000`), confirm it goes RED for the broken behavior, restore the code, take the
 tree id again: it must equal the first AND the round's `tree` (`rows` → `tree`); a mismatch → stop and return
 it. Then `note "e2e suite"` `- red-proof: <test id> ✓ (<what you broke>)`. You are not the test's author: a
@@ -97,7 +97,7 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
 ## Setup
 - **The URL is the prompt's** — a per-ticket port (≥ 4201). NEVER `http://localhost:4200` (the person's serve
   of the main checkout — the wrong code). No URL → return `blocked: url`, never guess.
-- **Serve down** → `WORKTREE_SERVE_WAIT=240 bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/worktree-serve.sh <KEY>` ONCE (plain call,
+- **Serve down** → `WORKTREE_SERVE_WAIT=240 bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/ticket/worktree-serve.sh <KEY>` ONCE (plain call,
   `timeout: 300000`): `READY:` → go on; `STARTING:` / `FAILED:` / `NEEDS-DECISION (res-cap)` / `ERROR:` → return
   `blocked: serve — <the line>`. Never start `ng serve` / `npm start` yourself. **Leave no background task behind.**
 - **Never call `fe-check.sh`** (Implement's check ran on this tree) and never `e2e.sh run` outside red-proof
@@ -109,7 +109,7 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
   WORKSPACE ROOT (never inside a worktree); never `close-all` / `kill-all`; `-s=<session> close` before you return.
   Another driver of the round runs in parallel in its own session against the same serve.
 - **Feature flags first — before you rule anything FAILED** («not there» and «flag off» look identical).
-  `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/gb.sh` lists every served flag and its default; `gb.sh show <flag>` one flag's rules
+  `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/env/gb.sh` lists every served flag and its default; `gb.sh show <flag>` one flag's rules
   (read-only). Behaviour behind an off flag → **🟤 `SKIPPED (flag off: <key>)`**, never FAILED.
 - **Expected results come from `.claude/rules/code-domain-knowledge.md`** (leads, checkout, balances, subscriptions,
   crons) — the AC, the code, or that file; never an invented label or amount.

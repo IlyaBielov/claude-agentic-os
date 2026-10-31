@@ -56,7 +56,7 @@ have no spec yet; you run them and freeze them yourself.
    not yours). A lint hit stops the whole flow: fix the spec and freeze it again the way the prompt says (`snapshot`
    on a first freeze, `accept <files>` when the set is already frozen — never `snapshot` over a frozen set)
    before you return; one you cannot fix goes in `unspecced` with why.
-3. **Run the specs ONCE, when all of yours are written** — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
+3. **Run the specs ONCE, when all of yours are written** — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/fe-check.sh <KEY> test <spec.ts>…` as ONE plain Bash call with
    `timeout: 600000` (bounded to 540 s, ends in `RESULT:`; no `tsc` step — the ng test build already
    type-checks every spec and what it imports; the first run with
    new spec files (re)starts the ticket's warm test runner, ~50 s, and every re-run after it is ~5 s —
@@ -92,7 +92,7 @@ a spec (a weak assertion: its `failing-input` mutates code that is right) is the
 the mutation would turn it red; it stays green on the code as it stands. Freeze with `accept <your files>` in a fix round.
 
 4. **Freeze and record** (skip this step only when the prompt says not to freeze — Implement's «Спек застарів» spawn,
-   whose diff the review gate judges against origin/main) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/spec-tamper.sh <KEY> snapshot`
+   whose diff the review gate judges against origin/main) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/spec-tamper.sh <KEY> snapshot`
    on the first freeze, or `spec-tamper.sh <KEY> accept <your files>` when the prompt says the set is already
    frozen (its last line — `SNAPSHOT:` / `ACCEPTED:`, `· lint: n` included — goes in your output; a lint hit is
    fixed and frozen again, as above), then YOU append to `work/<KEY>/specs.red.md`

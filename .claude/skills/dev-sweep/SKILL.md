@@ -38,7 +38,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
      keeping only PRs whose `headRefName` matches `key_branch_re <KEY>` (§ Shell setup above; advisory here — the
      merge check that licenses deletion is Mode B step 2)
    - serve running? port from `.worktrees/.ports`
-   - e2e work: `bash .claude/scripts/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —
+   - e2e work: `bash .claude/scripts/e2e/e2e.sh status <KEY>` (the e2e worktree in the company e2e repo —
      uncommitted / unpushed / PR)
 2. **Classify & recommend** (recommendation only — user decides):
    - 🟢 KEEP — active/recent (activity <14d) or PR open
@@ -50,7 +50,7 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
 2b. **Browser litter.** Flag leaked `playwright-cli` sessions (`playwright-cli list` — verify
    sessions are named by KEY — `<KEY>` or a driver's `<KEY>-<group>`; offer `playwright-cli -s=<name> close` per stale one) and the browser
    artifact dirs under `.claude/browser/.artifacts/` (`cli/` = verify-run snapshots, `results/` = suite
-   traces) if they have grown — `bash .claude/scripts/e2e.sh prune` drops what is older than 14 days
+   traces) if they have grown — `bash .claude/scripts/e2e/e2e.sh prune` drops what is older than 14 days
    (pure run artifacts, safe). A `.playwright-cli/` dir appearing at the workspace root (or inside a
    worktree) means some `playwright-cli` call ran without the profile — safe to delete, but report it
    as a cwd bug, not as normal litter.
@@ -79,15 +79,15 @@ mapfile -t BRS < <(git -C "$FE" for-each-ref --format='%(refname:short)' refs/he
    unpushed → say so and recommend `/dev-push` first, or drop it only on the user's explicit word
    (`e2e.sh teardown <KEY> --force` — the tests never shipped).
 
-4. **Delete chosen artifacts.** `bash .claude/scripts/history.sh archive <KEY>` first (a shipped run →
+4. **Delete chosen artifacts.** `bash .claude/scripts/close/history.sh archive <KEY>` first (a shipped run →
    `.claude/history/<KEY>/r<N>/`, so a later QA return can still be analyzed by `/dev-retro`; an unshipped
    one → `SKIP`; any other last line → STOP and report), then `rm -rf .claude/work/<KEY>/` — only if the user chose to drop the cache too. (Scoped subdir delete — the dangerous-actions-blocker won't fire.)
 
-4b. **The e2e worktree** — `bash .claude/scripts/e2e.sh teardown <KEY>` (`--force` only on the user's word
+4b. **The e2e worktree** — `bash .claude/scripts/e2e/e2e.sh teardown <KEY>` (`--force` only on the user's word
    from step 3). `REFUSED:` → report it, the rest of the cleanup goes on.
 
 5. **Remove the worktree/branch** — ONE script, shared with `/dev-close` § 4.5(b):
-   `bash .claude/scripts/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
+   `bash .claude/scripts/ticket/worktree-teardown.sh <KEY> [--keep-branch] [--merged-head <headRefOid from step 2>] [--force]`.
    It refuses (`REFUSED:`, nothing touched) while the worktree has uncommitted or unpushed work — pass
    `--force` ONLY when the user confirmed discarding it in step 3 — then: serve +
    watcher · browser session · `git worktree remove` · the `.ports` line under the serve lock · the

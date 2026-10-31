@@ -44,7 +44,7 @@ for (const k of ['key', 'ws', 'worktree', 'work', 'acs']) {
 const KEY = A.key
 const WORK = A.work
 const TREE = A.worktree
-const FE_CHECK = `bash ${A.ws}/.claude/scripts/fe-check.sh ${KEY}`
+const FE_CHECK = `bash ${A.ws}/.claude/scripts/check/fe-check.sh ${KEY}`
 const ONE_CALL =
   'Every check is ONE plain Bash call with `timeout: 600000` — never `run_in_background`, never a ' +
   '`sleep` / `until` / `pgrep` wait loop. `RESULT: TIMEOUT` twice → stop and report.'
@@ -180,7 +180,7 @@ if (redAcs.length === 0 && ownRed.length === 0) {
           'block whose behavior they pin (a nested `describe(\'When …\')` is fine), so `fe-check ac <n>` runs them. Drive the bug ' +
           'through the public surface that exists today; a test that cannot compile before the fix (it needs an API only the ' +
           'fix adds) goes in `regressionLeft` with why — never a stub over existing code, never `unspecced` (it does not stop the ' +
-          'flow: Review settles it, rules/phase-report.md § 3):\n' +
+          'flow: Review settles it, rules/flow-phase-report.md § 3):\n' +
           `${regress.flatMap(a => (a.fix || []).filter(isRegressItem)).join('\n')}\n`
         : '') +
       'Wrap each scenario in ' +
@@ -194,15 +194,15 @@ if (redAcs.length === 0 && ownRed.length === 0) {
       'behavior main already has (`AC<n> · own`: green is right) (it is recorded in ac-runs.md; a PASS means the specs ' +
       'prove nothing — fix them and prove again; `could not build` or a runner that could not build is a `setupErrors` entry). ' +
       (rewrite.length > 0 ? `For the rewritten specs of ${rewrite.map(a => `AC${a.n}`).join(', ')} the code already exists, so ` +
-        `instead of \`ac <n>\` run them on origin/main — BEFORE freezing: \`bash ${A.ws}/.claude/scripts/spec-tamper.sh ` +
+        `instead of \`ac <n>\` run them on origin/main — BEFORE freezing: \`bash ${A.ws}/.claude/scripts/check/spec-tamper.sh ` +
         `${KEY} prove-new\` (it takes every spec that differs from its reference, an added \`it\` included). Return its line for ` +
         'each rewritten file verbatim in `prove` («🟢 red on an assertion without the feature: <file>» / «🟠 passes without the ' +
         'feature: <file>» / «🟠 red only because it does not compile …: <file>», with its «red scenarios on origin/main» line), ' +
         'and after the freeze `accept`\'s «<file> vs its frozen copy: …» line; «🟠 passes without the feature» → sharpen the ' +
         'spec once and run it again. Review settles them (dev-review step 4). ' : '') +
       `ONLY THEN freeze the final text: ${freezeByAccept
-        ? `\`bash ${A.ws}/.claude/scripts/spec-tamper.sh ${KEY} accept <the spec files you wrote or changed, worktree-relative: src/…spec.ts>\` (${A.frozen ? 'the set is already frozen' : 'a fix round'} — never \`snapshot\`; no spec changed → skip it, \`files\` empty)`
-        : `\`bash ${A.ws}/.claude/scripts/spec-tamper.sh ${KEY} snapshot${(A.outdated || []).map(p => ` --except ${p}`).join('')}\``}, and ` +
+        ? `\`bash ${A.ws}/.claude/scripts/check/spec-tamper.sh ${KEY} accept <the spec files you wrote or changed, worktree-relative: src/…spec.ts>\` (${A.frozen ? 'the set is already frozen' : 'a fix round'} — never \`snapshot\`; no spec changed → skip it, \`files\` empty)`
+        : `\`bash ${A.ws}/.claude/scripts/check/spec-tamper.sh ${KEY} snapshot${(A.outdated || []).map(p => ` --except ${p}`).join('')}\``}, and ` +
       `append your account (files, per scenario red/green and why) to ${WORK}/specs.red.md as \`## round <n> · <ISO>\`. ` +
       'A scenario that resists a sound unit spec is reported in `unspecced`, never forced. ' +
       (ownRed.length > 0 ? `\n\nThe \`own\` rows without a test (no \`ac\` key — \`fe-check test <spec.ts>\` runs them). A guard of ` +
@@ -405,7 +405,7 @@ const CHECK_PROMPT =
   `You are the Check agent (agents/implementer.md, Role 2). Ticket ${KEY}, worktree ${TREE}. Every criterion ` +
     'is green; now the round\'s one full check.\n' +
     (stepFix.length > 0 ? `An earlier check stopped on these — they are yours to fix first:\n${stepFix.join('\n')}\n` : '') +
-    `1. \`bash ${A.ws}/.claude/scripts/ship-preflight.sh ${KEY} --scan-only\`: fix a \`focus\`, \`key-comment\`, ` +
+    `1. \`bash ${A.ws}/.claude/scripts/ship/ship-preflight.sh ${KEY} --scan-only\`: fix a \`focus\`, \`key-comment\`, ` +
     '`fa-icon` or `lib-css` hit yourself; list a `debug`, `localhost`, `secret` or `stub` hit in `scanAsk` and leave it.\n' +
     `2. \`${FE_CHECK} fix gate\` — eslint --fix + prettier, then tsc → lint → the full suite → ng build; it appends the round ` +
     `to ${WORK}/check.md. ${ONE_CALL}\n` +

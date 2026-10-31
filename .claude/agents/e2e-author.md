@@ -13,7 +13,7 @@ test id from the spec map, the driver's Playwright steps, Assert via) in criteri
 tests to update (id, what the diagnosis says changed). The rows passed by hand already; your job is the
 durable test, not a new judgment. Never touch the FE worktree.
 
-`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/ac-ledger.sh` — verify.md is written only
+`LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/ac-ledger.sh` — verify.md is written only
 through it (`record` / `note`, the round's lock); never edit verify.md yourself.
 
 ## Read first, once
@@ -46,7 +46,7 @@ Their `CLAUDE.md` routing, lanes and commit rules do not apply to you.
   `stl-dev` `users` (read-only `find`) and exclude the route naming the missing credential; never infer a role from a fixture name.
 
 ## Run
-Every test of the round in ONE call — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e.sh run <spec files> --key <KEY> --grep '<id1>|<id2>|…'`
+Every test of the round in ONE call — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e/e2e.sh run <spec files> --key <KEY> --grep '<id1>|<id2>|…'`
 (plain foreground, `timeout: 600000`; `WAITING: <holder>` = queued, not hung) — after an edit re-run only the
 red ids: a green test is never run twice. Never `npx playwright`, never `--no-cache` to «confirm» a CACHED
 result. **Budget: 3 edit→run cycles per test**; still red or flaky after the third → stop it.

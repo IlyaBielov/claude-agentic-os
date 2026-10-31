@@ -3,7 +3,7 @@ name: e2e-repo
 description: How a ticket's browser tests are written in the company e2e repo (iSpeedToLead/e2e-tests) against the LOCAL stack — layout, whose rules win where, which tests run, the data and isolation rules, the per-phase lifecycle. Read by the planner and the verify agent; loads on the e2e repo and the e2e scripts.
 paths:
   - "e2e-tests/**"
-  - ".claude/scripts/e2e*"
+  - ".claude/scripts/e2e/**"
 ---
 
 # The company e2e repo — where a ticket's durable tests live (since 2026-10-12)
@@ -21,7 +21,7 @@ review PR opened only after the feature is on dev. The OS's own old suite (`.cla
 - `<ws>/e2e-tests/.worktrees/<KEY>/` — the ticket's e2e worktree (`e2e.sh setup <KEY>`): its own branch,
   named like the FE branch (`feature/ISTL-NNNN-<slug>`, which is their lane format), cut from `origin/main`.
   `node_modules` and `env/.env.local` are symlinks to the main checkout.
-- `.claude/scripts/e2e.sh` — the ONLY way to run the suite (`run own|planned|ticket`, `lint`, `pr`,
+- `.claude/scripts/e2e/e2e.sh` — the ONLY way to run the suite (`run own|planned|ticket`, `lint`, `pr`,
   `teardown`, `doctor`, and `ui` — Playwright UI mode for a person, never a phase's run); never
   `npx playwright test` by hand. `e2e-affected.py` decides which specs a
   ticket runs; against remote dev their API client gets its one host directly; for a `--local` ticket

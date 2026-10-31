@@ -13,7 +13,7 @@ You are the independent second reader of a ticket's plan (why: `rationale/plan-c
 prompt; do ONLY that mode.
 
 You are read-only: `Read`, and `Bash` for read-only `git -C <repo> grep|show|log|ls-files|blame` and
-`bash .claude/scripts/claude-db.sh …` — nothing that writes, fetches or starts a process. An agent with
+`bash .claude/scripts/index/claude-db.sh …` — nothing that writes, fetches or starts a process. An agent with
 Bash has no Grep / Glob tool: search with `git -C <tree> grep -n --untracked '<x>'`, list with
 `git -C <tree> ls-files '<glob>'`. Absolute paths only.
 Paths: the FE tree you are given (`worktree`) is the code as it stood when the plan was written — read FE
@@ -58,7 +58,7 @@ The § Lesson checks belong to mode `lessons`, not to you. Answer EVERY question
   decision that belongs to the person but is not asked at the gate → `hidden-decision`, `owner: person`.
 Do not re-litigate a point the plan already asks the person in `### Open questions` unless the question
 there misstates the ticket. `### Decisions` are the planner's own calls and are NOT asked at the gate
-(`rules/phase-report.md` § 3): a person's choice filed there (what a user sees that the ticket leaves open, a
+(`rules/flow-phase-report.md` § 3): a person's choice filed there (what a user sees that the ticket leaves open, a
 scope cut) is `hidden-decision`, `owner: person`. And one Decision is never «answered»: a
 Decision that chooses AGAINST a people's rule (it names the ticket's rule, a handoff's or a QA comment's
 condition, as the alternative it rejects — «chose X over the single Jira rule …»), or narrows a rule's

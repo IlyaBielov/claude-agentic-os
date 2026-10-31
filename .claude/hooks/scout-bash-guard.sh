@@ -12,8 +12,8 @@
 # The planner, which has no Bash, used Grep/Glob/Read cleanly in the same session.
 #
 # Allowed for agent_type == scout (one command, optionally piped into plain filters):
-#   [VAR=… ] bash <…>/.claude/scripts/claude-db.sh …
-#   [VAR=… ] bash <…>/.claude/scripts/claude-reseed.sh --repo <worktree>
+#   [VAR=… ] bash <…>/.claude/scripts/index/claude-db.sh …
+#   [VAR=… ] bash <…>/.claude/scripts/index/claude-reseed.sh --repo <worktree>
 #   git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status …
 #   … | head | tail | grep | wc | sort | uniq | cut          (`2>/dev/null` / `2>&1` are fine)
 # Everything else is refused with exit 2 + a hint: `cd`, `;` / `&&` / `||`, redirection, heredoc,
@@ -22,7 +22,7 @@
 # Who is the scout: `agent_type` in the hook input; failing that, `agent_id` → the subagent's
 # `<session>/subagents/agent-<id>.meta.json`. Neither present (the main loop, every other agent) →
 # exit 0 untouched. Fail-OPEN on parse errors. Judges TEXT only, never runs anything.
-# Fixtures for both directions live in scripts/hooks-contract-test.sh — run it after any edit.
+# Fixtures for both directions live in scripts/health/hooks-contract-test.sh — run it after any edit.
 set -uo pipefail
 
 INPUT=$(cat)
@@ -99,7 +99,7 @@ CWD = str(d.get("cwd") or WS)
 def ws_script(p, name):
     # the workspace copy only — a look-alike path elsewhere is a script the scout could have written
     real = os.path.realpath(os.path.join(CWD, p))
-    return bool(WS) and real == os.path.join(WS, ".claude", "scripts", name)
+    return bool(WS) and real == os.path.join(WS, ".claude", "scripts", "index", name)
 # long options git would accept abbreviated (`--out=` = `--output=`): any >= 4-char prefix counts
 BAD_LONG = ("--open-files-in-pager", "--output", "--ext-diff", "--textconv")
 ok = False
@@ -154,5 +154,5 @@ for s in segs[1:]:
         refuse("`%s %s` in a pipe (a file argument — a filter reads its stdin only)" % (c, " ".join(pos)[:40]))
 ' 2>/dev/null)
 [ -n "$MSG" ] || exit 0
-printf 'scout-bash-guard: refused — %s is not a scout command.\nThe scout'"'"'s Bash runs ONLY `bash /abs/.claude/scripts/claude-db.sh <find|uses|component|route|…>`, `bash /abs/.claude/scripts/claude-reseed.sh --repo <worktree>` or `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`, optionally piped into head/tail/grep/wc/sort/uniq/cut reading stdin only.\nText search: `git -C /abs/worktree grep -n --untracked -e <pattern> -- src`. File list: `git -C /abs/worktree ls-files --cached --others --exclude-standard -- '\''src/**/name*.ts'\''`. Read: the Read tool, absolute path. No cd, no ; / &&, no redirection, no heredoc, no temp files.\n' "$MSG" >&2
+printf 'scout-bash-guard: refused — %s is not a scout command.\nThe scout'"'"'s Bash runs ONLY `bash /abs/.claude/scripts/index/claude-db.sh <find|uses|component|route|…>`, `bash /abs/.claude/scripts/index/claude-reseed.sh --repo <worktree>` or `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`, optionally piped into head/tail/grep/wc/sort/uniq/cut reading stdin only.\nText search: `git -C /abs/worktree grep -n --untracked -e <pattern> -- src`. File list: `git -C /abs/worktree ls-files --cached --others --exclude-standard -- '\''src/**/name*.ts'\''`. Read: the Read tool, absolute path. No cd, no ; / &&, no redirection, no heredoc, no temp files.\n' "$MSG" >&2
 exit 2

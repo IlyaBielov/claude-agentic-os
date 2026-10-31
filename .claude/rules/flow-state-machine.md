@@ -1,16 +1,16 @@
 ---
 paths:
-  - ".claude/scripts/state-log.sh"
+  - ".claude/scripts/ticket/state-log.sh"
   - ".claude/scripts/lib/state-machine.awk"
-  - ".claude/scripts/statusline.sh"
-  - ".claude/scripts/phase-times.sh"
+  - ".claude/scripts/env/statusline.sh"
+  - ".claude/scripts/ticket/phase-times.sh"
   - ".claude/work/**/state.md"
 ---
 
 # `state.md` grammar + the state machine
 
 `work/<KEY>/state.md` is an append-only phase log, one line per event, local ISO-8601 with seconds,
-written only by `bash .claude/scripts/state-log.sh` (it refuses any other form; `hooks/path-guard.sh`
+written only by `bash .claude/scripts/ticket/state-log.sh` (it refuses any other form; `hooks/path-guard.sh`
 refuses every other writer). `statusline.sh`, `phase-times.sh` and the session-handoff hook read it.
 
 ## Lines

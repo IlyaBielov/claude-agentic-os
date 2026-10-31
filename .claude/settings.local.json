@@ -9,8 +9,8 @@
       "Bash(bash .claude/scripts/jira/jira-attachments.sh:*)",
       "Bash(bash .claude/scripts/jira/jira-key.sh:*)",
       "Bash(bash .claude/scripts/jira/research-report.sh:*)",
-      "Bash(bash .claude/scripts/e2e.sh:*)",
-      "Bash(bash .claude/scripts/be-status.sh:*)",
+      "Bash(bash .claude/scripts/e2e/e2e.sh:*)",
+      "Bash(bash .claude/scripts/env/be-status.sh:*)",
       "WebSearch",
       "WebFetch(domain:github.com)",
       "WebFetch(domain:angular.dev)",
@@ -217,7 +217,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/statusline.sh",
+    "command": "/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/env/statusline.sh",
     "padding": 1,
     "refreshInterval": 1
   },

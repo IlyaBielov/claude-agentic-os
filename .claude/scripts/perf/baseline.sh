@@ -68,7 +68,7 @@ case "$cmd" in
     read -r PROJ CONF OUTP < <(build_config "$TMP") || true
     [ -n "${PROJ:-}" ] || { echo "ERROR: no build target in angular.json"; exit 1; }
     echo "→ ng build $PROJ --configuration=$CONF on origin/main ${SHA:0:9} (2–4 min, heavy lock)…"
-    if ! bash "$SDIR/../res-guard.sh" heavy "perf-baseline build" -- bash -c 'cd "$1" && NODE_OPTIONS=--max-old-space-size=6144 npx ng build "$2" --configuration="$3" --progress=false >"$4" 2>&1' \
+    if ! bash "$SDIR/../env/res-guard.sh" heavy "perf-baseline build" -- bash -c 'cd "$1" && NODE_OPTIONS=--max-old-space-size=6144 npx ng build "$2" --configuration="$3" --progress=false >"$4" 2>&1' \
          _ "$TMP" "$PROJ" "$CONF" "$LOG/build.log"; then
       echo "ERROR: the build failed — tail:"; tail -n 12 "$LOG/build.log" | sed 's/^/    /'; exit 1
     fi

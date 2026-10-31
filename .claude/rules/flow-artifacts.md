@@ -28,7 +28,7 @@ Gitignored, persist after merge.
 | `session-trace.md`                 | `session-trace.sh` (`/dev-close`, `/dev-retro`) | the run's friction timeline from the transcripts; the `retro` agent's input |
 | `perf/` (`before/` · `after/` · `compare.md`) | `perf/perf.sh` | only when the plan says `measure: needed` |
 | `screens/r<N>/row<k>-<i>.png` · `row<k>.webm` | the verify agent | what verify saw per driven row (`rules/flow-verify-media.md`), named under the row as `shot:` / `clip:`; the AC reader links them; not archived |
-| `screens/<what>.png`                | main loop         | a screenshot for a question to a person (`phase-report.md` § 3), linked by its full `file://` path; not archived — images stay out of history |
+| `screens/<what>.png`                | main loop         | a screenshot for a question to a person (`flow-phase-report.md` § 3), linked by its full `file://` path; not archived — images stay out of history |
 
 - **What outlives the teardown:** `history.sh archive <KEY>` copies a shipped run's `state.md`,
   `ticket.md`, `research.md`, `git.md`, `plan.md`, `plan-critic.md`, `scenarios.md`, `specs.red.md`, `spec-tamper.md`,
@@ -36,7 +36,7 @@ Gitignored, persist after merge.
   `session-trace.md` (Claude Code prunes the transcripts it came from), `dev-test-plan.md` (the person's
   post-merge check on dev) and `attachments/INDEX.md` into `.claude/history/<KEY>/r<N>/` + a `round.md` summary. Not the images,
   `specs.red/`, `review-bundle/` — code lives in git. A new artifact a retro would need → add it to
-  `KEEP` in `scripts/history.py`.
+  `KEEP` in `scripts/close/history.py`.
 - `ticket.md` is probe-first. `git.md` also carries the exact `worktree-setup.sh` command.
 - `jira-ctx-changed.sh` skips verdicts whose facts did not move.
 - `phase-times.sh <KEY>` turns `state.md` into work-vs-gate-wait telemetry.

@@ -29,8 +29,8 @@ const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 if (!A.key || !A.ws) throw new Error('verify-flow: `key` and `ws` are required')
 const KEY = A.key
 const WS = A.ws.replace(/\/+$/, '')
-const LEDGER = `${WS}/.claude/scripts/ac-ledger.sh`
-const SUITE = `${WS}/.claude/scripts/verify-suite.sh`
+const LEDGER = `${WS}/.claude/scripts/check/ac-ledger.sh`
+const SUITE = `${WS}/.claude/scripts/check/verify-suite.sh`
 const FE_WT = `${WS}/.worktrees/${KEY}`
 const E2E_WT = `${WS}/e2e-tests/.worktrees/${KEY}`
 const LIMIT = Math.max(1, Number(A.concurrency) || 2)
@@ -362,7 +362,7 @@ const certifyOwn = async () => {
 if (changed.length > 0) {
   phase('Certify')
   const lintOnce = () => agent(
-    `Transport only — no judgement, no edits. Run \`bash ${WS}/.claude/scripts/e2e.sh lint ${KEY}\` (one Bash call, timeout 600000). ` +
+    `Transport only — no judgement, no edits. Run \`bash ${WS}/.claude/scripts/e2e/e2e.sh lint ${KEY}\` (one Bash call, timeout 600000). ` +
     'Return verdict PASS when it exits 0, FAIL on a lint / id / map finding, ERROR when it could not run; lines = its last 30 lines, verbatim.',
     { label: 'e2e:lint', phase: 'Certify', model: 'haiku', effort: 'low', schema: LINT_SCHEMA },
   )

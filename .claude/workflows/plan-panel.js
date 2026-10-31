@@ -302,7 +302,7 @@ async function critique(questions, planRef) {
   // the prover REFUTED «the local BE has no target_area_required … a real-400 check is user's call» with
   // origin/dev's file:line, raised no gap for it, and the gate would have stayed silent. The merger folds
   // the copy when the prover did raise one. A refuted premise is a FACT the planner corrects, wherever it sits:
-  // «the code says otherwise — what do we do?» asked the person what the revise pass can answer (rules/phase-report.md
+  // «the code says otherwise — what do we do?» asked the person what the revise pass can answer (rules/flow-phase-report.md
   // § 3). A real choice the corrected fact leaves open comes back from the revise as an Open question.
   for (const p of premises.filter(x => x.verdict === 'refuted')) {
     gaps.push({
@@ -377,7 +377,7 @@ async function critique(questions, planRef) {
   // the merger's «person when any copy is» must not undo the rule above: a refuted premise is a fact the revise corrects (L-040)
   for (const g of uniq) if (g.kind === 'false-premise') g.owner = 'planner'
   // A person-owned gap the ticket, the Slack sweep, the standing decisions or an earlier gate answer already
-  // settles is no question (rules/phase-report.md § 3): ISTL-7711 r2's plan gate re-asked three Research-gate
+  // settles is no question (rules/flow-phase-report.md § 3): ISTL-7711 r2's plan gate re-asked three Research-gate
   // answers. One cheap reader looks each up; a settled gap becomes the planner's, with the source as its fix.
   // contradicts-ticket is left out: the ticket IS its source (the rule the plan departs from), never its answer
   const askable = uniq.filter(g => g.owner === 'person' && g.severity === 'blocking' && g.kind !== 'contradicts-ticket')
@@ -443,7 +443,7 @@ const mapAndTests = async () => {
   const map = A.map || await agent(
     `Read ${WORK}/ticket.md and ${WORK}/research.md (digest + analysis). Locate in the FE tree ${TREE} the ` +
     `components / services / stores / routes / styles the ticket touches — index first (\`bash ` +
-    `${WS}/.claude/scripts/claude-db.sh find|component|service|uses|route <name>\`; it indexes origin/main, ` +
+    `${WS}/.claude/scripts/index/claude-db.sh find|component|service|uses|route <name>\`; it indexes origin/main, ` +
     `so confirm each row in the tree with \`git -C ${TREE} grep -n\`), grep only for what it cannot answer. ` +
     `For each symbol you land on add its \`claude-db.sh uses\` rows (who injects / renders it). Return a ` +
     `deduplicated file:line map, one line each: \`path:line — what it is\`, ≤ 60 lines.`,

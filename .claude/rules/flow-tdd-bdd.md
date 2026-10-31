@@ -22,7 +22,7 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
 1. **BDD — the contract (Plan phase, planner).** Every acceptance criterion becomes one or more
    `Given / When / Then` scenarios, plus a **spec map** (scenario → target spec file → kind:
    store/service/component/pipe/directive). The human approves the scenarios at the Plan gate (or the
-   gate passes by itself when nothing is left to ask — `rules/phase-report.md` § 2) —
+   gate passes by itself when nothing is left to ask — `rules/flow-phase-report.md` § 2) —
    **the approved scenarios ARE the contract.** The spec map's AC cell records where each scenario
    comes from (`AC3` · `AC3*` our reading · `AC3 · own — why` · `AC3 · user — where decided`,
    `agents/planner.md`). A scenario added or rewritten after a gate answer (plan, verify, a fix round):

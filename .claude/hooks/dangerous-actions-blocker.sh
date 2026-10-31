@@ -16,7 +16,7 @@
 # command as the shell will run it: every `bash|sh|zsh -c '…'` and `eval '…'` body unpacked as a command
 # of its own, quoted multi-word prose dropped, and `NAME=value` assignments the same line makes
 # substituted into `$NAME` (`X=--force; git push $X`). Before that pass, all four hid a force-push.
-# Fixtures for both directions: scripts/hooks-contract-test.sh — run it after any edit.
+# Fixtures for both directions: scripts/health/hooks-contract-test.sh — run it after any edit.
 set -uo pipefail
 
 read -r -d '' PY <<'PY'
@@ -334,7 +334,7 @@ def main():
                 for v in names:
                     p = p.replace("${" + v + "}", VARS[v]).replace("$" + v, VARS[v])
                 # a relative path runs from the last `cd` before it, else the call's cwd: `cd .worktrees/X &&
-                # bash ../../.claude/scripts/claude-db.sh` read as untracked when taken literally (L-073)
+                # bash ../../.claude/scripts/index/claude-db.sh` read as untracked when taken literally (L-073)
                 if not p.startswith("/"):
                     base = CWD
                     for c in re.findall(r"(?:^|[;&|])\s*cd\s+([^\s;&|]+)", DEQ[:mseg.start()]):

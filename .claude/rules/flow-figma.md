@@ -36,7 +36,7 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 
 ## Tokens & reuse (the two things that make Figma output production-grade)
 - **Map design variables to OUR tokens, don't hardcode.** Pull them with `get_variable_defs` and resolve
-  them with `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>` — the FE's global
+  them with `bash .claude/scripts/plan/design-tokens.sh resolve <worktree> --json <file>` — the FE's global
   CSS custom properties are named after the design system (`text/main-900` → `var(--text-main-900)`),
   and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all;
   a single value resolves with `design-tokens.sh resolve <worktree> <figma-var|#hex>…`.

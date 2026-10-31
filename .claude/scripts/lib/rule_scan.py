@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rule_scan.py <worktree> <base sha> <file>… — project rules a reviewer used to catch, checked on the ADDED lines
 of the ticket's changed .ts files (fe-check.sh step_lint). One hit per line: `<file>:<line> — rules/<rule>.md (<check>)`.
-Exit 0 clean · 1 hits · 2 usage. WHY: rationale/fe-check.md § L-120. Selftest: lib/rule_scan-selftest.sh.
+Exit 0 clean · 1 hits · 2 usage. WHY: rationale/fe-check.md § L-120. Selftest: tests/rule_scan-selftest.sh.
 
 Added lines: `git diff --unified=0 <base>` of the worktree as it is on disk (staged + unstaged); an untracked file
 is all added. Specs (*.spec.ts) are spec-tamper's and are skipped.
@@ -97,7 +97,7 @@ def deep_relative(path, lines, added):
         for m in IMPORT.finditer(text):
             target = posixpath.normpath(posixpath.join(posixpath.dirname(path), m.group(2))).split("/")
             if len(target) >= 3 and target[0] == "src" and target[1] == "app" and target[2] != parts[2]:
-                hits.append((no, "naming-structure", "deep-relative"))
+                hits.append((no, "code-naming-structure", "deep-relative"))
     return hits
 
 
@@ -116,7 +116,7 @@ def effect_writes(src, added):
             no = line_of(masked, w.start())
             if no in added and no not in seen:
                 seen.add(no)
-                hits.append((no, "async-signals", "effect-writes"))
+                hits.append((no, "code-async-signals", "effect-writes"))
     return hits
 
 

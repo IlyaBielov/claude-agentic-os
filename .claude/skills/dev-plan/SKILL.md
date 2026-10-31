@@ -6,7 +6,7 @@ argument-hint: "<TICKET-KEY>"
 
 # /dev-plan — step 2 of 6  🔒 GATE
 
-Follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
+Follow `.claude/rules/flow-phase-report.md` (resident rule, nothing to read) — report contract, STOP rule.
 
 **Gate re-entry** (checked first, before `begin` opens a new round): the last line of `state.md` that is neither a
 `note:` nor `run start:` is
@@ -25,27 +25,27 @@ its `plan done` after the merge: no refusal.)
 
 KEY = `$0` or parsed from the branch. Needs `work/<KEY>/research.md` with its `digest` + `analysis` sections (step 1). The
 worktree must exist — the panel's scouts and critics read the FE code there: `.worktrees/<KEY>` missing
-(research ran `--cached` / offline) → `bash .claude/scripts/worktree-setup.sh <KEY> <slug>`
+(research ran `--cached` / offline) → `bash .claude/scripts/ticket/worktree-setup.sh <KEY> <slug>`
 (`skills/dev-research/worktree.md`) first; `NEEDS-DECISION` / `REFUSED` / `ERROR:` → STOP and ask.
 
 ## 1 — Inputs for the panel (scripts only, 0 tokens)
 
-First `bash .claude/scripts/claude-reseed.sh` — a no-op when the index is current, a ~6 s rebuild when
+First `bash .claude/scripts/index/claude-reseed.sh` — a no-op when the index is current, a ~6 s rebuild when
 `origin/main` moved since Research (days can pass between the two). Then, in one Bash call:
 - **Map to reuse**, when one exists — `plan.md` already has a `### Index` and the digest said `parse: CACHED`
   (a re-plan), or `research.md`'s `analysis` cites ≥ 3 `path:line` rows into the FE repo → those rows are
   the `map` arg and the panel runs no scout. Otherwise no `map`: the scout runs inside the panel, in
   parallel with the other readers (it used to run here, serially, before the planner).
-- **Lessons:** `bash .claude/scripts/history.sh lessons brief --cap <c>…` for the capabilities research
-  points at (unknown yet → no `--cap`: every applied `brief` lesson), and `bash .claude/scripts/history.sh
+- **Lessons:** `bash .claude/scripts/close/history.sh lessons brief --cap <c>…` for the capabilities research
+  points at (unknown yet → no `--cap`: every applied `brief` lesson), and `bash .claude/scripts/close/history.sh
   show <KEY>` — a return retro of THIS ticket (frontmatter without `kind: session`) means a fix round; the
   newest such `retro-<n>.md` path goes to the planner. Only session retros → not a fix round.
-- **Precedent:** `bash .claude/scripts/claude-db.sh precedent --key <KEY>` — past tickets, requirements and
+- **Precedent:** `bash .claude/scripts/index/claude-db.sh precedent --key <KEY>` — past tickets, requirements and
   lessons like this one, by content; the lines above `READY:` are the `precedent` arg (`(0 збігів)` → omit).
-- **Dev drift:** `bash .claude/scripts/freshness.sh <KEY> hot` — files `origin/dev` changed that main lacks;
+- **Dev drift:** `bash .claude/scripts/ticket/freshness.sh <KEY> hot` — files `origin/dev` changed that main lacks;
   the planner intersects them with its file list (the `hot` arg; empty → omit).
 - A fix round / re-plan with a diff in the worktree: the `SPEC … ← reason` lines of
-  `bash .claude/scripts/e2e.sh affected <KEY>` — candidates for `### e2e to check`, inline in the prompt.
+  `bash .claude/scripts/e2e/e2e.sh affected <KEY>` — candidates for `### e2e to check`, inline in the prompt.
 
 
 ## 2 — The plan panel (`workflows/plan-panel.js`, via the Workflow tool)
@@ -161,8 +161,8 @@ gate closes. On `needed`,
 write the routes to `work/<KEY>/perf/routes.json` (`[{"role":"guest","path":"/"}, …]`) on the approval,
 BEFORE calling `Skill(dev-implement)`, so it can take `before` without re-reading the plan.
 
-Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` and
-`bash .claude/scripts/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
+Before presenting, run `bash .claude/scripts/plan/scenarios-lint.sh <KEY>` and
+`bash .claude/scripts/check/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
 `ac-status.sh` checks the criteria side: a ticket AC with no `- AC<n> → <fate>` line, a spec-map row
 citing an AC the ticket lacks, an AC this round owes with no scenario, and the tree (`rules/flow-verify-design.md`
 § One headline test per criterion): a criterion of the round without a `★` (`no-headline`) or with two, a `★`
@@ -179,15 +179,15 @@ dispute at this gate (`Нова група тестів <D>-<G>` · `Взяти 
 Write `plan done: <ISO> · agents:<n>` (n = the panel's agent count) (`state-log.sh <KEY> line "…"`) BEFORE the selector,
 and close every open `work/<KEY>/fix-list.md` round (`closed: superseded by plan <ISO>`) — the new plan is the
 scope now; an open round would make `/dev-implement` run only its old items.
-**Auto gate** (`rules/phase-report.md` § 2) — no dispute is left after the lookup below (no Open question, no panel
+**Auto gate** (`rules/flow-phase-report.md` § 2) — no dispute is left after the lookup below (no Open question, no panel
 dispute, no MODIFIED / REMOVED to ask), `scenarios-lint` and `ac-status` — run AGAIN after the lookup's edits to
 `plan.md` / `scenarios.md` — have nothing, and no `coverageGaps` / `unanswered` / `🟠 план без критика` (an S-lane
 plan qualifies: Implement's critic and Review still read it): print the launch question as plain text, write the Brief and
 `perf/routes.json` (as on an approval), `state-log.sh <KEY> auto plan "0 disputes · lint clean"`, then
 `Skill(dev-implement, <KEY>)` in the same turn — only after the `auto` call has returned, never in the same parallel
 message (the guard reads that line). A REFUSED from either → the selector below. Otherwise present the gate as the `plan` selector — `AskUserQuestion`, shape
-and answer handling per `rules/phase-report.md § 1`; options, recommended first: `Затвердити → /dev-implement` · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
-MODIFIES / REMOVES counts and the artifact paths. Disputes are only what no source answers (`rules/phase-report.md` § 3):
+and answer handling per `rules/flow-phase-report.md § 1`; options, recommended first: `Затвердити → /dev-implement` · `Змінити план` · `Скласти план заново` · `Поки що зупинитися`. The question itself carries the Already true / ADDS /
+MODIFIES / REMOVES counts and the artifact paths. Disputes are only what no source answers (`rules/flow-phase-report.md` § 3):
 first look up every `### Open questions` item and every panel `disputes` entry in `ticket.md`, the `slack-sweep` and
 `user-context` of `research.md`, the earlier gate notes of `state.md` (this ticket's Research gate, an earlier
 round's), the project rules and memory — one they answer is applied to `plan.md` / `scenarios.md` as that source says (`note: plan settled —
@@ -199,7 +199,7 @@ others named. More than 4 questions in all → split the gate: a questions-only 
 `Затвердити → /dev-implement` records the approval and launches in one pick; its description says that
 Implement writes the RED specs, the code criterion by criterion and the checks, then goes on into Review
 without a stop. The `plan gate: approved <ISO>`
-line is appended when the answer arrives (`bash .claude/scripts/state-log.sh <KEY> approve plan`) — or,
+line is appended when the answer arrives (`bash .claude/scripts/ticket/state-log.sh <KEY> approve plan`) — or,
 if the user just runs the next command, by its first action (`approve plan --if-pending`); never a raw
-echo (`rules/phase-report.md` § 2, Recording).
+echo (`rules/flow-phase-report.md` § 2, Recording).
 

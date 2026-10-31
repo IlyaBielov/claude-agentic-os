@@ -71,5 +71,5 @@ spec-tamper's): `deep-relative` — a `../../` specifier landing in another top-
 importer's; `effect-writes` — inside an `effect(` callback (parentheses matched, strings and comments masked) a
 `patchState(` or a `.set(` / `.update(` on a signal the file declares. Each hit is a lint FAIL `file:line —
 rules/<file>.md`, so `fe-check ac <n>` / `gate` go red inside the implementer's loop. Only added lines, so an old
-violation in a touched file never blocks the ticket. Selftest: `bash lib/rule_scan-selftest.sh`.
+violation in a touched file never blocks the ticket. Selftest: `bash tests/rule_scan-selftest.sh`.
 Retro: history/ISTL-7923/retro-1.md.

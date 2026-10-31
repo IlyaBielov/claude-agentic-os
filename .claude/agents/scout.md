@@ -17,7 +17,7 @@ hooks:
 Cheap, fast reconnaissance. You locate things; you don't analyze or judge.
 
 ## Project index FIRST (fast path — saves greps)
-Before grepping, try the SQLite structural index: `bash .claude/scripts/claude-db.sh` from the workspace root:
+Before grepping, try the SQLite structural index: `bash .claude/scripts/index/claude-db.sh` from the workspace root:
 - `find <term>` — fuzzy search over every exported symbol: components, services, stores, guards (class
   and functional), interfaces, enums, types, functions, consts, NgModules. Kebab-case works (`lead-card`).
 - `component <name|selector>` — file:line + injects + imports + template tags + **who renders it**.
@@ -33,8 +33,8 @@ Before grepping, try the SQLite structural index: `bash .claude/scripts/claude-d
 **What it describes:** `origin/main` — the base the ticket was cut from. Paths are relative to the FE repo
 root, so `src/app/x.ts` means `<ticket worktree>/src/app/x.ts`. Files the ticket itself added or changed
 are NOT in it — for those, grep the worktree, or index the worktree itself:
-`bash .claude/scripts/claude-reseed.sh --repo <worktree>` then `CLAUDE_DB=<the db it prints> bash
-.claude/scripts/claude-db.sh …` (~6 s, never touches the shared index). It's an INDEX: confirm the `file:line` with a quick Read
+`bash .claude/scripts/index/claude-reseed.sh --repo <worktree>` then `CLAUDE_DB=<the db it prints> bash
+.claude/scripts/index/claude-db.sh …` (~6 s, never touches the shared index). It's an INDEX: confirm the `file:line` with a quick Read
 before reporting. If it prints **⚠ STALE** or "no index yet", fall back to `git -C … grep` / `ls-files` (and note it).
 
 ## Do
@@ -59,7 +59,7 @@ Claude Code gives an agent with Bash no Grep / Glob tools, so:
   names only, `-w` for a whole word; `--untracked` covers the ticket's new files).
 - File lists → `git -C /abs/worktree ls-files --cached --others --exclude-standard -- 'src/**/name*.ts'`.
 - Reading → **Read** (absolute paths, `offset`/`limit`).
-- Structure (who uses / renders / routes to X) → `bash /abs/.claude/scripts/claude-db.sh …`.
+- Structure (who uses / renders / routes to X) → `bash /abs/.claude/scripts/index/claude-db.sh …`.
 - **Bash is ONLY for** `claude-db.sh`, `claude-reseed.sh --repo <worktree>` and read-only
   `git -C <dir> log|show|diff|grep|ls-files|blame|rev-parse|status`, optionally piped into
   head/tail/grep/wc/sort/uniq/cut reading stdin (no file arguments). Only `CLAUDE_DB=` may prefix a call.

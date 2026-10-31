@@ -10,6 +10,7 @@ ticket work happens only in per-ticket worktrees `.worktrees/<KEY>/`; a ticket's
 
 The goal is to finish the ticket. This file is the map; procedures live in each `SKILL.md`, rationale
 in each script's header. When this file and a SKILL disagree, the SKILL wins and this file gets fixed.
+The generated inventory (step → skill · workflow · agents · scripts · artifacts, hooks, mods, rules): `.claude/MAP.md`.
 
 - **Language: Ukrainian for everything a person reads** — reports, gate prompts, and every artifact
   the OS writes: `research.md` (its `title:` too), `plan.md`, `scenarios.md`, `review.md`, `fix-list.md`,
@@ -37,7 +38,7 @@ file wins over any skill and any training default.
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/flow-measurement.md`                  |
 | Verify design | one `★` headline test per AC, the rest by technique, sized to the delta | a restated row per AC beyond its `★` | `rules/flow-verify-design.md` |
 
-`rules/phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
+`rules/flow-phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
 unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, digest-editor, plan-critic,
 impl-critic, reviewer); the rules they need they read themselves.
 
@@ -62,13 +63,13 @@ recorded PASS in `ac-runs.md`; the round is checked when `check.md`'s last round
 the browser verdict is `verify.md`'s rows, ticked by `ac-status.sh`. Writer ≠ certifier: the reviewer
 and the verify agent never wrote the code they judge.
 
-How a phase ends, how a gate is held, how answers are recorded → `rules/phase-report.md`.
+How a phase ends, how a gate is held, how answers are recorded → `rules/flow-phase-report.md`.
 
 ## Four load-bearing rules
 
 1. **Gates belong to the person — and are shown only when there is something to ask.** Only the person
    answers a question; Plan and Review with no dispute left record an auto gate (`state-log.sh auto`) and go
-   on by themselves, push and merge always ask (`rules/phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
+   on by themselves, push and merge always ask (`rules/flow-phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
    its `gate: approved` line in `work/<KEY>/state.md`; otherwise the gate is presented again.
 2. **Cache.** `.claude/work/<KEY>/` (artifacts) and `.worktrees/<KEY>/` (code, deps, port) persist until
    teardown; a returning ticket is a delta refetch on the same port. `/dev-close` is the teardown
@@ -111,7 +112,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 - No `.jira-creds` → ask the person to create it; agents never read it (hook-blocked).
 - A script or agent failing twice → STOP and report, never loop.
 
-**Health checks:** `bash .claude/scripts/hooks-contract-test.sh` (hooks still enforce) ·
+**Health checks:** `bash .claude/scripts/health/hooks-contract-test.sh` (hooks still enforce) ·
 `system-doctor.sh` (the OS still describes itself) · `spec-coverage.sh` · `scenarios-lint.sh <KEY>`
 (before the plan gate) · `ac-status.sh <KEY>`. Internals: `rules/flow-os-internals.md`.
 
@@ -133,19 +134,19 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
   `.jira-creds` are the person's and hook-blocked (a jq path like `.env` trips it — rephrase).
 - Jira reads through `scripts/jira/` (`jira-fetch.sh` the only parser, `jira-get.sh` ad hoc); the only
   write is `jira-upload.sh`; a rare comment or transition via the Atlassian MCP behind a gate.
-- Code questions: `bash .claude/scripts/claude-db.sh {find|uses|route|component|…}` (indexes
+- Code questions: `bash .claude/scripts/index/claude-db.sh {find|uses|route|component|…}` (indexes
   `origin/main`, never the ticket's diff); the backend via the WebStorm MCP
   (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed).
 - Browser: `playwright-cli -s=<KEY>` (a verify driver: `-s=<KEY>-<group>`), never `close-all`, run from the workspace root — it drives and proves.
   Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
   after `perf/cdt-prep.sh` (`rules/flow-measurement.md` § Diagnosis).
-- Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
+- Feature flags: `bash .claude/scripts/env/gb.sh`; a flag that is off is `🟤 SKIPPED`.
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
   only through `/dev-close`. Unfamiliar Angular APIs are resolved from the codebase.
 
 ## Output style
 
-- Phase commands print no report text: the result lives in the selector (`rules/phase-report.md` § 1).
+- Phase commands print no report text: the result lives in the selector (`rules/flow-phase-report.md` § 1).
   `/dev-research` prints its digest before the selector.
 - `code` → commands, paths, ports, branches, flags · **bold** → ticket keys, PR / commit refs, the one
   decision at a gate.

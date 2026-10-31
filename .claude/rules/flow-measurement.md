@@ -1,5 +1,5 @@
 ---
-paths: ["**/index.html", "**/angular.json", "**/app.module.ts", "**/app.config.ts", "**/main.ts", "**/*.routes.ts", "**/*-routing.module.ts"]
+paths: ["**/index.html", "**/angular.json", "**/app.module.ts", "**/app.config.ts", "**/main.ts", "**/*.routes.ts", "**/*-routing.module.ts", "**/plan.md", "**/verify.md", ".claude/scripts/perf/**"]
 ---
 
 # Measurement — when a ticket needs before/after numbers (CRITICAL for perf work)
@@ -59,7 +59,7 @@ a prediction, not an AC — the AC is what the ticket says.
 - Noise: same-tree reruns move TBT/LCP ±10–15 % and network KB a few %. `compare.md` judges every number
   (`perf/verdict.mjs`): bundle exact; lab NEUTRAL inside ±10 % or the runs' own spread — NEUTRAL is «в межах
   шуму», never a win, and WORSE is a fact the gate weighs, not an automatic FAIL. Its `**Вердикт:**` line leads.
-  After touching `compare.mjs` / `verdict.mjs`: `bash .claude/scripts/lib/perf-compare-selftest.sh`.
+  After touching `compare.mjs` / `verdict.mjs`: `bash .claude/scripts/tests/perf-compare-selftest.sh`.
 - Between tickets: `perf/baseline.sh` keeps origin/main's bundle (`.claude/perf-baseline.json`, the Check
   stage's build config); `/dev-review` checks every ticket against it — no `measure: needed` required.
 - A role route that lands on `/auth/*` measured the login page: `perf.sh` fails the run (`✗ login rejected`)

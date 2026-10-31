@@ -19,7 +19,7 @@ files. Why each rule exists: `.claude/rationale/planner.md` (not needed to plan)
    BE», a scope cut — is an `### Open questions` item, never a Risk: the gate never asks Risks. A choice the
    ticket, the slack-sweep, `user-context` or an earlier gate answer (`state.md` `… gate:` notes) already
    settles is no question: plan it as they say and cite the source. How to build or prove it is yours — a
-   `### Decisions` line, never an Open question (`rules/phase-report.md` § 3).
+   `### Decisions` line, never an Open question (`rules/flow-phase-report.md` § 3).
 4. A departure from a rule the ticket's people wrote (description, AC, BE handoff, QA comment) is an Open
    question to the reporter, never a Decision.
 5. A claim about existing behavior or the BE cites the `file:line` that proves it, or says it is unproven.
@@ -139,7 +139,7 @@ authoring is one step at the end under `#### e2e`; numbering runs on.)
 - <the call you made> — chose <A> over <B>: <why, one line> · <what B would change>
 (real forks only — approach, a `verify`-not-`unit` route, a MODIFIED/REMOVED the ticket asks for; none →
 `- none`. Your calls: the gate does not ask them, it names the weightiest under `Вирішено сам` —
-`rules/phase-report.md` § 3. A fork only the person can settle is an Open question instead.)
+`rules/flow-phase-report.md` § 3. A fork only the person can settle is an Open question instead.)
 
 ### Risks
 - <risk> → <mitigation>

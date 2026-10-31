@@ -52,7 +52,7 @@ IDLE="${FE_WARM_IDLE:-1800}"
   done ) &
 WD=$!
 kind=incremental n=0
-NG="${FE_WARM_NG:-node_modules/.bin/ng}"   # FE_WARM_NG: a stand-in for the self-test (lib/fe-warm-selftest.py)
+NG="${FE_WARM_NG:-node_modules/.bin/ng}"   # FE_WARM_NG: a stand-in for the self-test (tests/fe-warm-selftest.py)
 # nice 10: a cold ng test, the serve and the agent's own work win the CPU over a background rerun
 nice -n 10 "$NG" test --watch --reporters=json --output-file="$LOGS/warm.json" </dev/null 2>&1 \
 | while IFS= read -r l; do

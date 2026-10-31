@@ -21,7 +21,7 @@
 # holds a `.env` within three levels reads it too, unless the call excludes `.env*` (grep -r ignores
 # .gitignore, unlike the Grep tool).
 # Fail-OPEN on parse errors; judges TEXT (+ one bounded directory scan for grep -r), never runs anything.
-# Fixtures for both directions live in scripts/hooks-contract-test.sh — run it after any edit.
+# Fixtures for both directions live in scripts/health/hooks-contract-test.sh — run it after any edit.
 set -uo pipefail
 
 read -r -d '' PY <<'PY'

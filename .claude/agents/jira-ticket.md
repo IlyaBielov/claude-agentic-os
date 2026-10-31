@@ -121,7 +121,7 @@ after you start); a comments-grade source with §3.1's recency weighting, plus:
 
 ## 2.6 Git context — read it, never run git
 
-`work/<KEY>/git.md` is the MAIN LOOP's git sweep (`scripts/git-context.sh`: branch decision · branches ·
+`work/<KEY>/git.md` is the MAIN LOOP's git sweep (`scripts/ticket/git-context.sh`: branch decision · branches ·
 commit subjects · PR states). Read it right before judging; no file = no git context.
 - ⛔ **Never run a git command yourself** — no `git log`, `git diff`, `gh`, no branch inspection.
 - Use it for **`### 3.5 Передісторія` and the digest's `Статус` row**: commit subjects say what was

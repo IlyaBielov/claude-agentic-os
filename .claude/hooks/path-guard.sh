@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # path-guard.sh — PreToolUse(Write|Edit|NotebookEdit|Bash): the files only one writer may touch.
 #
-#   work/<KEY>/state.md   — written ONLY by scripts/state-log.sh. A direct append (`echo … >>`, an
+#   work/<KEY>/state.md   — written ONLY by scripts/ticket/state-log.sh. A direct append (`echo … >>`, an
 #                           Edit, `python3 -c "open(…,'a')"`) is how an agent approves its own gate,
 #                           and until 2026-10-09 nothing mechanical stopped it (CLAUDE.md promised a
 #                           hook; only the auto-mode classifier stood there, and it is not a rule).
@@ -11,12 +11,11 @@
 #                           round into .claude/history/<KEY>/ (QA tests dev after the teardown; a return
 #                           is analysed from that snapshot). "Archived" = a round.md whose `ships:` equals
 #                           the `ship done:` count in state.md. A ticket that never shipped is free.
-#   the enforcement layer — .claude/hooks/*, .claude/settings.local.json, scripts/hooks-contract-test.sh
-#                           change only when a TYPED prompt of this session asks for it (names the file,
-#                           says hook / хук / settings.local / permission / дозвол / doctor, or ran
-#                           /doctor or /dev-retro). The OS is developed through Claude, so this is a
-#                           consent check for the session, not a lock. A bare «settings» / «налаштування»
-#                           no longer counts (2026-10-16): a ticket about a settings page unlocked the hooks.
+#   the enforcement layer — .claude/hooks/*, .claude/settings.local.json, scripts/health/hooks-contract-test.sh
+#                           are written by the main loop only: a SUBAGENT's call (the hook input carries
+#                           agent_id / agent_type) is refused. The magic-word consent (a typed prompt naming
+#                           hooks / settings / doctor) is gone since 2026-10-31 (rebuild step 1.8): Ilya
+#                           edits the OS through Claude and the contract test is the safety net.
 #
 # A path is judged as the filesystem will resolve it (2026-10-16 audit): a Write/Edit path is normalised
 # (`…/K/./state.md`, `…/x/../state.md`, a symlink); in a Bash call `NAME=value` assignments the same
@@ -31,7 +30,7 @@
 # Fail-OPEN when the call names no guarded file or the input cannot be parsed (never brick a session).
 # Fail-CLOSED (exit 2) when it names one and python3 is missing or the judge crashes: a wrong block
 # costs one command, a wrong pass costs the gate model. Judges TEXT (+ two stats for the rm rule), never
-# runs anything. Fixtures (both directions): scripts/hooks-contract-test.sh — run it after any edit.
+# runs anything. Fixtures (both directions): scripts/health/hooks-contract-test.sh — run it after any edit.
 set -uo pipefail
 
 INPUT=$(cat)
@@ -65,7 +64,7 @@ STATE = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/state\.md
 SPEC  = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?specs/[A-Za-z0-9_.-]+/spec\.md(\b|$)")
 # the proof ledgers: a criterion is done by the script that ran it, never by a hand-written line
 PROOF = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/(ac-runs\.md|check\.md|e2e-runs\.tsv)(\b|$)")
-OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/hooks-contract-test\.sh)(\b|$)")
+OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/health/hooks-contract-test\.sh)(\b|$)")
 WORKDIR = re.compile(r"(^|[\s\"\x27=])(?:[^\s\"\x27]*/)?\.claude/work/([A-Z][A-Z0-9]+-\d+)/?(?=[\s\"\x27;&|)]|$)")
 WRITE = re.compile(r"(\bsed\s+(-[a-zA-Z]*i|--in-place)|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b"
                    r"|\bgit\b[^\n]*\b(checkout|restore)\b)")
@@ -91,9 +90,10 @@ def writes(seg, res, pat, nq):
         args = [w for w in res.split()[1:] if not w.startswith("-")]
         return bool(args) and bool(pat.search(" " + args[-1]))
     return True
-CONSENT = re.compile(r"(hook|хук|settings\.local|settings\.json|permission|дозвол|doctor|path-guard|contract|<command-name>/(doctor|dev-retro)</command-name>)", re.I)
+# a call from a subagent carries agent_id / agent_type; one from the main loop does not
+SUBAGENT = bool(d.get("agent_id") or d.get("agent_type"))
 
-STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/state-log.sh <KEY> start | begin <token> | "
+STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/ticket/state-log.sh <KEY> start | begin <token> | "
              "line \"<text>\" | approve <token>`. A direct write is a self-approved gate. Use the script; if it refuses "
              "the line, the grammar is right — STOP and ask the user, never rephrase the write.")
 SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-close after its diff gate. "
@@ -102,12 +102,12 @@ SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /de
 PROOF_WHY = ("work/<KEY>/ac-runs.md and check.md are written ONLY by `fe-check.sh` (ac <n> · suite · gate), and "
              "e2e-runs.tsv ONLY by `e2e.sh run` from Playwright\x27s report: a line written by hand is a verdict nobody ran. "
              "Run the script; if it says FAIL, the code is not done — STOP and ask the user, never write the line.")
-RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/history.sh archive <KEY>` answered "
+RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/close/history.sh archive <KEY>` answered "
              "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "
              "then delete — or STOP and ask the user.")
-OS_WHY    = ("the hooks, settings.local.json and hooks-contract-test.sh are the enforcement layer: they change only when "
-             "a message the user typed in this session asks for it (name the file, or say hook / settings.local / permission / doctor). "
-             "STOP and ask the user; never rewrite a guard to get past it.")
+OS_WHY    = ("the hooks, settings.local.json and hooks-contract-test.sh are the enforcement layer: a subagent never writes "
+             "them — the main loop does, then runs hooks-contract-test.sh. Return the change to your caller; never rewrite "
+             "a guard to get past it.")
 
 def block(what, why):
     sys.stderr.write("path-guard: refused — %s.\n%s\n" % (what, why))
@@ -167,14 +167,6 @@ def scanned():
 
 def spec_sync_running():
     return scanned()[0] == "dev-close"
-
-def consent_for(path_text):
-    """A prompt the user typed in this session names the file or the subject."""
-    prompt = scanned()[1]
-    if not prompt:
-        return False
-    base = os.path.basename(path_text.rstrip("/"))
-    return bool(CONSENT.search(prompt) or (base and base in prompt))
 
 def archived(key):
     """True unless the ticket shipped and no history round is THIS run with that ship count: a round is
@@ -240,8 +232,8 @@ if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
             block("%s on %s" % (tool, raw), PROOF_WHY)
         if SPEC.search(fp) and not spec_sync_running():
             block("%s on %s outside /dev-close" % (tool, raw), SPEC_WHY)
-        if OSF.search(fp) and not consent_for(fp):
-            block("%s on %s without the user asking for it" % (tool, raw), OS_WHY)
+        if OSF.search(fp) and SUBAGENT:
+            block("%s on %s from a subagent" % (tool, raw), OS_WHY)
     sys.exit(0)
 
 if tool == "Bash":
@@ -261,14 +253,14 @@ if tool == "Bash":
             cwd = os.path.normpath(t if os.path.isabs(t) else os.path.join(cwd, os.path.expanduser(t)))
         segs.append((seg, resolved(seg, cwd), nq))
     whole = " ".join(r for _, r, _ in segs)
-    for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (PROOF, "a proof ledger", PROOF_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "consent")):
+    for pat, name, why, gate in ((STATE, "state.md", STATE_WHY, None), (PROOF, "a proof ledger", PROOF_WHY, None), (SPEC, "spec.md", SPEC_WHY, "sync"), (OSF, "the enforcement layer", OS_WHY, "main")):
         if not pat.search(whole):
             continue
         for seg, res, nq in segs:
             if pat.search(res) and writes(seg, res, pat, nq):
                 if gate == "sync" and spec_sync_running():
                     continue
-                if gate == "consent" and consent_for(pat.search(res).group(0)):
+                if gate == "main" and not SUBAGENT:
                     continue
                 block("a Bash write to %s (%s)" % (name, seg.strip()[:90]), why)
     # `spec-sync.sh <KEY> apply` writes every planned spec.md itself, so the command never names one —

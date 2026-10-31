@@ -198,7 +198,7 @@ if (flag === '--ship') {
     const files = [...new Set(ledger.map(l => l.file).filter(f => f !== ''))]
     if (files.length === 0) return new Map()
     try {
-      const out = execFileSync('bash', [join(import.meta.dirname, '..', 'e2e.sh'), 'code-id', ewt, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = execFileSync('bash', [join(import.meta.dirname, '..', 'e2e', 'e2e.sh'), 'code-id', ewt, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       return new Map(out.split('\n').filter(l => l.includes('\t')).map(l => { const [id = '', f = ''] = l.split('\t'); return [f, id] as [string, string] }))
     } catch { return null }
   })()

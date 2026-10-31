@@ -31,7 +31,7 @@
 # auto` → /dev-implement · review `gate: auto-fix` → /dev-implement · review `gate: approved … · auto` →
 # /dev-push (only `--push`; push still asks before anything leaves the machine). Each holds only while that auto
 # line is the KEY's LAST phase line and the KEY's last phase launch in this session was the phase that wrote it.
-# Fixtures: scripts/hooks-contract-test.sh (both directions). No jq (uses python3).
+# Fixtures: scripts/health/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
 
 INPUT=$(cat)
@@ -201,7 +201,7 @@ try:
                     qs = tur["questions"]         # the call is not in the transcript: the result echoes it
                 lastq = qs[-1] if qs else None
                 if isinstance(lastq, dict):
-                    # the head only — `KEY · what happened` (rules/phase-report.md § 1); a KEY in a URL or an e2e test
+                    # the head only — `KEY · what happened` (rules/flow-phase-report.md § 1); a KEY in a URL or an e2e test
                     # id further down names nothing
                     qh = re.match(r"\s*([A-Z][A-Z0-9]+-\d+)\s*·", str(lastq.get("question") or ""))
                     qkeys[idx] = [qh.group(1)] if qh else []
@@ -296,7 +296,7 @@ if not turn_answers:
     block("no AskUserQuestion answer in this turn — the user has not picked a launch option", skill, args)
 a_idx, labels, offered = turn_answers[-1]
 
-# Free text is an instruction, not a pick (rules/phase-report.md § Other): it may launch only when it is
+# Free text is an instruction, not a pick (rules/flow-phase-report.md § Other): it may launch only when it is
 # a bare command — exactly what typing the command as a prompt would do. A label of the call always may.
 BARE_RE = re.compile(r"^/dev-[a-z0-9-]+(\s+[A-Z][A-Z0-9]+-\d+)?(\s+--[A-Za-z][\w-]*)*$")
 is_label = (labels in offered) if offered is not None else ("→" in labels)

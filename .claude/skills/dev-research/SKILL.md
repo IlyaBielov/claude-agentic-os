@@ -6,7 +6,7 @@ argument-hint: "<jira-link | KEY> [free-text context…] [--refresh | --cached]"
 
 # /dev-research — step 1 of 6
 
-Follow `.claude/rules/phase-report.md` (resident rule) — report contract, STOP rule.
+Follow `.claude/rules/flow-phase-report.md` (resident rule) — report contract, STOP rule.
 This step also owns **ticket-key normalization** for the whole flow (A1, `jira-key.sh`); every later
 step inherits the KEY from `work/<KEY>/`.
 
@@ -60,7 +60,7 @@ spawn them, sweep Slack (the MCP does not reach subagents) and hold the gate. Ou
 
 ## Steps
 
-**First action** (`rules/phase-report.md § 2`, `rules/flow-state-machine.md § Lines`): `state-log.sh <KEY> start`
+**First action** (`rules/flow-phase-report.md § 2`, `rules/flow-state-machine.md § Lines`): `state-log.sh <KEY> start`
 (always), then `begin research` — the first two lines of A3's Bash call; nothing precedes this step, so
 there is no previous gate to clear.
 
@@ -89,10 +89,10 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
    ```bash
    W=.claude/work/<KEY>; mkdir -p "$W"
    L="${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>"; mkdir -p "$L"   # job logs: read once below, never kept
-   bash .claude/scripts/state-log.sh <KEY> start
-   bash .claude/scripts/state-log.sh <KEY> begin research
-   ( bash .claude/scripts/git-context.sh <KEY>                 >"$L/git.log"    2>&1
-     bash .claude/scripts/claude-reseed.sh --no-fetch          >"$L/reseed.log" 2>&1 ) &
+   bash .claude/scripts/ticket/state-log.sh <KEY> start
+   bash .claude/scripts/ticket/state-log.sh <KEY> begin research
+   ( bash .claude/scripts/ticket/git-context.sh <KEY>                 >"$L/git.log"    2>&1
+     bash .claude/scripts/index/claude-reseed.sh --no-fetch          >"$L/reseed.log" 2>&1 ) &
    ( bash .claude/scripts/jira/jira-fetch.sh <KEY> --if-changed \
        && bash .claude/scripts/jira/jira-attachments.sh <KEY> ) >"$L/jira.log"  2>&1 &
    wait
@@ -103,7 +103,7 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
    #    rendered section, so their `related:<KEY>` verdict would land in «Висновки без секції».
    REL=$(bash .claude/scripts/jira/jira-slice.sh <KEY> related 2>/dev/null \
          | grep -cE '^- (✓ )?\*\*[^*]+\*\* `[A-Z]+-[0-9]+`'); echo "related keys: ${REL:-0}"
-   bash .claude/scripts/history.sh show <KEY> --brief    # shipped before? → a returning ticket (A4)
+   bash .claude/scripts/close/history.sh show <KEY> --brief    # shipped before? → a returning ticket (A4)
    ```
    - `run start:` carries **no phase token** — the statusline greps them.
    - What each job writes and why they are ordered so: `skills/dev-research/pass-a.md`. The must-knows:
@@ -119,7 +119,7 @@ A3. **The one Bash call.** Three independent jobs, backgrounded, then `wait` —
 A4. **A returning ticket.** `history: none` → nothing to do. Anything else (`history: live-shipped` included)
    means we shipped this ticket before and it is back. Then — procedure: `skills/dev-research/returning.md` —
    the newest RETURN retro's `## Регресійний сценарій для фіксу` is appended to `user-context` when missing; B1
-   gets `returning: yes — shipped <date> (PR #<n>)`; Pass B's message also runs `bash .claude/scripts/history.sh scan-jira --key <KEY>`; in Pass D every report becomes a
+   gets `returning: yes — shipped <date> (PR #<n>)`; Pass B's message also runs `bash .claude/scripts/close/history.sh scan-jira --key <KEY>`; in Pass D every report becomes a
    `history.sh return <KEY> …` record (dups marked, new scope that is not a defect is NOT a return); D9 then
    offers `Розібрати повернення → /dev-retro <KEY> --return` FIRST, recommended, `Далі → /dev-plan` second.
 
@@ -251,16 +251,16 @@ D5. **Stamp the fact hashes — LAST, and only after every verdict is written:**
    a stamp with a verdict left unwritten suppresses that verdict forever.
 D6. **Log it — BEFORE the selector** (`rules/flow-state-machine.md`: the `done` line precedes the gate): append
    `research done: <ISO> · agents:<n>[ · captions:<n>]`
-   via `bash .claude/scripts/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
+   via `bash .claude/scripts/ticket/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
    fast path with nothing to polish … 4: jira-ticket · jira-captions · jira-related · digest-editor).
    No gate this run (D7's condition is false) → `research done (no gate): <ISO> · agents:<n>[ · captions:<n>]`
    instead: the round is `ungated`, no 🔒, `/dev-plan`'s `approve research --if-pending` records nothing.
 D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or open uncertainties),
    **or `git.md` says `decision: NEEDS-DECISION`**, present every question in ONE `AskUserQuestion` call
-   (≤4 questions, each with its own facts — `rules/phase-report.md` § 1), WITHOUT the `Далі` question (the
+   (≤4 questions, each with its own facts — `rules/flow-phase-report.md` § 1), WITHOUT the `Далі` question (the
    worktree does not exist yet). A digest question: the digest's recommended default · the alternatives it
    names · `Ігнорувати сигнал`. The answers are the decisions → record them (a `note:` each where they
-   change the plan's input) and `bash .claude/scripts/state-log.sh <KEY> approve research`; `Esc` → nothing
+   change the plan's input) and `bash .claude/scripts/ticket/state-log.sh <KEY> approve research`; `Esc` → nothing
    recorded, STOP. Then D8 with the answers, then D9 as its own call. No gate → straight to D8.
    - The git question (cases verbatim: `skills/dev-research/worktree.md` § The branch question):
      one option per unreleased branch (≤ 3 most recent) + `Нова гілка від origin/main`; the answer becomes
@@ -270,12 +270,12 @@ D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or o
      completes; any other ERROR → STOP and report it, `Далі` offers only `Поки що зупинитися`.
      `CONTINUE` / `RESURRECT` / `NEW` is NOT a gate on its own — reported, overridable at the plan gate.
 D8. **Worktree + serve** — after the gate's answer, or right away without one:
-   `skills/dev-research/worktree.md`. `bash .claude/scripts/worktree-setup.sh <KEY> <slug>` (the `setup:`
+   `skills/dev-research/worktree.md`. `bash .claude/scripts/ticket/worktree-setup.sh <KEY> <slug>` (the `setup:`
    line of `git.md` + the gate's `WORKTREE_*`; `timeout: 600000`, plain call) then
-   `bash .claude/scripts/worktree-serve.sh <KEY>`. `NEEDS-DECISION` / `REFUSED` / `ERROR:` → STOP and ask —
+   `bash .claude/scripts/ticket/worktree-serve.sh <KEY>`. `NEEDS-DECISION` / `REFUSED` / `ERROR:` → STOP and ask —
    never work around them. `--cached` / offline → skip it and say so; `/dev-implement` runs it again.
 D9. **Report (in the `Далі` launch question, `AskUserQuestion`) + STOP** — `Готово`, `Зверни увагу` (the
-   worktree setup's «Свіжість» 🟠 / 🔴 rows among them; `rules/phase-report.md § 1`), then the options
+   worktree setup's «Свіжість» 🟠 / 🔴 rows among them; `rules/flow-phase-report.md § 1`), then the options
    `Далі → /dev-plan` · `Поки що зупинитися` (an `open` return puts `Розібрати повернення →
    /dev-retro <KEY> --return` first, A4; a live work dir where the last `merge done` of `state.md` has neither a
    `spec-sync done` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу закрити раунд → /dev-close <KEY>`

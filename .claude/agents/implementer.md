@@ -26,7 +26,7 @@ group; the next criterion gets its own agent.
    unit rows of AC<n>). A file `specs.red.md` lists as a compile-only stub (`throw new Error('not
    implemented')`) is yours to replace IN FULL — edit it (`ng generate` on it fails: it exists); no stub body
    of your group may remain, exercised by a spec or not.
-2. `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/fe-check.sh <KEY> ac <n>` — it resolves
+2. `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/fe-check.sh <KEY> ac <n>` — it resolves
    AC<n>'s specs from the spec map, judges them on the warm runner (~5 s) and records the verdict in
    `work/<KEY>/ac-runs.md`. Iterate until it prints PASS; that PASS is the criterion's tick. It also names an
    earlier criterion that went red (`AC<k> regressed`) — fix that first. `🔴 spec missing` or `scenario

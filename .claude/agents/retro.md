@@ -99,6 +99,14 @@ A return with no archived round (shipped before the ledger existed) → work fro
 6. **Regression proof for the fix round.** Name the scenario the fix must add (Given/When/Then, one
    line each) and whether it is `unit` or `verify·e2e`. The planner of the fix round reads this.
 
+## Мораторій до 2026-11-14 — binds every `system` lesson, both modes (rebuild step 1)
+A `system` lesson takes one of two forms only: **an agent-prompt fix** (`agent` — one line in `agents/<x>.md`,
+or `brief`) or **a line in the planner's Risks** (`brief`, worded as a risk the plan names). A guard, a script
+refusal or a new hook (`script` / `hook`) is proposed only with `- повтор:` naming TWO tickets where the same
+mistake recurred (the KEYs and their retro / `session-trace.md` events); one ticket → the prompt fix instead.
+Every retro file and its return line print «мораторій до 2026-11-14» while it holds; after that date this block
+is void (delete it at the next consolidate).
+
 ## Lesson hygiene — every lesson, both modes
 Text that grows on every retro buries the rules that bind. So:
 - **No net growth** (2026-10-17, user): a lesson that adds instruction text names, in its `- зміна:`
@@ -179,14 +187,15 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
 ### Inputs (from the caller's prompt)
 - KEY, the retro path, `mode: session`, the round: `live` (`.claude/work/<KEY>/`) or `r<N>`
   (`.claude/history/<KEY>/r<N>/`)
-- `session-trace.md` — the friction timeline from the transcripts (`scripts/session-trace.sh` header):
+- `session-trace.md` — the friction timeline from the transcripts (`scripts/close/session-trace.sh` header):
   sessions · per-phase active time / human wait / selectors · agents · numbered events `E<n>` with a
-  `src`. Drill into any event: `bash .claude/scripts/session-trace.sh --at <src> --context 3`.
+  `src`. Drill into any event: `bash .claude/scripts/close/session-trace.sh --at <src> --context 3`.
 - the work dir: `state.md` (rounds, loop-backs, every `note: … gate:` decision), `research.md`
   (digest · user-context · verdicts), `plan.md` (Decisions · Open questions · Risks), `scenarios.md`,
   `fix-list.md`, `review.md`, `verify.md`, `specs.red.md` / `spec-tamper.md`, the FE-IMPACT
-- `bash .claude/scripts/phase-times.sh <KEY>` (live work dir only) — wall clock per phase, work vs wait
-- `bash .claude/scripts/history.sh stats` — `Де болить Agentic OS`: the system areas earlier session
+- `bash .claude/scripts/ticket/phase-times.sh <KEY>` (live work dir only) — wall clock per phase, work vs wait,
+  then the loop-metrics table; for an archived round `bash .claude/scripts/close/history.sh stats --key <KEY>`
+- `bash .claude/scripts/close/history.sh stats` — `Де болить Agentic OS`: the system areas earlier session
   retros already named. A friction in an area that is already there is RECURRING — say so, it outranks
   a one-off of the same cost
 - `.claude/history/lessons.md` and earlier `retro-*.md` of this KEY
@@ -220,13 +229,13 @@ the user cares about is the last part: **where the Agentic OS itself is wrong**,
    weak spec, a verdict on indirect evidence, a requirement lost). An estimate with its basis — never a
    number you cannot point at.
 5. **Where in the OS.** For every `system` friction, the exact file and section: `.claude/skills/dev-plan/SKILL.md`
-   § 1, `.claude/scripts/e2e.sh` (exit code of `affected`), `.claude/hooks/secrets-read-blocker.sh`,
+   § 1, `.claude/scripts/e2e/e2e.sh` (exit code of `affected`), `.claude/hooks/secrets-read-blocker.sh`,
    `.claude/agents/spec-author.md` § Do. Read that file — the fix may already be there (then the
    friction is that it did not bind: why?). For the others, the OS file that could have helped, else `—`.
 6. **Lesson — one per friction, class-level, cheapest form that would have saved THIS cost.** The ladder
    of § Method 5 plus two forms session frictions need: `skill` (a step in `skills/dev-*/SKILL.md`) and
-   `hook` (a hook's rule — the main loop cannot write hooks without the user's own words, so say so).
-   Order: `script` › `hook` › `skill` › `agent` › `rule` › `brief` (a capability-scoped prose lesson is a
+   `hook` (a hook's rule — written by the main loop, never by a subagent; hooks-contract-test after it).
+   Order (under § Мораторій while it holds): `script` › `hook` › `skill` › `agent` › `rule` › `brief` (a capability-scoped prose lesson is a
    `brief` by default, as in § Method 5), and `consolidate` for any `adherence` cause. Read `lessons.md` first (a lesson that
    should have fired and did not → fix it, not a duplicate; a `rejected` one → only with new evidence).
    Honest counterfactual: would the change have saved the cost you named? If not — no lesson. A friction
@@ -255,6 +264,10 @@ lost: <total minutes lost, a number>
 - шлях: <research → … → merge, with the loop-backs named: implement ×3 · verify ×2 · review ×2>
 - час: робота ~<h:mm> · чекання на людину ~<h:mm> · втрачено на тертя ~<m> хв
 - точність: <what the run got wrong and caught late, or «без втрат точності»>
+- мораторій до 2026-11-14 (while § Мораторій holds)
+
+## Метрики циклу
+<the table `phase-times.sh` / `history.sh stats --key <KEY>` printed, pasted as is — one row per round>
 
 ## Тертя 1 · <system | tech | business | decision> · <`.claude/…` file | —> · <one line — what happened>
 - що сталось: <observable, with the events: E5, E9>
@@ -284,7 +297,8 @@ token (a path in backticks, or `—`), exactly.
 
 ### Return to the caller (≤12 lines, nothing else)
 ```
-retro: <path> · kind: session · frictions: <n> (system a · tech b · business c · decision d) · lost ~<m> хв
+retro: <path> · kind: session · frictions: <n> (system a · tech b · business c · decision d) · lost ~<m> хв · мораторій до 2026-11-14
+metrics: рев'ю <n> (<p>% FAIL) · <s> сценаріїв на <a> AC · gate <g> · regressed <r> · UI у fix-list <u>% · контекст max <k>k
 friction 1: <class> `<area>` — <one line> · ~<n> хв · lesson: <one line> · change: <kind> `<file>` · would-help: yes
 friction 2: …
 recurring: <area — KEYs> | none

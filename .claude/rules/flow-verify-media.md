@@ -78,7 +78,7 @@ what that round took, so a FAILED re-check never shows the PASS picture of befor
 
 ## Where they live
 
-`work/<KEY>/screens/r<N>/` — beside the dispute screenshots of `rules/phase-report.md` § 3 in `screens/`.
+`work/<KEY>/screens/r<N>/` — beside the dispute screenshots of `rules/flow-phase-report.md` § 3 in `screens/`.
 Local only: they never go to a PR, Jira or Slack unless the person attaches one. `history.sh archive` keeps
 no images on purpose (history is in git; verify.md's rows keep the words), so they live until `/dev-close`
 tears the work dir down.

@@ -36,7 +36,7 @@ Assets / Responsive frames. This skill's own steps:
    `.claude/work/<KEY>/design/<node-id with : → ->.png`. Record the response's `original_width` ×
    `original_height` — the frame's real size, which decides the breakpoint.
 3. **Resolve tokens.** Save the `get_variable_defs` JSON to the scratchpad and run
-   `bash .claude/scripts/design-tokens.sh resolve <worktree> --json <file>`; its table flags
+   `bash .claude/scripts/plan/design-tokens.sh resolve <worktree> --json <file>`; its table flags
    `⚠ value differs` and `no token`. `<worktree>` = `.worktrees/<KEY>` — never the main FE checkout
    (CLAUDE.md § Constraint). No worktree yet → cache the screenshot and digest now, write `### Tokens`
    as `pending — /dev-research`, and fill it once the worktree exists (still before Plan).
@@ -45,7 +45,7 @@ Assets / Responsive frames. This skill's own steps:
    - **Tokens** — the `design-tokens.sh` table as-is; a `no token` row is a question for the plan,
      never a reason to hard-code.
    - **Reuse** — existing Angular components/layout patterns that match the design intent
-     (`bash .claude/scripts/claude-db.sh find <name>` / the scout map); what to reuse vs build.
+     (`bash .claude/scripts/index/claude-db.sh find <name>` / the scout map); what to reuse vs build.
    - **Assets** — icons/images to export.
    - **Structure** — the component/section breakdown and state variants.
    - **Hints applied** — which hint source each choice came from, in `rules/flow-figma.md`'s priority order.

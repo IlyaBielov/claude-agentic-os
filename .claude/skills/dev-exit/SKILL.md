@@ -41,7 +41,7 @@ the session review + writes the session note — that's the case the mechanical 
    - `git -C .worktrees/<KEY> status --porcelain` → **uncommitted** count;
    - unpushed: if an upstream exists, `git -C .worktrees/<KEY> rev-list --count '@{u}..HEAD'`;
    - **serve** — port from `.worktrees/.ports`, listening? `(exec 3<>/dev/tcp/127.0.0.1/<port>)`;
-   - **unapproved gate work** — `bash .claude/scripts/state-log.sh <KEY> status`: every gated token
+   - **unapproved gate work** — `bash .claude/scripts/ticket/state-log.sh <KEY> status`: every gated token
      (plan · review · ship · report-back · merge · retro; research only when its
      conditional gate was presented) that is
      `pending` (reported, no gate) → note it, resume will re-present that gate (don't try to "approve" it
@@ -49,16 +49,19 @@ the session review + writes the session note — that's the case the mechanical 
      interrupted) → flag it too;
    - **pending manual verify / open review findings** noted in `state.md` (e.g. `PENDING`, `🟠`).
 
-   - **e2e-repo tests** — `bash .claude/scripts/e2e.sh status` lists every ticket's e2e worktree
+   - **e2e-repo tests** — `bash .claude/scripts/e2e/e2e.sh status` lists every ticket's e2e worktree
      (`e2e-tests/.worktrees/<KEY>`): uncommitted files · commits · pushed · open review PR. Tests written at
      Verify stay uncommitted until `/dev-push` commits them with the FE code, so a non-zero count before
      Commit & PR is normal — but say it: an e2e worktree whose FE worktree is gone is the one that gets
      forgotten. The gateway `:3005` (`e2e-gateway.mjs`) is stateless and tiny — leave it running.
 
-   - **shared local backend** — run `bash .claude/scripts/be-status.sh`; the BE (nodemon :3000) +
+   - **shared local backend** — run `bash .claude/scripts/env/be-status.sh`; the BE (nodemon :3000) +
      monorepo (docker compose behind :3001) are singletons a session can leave running unnoticed
      (they're the "background processes started" from step 1). Report their state as an explicit
      decision like serves, don't silently ignore them.
+
+   - **dead caches** — `work/<KEY>/` dirs with no `state.md` or no phase line (`<token> done|started`); the
+     handoff carries them as a `- sweep:` row → offer `/dev-sweep` in step 3, never delete here.
 
    - **leaked browser sessions** — `playwright-cli list` (verify-flow's drivers run sessions named
      `<KEY>-<group>` and close their own; a crash mid-verify leaks one). A session of a KEY THIS session
@@ -73,10 +76,10 @@ the session review + writes the session note — that's the case the mechanical 
      `e2e.sh teardown <KEY> --force` (drops the tests — only on the user's word);
    - **unpushed** → push now (respect git flow: PR targets `dev`, never force) or leave;
    - **running serves** (and the ticket's warm test runner, `.worktrees/.serves/<KEY>.warm.pid`, ~5 GB) →
-     `bash .claude/scripts/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
+     `bash .claude/scripts/ticket/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default
      is *leave* (the cache model keeps the stable port; restart is one `/dev-serve`, the runner restarts
      itself on the next `fe-check.sh <KEY> test`);
-   - **shared local backend up** → `bash .claude/scripts/be-stop.sh` to free RAM (docker + nodemon), or **leave warm**
+   - **shared local backend up** → `bash .claude/scripts/env/be-stop.sh` to free RAM (docker + nodemon), or **leave warm**
      (default *stop* when no serve is `--local` any more — `be-status.sh` names them; the local backend is
      on demand since 2026-10-19 — else *leave*); either way, make it a reported choice;
    - **ephemeral mutations** → confirm each is restored or deliberately left; restore now if asked
@@ -86,7 +89,7 @@ the session review + writes the session note — that's the case the mechanical 
 
 4. **Prime the handoff (durable).**
    - For each touched ticket, append ONE crisp final line to `work/<KEY>/state.md` via
-     `bash .claude/scripts/state-log.sh <KEY> line "note: <status> · NEXT: <command>"` (its only writer) —
+     `bash .claude/scripts/ticket/state-log.sh <KEY> line "note: <status> · NEXT: <command>"` (its only writer) —
      ALWAYS this `note:` form, never a phase-looking line (`state-log.sh` refuses `NEXT` outside a note, and
      a fake `<token> done` would move the status line). E.g.
      `note: review gate open · NEXT: /dev-review <KEY>` (an open gate is re-presented by its own step, never skipped),
@@ -96,7 +99,7 @@ the session review + writes the session note — that's the case the mechanical 
      resume line.
    - Write the session note — a SHORT curated note (replaces the previous one), the session-level
      voice the resume hook shows first — by piping it into
-     `bash .claude/scripts/session-note.sh` (a quoted heredoc; it calls the SessionEnd hook in `--note`
+     `bash .claude/scripts/ticket/session-note.sh` (a quoted heredoc; it calls the SessionEnd hook in `--note`
      mode, which stamps the time and
      keeps `work/_session.md` whole). Shape:
      ```

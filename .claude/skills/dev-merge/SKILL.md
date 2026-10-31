@@ -6,7 +6,7 @@ argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push | --pr-state] [
 
 # /dev-merge — step 6 of 6 (Merge)  🔒 GATE
 
-In the ticket flow, follow `.claude/rules/phase-report.md` (resident rule, nothing to read) — report contract, STOP
+In the ticket flow, follow `.claude/rules/flow-phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (a bare branch, no work dir) it skips state.md.
 
 The ticket's last step: `/dev-push` opened the PR and told the team what changed, and this lands the
@@ -16,20 +16,20 @@ this step for a day without anything being wrong. After it, `/dev-close <KEY>` c
 in one run: the session retro (while `work/<KEY>/` and the transcripts are fresh), the delta folded into the
 living spec, and the caches torn down.
 
-Runs in MAIN context. Wraps `.claude/scripts/merge-to-dev.sh` with the human gate. This is the
+Runs in MAIN context. Wraps `.claude/scripts/ship/merge-to-dev.sh` with the human gate. This is the
 canonical way to land a merged/approved feature PR into `dev` when the GitHub button won't (stale
 "CONFLICTING" cache, or a merge that needs to be done from the CLI).
 
 
-**First action** (`rules/phase-report.md § 2`, `rules/flow-state-machine.md § Lines`):
-1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
+**First action** (`rules/flow-phase-report.md § 2`, `rules/flow-state-machine.md § Lines`):
+1. `bash .claude/scripts/ticket/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
+2. `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
    so it is never approved here on a typed command: `approved` or `skipped` → go on · `pending` (the doc was
    written, the upload gate got no answer) or `none` / `closed` after a `ship done` (it never ran) → STOP
    with a launch call `header: "FE-Impact"`: `FE-Impact → /dev-push <KEY>` (its step 8 runs alone when
    nothing else is left) · `Мержити без нього` (then `state-log.sh <KEY> line "report-back skipped
    (merge without it): <ISO>"` and go on to 3) · `Поки що зупинитися`;
-3. `bash .claude/scripts/state-log.sh <KEY> begin merge`.
+3. `bash .claude/scripts/ticket/state-log.sh <KEY> begin merge`.
 
 Ticket flow only.
 
@@ -74,7 +74,7 @@ Ticket flow only.
 
 ## Flow
 1. **Resolve + verify BEFORE the gate (always first).** Run (long: ~1.5 min; 600 s timeout):
-   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --verify`  — the dry-run analysis, then, on a clean or
+   `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --verify`  — the dry-run analysis, then, on a clean or
    lock-only merge, it builds the merge commit and runs the merged-tree checks (`tsc` + eslint + `test:ci` + `ng build`) with NO
    push; the worktree is kept, so the gate shows a VERIFIED tree and `--push --continue` ships it without
    re-testing (2026-10-05: verification used to run after the approval, so a red tree surfaced only once
@@ -96,7 +96,7 @@ Ticket flow only.
      - exit `4` (red merged tree) / `5` (deps failed) — step 3's loop BEFORE any merge gate, re-checked with
        `--verify --continue` (never `--push`). Only a green tree reaches the step-2 gate.
      - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
-       script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/phase-report.md § 1`):
+       script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`):
        `Ребейз автором` (rebase on origin/main + re-push, then re-run — offered ONLY while no commit of the
        branch is in `dev`; a re-merged branch gets a fix commit instead) · `Розв'язати разом` (`--take-*` /
        `--resolve`) · `Стоп`. Every `--take-dev` / `--take-feature` / `--resolve` choice is its own dispute — at
@@ -124,9 +124,9 @@ Ticket flow only.
      `🔵` line in the gate, not a freeze.
    - Slack unavailable → `🔵 Slack недоступний — заборону мержу не перевірено` in the gate; never block on it.
 2. **GATE: confirm the merge.** Show the user the clean / lock-auto result and get explicit approval to push —
-   the `merge` selector — `Merge → dev` · `Стоп, не мержити` (`AskUserQuestion`, shape per `rules/phase-report.md § 1`; the exact `<feature> <sha> → dev <sha>` line,
+   the `merge` selector — `Merge → dev` · `Стоп, не мержити` (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`; the exact `<feature> <sha> → dev <sha>` line,
    the lock-regenerated note and the step-1 result «merged tree verified green: tsc + lint + test:ci + ng build, <n> specs» IN the question).
-   `Merge → dev` → `bash .claude/scripts/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
+   `Merge → dev` → `bash .claude/scripts/ticket/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
    gate PRECEDES its done — `rules/flow-state-machine.md` § The state machine; a re-merge of an already-merged
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"` (it withdraws a held gate: a later push needs a new pick),
    then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
@@ -138,11 +138,11 @@ Ticket flow only.
    question names the e2e branch, its commit subject(s) and the PR title `ISTL-NNNN: <imperative subject>`
    (`preview`: the title + the body, one short paragraph + the `Jira:` line — no AI attribution).
 3. **Push — the verified tree.** On approval run:
-   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push --continue` — it refuses (exit 3) unless `merge` is
+   `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --push --continue` — it refuses (exit 3) unless `merge` is
    `held` in state.md and `origin/<feature>` is the tree check.md last judged PASS; it pushes the commit step 1 verified
    («already verified green at this exact commit — not re-running»). If `origin/dev` advanced during the gate it
    stops (exit 3, «origin/dev advanced since this merge was built»): `--abandon`, then
-   `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --push` (600 s timeout) with the SAME resolution flags —
+   `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --push` (600 s timeout) with the SAME resolution flags —
    it rebuilds on the new tip and re-verifies before pushing; the approval stands (same branch, same choices).
    The merge is computed in a **detached** worktree at `origin/dev` under `.worktrees/.merge/<KEY>/` (the
    user's main checkout and the feature branch are never touched); `package-lock.json`-only conflicts are
@@ -161,7 +161,7 @@ Ticket flow only.
         the failing output and the rule «make the merged tree green without weakening any assertion — a
         fixture/stub update is a fix, a deleted or `.skip`-ped test is not»). ⛔ Never edit the feature
         worktree or branch for this, never commit inside the merge worktree (the script amends).
-     c. Re-run `bash .claude/scripts/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
+     c. Re-run `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
         working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (b); it
         never loops on its own. Green → `state-log.sh <KEY> line "note: merge gate: fixes folded — ask again"`
         (the held gate is withdrawn: the person approved fixing, not pushing new code) and present step 2's
@@ -190,7 +190,7 @@ Ticket flow only.
      (exit 3, dev advanced) — re-run it.
 3b. **The e2e review PR** — after exit `0` and only when Q2 said `PR тестів після мержу`: write the body to
    `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/e2e-pr.md`, then
-   `bash .claude/scripts/e2e.sh pr <KEY> --title "<KEY>: <subject>" --body-file <that file>` — it refuses
+   `bash .claude/scripts/e2e/e2e.sh pr <KEY> --title "<KEY>: <subject>" --body-file <that file>` — it refuses
    unless the FE branch is in `origin/dev`, pushes the e2e branch if needed and prints `READY: <url>` (an
    open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
    feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
@@ -201,12 +201,12 @@ Ticket flow only.
    30 s` · `PR: unknown — gh: …`), then a ready line `RECORD: merge done: <ISO> · agents:0 · PR #<n> →
    dev <sha>`. No hand `gh pr view`. A later re-check: `merge-to-dev.sh <KEY> --pr-state` (read-only;
    `MERGE_PR_WAIT=60` polls). In the ticket flow write **Зроблено** / **Лишилось** in the `Далі`
-   question per `rules/phase-report.md`, and append the RECORD text to `work/<KEY>/state.md` — the gate
+   question per `rules/flow-phase-report.md`, and append the RECORD text to `work/<KEY>/state.md` — the gate
    line is already there from step 2:
    ```
    merge done: <ISO> · agents:0 · PR #<n> → dev <sha>
    ```
-   (via `bash .claude/scripts/state-log.sh <KEY> line "<the RECORD text>"`; set `agents:<n>` when an
+   (via `bash .claude/scripts/ticket/state-log.sh <KEY> line "<the RECORD text>"`; set `agents:<n>` when an
    implementer fixed the merged tree; `PR #?` — gh could not tell — is replaced by the PR number from
    `state.md`'s `ship done` line.) A PR still `OPEN` after the push goes in the question as `🔵`, it is
    not a failure: the push to dev is the merge.

@@ -25,11 +25,11 @@ call. A script's full usage and the WHY of each rule live in its header — this
   - **§ 11** — budgets (agents 23 000 B · SKILL.md 25 000 · rules 20 000 · CLAUDE.md 24 000; the memory index
     ≤ 8 KB, lines ≤ 200): over is 🟤, never blocks a commit — the retro's cue to consolidate. A new lesson goes
     into its topic file first; a memory the repo now records is deleted.
-- **os-precommit** (`.git/hooks/pre-commit` is a one-line shim to `scripts/os-precommit.sh`): a commit
+- **os-precommit** (`.git/hooks/pre-commit` is a one-line shim to `scripts/health/os-precommit.sh`): a commit
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/lib/` (temp dirs, never a live worktree), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all eight: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
   (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts` media).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
@@ -73,8 +73,8 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   `state.md` only through `state-log.sh`; `ac-runs.md` / `check.md` only through `fe-check.sh`, `e2e-runs.tsv`
   only through `e2e.sh`; `specs/<cap>/spec.md` only while `/dev-close` is the last phase launched. Also
   refuses `rm -rf .claude/work/<KEY>` of a shipped ticket with no newer round in `history/`, and any write to
-  `.claude/hooks/*`, `settings.local.json`, `hooks-contract-test.sh` unless a prompt the user typed this
-  session names hooks / settings.local / permission / doctor or the file. Paths are judged as resolved. Reads
+  `.claude/hooks/*`, `settings.local.json`, `hooks-contract-test.sh` from a subagent (`agent_id` /
+  `agent_type` in the input); the main loop writes them with no magic word, then runs the contract test. Paths are judged as resolved. Reads
   pass; fail-closed when a guarded file is named and the judge crashes.
 - **scout-bash-guard** — one command: `claude-db.sh`, `claude-reseed.sh --repo` or a read-only `git -C <dir>`
   verb, optionally piped into a stdin-only filter; everything else refused (its header has the list). ⚠ An agent
@@ -131,7 +131,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   (red only because it does not compile without the ticket's files — a dispute) · `PROVES-NOTHING` (passes on
   origin/main, or the static lint) · `ERROR`; verdicts cached under `work/<KEY>/prove-new.cache/`.
 - **`floor-guard.sh <KEY>`** — a check loosened in code / configs (specs are spec-tamper's): `READY: floor clean` ·
-  `NEEDS-DECISION (floor: n)` → Review-gate disputes. Selftest: `lib/floor-guard-selftest.sh`.
+  `NEEDS-DECISION (floor: n)` → Review-gate disputes. Selftest: `tests/floor-guard-selftest.sh`.
 - **`fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]`** — the review gate's scope
   answer on a FIX round, from files: what moved since the tree the round's source judged vs what the open
   `fix-list.md` round cites; on a round `from review` also whether every 🔴 and `**failing input:**` was
@@ -208,7 +208,7 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
 - **The WebStorm MCP** needs WebStorm open; ⛔ `.worktrees/**` is excluded on purpose (inotify) — an empty
   result there means "not indexed"; a failed call is normal, fall back to grep.
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
-  · PR body → `skills/dev-push/SKILL.md` · phase report → `rules/phase-report.md` · state grammar → `rules/flow-state-machine.md`.
+  · PR body → `skills/dev-push/SKILL.md` · phase report → `rules/flow-phase-report.md` · state grammar → `rules/flow-state-machine.md`.
 - **Mods** — `.claude/mods/` is the local `istl-mods` marketplace (enabled in `settings.local.json`; edit in
   place, `/reload-plugins`). `istl-cockpit` = the board pane, the AC reader, one session ↔ one ticket; advisory
   (fails open; the hooks guard). Checks: `claude plugin validate|test .claude/mods/istl-cockpit`.

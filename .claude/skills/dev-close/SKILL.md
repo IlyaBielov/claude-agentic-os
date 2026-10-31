@@ -10,7 +10,7 @@ argument-hint: "<TICKET-KEY> [--force] [--no-retro]"
 Agentic OS learns (the session retro), what the FE now does (the delta → `.claude/specs/<capability>/spec.md`,
 the OpenSpec "archive" step), and the caches it no longer needs. One gate, because all three are judged at the
 same moment by the same person. Runs in MAIN context: it spawns `retro`, reads Slack and holds the gate.
-Follow `.claude/rules/phase-report.md` (resident): one selector, no report text outside it.
+Follow `.claude/rules/flow-phase-report.md` (resident): one selector, no report text outside it.
 
 What stays separate: `/dev-retro` — a RETURN (QA or a teammate reported a bug after we shipped), `--scan`,
 `--stats`, and an ad-hoc session retro mid-flow · `/dev-sweep` — the periodic sweep of every ticket's cache.
@@ -21,7 +21,7 @@ archived into `.claude/history/<KEY>/r<N>/` before `rm -rf`.
 
 ## 0 — First action and what is left
 
-`bash .claude/scripts/state-log.sh <KEY> start` (first phase command for this KEY in the session) ·
+`bash .claude/scripts/ticket/state-log.sh <KEY> start` (first phase command for this KEY in the session) ·
 `state-log.sh <KEY> approve merge --if-pending`. Then read `work/<KEY>/state.md` and decide the three parts:
 
 - **retro** — three states, read after the last `merge done:` (a PR merged outside `/dev-merge` has none:
@@ -70,11 +70,12 @@ under any prefix via `key_branch_re`):
 The first message runs every read in parallel — § 1's `gh` check, the trace, the spec plan, the e2e status, the
 worktree precondition; the second spawns the `retro` agent (it reads the trace the first one wrote).
 
-- **retro:** `session-trace.sh <KEY> --out work/<KEY>/session-trace.md` + `history.sh next-retro <KEY>` +
+- **retro:** `session-trace.sh <KEY> --out work/<KEY>/session-trace.md`, then `history.sh stats --key <KEY> --work`
+  (the loop-metrics table — it reads the trace's context line) + `history.sh next-retro <KEY>` +
   `history.sh show <KEY> --brief` (one Bash call), then the `retro` agent exactly as `/dev-retro` § Session S2
-  prompts it (`mode: session`, round `live`). `сесій 0` → no agent: the gate says so and the retro part is
+  prompts it (`mode: session`, round `live`), the metrics table in its prompt. `сесій 0` → no agent: the gate says so and the retro part is
   recorded `retro skipped (no transcripts): <ISO>` — a retro from `state.md` alone guesses.
-- **spec:** `bash .claude/scripts/spec-sync.sh <KEY> plan` (`--resync` under `--force` on a re-opened ticket) —
+- **spec:** `bash .claude/scripts/close/spec-sync.sh <KEY> plan` (`--resync` under `--force` on a re-opened ticket) —
   it reads every `**Capability:**` section of `scenarios.md` and its Spec map, folds ADDED / MODIFIED / REMOVED
   into COPIES under `work/<KEY>/spec-sync/`, stamps each touched requirement's `_Provenance:_` line, bumps the
   registry rows in a copy of `specs/README.md` and writes `diff.md`. Last line:
@@ -84,7 +85,7 @@ worktree precondition; the second spawns the `retro` agent (it reads the trace t
   **STOP** the spec part and report — the delta is wrong, never guess · `SKIP:` → the part is off.
   A ref that reads wrong in the diff is fixed in `scenarios.md`'s Spec map and planned again — never hand-edited
   into `spec.md`.
-- **e2e side** (writes nothing): `bash .claude/scripts/e2e.sh status <KEY>` — the e2e branch, uncommitted files,
+- **e2e side** (writes nothing): `bash .claude/scripts/e2e/e2e.sh status <KEY>` — the e2e branch, uncommitted files,
   pushed or not, the open PR's url. Uncommitted or unpushed e2e work → the teardown cannot run (§ 4 refuses
   it): say so at the gate and recommend `/dev-push` first. Commits but no open PR (`/dev-merge` said `Поки що не
   відкривати`) → a `PR тестів` question at the gate (`Відкрити PR з тестами` · `Поки що не відкривати`), run as
@@ -100,7 +101,9 @@ Read back only the retro agent's summary — the retro file is the artifact. The
 
 A call holds at most 4 questions, the launch question last. In priority order: the proposed lessons (one
 question each, costliest first, exactly as `/dev-retro` § Session S3 builds them — `header: "Урок"`, the
-`preview` diff, `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the no-net-growth rule),
+`preview` diff, `Прийняти урок` · `Тільки в brief` · `Без уроку` · `Обговорити`, the no-net-growth rule;
+until 2026-11-14 the `agents/retro.md` § Мораторій binds: a `script` / `hook` lesson without `- повтор:` naming two
+tickets gets no `Прийняти урок` — only `Тільки в brief` · `Без уроку`),
 the **spec** question, the `PR тестів` question. More than fit → the lessons that do not fit go in a
 questions-only call first (never dropped silently; the launch question names how many went there).
 
@@ -112,9 +115,9 @@ launch answer — the delta is fixed in `scenarios.md`'s Spec map and `/dev-clos
 work dir would leave no delta to fix). A warning that needs its own answer is one more dispute question.
 
 **The launch question**, ≤900 characters: `<KEY> · Закриття` · Готово (ретро: робота · чекання · втрачено ~n хв,
-тертя за класом, the top OS file · спек: `<capability path> +A ~M -R` · e2e: `3 тести, PR <url> чекає stage` /
-`PR ще не відкрито` / `нічого`) · Зверни увагу (a recurring area; a `hook` lesson — hooks change only on the
-user's own typed words; an open return; what blocks the teardown) · the question. No `preview` on it, so a
+тертя за класом, the top OS file, «мораторій до 2026-11-14» while it holds · цикл: the retro's `metrics:` line · спек: `<capability path> +A ~M -R` · e2e: `3 тести, PR <url> чекає stage` /
+`PR ще не відкрито` / `нічого`) · Зверни увагу (a recurring area; a `hook` lesson — the main loop edits it,
+then hooks-contract-test; an open return; what blocks the teardown) · the question. No `preview` on it, so a
 label may carry its command (the guard reads the launch from this, the last, question's label):
 - the ticket does NOT go on → `Закрити` first (`Рекомендую: уроки записано, спек оновлено, round у history,
   worktree, e2e-worktree і порт звільнено`) · `Записати, лишити кеш` (§ 4.1–4.4, no teardown) · `Поки що
@@ -133,7 +136,7 @@ teardown is destructive. `Поки що зупинитися` records nothing: a
    story into `.claude/rationale/`, `lessons set <L-nnn> applied`; `Без уроку` → `--status rejected`), then
    § 4.4 (`system-doctor.sh` once after a system file edit). Then `state-log.sh <KEY> approve retro --if-pending`
    (a retro skipped or approved earlier answers `SKIP`).
-2. **Spec** — `bash .claude/scripts/spec-sync.sh <KEY> apply`: writes exactly the planned specs + registry,
+2. **Spec** — `bash .claude/scripts/close/spec-sync.sh <KEY> apply`: writes exactly the planned specs + registry,
    refuses (`REFUSED: … changed since the plan`) when `scenarios.md`, a `spec.md` or `README.md` moved after the
    plan — plan again and re-ask; `hooks/path-guard.sh` refuses it outside this step. `APPLIED` writes the
    `spec-sync done:` line itself. `Не застосовувати` → nothing written, `… line "note: close: spec
@@ -143,24 +146,24 @@ teardown is destructive. `Поки що зупинитися` records nothing: a
    close: cache kept — ticket goes on"`; else `"note: close: cache kept by user"` (next `/dev-close <KEY>` =
    teardown only); skip step 5, launch per the pick or STOP.
 5. **Teardown** (`Закрити`) — the precondition first, then in this order:
-   - **(a) work dir:** `bash .claude/scripts/history.sh archive <KEY>` — the round's plan, scenarios,
+   - **(a) work dir:** `bash .claude/scripts/close/history.sh archive <KEY>` — the round's plan, scenarios,
      verify/review evidence, the retro trace and every gate decision go to `.claude/history/<KEY>/r<N>/`, because
      QA tests `dev` AFTER this step and a return is analyzed from that snapshot. Its last line must be
      `ARCHIVED:`, `SKIP:` (a run that never shipped) or `SKIP: … frozen — a return names it`; anything else →
      STOP the teardown and report. Then `rm -rf .claude/work/<KEY>/`.
-   - **(b) worktree:** `bash .claude/scripts/worktree-teardown.sh <KEY> --merged-head <headRefOid from § 1>` —
+   - **(b) worktree:** `bash .claude/scripts/ticket/worktree-teardown.sh <KEY> --merged-head <headRefOid from § 1>` —
      re-checks the precondition itself (`REFUSED`, nothing touched), then serve + watcher · browser session ·
      `git worktree remove` · the `.ports` line · the `.idea/vcs.xml` mapping · the local branch. Last line:
      `READY:` · `NEEDS-DECISION (…)` (several branches of the KEY, or one not provably merged) → STOP, list, let
      the person pick — never blind-delete · `REFUSED:` / `ERROR:` → stop and report.
-   - **(c) e2e worktree:** `bash .claude/scripts/e2e.sh teardown <KEY>` — removes `e2e-tests/.worktrees/<KEY>/`,
+   - **(c) e2e worktree:** `bash .claude/scripts/e2e/e2e.sh teardown <KEY>` — removes `e2e-tests/.worktrees/<KEY>/`,
      keeps the pushed branch (its PR lives on). `REFUSED:` → report; never `--force` without the person. QA's
      later comments bring it back with `e2e.sh setup <KEY>`.
    **NEVER touch `.claude/specs/` or `.claude/history/` here.**
    - **(d) bundle baseline:** `bash .claude/scripts/perf/baseline.sh update` — `SKIP` while origin/main has not
      moved since the last one; else one build of origin/main (~1–3 min) that the next tickets' Review compares with.
 6. **Report.** Not going on → a short report is the step's last text, no selector (nothing is left to launch,
-   `rules/phase-report.md` § 1): lessons applied, `<capability path> +A ~M -R`, what was removed and the space
+   `rules/flow-phase-report.md` § 1): lessons applied, `<capability path> +A ~M -R`, what was removed and the space
    reclaimed. Going on → launch per the pick.
 
 ## Reliability rules

@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code'
 import { prNews, reviewNews } from '../hooks/notify'
 import { BOARD } from './board.fixture'
 
-const NOTIFY = '/ws/.claude/scripts/notify.sh'
+const NOTIFY = '/ws/.claude/scripts/env/notify.sh'
 
 // The engine beneath the mod: the workspace, board.sh's board, and notify.sh answering like the script.
 const engine = (on: On, beneath: { bash?: { stdout: string } | { deny: string } | { failed: string } } = {}, boardOf: () => string = () => BOARD) => {
@@ -82,7 +82,7 @@ test('a subagent’s question rings nothing', async ($, on) => {
 test('an OS script that stops on its verdict rings; another command that prints ERROR does not', async ($, on) => {
   const { rang } = engine(on, { bash: { stdout: 'step 1 ok\nNEEDS-DECISION (res-cap) serve cap 3/3\n' } })
   await start($)
-  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/worktree-serve.sh ISTL-1' })
+  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/ticket/worktree-serve.sh ISTL-1' })
   await ($ as any).tool.call({ tool: 'Bash', command: 'grep -r ERROR logs/' })
   await settle()
   expect(rang).toEqual([['warn', '-', 'NEEDS-DECISION', 'NEEDS-DECISION (res-cap) serve cap 3/3']])
@@ -91,7 +91,7 @@ test('an OS script that stops on its verdict rings; another command that prints 
 test('a script ERROR rings as a failure', async ($, on) => {
   const { rang } = engine(on, { bash: { stdout: 'ERROR: no worktree for ISTL-1\n' } })
   await start($)
-  await ($ as any).tool.call({ tool: 'Bash', command: 'bash /ws/.claude/scripts/fe-check.sh ISTL-1 tsc' })
+  await ($ as any).tool.call({ tool: 'Bash', command: 'bash /ws/.claude/scripts/check/fe-check.sh ISTL-1 tsc' })
   await settle()
   expect(rang).toEqual([['fail', '-', 'ERROR', 'ERROR: no worktree for ISTL-1']])
 })
@@ -99,7 +99,7 @@ test('a script ERROR rings as a failure', async ($, on) => {
 test('a script that exits non-zero on its verdict still rings, stderr after it or not', async ($, on) => {
   const { rang } = engine(on, { bash: { failed: 'Exit code 1\nchecking base…\nREFUSED: origin/dev is not a base\nwarning: something on stderr' } })
   await start($)
-  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/worktree-setup.sh ISTL-1' })
+  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/ticket/worktree-setup.sh ISTL-1' })
   await ($ as any).tool.call({ tool: 'Bash', command: 'npm test' })
   await settle()
   expect(rang).toEqual([['warn', '-', 'REFUSED', 'REFUSED: origin/dev is not a base']])
@@ -200,7 +200,7 @@ test('a reviewer’s new verdict is news with their name; one already seen, or t
 test('an OS script’s verdict is its last line: an ERROR above a READY is no news', async ($, on) => {
   const { rang } = engine(on, { bash: { stdout: 'ERROR: retrying fetch\nfetched\nREADY: worktree up\n' } })
   await start($)
-  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/worktree-setup.sh ISTL-1' })
+  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/ticket/worktree-setup.sh ISTL-1' })
   await settle()
   expect(rang).toEqual([])
 })
@@ -208,7 +208,7 @@ test('an OS script’s verdict is its last line: an ERROR above a READY is no ne
 test('a failing command whose output quotes a hook refusal is not a hook refusal', async ($, on) => {
   const { rang } = engine(on, { bash: { failed: 'Exit code 1\n  🔴 GOT 0 WANT 2 :: force-push\n       dangerous-actions-blocker: refused to run this command.\nhooks contract: 537 passed · 1 failed' } })
   await start($)
-  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/hooks-contract-test.sh' })
+  await ($ as any).tool.call({ tool: 'Bash', command: 'bash .claude/scripts/health/hooks-contract-test.sh' })
   await settle()
   expect(rang).toEqual([])
 })
