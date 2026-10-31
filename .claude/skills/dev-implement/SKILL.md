@@ -81,6 +81,18 @@ Check stop on an existing spec) → `ownFix: [<items>]`, one implementer of thei
 tsc / lint / build step (no spec) → `checkFix: [<items>]`: the Check agent fixes it, it runs those steps. It runs
 in the background; wait for its notification, never poll.
 
+**Epochs** (`EPOCHS=1` — os-rebuild step 4, `rationale/epochs.md`; `echo "${EPOCHS:-}"` prints `1`, else skip this
+paragraph and the old Green path runs unchanged): add `epochs: true` (and `epochPar: 2`; 3 only with RAM to spare —
+res-guard's tree cap decides) and on each criterion with a «design-check PASS» `check` row `ui: true`. The workflow then
+opens the round's epochs before Red (`lib/epoch.sh begin`), builds in trees on a `wip(epoch n)` base, squashes the base
+back into the working tree before After-green and Check, and ends as always. A stop inside the epochs leaves the base
+commits for the retry, which goes on from `epochs.md`; a round the person drops instead → `bash
+.claude/scripts/lib/epoch.sh <KEY> squash` first (the files stay, only the wip commits go), never a reset by hand.
+**The contact sheet** (4.7): when a turn starts while the workflow runs and `work/<KEY>/screens/sheet.pending` exists,
+show ONE `AskUserQuestion` (`header: "Дизайн"`, `preview` = the full `file://` path of `screens/sheet.png`, options `Так,
+далі` · `Правки: …`) and pass the answer on: `bash .claude/scripts/check/design-check.sh <KEY> --sheet-answer
+"<answer>"`. No answer within 15 min → the round goes on; the sheet stays for the review report (the return's `sheet:` line).
+
 **Its return is short** (os-rebuild 3.3): `{ verdict: 'IMPLEMENT: <stage>', file, lines }` — `lines` carry the
 criteria's verdicts, `check`, `proof.red` / `proof.regression` and `outdated`; that is what step 3 reads. Any other
 field (a criterion's `files` / `evidence` / `stopReason` in full, `red.prove`, `red.regressionLeft`, the Check

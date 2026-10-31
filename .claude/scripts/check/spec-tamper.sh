@@ -20,9 +20,12 @@
 #                                          --prove then runs prove-new itself when it listed a NEW / CHANGED /
 #                                          TAMPERED? file (one call for the Review gate, run in parallel
 #                                          with fe-check — different trees)
-#   spec-tamper.sh <KEY> prove-new [--base <tree>]
+#   spec-tamper.sh <KEY> prove-new [--base <tree>] [--after-green]
 #                                          specs written after the reference run on a detached origin/main tree,
-#                                          in one batch beside an untouched main spec that must pass (control)
+#                                          in one batch beside an untouched main spec that must pass (control).
+#                                          --after-green (EPOCHS=1, os-rebuild 4.8): the non-★ tests the spec-author
+#                                          wrote on the finished code — a frozen ★ file is red on main anyway, so
+#                                          there each test it GAINED must itself be red (red-scenarios.py added)
 # Last line: SNAPSHOT: · ACCEPTED: · CLEAN: · CHANGED: · TAMPERED: · PROVED: · PROVES-DEPENDENCY: ·
 #            PROVES-NOTHING: · ERROR:
 #   TAMPERED  a spec deleted, fewer tests / expects, a new skip/only/todo/x-prefix, an assertion rewritten;
@@ -290,9 +293,9 @@ prove-new)
   # an added `it` in a frozen file is exactly what it must prove, before it re-freezes the file.
   # --base <tree> (red-proof.sh --regression's fallback): the proof tree is that tree — the code a fix round started
   # from — and the candidates are the specs that differ from it now: a fix round's regression tests must be red there.
-  SKIP_ADDED=0; BASE_TREE=""; SUPPORT=()
+  SKIP_ADDED=0; BASE_TREE=""; SUPPORT=(); AFTER_GREEN=0
   while (( $# )); do
-    case "$1" in --skip-added-frozen) SKIP_ADDED=1; shift ;; --base) BASE_TREE=${2:-}; shift 2 || shift ;; *) shift ;; esac
+    case "$1" in --skip-added-frozen) SKIP_ADDED=1; shift ;; --base) BASE_TREE=${2:-}; shift 2 || shift ;; --after-green) AFTER_GREEN=1; shift ;; *) shift ;; esac
   done
   REF=$MB; REF_LABEL="origin/main's tree"
   if [[ -n "$BASE_TREE" ]]; then
@@ -342,7 +345,7 @@ prove-new)
   # of them re-asking about specs nobody had touched since). Key = verdict-format version + base sha +
   # scenarios.md (the typing lint reads it) + every candidate's content hash; only PROVED /
   # PROVES-DEPENDENCY / PROVES-NOTHING are kept (an ERROR is re-run). SPEC_TAMPER_NO_CACHE=1 bypasses it.
-  CK=$( { echo "v3 ${BASE_TREE:+base }${BASE_TREE:-$MB}"; sha256sum < "$WORK/scenarios.md" 2>/dev/null | cut -d' ' -f1
+  CK=$( { echo "v3 ${BASE_TREE:+base }${BASE_TREE:-$MB}$( ((AFTER_GREEN)) && echo ' after-green')"; sha256sum < "$WORK/scenarios.md" 2>/dev/null | cut -d' ' -f1
           for p in "${NEW[@]}"; do printf '%s %s\n' "$p" "$(sha256sum < "$WT/$p" | cut -d' ' -f1)"; done | sort; } | sha256sum | cut -c1-16)
   CDIR="$WORK/prove-new.cache"; COUT="$CDIR/$CK.out"
   if [[ -z "${SPEC_TAMPER_NO_CACHE:-}" && -s "$COUT" ]]; then
@@ -425,7 +428,13 @@ prove-new)
     case "${ST[$p]}" in
       lint)  say "🟠 proves nothing whatever the run says — ${LINT[$p]}: $p"; bad+=("$p") ;;
       pass)  say "🟠 passes without the feature: $p"; bad+=("$p") ;;
-      fail)  say "🟢 red on an assertion without the feature: $p"
+      fail)  # --after-green: a frozen ★ file is red on main by its ★ tests — each test it gained must be red itself
+             if (( AFTER_GREEN )) && in_baseline "$p"; then
+               miss=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/../lib/red-scenarios.py" added "$BL/files/$p" "$WT/$p" \
+                      "$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/../lib/red-scenarios.py" extract-tests "$BATCH" "$p" 2>/dev/null)" 2>/dev/null | grep -vx NONE-ADDED | paste -sd ';' -)
+               if [[ -n "$miss" ]]; then say "🟠 passes without the feature: $p — after-green test(s) green on origin/main: $miss"; bad+=("$p"); continue; fi
+             fi
+             say "🟢 red on an assertion without the feature: $p"
              # which scenarios: a red neighbour in the file is no proof for a scenario that passed (red-proof's rule)
              rs=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/../lib/red-scenarios.py" extract "$BATCH" "$p" 2>/dev/null)
              [[ -z "$rs" ]] || say "   red scenarios on ${BASE_TREE:+the base tree}${BASE_TREE:-origin/main}: $rs"

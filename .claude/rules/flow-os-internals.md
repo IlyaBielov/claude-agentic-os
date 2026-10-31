@@ -29,9 +29,11 @@ call. A script's full usage and the WHY of each rule live in its header — this
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all ten: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all thirteen: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
-  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8) · `bash wf-result-selftest.sh` (`wf-result.sh`, `fix-list.sh`, the workflows' short return).
+  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8) · `bash wf-result-selftest.sh` (`wf-result.sh`, `fix-list.sh`, the workflows' short return) · `bash epoch-selftest.sh`
+  (`lib/epoch.sh`, the tree cap, `fe-check --tree`) · `bash design-check-selftest.sh` (`design-check.sh`, `lib/design-check.ts`)
+  · `bash implement-epochs-selftest.sh` (`implement-flow.js`'s control flow, EPOCHS on and off).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
   the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
 - **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.
@@ -119,7 +121,8 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   the ONLY way agents run tsc / lint / unit specs / the build: one foreground call, 540 s (a heavy-lock wait is
   outside it), last line `RESULT: PASS | FAIL | TIMEOUT` · `NEEDS-DECISION (lock: <holder>)` (call again to resume;
   passed steps cached per tree; `gate` runs tsc ∥ lint ∥ suite; `.claude/flaky-specs.txt` is left out of the suite). `gate` (once per round, the Check
-  stage) is `check.md`'s only writer; `ac <n>` appends to `ac-runs.md`. The warm runner (`warm` / `cold`,
+  stage) is `check.md`'s only writer; `ac <n>` appends to `ac-runs.md`. `--tree AC<n>|verify` (EPOCHS=1) runs tsc ·
+  test · ac on an epoch tree, its own ledger `work/<KEY>/.epoch/<tree>.ac-runs.md`. The warm runner (`warm` / `cold`,
   `lib/fe-warm.*`, ~5 GB, ~5 s vs ~55 s cold) restarts on a new / deleted spec; the Check stage stays cold.
 - **`red-proof.sh <KEY> <n>…`** — each criterion's NEW specs failed before they passed (`ac-runs.md` since the
   round's `implement started:`; a FAIL must name the criterion's own red scenarios — `lib/red-scenarios.py`);
@@ -166,10 +169,14 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   plain foreground call (but `verify-suite.sh`'s detached round run). `e2e-affected.py` picks the specs
   (`own` skips the importers of an additive-only Page Object edit; `planned` reads `### e2e to check`, `: none`
   included); `lib/e2e-results.py` writes `work/<KEY>/e2e-runs.tsv` from Playwright's JSON report.
-- **`res-guard.sh heavy <label> -- <cmd> · check warm|serve [<KEY>] · status`** (+ `lib/heavy.sh`) — ONE heavy
+- **`res-guard.sh heavy <label> -- <cmd> · check warm|serve|tree [<KEY>] · status`** (+ `lib/heavy.sh`) — ONE heavy
   job at a time machine-wide (the cold suite, `ng build`, an e2e run, a proof run), the holder named while
-  others wait, never inherited by a daemon. Caps for a NEW warm runner (2) / serve (3) and ≥ 6 GB free →
+  others wait, never inherited by a daemon. Caps for a NEW warm runner (2) / serve (3) / epoch tree (= warm) and ≥ 6 GB free →
   `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
+- **`lib/epoch.sh <KEY> begin|base|tree|patch|verify|merge|confirm|rebase|drop|squash|status`** (EPOCHS=1,
+  `rationale/epochs.md`) — the epochs' deterministic half; `work/<KEY>/epochs.md` its only writer's state; `READY: <json>` ·
+  `AGAIN:` (call again) · `NEEDS-DECISION (res-cap)` · `REFUSED:` · `ERROR:`. **`design-check.sh <KEY> [--sheet]`** — the
+  design checklist measured on the serve, `RESULT: PASS | FAIL (n) | SKIPPED (…)`; `--sheet` → `screens/sheet.png`.
 - **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, next command, criteria), phase and 🔒
   from `lib/board-rows.awk` (the statusline's). Read-only.
 - **`file-revert.sh <KEY> <path>…`** — the sanctioned «this file leaves the diff» (a plan step or a gate): files

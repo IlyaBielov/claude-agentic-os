@@ -27,6 +27,11 @@
                                   code. One the last specs.red.md round calls a «guard» (a positive control, green by
                                   design) is not held to it. Prints the misses one per line; `NONE-ADDED` when the files
                                   gained no test (nothing to judge per test).
+  added <frozen copy> <spec> <entries>
+                                  spec-tamper prove-new --after-green (os-rebuild 4.8): the tests <spec> gained over its frozen
+                                  RED copy (the non-★ tests written after Green) that no entry (`extract-tests` on the origin/main
+                                  run) names — an after-green test that stays green without the feature. Prints them one per line;
+                                  `NONE-ADDED` when the file gained no test.
 Case-folding is Python's (Cyrillic included): GNU tr lowercases ASCII only.
 """
 import re
@@ -142,6 +147,25 @@ def regress(wt, base, red_md, entries, specs):
     return 0
 
 
+def added(frozen, spec, entries):
+    from collections import Counter
+    got = [norm(e) for e in entries.split("|") if e.strip()]
+    try:
+        before = Counter(test_titles(open(frozen, encoding="utf-8").read()))
+        now = Counter(test_titles(open(spec, encoding="utf-8").read()))
+    except OSError:
+        print("NONE-ADDED")
+        return 0
+    new = [t for t, n in now.items() if n > before.get(t, 0)]
+    if not new:
+        print("NONE-ADDED")
+        return 0
+    for t in new:
+        if not any(g == t or g.endswith(" " + t) for g in got):
+            print(t)
+    return 0
+
+
 def all_titles(scen_md):
     """every scenario title of the map — an entry belongs to the LONGEST title it starts with («Shows the count
     twice …» is that scenario's, never proof for «Shows the count»)"""
@@ -215,6 +239,8 @@ def main(a):
         return 0
     if len(a) >= 7 and a[1] == "regress":
         return regress(a[2], a[3], a[4], a[5], a[6:])
+    if len(a) == 5 and a[1] == "added":
+        return added(a[2], a[3], a[4])
     if len(a) == 6 and a[1] == "check":
         got = [norm(e) for e in a[5].split("|") if e.strip()]
         want = wanted(a[2], a[3], a[4])
@@ -235,7 +261,7 @@ def main(a):
         return 0
     print("usage: red-scenarios.py extract|extract-tests <log> <spec>… | check <scenarios.md> <specs.red.md> <n> <entries> | "
           "owns <scenarios.md> <n> <entries> | "
-          "regress <worktree> <base tree> <specs.red.md> <entries> <spec>…", file=sys.stderr)
+          "regress <worktree> <base tree> <specs.red.md> <entries> <spec>… | added <frozen> <spec> <entries>", file=sys.stderr)
     return 2
 
 

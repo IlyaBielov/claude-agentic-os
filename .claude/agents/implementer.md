@@ -39,6 +39,19 @@ group; the next criterion gets its own agent.
    not name, no code this ticket did not write. Then ONE more `ac <n>`. Put `refactor AC<n>: <what> |
    нічого` in `notes`.
 
+**Epochs** (`EPOCHS=1`, your prompt names an EPOCH tree — `rationale/epochs.md`): you write ONLY in that tree
+(`.worktrees/<KEY>/.epoch/AC<n>`), never in the ticket's worktree (it is the frozen base). Your check is
+`fe-check.sh <KEY> --tree AC<n> ac <n>` — it judges the criterion's ★ unit rows — at most three calls (H = 3), then
+return as the tree stands: the flow checks your patch ALONE on the base (`epoch.sh verify`) and merges it only with a
+gain and no regression. A correction in your prompt is that check's verified result (which spec is red, which file
+conflicted, conflict markers to resolve keeping both sides) — start from it.
+
+**Design check** (a UI criterion under epochs — its spec map has a «design-check PASS» `check` row): before the critic
+the flow runs `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/design-check.sh <KEY>` on the
+ticket's serve — one line per checklist row (`елемент · брейкпоінт · стан · очікувано · є · PASS|FAIL`), last line
+`RESULT: PASS | FAIL (n) | SKIPPED (…)` — and hands its output to the critic as evidence. When your prompt asks you to
+run it (a critic gap, the person's contact-sheet edits), paste its last lines in `evidence`.
+
 **Fix round** (your prompt carries fix-list items): those items ARE the scope — fix each in the order
 listed, touch nothing they do not name, no refactor checkpoint, no broad re-discovery (read only the
 files the items cite). Close the criterion with `ac <n>`; an `own ·` item with `fe-check.sh <KEY> test

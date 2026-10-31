@@ -139,8 +139,12 @@ const emit = (key: string, hit: Hit, scenario: string, row: MapRow) => {
   if (!seen.has(line)) { seen.add(line); out.push(line) }
 }
 const scenarioOf = (row: MapRow) => row.name.slice(row.name.lastIndexOf(' · ') + 1).replace(/^·\s*/, '').trim()
+// AC_SPECS_HEADLINE_ONLY=1 (fe-check.sh, while an EPOCHS=1 round's epochs run — os-rebuild 4.8): only the ★ unit rows
+// count; the rest are written after Green and judged once the epochs are squashed
+const headlineOnly = process.env.AC_SPECS_HEADLINE_ONLY === '1'
 for (const row of map) {
   if (row.route !== 'unit') continue
+  if (headlineOnly && !row.headline) continue
   // a unit row with no spec path (or a `same spec` with nothing before it) is a row WITHOUT a test, never silence:
   // dropped, its criterion would read as having no unit rows at all
   const hit: Hit = (/^\s*same\b/i.test(row.targetCell) ? lastUnit : resolve(row)) ?? { miss: scenarioOf(row), why: 'no spec path in the Target cell' }

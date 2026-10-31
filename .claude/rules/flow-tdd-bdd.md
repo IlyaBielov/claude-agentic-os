@@ -42,6 +42,19 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
 3. **Feature — green then refactor (Implement phase, implementer).** Write the **minimum** code to
    turn the red specs green, then refactor with the specs green.
 
+**Under `EPOCHS=1`** (os-rebuild step 4, `rationale/epochs.md`) the order is the norm below; unset, the three layers
+above stand as written.
+1. **Red** writes RED specs for the **★ unit rows only** — one per criterion; while the epochs run, `fe-check ac <n>`
+   judges those rows alone.
+2. **Epochs** — Foundation as epoch 0 on the base, then 2–3 criteria an epoch, each in its own tree; every patch is
+   checked alone on the base (`lib/epoch.sh verify`) and only a gain with no regression enters it. The `after-red`
+   guard is off: the single-patch check is its role here.
+3. **After-green** — the same spec-author (a separate agent, never the implementer) writes the remaining unit rows on
+   the finished code and proves each with `spec-tamper.sh <KEY> prove-new --after-green`: red on origin/main =
+   `PROVED`; green = `PROVES-NOTHING`, back to the author. `red-proof.sh` holds the ★ rows as before. `specs.red.md`
+   carries the ★ RED round and an `## after-green` block with its `PROVED` lines.
+4. **Critic** per criterion (a UI criterion with `design-check.sh`'s output as evidence) and **Check**, as without epochs.
+
 ## The criterion is the unit of work (since 2026-10-14)
 The person reads the ticket top to bottom, one criterion at a time, and the loop moves the same way —
 not file by file, not "everything green at the end":

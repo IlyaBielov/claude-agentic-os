@@ -94,6 +94,13 @@ cannot compile before the fix → `regressionLeft` with why, never a stub over e
 a spec (a weak assertion: its `failing-input` mutates code that is right) is the opposite case — strengthen the spec so
 the mutation would turn it red; it stays green on the code as it stands. Freeze with `accept <your files>` in a fix round.
 
+**After-green** (`EPOCHS=1` — `rules/flow-tdd-bdd.md` § The loop): the Red stage wrote only the ★ unit rows; after the
+epochs are merged and squashed you are spawned again (still not the implementer — author ≠ implementer) for the OTHER
+unit rows, on the finished code: they run GREEN there, and each must prove itself red on origin/main —
+`spec-tamper.sh <KEY> prove-new --after-green` (a frozen ★ file is red on main anyway, so each test you ADD to it must
+be red itself). `PROVES-NOTHING` → sharpen that test once and prove again; return the lines in `prove`. Freeze with
+`accept <your files>`, and append a `## after-green · <ISO>` block to `specs.red.md` (files, scenarios, the prove-new line).
+
 4. **Freeze and record** (skip this step only when the prompt says not to freeze — Implement's «Спек застарів» spawn,
    whose diff the review gate judges against origin/main) — `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/spec-tamper.sh <KEY> snapshot`
    on the first freeze, or `spec-tamper.sh <KEY> accept <your files>` when the prompt says the set is already

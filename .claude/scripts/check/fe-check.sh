@@ -9,8 +9,14 @@
 # whole process group — vitest workers included), inside one deadline below the tool's 600 s ceiling,
 # and the script prints a verdict instead of leaving something to poll.
 #
-# Usage:  fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]
+# Usage:  fe-check.sh <KEY> [--tree AC<n>|verify] [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]
 #         (no step = tsc lint test)
+#   --tree <name>  (first, right after <KEY>) — an EPOCH tree of the ticket (lib/epoch.sh, os-rebuild 4.1–4.3,
+#               EPOCHS=1): .worktrees/<KEY>/.epoch/<name> instead of the worktree. Its own warm runner
+#               (.serves/<KEY>.epoch-<name>.warm.pid — counted under res-guard's warm cap), logs
+#               (istl-check/<KEY>/epoch-<name>), cache, and ledger work/<KEY>/.epoch/<name>.ac-runs.md: a tree's
+#               verdict is the search's, never the round's — ac-runs.md stays the worktree's. Only tsc · test ·
+#               ac · warm · cold (the round's gate runs once, on the worktree).
 #   tsc         tsc --noEmit on tsconfig.app.json and tsconfig.spec.json (whichever exist)
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
 #               vs origin/dev when that ref exists — CI lints the PR against dev; working tree and untracked
@@ -99,8 +105,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 KEY=${1:-}
 [[ "$KEY" =~ ^[A-Z]+-[0-9]+$ ]] || { echo "ERROR: usage: fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec.ts>…]] [ac <n>] [suite] [build] [gate] [warm] [cold]"; exit 2; }
 shift
-WT="$(ws_root)/.worktrees/$KEY"
+TREE_NAME=""
+if [ "${1:-}" = --tree ]; then
+  TREE_NAME=${2:-}; [[ "$TREE_NAME" =~ ^(AC[1-9][0-9]*|verify)$ ]] || { echo "ERROR: --tree needs AC<n> or verify"; exit 2; }
+  shift 2
+fi
+WT="$(ws_root)/.worktrees/$KEY${TREE_NAME:+/.epoch/$TREE_NAME}"
 [ -f "$WT/angular.json" ] || { echo "ERROR: no worktree with angular.json at $WT"; exit 2; }
+WARM_NAME="$KEY${TREE_NAME:+.epoch-$TREE_NAME}"   # .serves/<WARM_NAME>.warm.pid (lib/heavy.sh warm_pid_of)
 
 STEPS=() SPECS=() s="" AC_N="" GATE=0
 while [ $# -gt 0 ]; do
@@ -119,8 +131,24 @@ done
 [ ${#SPECS[@]} -eq 0 ] || [[ " ${STEPS[*]} " == *" test "* ]] || STEPS+=(test)
 [ ${#SPECS[@]} -eq 0 ] || [ -z "$AC_N" ] || { echo "ERROR: ac <n> picks its own spec files — no file list with it"; exit 2; }
 WORK="$(ws_root)/.claude/work/$KEY"
+RUNS="$WORK/ac-runs.md"
+if [ -n "$TREE_NAME" ]; then
+  for s in "${STEPS[@]}"; do case "$s" in tsc|test|ac|warm|cold) ;; *) echo "ERROR: --tree $TREE_NAME runs only tsc · test · ac · warm · cold — the round's $s runs on the worktree"; exit 2 ;; esac; done
+  mkdir -p "$WORK/.epoch"; RUNS="$WORK/.epoch/$TREE_NAME.ac-runs.md"
+fi
 
-LOGS="${XDG_RUNTIME_DIR:-/tmp}/istl-check/$KEY"; mkdir -p "$LOGS"
+# epochs (lib/epoch.sh, EPOCHS=1): on = EPOCHS=1 or an epochs.md started in this implement round; live = not squashed
+# yet. While live, `ac <n>` judges the ★ unit rows only (lib/ac-specs.ts AC_SPECS_HEADLINE_ONLY): the other unit
+# rows get their specs after Green (os-rebuild 4.8) and are judged once the epochs are squashed
+epochs_on() {
+  [ "${EPOCHS:-0}" = 1 ] && return 0
+  local es is; es=$(grep -oP '^started: \K\S+' "$WORK/epochs.md" 2>/dev/null | tail -1); is=$(grep '^implement started:' "$WORK/state.md" 2>/dev/null | tail -1 | awk '{print $3}')
+  [ -n "$es" ] && { [ -z "$is" ] || [[ ! "$es" < "$is" ]]; }
+}
+epochs_live() { [ -f "$WORK/epochs.md" ] && epochs_on && ! awk '/^started: /{s=0} /^squash: /{s=1} END{exit !s}' "$WORK/epochs.md"; }
+! epochs_live || export AC_SPECS_HEADLINE_ONLY=1
+
+LOGS="${XDG_RUNTIME_DIR:-/tmp}/istl-check/$KEY${TREE_NAME:+/epoch-$TREE_NAME}"; mkdir -p "$LOGS"
 DEADLINE=$(( SECONDS + ${FE_CHECK_BUDGET:-540} ))
 BIN="$WT/node_modules/.bin"
 # No prompt may ever wait on stdin: CI=1 + analytics off + </dev/null on every step.
@@ -268,7 +296,7 @@ affected_specs() {
 # ng_test <step> <label> [--include=…] — the ticket's ng-test lock, bounded, summarized
 ng_test() {
   local step=$1 label=$2 lock rc t summary; shift 2
-  lock="$(lock_path "$KEY-ng-test")"
+  lock="$(lock_path "$WARM_NAME-ng-test")"
   t=$(left)
   : >"$LOGS/$step.log"
   # flock -w keeps the wait for a parallel run inside the same deadline
@@ -296,9 +324,9 @@ ng_test() {
 }
 
 # ── warm runner (see the header) ───────────────────────────────────────────
-WARM_PIDF="$(ws_root)/.worktrees/.serves/$KEY.warm.pid"
-WARM_LOCK="$(lock_path "warm-$KEY")"   # one runner per worktree: parallel spec-authors must not race two starts
-warm_alive() { serve_pid_alive "$KEY" warm; }
+WARM_PIDF="$(ws_root)/.worktrees/.serves/$WARM_NAME.warm.pid"
+WARM_LOCK="$(lock_path "warm-$WARM_NAME")"   # one runner per worktree: parallel spec-authors must not race two starts
+warm_alive() { warm_pid_of "$WARM_NAME"; }
 warm_start() { # [--prime] → 0 alive · 1 did not start
   local i
   ( exec 9>"$WARM_LOCK"; flock -w 30 9 || exit 1
@@ -317,7 +345,7 @@ WARM_REFUSED=""
 warm_may_start() {
   [ -z "$WARM_REFUSED" ] || return 1
   local out
-  out="$(res_check warm "$KEY" 2>&1)" && return 0
+  out="$(res_check warm "$WARM_NAME" 2>&1)" && return 0
   WARM_REFUSED="$(printf '%s\n' "$out" | tail -1)"
   echo "🟠 warm runner not started — ${WARM_REFUSED#NEEDS-DECISION (res-cap): }; this call runs cold"
   return 1
@@ -358,7 +386,7 @@ warm_pause() {
   for f in "$(ws_root)"/.worktrees/.serves/*.warm.pid; do
     [ -f "$f" ] || continue
     k="${f##*/}"; k="${k%.warm.pid}"
-    p="$(serve_pid_alive "$k" warm)" || continue
+    p="$(warm_pid_of "$k")" || continue
     [ "$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)" != T ] || continue   # frozen by someone else: theirs to resume
     kill -STOP -- "-$p" 2>/dev/null && PAUSED+=("$p")
   done
@@ -472,13 +500,13 @@ ac_resolve() { # → 0 with AC_LINES filled; 1 (REFUSED/ERROR printed) when the 
   [ ${#AC_LINES[@]} -gt 0 ] && [[ "${AC_LINES[0]}" != REFUSED:* ]] || { echo "🔴 ac — ${AC_LINES[0]:-lib/ac-specs.ts printed nothing (log $LOGS/ac.log)}"; return 1; }
   return 0
 }
-ac_last() { grep "^$1 unit: " "$WORK/ac-runs.md" 2>/dev/null | tail -1 | awk '{print $3, $7}'; }   # → `PASS <tree>` of the key's last line
+ac_last() { grep "^$1 unit: " "$RUNS" 2>/dev/null | tail -1 | awk '{print $3, $7}'; }   # → `PASS <tree>` of the key's last line
 ac_record() { # <key> <PASS|FAIL> <note> <file>… — append one line; a repeat of the last line (same verdict, same tree) is not written
   local key=$1 verdict=$2 note=$3; shift 3
   local files; files="$(IFS=,; echo "$*" | sed 's/,/, /g')"
   [ "$(ac_last "$key")" != "$verdict $TREE" ] || return 0
-  [ -f "$WORK/ac-runs.md" ] || printf '%s\n' "# ac-runs — written by fe-check.sh ac <n> / suite, never by hand (the last line per criterion wins)" >"$WORK/ac-runs.md"
-  printf '%s unit: %s %s · tree %s · %d spec file(s) · %s%s\n' "$key" "$verdict" "$(date -Iseconds)" "${TREE:--}" "$#" "$files" "${note:+ · $note}" >>"$WORK/ac-runs.md"
+  [ -f "$RUNS" ] || printf '%s\n' "# ac-runs — written by fe-check.sh ac <n> / suite, never by hand (the last line per criterion wins)" >"$RUNS"
+  printf '%s unit: %s %s · tree %s · %d spec file(s) · %s%s\n' "$key" "$verdict" "$(date -Iseconds)" "${TREE:--}" "$#" "$files" "${note:+ · $note}" >>"$RUNS"
 }
 # ac_stamp_all <PASS> <note> — a green full suite proves every criterion's resolved specs at once
 ac_stamp_all() {
@@ -641,7 +669,7 @@ step_build() {
 }
 
 # ── result cache (see the header) ──────────────────────────────────────────
-CACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/fe-check/$KEY"
+CACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/fe-check/$KEY${TREE_NAME:+/epoch-$TREE_NAME}"
 TREE=""
 cache_key() { # <step> → the key of that step on the current tree (lint/fix: + the base refs their file list comes from)
   local extra="" bases=""
@@ -682,8 +710,10 @@ check_record() { # <verdict>
 
 echo "fe-check $KEY · $([ "$GATE" = 1 ] && echo "gate: ")${STEPS[*]} · budget ${FE_CHECK_BUDGET:-540}s · tree ${TREE:0:9} · logs $LOGS"
 # after-red (L-043): after a suite FAIL in this implement round the Check agent may fix a type, a lint rule or a
-# build error, never behavior — a non-test file changed since that tree turns the gate red, so the flow stops
-if [ "$GATE" = 1 ] && [ -s "$WORK/check.md" ] && [ -n "$TREE" ]; then
+# build error, never behavior — a non-test file changed since that tree turns the gate red, so the flow stops.
+# Off under epochs (os-rebuild 4.5): EPOCHS=1, or this implement round's epochs.md (lib/epoch.sh) — each patch was
+# already checked alone on the base (epoch.sh verify), which is the guard's role there.
+if [ "$GATE" = 1 ] && [ -s "$WORK/check.md" ] && [ -n "$TREE" ] && ! epochs_on; then
   since=$(grep '^implement started:' "$WORK/state.md" 2>/dev/null | tail -1 | awk '{print $3}')
   # a later PASS round (a flaky suite re-run green) clears the red: only the last suite verdict counts
   red=$(grep -E '^## round .* · (FAIL \([^)]*suite[^)]*\)|PASS)$' "$WORK/check.md" | tail -1 | grep -E ' · FAIL ')
