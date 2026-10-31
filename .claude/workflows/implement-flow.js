@@ -7,6 +7,7 @@ export const meta = {
     { title: 'Green', detail: 'one fresh implementer per criterion, in the plan order; done = fe-check ac <n> PASS' },
     { title: 'Critic', detail: 'after each Green PASS a read-only critic checks every step / fix item of the criterion against the tree and the evidence; gaps → one revise, then one re-check' },
     { title: 'Check', detail: 'scan · fe-check fix gate (tsc · lint · suite · build); a red step is fixed and the gate re-run; a red spec the plan changes is rewritten' },
+    { title: 'Save', detail: 'the full result → work/<KEY>/implement.result.json (wf-result.sh); the main loop gets verdict + ≤ 10 lines' },
   ],
 }
 
@@ -122,6 +123,43 @@ const CHECK_SCHEMA = {
     stillRed: { type: 'array', items: { type: 'string' } },
   },
   required: ['result', 'steps', 'scanRemoved', 'scanAsk', 'fixed', 'stillRed'],
+}
+
+
+// ── short return (os-rebuild 3.3) ───────────────────────────────────────────
+// The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
+// writes it and scripts/check/wf-result.sh checks the copy against this checksum — and the main loop gets
+// `{ verdict, file, lines }` (≤ 10 lines) and reads any other field from the file with jq. A copy that does
+// not match is never a result: the full result then rides inline as `full`, as before.
+const SAVE_SCHEMA = { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] }
+const djb2 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) >>> 0; return h }
+async function shortReturn(ws, key, kind, full, verdict, lines, extra) {   // extra: a few small fields a caller branches on
+  const out = { verdict, file: null, lines: (lines || []).filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)), ...(extra || {}) }
+  if (!ws || !key) return { ...out, full }
+  const json = JSON.stringify(full)
+  const dir = `${ws}/.claude/work/${key}/.wf`
+  const res = await agent(
+    `Transport only — no judgement. 1) \`mkdir -p ${dir}\`. 2) Write the text between the BEGIN and END marker lines to ` +
+    `\`${dir}/${kind}.json\` with the Write tool EXACTLY as given — character for character, no reformatting, nothing added or dropped. ` +
+    `3) Run \`bash ${ws}/.claude/scripts/check/wf-result.sh ${key} save ${kind} ${dir}/${kind}.json --sum ${djb2(json)} --len ${json.length}\` ` +
+    `(one Bash call). Return line = its last line, verbatim.\n----- BEGIN -----\n${json}\n----- END -----`,
+    { label: `save:${kind}`, phase: 'Save', model: 'haiku', effort: 'low', schema: SAVE_SCHEMA },
+  )
+  if (res && /^SAVED: /.test(res.line || '')) return { ...out, file: `${ws}/.claude/work/${key}/${kind}.result.json` }
+  return { ...out, lines: [...out.lines.slice(0, 9), `🟠 result not saved (${res ? res.line : 'the transport agent died'}) — the full result is inline`], full }
+}
+// implement-flow's verdict + lines: what /dev-implement step 3 acts on without opening the file
+const finish = r => {
+  const acs = (r.acs || []).map(a => `AC${a.n === 'own' ? '·own' : a.n} ${a.verdict}${a.stopReason && a.verdict !== 'PASS' ? ` — ${String(a.stopReason).slice(0, 80)}` : ''}`)
+  const lines = [
+    r.stage === 'red' && r.red ? `red stopped: ${(r.red.setupErrors || []).length} setup error(s) · ${(r.red.unspecced || []).length} unspecced` : '',
+    acs.length ? `acs: ${acs.join(' · ')}` : '',
+    r.check ? `check: ${r.check.result} · stillRed ${(r.check.stillRed || []).length}${(r.check.scanAsk || []).length ? ` · scanAsk ${r.check.scanAsk.length}` : ''}` : '',
+    `proof.red: ${(r.proof.red || []).join(' ') || '—'} · proof.regression: ${(r.proof.regression || []).join(' ') || '—'}`,
+    (r.outdated || []).length ? `outdated: ${r.outdated.join(' ')}` : '',
+    r.red && (r.red.regressionLeft || []).length ? `regressionLeft: ${r.red.regressionLeft.length}` : '',
+  ]
+  return shortReturn(A.ws, KEY, 'implement', r, `IMPLEMENT: ${r.stage}`, lines)
 }
 
 // ── Red ─────────────────────────────────────────────────────────────────────
@@ -240,7 +278,7 @@ if (redAcs.length === 0 && ownRed.length === 0) {
   // verdict cannot say which scenario went red, and a hard stop looped the fix round
   if (red.setupErrors.length > 0 || red.unspecced.length > 0 || lint) {
     log(`Red stopped: ${red.setupErrors.length} setup error(s), ${red.unspecced.length} unspecced scenario(s)${lint ? `, snapshot lint ${lint[1]}` : ''}`)
-    return { stage: 'red', red, acs: [], check: null, proof: proofOf() }
+    return await finish({ stage: 'red', red, acs: [], check: null, proof: proofOf() })
   }
 }
 // which criteria /dev-implement step 3 hands to red-proof.sh, and how: a regression criterion of a fix round is proven
@@ -343,13 +381,13 @@ for (const [i, ac] of GREEN_ORDER.entries()) {
   if (stale.length > 0) {
     log(`AC${ac.n}: outdated specs: ${stale.join(', ')} — rewritten in-flow`)
     const w = await rewriteOutdated(stale, 'Green', said)
-    if (!w || w.red > 0) return { stage: 'green', red, acs: [...done, { n: ac.n, verdict: 'STOPPED', stopReason: `outdated rewrite left red: ${stale.join(', ')}` }], check: null, outdated, proof: proofOf() }
+    if (!w || w.red > 0) return await finish({ stage: 'green', red, acs: [...done, { n: ac.n, verdict: 'STOPPED', stopReason: `outdated rewrite left red: ${stale.join(', ')}` }], check: null, outdated, proof: proofOf() })
     outdated.push(...stale)
     r = judge(await run(`\n\nThe outdated spec(s) ${stale.join(', ')} were rewritten to the new contract. Start from the code as it stands.`))
   }
   if (!r || r.verdict !== 'PASS') {
     log(`AC${ac.n}: ${r ? r.verdict : 'no answer'} — the flow stops here`)
-    return { stage: 'green', red, acs: [...done, { n: ac.n, ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() }
+    return await finish({ stage: 'green', red, acs: [...done, { n: ac.n, ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() })
   }
   // the specs are green; whether every step is built, and every claim backed, is the critic's — writer ≠ certifier
   // (rationale/impl-critic.md). Gaps → one revise implementer, one re-check; still gaps → the person's call
@@ -412,7 +450,7 @@ if (ownFix.length > 0) {
   )
   if (!r || r.verdict !== 'PASS') {
     log(`own items: ${r ? r.verdict : 'no answer'} — the flow stops here`)
-    return { stage: 'green', red, acs: [...done, { n: 'own', ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() }
+    return await finish({ stage: 'green', red, acs: [...done, { n: 'own', ...(r || { verdict: 'STOPPED', stopReason: 'the agent returned nothing' }) }], check: null, outdated, proof: proofOf() })
   }
   done.push({ n: 'own', ...r })
 }
@@ -442,10 +480,10 @@ if (check && (check.stillRed || []).length > 0) {
   if (stale.length > 0) {
     log(`outdated specs: ${stale.join(', ')} — rewritten in-flow`)
     const w = await rewriteOutdated(stale, 'Check', check.stillRed.join('\n'))
-    if (!w || w.red > 0) return { stage: 'check', red, acs: done, check, outdated: [...outdated, ...stale], proof: proofOf() }
+    if (!w || w.red > 0) return await finish({ stage: 'check', red, acs: done, check, outdated: [...outdated, ...stale], proof: proofOf() })
     outdated = [...new Set([...outdated, ...stale])]
     check = await agent(CHECK_PROMPT, { label: 'check:gate', phase: 'Check', agentType: 'implementer', schema: CHECK_SCHEMA })
   }
 }
 const ok = check && check.result === 'PASS' && check.stillRed.length === 0
-return { stage: ok ? 'done' : 'check', red, acs: done, check, outdated, proof: proofOf() }
+return await finish({ stage: ok ? 'done' : 'check', red, acs: done, check, outdated, proof: proofOf() })

@@ -39,16 +39,22 @@
 #               round, inside `gate`; a `test` run on the same tree already answers it.
 #               Always a cold `ng test --no-watch`: the CI-equivalent proof, never the warm runner's state.
 #               Under the machine-wide heavy lock (res-guard.sh: one cold suite · ng build · e2e run at a time).
+#               The specs listed in .claude/flaky-specs.txt (one path per line, `#` comments) are left out
+#               (`--exclude`) and counted: `🟤 flaky skipped: n`. Only the person, or a retro after the same
+#               flake twice (the moratorium, agents/retro.md), adds a line there.
 #   build       `ng build` in the configuration dev-CI builds (angular.json: `dev`, else `development`, else the
 #               default), output to the worktree's gitignored dist/. Under the machine-wide heavy lock.
-#   gate        the end-of-round check, ONE call: tsc → lint → suite → build, each answered from the
-#               cache when it passed on this tree; after a failure the heavy steps (suite, build) are skipped.
+#   gate        the end-of-round check, ONE call: tsc ∥ lint ∥ suite (three processes at once, reported in that
+#               order when all three are back) → build, each answered from the cache when it passed on this
+#               tree; build is skipped after any failure. `fix`, when asked for, runs alone before the three.
 #               /dev-implement's check runs it ONCE per round, at its end (user, 2026-10-16: Implement and Review
 #               ran it too, /dev-push a third time — «запускатися повинно один раз»). It appends the round to
 #               work/<KEY>/check.md — `## round N · <ISO> · tree <sha> · PASS|FAIL (<steps>)|TIMEOUT (<step>)`, one
 #               `- <step>: …` line each, `- fix rewrote: <files>` — and /dev-push only compares that tree with
 #               the one it ships (ship-preflight.sh `## check`), never runs a step. A TIMEOUT here: call `gate`
-#               again — the passed steps are cached, the next call starts where this one stopped.
+#               again — the passed steps are cached, the next call starts where this one stopped. A round whose
+#               every step was `(cached)` on the tree check.md's last PASS round already names adds nothing
+#               and is not written.
 #   warm        start the ticket's WARM runner: ONE detached `ng test --watch` per worktree (lib/fe-warm.sh,
 #               reader lib/fe-warm.py) that rebuilds in 2–3 s and reruns only the specs an edit reaches.
 #               Idempotent, returns at once; the first results land ~50 s later and a self-priming touch
@@ -74,13 +80,16 @@
 # longer re-runs the suite (2026-10-12: every push paid the suite again for that). A passing `suite` (or a
 # `test` that ran as the suite) also answers `test` on that tree; `fix` and `lint` answer each other. Only
 # PASS is cached; FE_CHECK_NO_CACHE=1 bypasses it.
-# Env: FE_CHECK_BUDGET (default 540 s) — the whole call's deadline; each step gets what is left.
+# Env: FE_CHECK_BUDGET (default 540 s) — the whole call's deadline; each step gets what is left. Waiting for
+#        the heavy lock (suite, build) is not work and is not in it: the wait prints `WAITING: heavy lock —
+#        <holder>` every 30 s and the budget is moved by the time waited. Past ISTL_HEAVY_WAIT (1200 s) of
+#        waiting the call ends `NEEDS-DECISION (lock: <holder>)` after res-guard.sh status (what could stop).
 #      FE_CHECK_COLD=1 — `test` ignores the warm runner and never starts one (a plain `ng test --no-watch`).
 # Logs: ${XDG_RUNTIME_DIR:-/tmp}/istl-check/<KEY>/<step>.log (full output; the report shows the tail);
 #       the warm runner's: warm.log (ms-stamped watcher output), warm-state.json (merged results),
 #       its pid in .worktrees/.serves/<KEY>.warm.pid (session leader, cwd = the worktree).
-# Last line: RESULT: PASS · RESULT: FAIL (<steps>) · RESULT: TIMEOUT (<step>) · ERROR: <why>
-# Exit: 0 pass · 1 fail · 124 timeout · 2 usage / no worktree.
+# Last line: RESULT: PASS · RESULT: FAIL (<steps>) · RESULT: TIMEOUT (<step>) · NEEDS-DECISION (lock: <holder>) · ERROR: <why>
+# Exit: 0 pass · 1 fail · 124 timeout · 2 usage / no worktree · 3 heavy lock not had within ISTL_HEAVY_WAIT.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/../lib/ws.sh"
@@ -121,13 +130,28 @@ FAILED=() TIMED_OUT="" CHECK_LOG=() FIX_FILES=""
 
 left() { echo $(( DEADLINE - SECONDS )); }
 
+# heavy_wait <step> — the machine-wide heavy lock for suite / build. The wait is outside the budget: the
+# deadline moves by HEAVY_WAITED (also left in .heavy-waited for a parent when this runs in the parallel
+# group). Not had within ISTL_HEAVY_WAIT → .lock-blocked names the holder and the call ends NEEDS-DECISION.
+heavy_wait() {
+  local rc
+  heavy_enter "fe-check $KEY $1" "${ISTL_HEAVY_WAIT:-1200}"; rc=$?
+  DEADLINE=$(( DEADLINE + HEAVY_WAITED ))
+  [ "$HEAVY_WAITED" -eq 0 ] || echo "$HEAVY_WAITED" >>"$LOGS/.heavy-waited"
+  [ $rc -eq 0 ] && return 0
+  cat "$(lock_path heavy).holder" 2>/dev/null >"$LOGS/.lock-blocked" || true
+  [ -s "$LOGS/.lock-blocked" ] || echo 'holder unknown' >"$LOGS/.lock-blocked"
+  TIMED_OUT=$1; echo "🔴 $1 — no heavy lock within ${ISTL_HEAVY_WAIT:-1200}s ($(cat "$LOGS/.lock-blocked"))"
+  return 124
+}
+
 # run <step> <cmd…> — bounded, foreground, output to the step's log; 0 ok · 1 fail · 124 timeout
 run() {
   local step=$1 log="$LOGS/$1.log" t rc; shift
   t=$(left)
   if [ "$t" -le 5 ]; then TIMED_OUT=$step; echo "🔴 $step — no time left in the ${FE_CHECK_BUDGET:-540}s budget"; return 124; fi
-  # 6>&-: the heavy lock (lib/heavy.sh) is held by this shell, never by what the step spawns
-  ( cd "$WT" && timeout -k 10 "$t" "$@" 6>&- ) </dev/null >>"$log" 2>&1; rc=$?
+  # 6>&- 7>&-: the heavy lock (lib/heavy.sh) and the parallel group's message fd stay in this shell, never in what the step spawns
+  ( cd "$WT" && timeout -k 10 "$t" "$@" 6>&- 7>&- ) </dev/null >>"$log" 2>&1; rc=$?
   if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then TIMED_OUT=$step; return 124; fi
   return $rc
 }
@@ -252,7 +276,7 @@ ng_test() {
   # the full suite is a heavy job: one at a time on the machine (lib/heavy.sh), niced
   local nice=()
   if [ "$step" = suite ]; then
-    heavy_enter "fe-check $KEY suite" "$t" || { TIMED_OUT=$step; echo "🔴 $step — TIMEOUT waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))"; return 124; }
+    heavy_wait "$step" || return 124
     nice=("${HEAVY_NICE[@]}"); t=$(left)
   fi
   warm_pause
@@ -408,7 +432,7 @@ step_test() {
   fi
   [ ${#TEST_SPECS[@]} -gt 0 ] || { echo "🟤 test — no changed .ts/.html, nothing a spec can see"; return 0; }
   # no explicit list → the full suite (see the header): same build, every spec, the affected ones first
-  ng_test suite "full suite · affected: ${#TEST_SPECS[@]} spec file(s)"; rc=$?
+  flaky_args; ng_test suite "full suite · affected: ${#TEST_SPECS[@]} spec file(s)" ${FLAKY_EX[@]+"${FLAKY_EX[@]}"}; rc=$?
   if [ $rc -ne 0 ] && [ $rc -ne 124 ]; then
     local hit=()
     if grep -q 'bundle generation failed' "$LOGS/suite.log" 2>/dev/null; then
@@ -423,7 +447,17 @@ step_test() {
   return $rc
 }
 
-step_suite() { ng_test suite "full suite"; }
+# flaky_args — FLAKY_EX=(--exclude=<path>…) from .claude/flaky-specs.txt (header: suite), counted on stdout
+flaky_args() {
+  local f n=() FL; FL="$(ws_root)/.claude/flaky-specs.txt"; FLAKY_EX=()
+  [ -f "$FL" ] || return 0
+  while IFS= read -r f; do
+    f="${f%%#*}"; f="${f#"${f%%[![:space:]]*}"}"; f="${f%"${f##*[![:space:]]}"}"
+    [ -n "$f" ] || continue; FLAKY_EX+=("--exclude=$f"); n+=("$f")
+  done <"$FL"
+  [ ${#n[@]} -eq 0 ] || echo "🟤 flaky skipped: ${#n[@]} ($(printf '%s\n' "${n[@]}" | paste -sd' '))"
+}
+step_suite() { flaky_args; ng_test suite "full suite" ${FLAKY_EX[@]+"${FLAKY_EX[@]}"}; }
 TEST_RAN_AS_SUITE=0
 
 # ── ac <n>: one criterion's unit specs, recorded in work/<KEY>/ac-runs.md (see the header) ─────────
@@ -591,8 +625,7 @@ step_build() {
   local proj conf t
   read -r proj conf < <(build_config) || true
   [ -n "${proj:-}" ] || { echo "🔴 build — no build target in angular.json"; return 1; }
-  t=$(left)
-  heavy_enter "fe-check $KEY build" "$t" || { TIMED_OUT=build; echo "🔴 build — TIMEOUT waiting for the heavy lock ($(cat "$(lock_path heavy).holder" 2>/dev/null || echo 'holder unknown'))"; return 124; }
+  heavy_wait build || return 124
   : >"$LOGS/build.log"
   run build "${HEAVY_NICE[@]}" "$BIN/ng" build "$proj" ${conf:+--configuration="$conf"} --progress=false; local rc=$?
   heavy_leave
@@ -634,6 +667,11 @@ TREE0=$TREE
 # gate only: the round /dev-push compares with the tree it ships (header: `gate`); no work dir → nothing
 check_record() { # <verdict>
   [ "$GATE" = 1 ] && [ -d "$WORK" ] || return 0
+  # every step answered from the cache, on the tree the last PASS round already names: nothing new to record
+  if [ "$1" = PASS ] && [ ${#CHECK_LOG[@]} -gt 0 ] && ! printf '%s\n' "${CHECK_LOG[@]}" | grep -qv ': PASS (cached)$' \
+     && grep '^## round ' "$WORK/check.md" 2>/dev/null | tail -1 | grep -qE " · tree ${TREE:-none} · PASS$"; then
+    echo "🔵 check.md — every step cached on round $(grep -c '^## round ' "$WORK/check.md")'s tree, no new round"; return 0
+  fi
   local n; n=$(grep -c '^## round ' "$WORK/check.md" 2>/dev/null); n=$(( ${n:-0} + 1 ))
   { [ -s "$WORK/check.md" ] || printf '# %s · check rounds (fe-check.sh gate — the only writer)\n' "$KEY"
     printf '\n## round %d · %s · tree %s · %s\n' "$n" "$(date -Iseconds)" "${TREE:--}" "$1"
@@ -656,28 +694,18 @@ if [ "$GATE" = 1 ] && [ -s "$WORK/check.md" ] && [ -n "$TREE" ]; then
                          echo "🔴 after-red — $moved changed after the suite went red (agents/implementer.md Role 2)"; }
   fi
 fi
-for step in "${STEPS[@]}"; do
-  [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; CHECK_LOG+=("- $step: skipped after the $TIMED_OUT timeout"); continue; }
-  # the gate does not pay a heavy step on a tree that already failed a cheap one
-  if [ "$GATE" = 1 ] && [ ${#FAILED[@]} -gt 0 ] && { [ "$step" = suite ] || [ "$step" = build ]; }; then
-    echo "🟤 $step — skipped: fix ${FAILED[*]} first (the gate re-runs it then)"; CHECK_LOG+=("- $step: skipped after ${FAILED[*]}"); continue
-  fi
-  case "$step" in
-    tsc)   implied=(tsc) ;;
-    lint|fix) implied=(lint fix) ;;
-    test)  implied=(test suite) ;;
-    suite) implied=(suite) ;;
-    build) implied=(build) ;;
-    ac)    implied=("ac$AC_N" suite) ;;
-    warm|cold) implied=() ;;
+implied_of() { # <step> → the steps whose cached PASS answers it
+  case "$1" in
+    tsc)   echo tsc ;;
+    lint|fix) echo lint fix ;;
+    test)  echo test suite ;;
+    suite) echo suite ;;
+    build) echo build ;;
+    ac)    echo "ac$AC_N" suite ;;
   esac
-  if cache_hit "${implied[@]}"; then
-    if [ "$step" = ac ]; then step_ac cached || FAILED+=(ac); else echo "🟢 $step — cached: passed on this tree (${TREE:0:9})"; fi   # the verdict is known; the ledger must still say so
-    if [ "$step" = suite ] || { [ "$step" = test ] && cache_hit suite; }; then ac_stamp_all PASS "cached: full suite green on this tree"; fi
-    CHECK_LOG+=("- $step: PASS (cached)")
-    continue
-  fi
-  case "$step" in
+}
+exec_step() { # <step> → the step's rc
+  case "$1" in
     tsc)   step_tsc ;;
     lint)  step_lint check ;;
     fix)   step_lint fix ;;
@@ -688,14 +716,66 @@ for step in "${STEPS[@]}"; do
     warm)  step_warm ;;
     cold)  step_cold ;;
   esac
-  rc=$?
+}
+# tsc ∥ lint ∥ suite (header: gate): with suite asked for, the cheap checks run beside it, not before it.
+# Each runs in its own subshell (output → $LOGS/<step>.out, rc → .rc); the loop below reports them in order.
+PAR=()
+if [[ " ${STEPS[*]} " == *" suite "* ]]; then
+  for s in tsc lint; do [[ " ${STEPS[*]} " != *" $s "* ]] || PAR+=("$s"); done
+  [ ${#PAR[@]} -eq 0 ] || PAR+=(suite)
+fi
+PAR_DONE=0 PAR_RAN=" "
+rm -f "$LOGS/.heavy-waited" "$LOGS/.lock-blocked"
+par_launch() {
+  local s pids=() w
+  PAR_DONE=1
+  [ -z "$TIMED_OUT" ] || return 0
+  exec 7>&1   # WAITING lines reach the caller live, not the step's .out
+  for s in "${PAR[@]}"; do
+    if [ "$s" = suite ] && [ "$GATE" = 1 ] && [ ${#FAILED[@]} -gt 0 ]; then continue; fi
+    # shellcheck disable=SC2046
+    ! cache_hit $(implied_of "$s") || continue
+    rm -f "$LOGS/$s.out" "$LOGS/$s.rc"
+    ( HEAVY_MSG_FD=7; exec_step "$s" >"$LOGS/$s.out" 2>&1; echo $? >"$LOGS/$s.rc" ) &
+    pids+=($!); PAR_RAN+="$s "
+  done
+  [ ${#pids[@]} -eq 0 ] || wait "${pids[@]}"
+  exec 7>&-
+  # the suite's lock wait happened in its subshell: move this shell's deadline too (build comes after)
+  if [ -s "$LOGS/.heavy-waited" ]; then w=$(awk '{s+=$1} END{print s+0}' "$LOGS/.heavy-waited"); DEADLINE=$(( DEADLINE + w )); : >"$LOGS/.heavy-waited"; fi
+}
+for step in "${STEPS[@]}"; do
+  rc=""
+  if [[ " ${PAR[*]} " == *" $step "* ]]; then
+    [ "$PAR_DONE" = 1 ] || par_launch
+    if [[ "$PAR_RAN" == *" $step "* ]]; then   # it ran in the parallel group: report it, whatever came before
+      cat "$LOGS/$step.out" 2>/dev/null; rc=$(cat "$LOGS/$step.rc" 2>/dev/null || echo 1)
+      [ "$rc" != 124 ] || TIMED_OUT=${TIMED_OUT:-$step}
+    fi
+  fi
+  if [ -z "$rc" ]; then
+    [ -z "$TIMED_OUT" ] || { echo "🟤 $step — skipped after the $TIMED_OUT timeout"; CHECK_LOG+=("- $step: skipped after the $TIMED_OUT timeout"); continue; }
+    # the gate does not pay a heavy step on a tree that already failed a cheap one
+    if [ "$GATE" = 1 ] && [ ${#FAILED[@]} -gt 0 ] && { [ "$step" = suite ] || [ "$step" = build ]; }; then
+      echo "🟤 $step — skipped: fix ${FAILED[*]} first (the gate re-runs it then)"; CHECK_LOG+=("- $step: skipped after ${FAILED[*]}"); continue
+    fi
+    read -ra implied <<<"$(implied_of "$step")"
+    if cache_hit ${implied[@]+"${implied[@]}"}; then
+      if [ "$step" = ac ]; then step_ac cached || FAILED+=(ac); else echo "🟢 $step — cached: passed on this tree (${TREE:0:9})"; fi   # the verdict is known; the ledger must still say so
+      if [ "$step" = suite ] || { [ "$step" = test ] && cache_hit suite; }; then ac_stamp_all PASS "cached: full suite green on this tree"; fi
+      CHECK_LOG+=("- $step: PASS (cached)")
+      continue
+    fi
+    exec_step "$step"
+    rc=$?
+  fi
   # --fix may have rewritten files: what follows runs on (and is cached under) the new tree
   [ "$step" != fix ] || TREE="$(tree_id "$WT" 2>/dev/null)" || TREE=""
   if [ "$step" = fix ] && [ -n "$TREE0" ] && [ -n "$TREE" ] && [ "$TREE" != "$TREE0" ]; then
     FIX_FILES=$(git -C "$WT" diff-tree -r --name-only "$TREE0" "$TREE" 2>/dev/null | paste -sd' ')
   fi
   case $rc in 0) CHECK_LOG+=("- $step: PASS") ;; 124) CHECK_LOG+=("- $step: TIMEOUT") ;; *) CHECK_LOG+=("- $step: FAIL — $LOGS/$step.log") ;; esac
-  if [ $rc -eq 0 ]; then
+  if [ "$rc" -eq 0 ]; then
     case "$step" in
       lint|fix) cache_put lint fix ;;
       test) if [ "$TEST_RAN_AS_SUITE" = 1 ]; then cache_put suite; ac_stamp_all PASS "full suite green"; else cache_put test; fi ;;   # a suite answers every later `test`
@@ -704,9 +784,14 @@ for step in "${STEPS[@]}"; do
       warm|cold) ;;
       *) cache_put "$step" ;;
     esac
-  elif [ $rc -ne 124 ]; then FAILED+=("$step"); fi
+  elif [ "$rc" -ne 124 ]; then FAILED+=("$step"); fi
 done
 
+if [ -s "$LOGS/.lock-blocked" ]; then
+  echo "    the heavy lock stayed taken for ${ISTL_HEAVY_WAIT:-1200}s — what holds the machine (stop one, or wait):"
+  bash "$HERE/../env/res-guard.sh" status 2>&1 | sed 's/^/    /'
+  echo "NEEDS-DECISION (lock: $(head -1 "$LOGS/.lock-blocked")) — stop the holder or one of the above, then call it again (passed steps are cached)"; exit 3
+fi
 if [ -n "$TIMED_OUT" ]; then
   [ "$GATE" = 1 ] && echo "    gate: call it again in the foreground — every step that passed is cached, the next call starts at $TIMED_OUT"
   check_record "TIMEOUT ($TIMED_OUT)"

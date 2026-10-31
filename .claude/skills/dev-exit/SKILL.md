@@ -24,6 +24,9 @@ ends, ask you to decide, and write a handoff that carries the "what next" only I
 ## Scope
 - **No args / `--all`** → sweep EVERY worktree in `.worktrees/*` + review this session's work.
 - **`<KEY>`** → focus one ticket (still does the session review).
+- **From a gate's `Продовжити в новій сесії`** (the session's context past 200k — `rules/flow-phase-report.md` § 1):
+  `/dev-exit <KEY>`; the ticket's `note: … · NEXT:` names that gate's own step command, so the next session shows
+  the gate again from `work/_session.md` instead of carrying the full context.
 Even with zero worktrees (a pure ops/DB/investigation session, like a data-only day) it still runs
 the session review + writes the session note — that's the case the mechanical hook misses.
 

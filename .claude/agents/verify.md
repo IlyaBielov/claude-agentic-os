@@ -129,6 +129,11 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
   http://localhost:<port>/auth/login` → `state-load <file>` → `--raw eval "(localStorage.getItem('stl-auth-token')||'').length"`
   non-zero → `goto <route>`; after a `state-load` navigate ONLY with `goto`. A row that logs out uses a fresh
   login of its own, never the saved one (other drivers read it); never commit or copy these files.
+- **One account, one driver at a time** (another ticket's driver or e2e run may use the same login). Before a
+  row on a login: `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/e2e/e2e.sh account take <email> --key <KEY>`
+  (the email of the login you use); after that row's `record`: `… account give <email> --key <KEY>`. `BUSY:`
+  (75, after 5 min of `WAITING: account`) → another account of the same role if the prompt handed one (its
+  saved login in `.claude/browser/.state/`), else `take` again — it waits; never drive a login you could not take.
 
 ## Every driven row
 1. Navigate, interact, assert via the snapshot (accessibility tree); prefer `getByTestId` / `getByRole`.

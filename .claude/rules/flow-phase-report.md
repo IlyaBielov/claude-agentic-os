@@ -30,6 +30,11 @@ never a gate.
   ```
 - **Options:** recommended first, ≤ 4, Ukrainian labels; every option that continues ends in
   `→ /dev-<skill>` (plus its flag, `→ /dev-push --push`); the last is always `Поки що зупинитися`.
+- **Context first** (before every selector): `bash .claude/scripts/env/statusline.sh --ctx` — the context this
+  session's status line last saw. `over 200000` → `Продовжити в новій сесії` is the FIRST option, `Рекомендую`
+  (context past 200k makes the next phase slow and forgetful); its pick → `note: <token> gate: Нова сесія`, then
+  ask the person to type `/dev-exit <KEY>` and `/exit` (`/dev-exit` writes the handoff; the next session starts
+  from `work/_session.md`), STOP. `unknown` → nothing changes.
 - **A step with nothing left to launch** (`/dev-close` of a ticket that does not go on) ends with its report
   and no selector.
 - **Exception — outward-facing gates** (push, the FE-Impact upload, merge) and Research's D7 questions are

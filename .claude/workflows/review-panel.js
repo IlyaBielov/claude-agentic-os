@@ -5,6 +5,7 @@ export const meta = {
   phases: [
     { title: 'Review', detail: 'one adversarial finder per dimension, in parallel, over the shared bundle — plus CodeRabbit on the ticket\'s live diff' },
     { title: 'Refute', detail: 'ONE clean-prior refuter judges the blocking + security findings, CodeRabbit\'s critical / major among them; everything else is surfaced as unrefuted, never dropped' },
+    { title: 'Save', detail: 'with a key: the full result → work/<KEY>/review.result.json (wf-result.sh); the main loop gets verdict + ≤ 10 lines' },
   ],
 }
 
@@ -400,6 +401,45 @@ if (!toRefute.length) {
   })
 }
 
+
+// ── short return (os-rebuild 3.3) ───────────────────────────────────────────
+// The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
+// writes it and scripts/check/wf-result.sh checks the copy against this checksum — and the main loop gets
+// `{ verdict, file, lines }` (≤ 10 lines) and reads any other field from the file with jq. A copy that does
+// not match is never a result: the full result then rides inline as `full`, as before.
+const SAVE_SCHEMA = { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] }
+const djb2 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) >>> 0; return h }
+async function shortReturn(ws, key, kind, full, verdict, lines, extra) {   // extra: a few small fields a caller branches on
+  const out = { verdict, file: null, lines: (lines || []).filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)), ...(extra || {}) }
+  if (!ws || !key) return { ...out, full }
+  const json = JSON.stringify(full)
+  const dir = `${ws}/.claude/work/${key}/.wf`
+  const res = await agent(
+    `Transport only — no judgement. 1) \`mkdir -p ${dir}\`. 2) Write the text between the BEGIN and END marker lines to ` +
+    `\`${dir}/${kind}.json\` with the Write tool EXACTLY as given — character for character, no reformatting, nothing added or dropped. ` +
+    `3) Run \`bash ${ws}/.claude/scripts/check/wf-result.sh ${key} save ${kind} ${dir}/${kind}.json --sum ${djb2(json)} --len ${json.length}\` ` +
+    `(one Bash call). Return line = its last line, verbatim.\n----- BEGIN -----\n${json}\n----- END -----`,
+    { label: `save:${kind}`, phase: 'Save', model: 'haiku', effort: 'low', schema: SAVE_SCHEMA },
+  )
+  if (res && /^SAVED: /.test(res.line || '')) return { ...out, file: `${ws}/.claude/work/${key}/${kind}.result.json` }
+  return { ...out, lines: [...out.lines.slice(0, 9), `🟠 result not saved (${res ? res.line : 'the transport agent died'}) — the full result is inline`], full }
+}
+// review-panel's verdict + lines; the ticket's workspace from its worktree (<ws>/.worktrees/<KEY>). Standalone (no key)
+// the result stays inline — there is no work dir to save it in.
+const RP_WS = A.key && A.worktree && /\/\.worktrees\/[^/]+\/?$/.test(A.worktree) ? A.worktree.replace(/\/\.worktrees\/[^/]+\/?$/, '') : null
+const finish = r => {
+  const block = (r.findings || []).filter(f => f.severity === 'blocking')
+  const lines = [
+    `blocking ${r.blocking} confirmed · ${r.unverified} unverified · ${r.unrefuted} non-blocking unrefuted · ${r.preExisting} pre-existing · ${r.refutedCount} refuted`,
+    ...block.slice(0, 6).map(f => `${f.verdict ? '🔴' : '⚠'} ${shortFile(f.file)}${f.line ? ':' + f.line : ''} — ${String(f.summary).slice(0, 150)}`),
+    (r.coverageGaps || []).length ? `coverageGaps: ${r.coverageGaps.join(', ')}` : '',
+    r.coderabbit && r.coderabbit.verdict ? `coderabbit: ${r.coderabbit.verdict}` : '',
+  ]
+  const v = r.blocking > 0 || block.some(f => !f.verdict) ? 'FAIL' : (r.coverageGaps || []).length ? 'GAPS' : 'PASS'
+  return shortReturn(RP_WS, A.key, 'review', r, `REVIEW: ${v}`, lines,
+    { blocking: r.blocking, unverifiedBlocking: block.filter(f => !f.verdict).length, coverageGaps: (r.coverageGaps || []).length })
+}
+
 // ── Synthesize, deterministically ──────────────────────────────────────────
 // This used to be a haiku agent (~43k tokens a run) whose prompt had to BEG it not to drop
 // findings. Formatting a known list is templating, not judgement — so it is plain JS now:
@@ -439,7 +479,7 @@ if (!survivors.length && !coverageGaps.length && !preExisting.length) {
     (skippedDims.length ? `\n🟤 Skipped as N/A for this diff's file types: ${skippedDims.join(', ')}\n` : '')
 }
 
-return {
+return await finish({
   blocking,
   total: survivors.length,
   unrefuted: unrefuted.length,
@@ -453,4 +493,4 @@ return {
   findings: survivors,
   preExistingFindings: preExisting,
   markdown,
-}
+})

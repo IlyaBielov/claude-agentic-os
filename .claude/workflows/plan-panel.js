@@ -7,6 +7,7 @@ export const meta = {
     { title: 'Plan', detail: 'ONE planner with the facts inline' },
     { title: 'Critique', detail: 'CoV checkers answer the questions against the plan ∥ one premise prover · a merger from 2 blocking gaps' },
     { title: 'Revise', detail: 'ONE planner pass over the planner-owned blocking gaps — skipped when there are none' },
+    { title: 'Save', detail: 'the full result → work/<KEY>/plan.result.json + plan.md · scenarios.md · plan-critic.md (wf-result.sh); the main loop gets verdict + ≤ 10 lines' },
   ],
 }
 
@@ -579,16 +580,53 @@ const planText = await agent(
 if (!planText) throw new Error('plan-panel: the planner returned nothing')
 const plan1 = planText.includes('## Plan:') ? planText.slice(planText.indexOf('## Plan:')) : planText
 
+
+// ── short return (os-rebuild 3.3) ───────────────────────────────────────────
+// The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
+// writes it and scripts/check/wf-result.sh checks the copy against this checksum — and the main loop gets
+// `{ verdict, file, lines }` (≤ 10 lines) and reads any other field from the file with jq. A copy that does
+// not match is never a result: the full result then rides inline as `full`, as before.
+const SAVE_SCHEMA = { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] }
+const djb2 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) >>> 0; return h }
+async function shortReturn(ws, key, kind, full, verdict, lines, extra) {   // extra: a few small fields a caller branches on
+  const out = { verdict, file: null, lines: (lines || []).filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)), ...(extra || {}) }
+  if (!ws || !key) return { ...out, full }
+  const json = JSON.stringify(full)
+  const dir = `${ws}/.claude/work/${key}/.wf`
+  const res = await agent(
+    `Transport only — no judgement. 1) \`mkdir -p ${dir}\`. 2) Write the text between the BEGIN and END marker lines to ` +
+    `\`${dir}/${kind}.json\` with the Write tool EXACTLY as given — character for character, no reformatting, nothing added or dropped. ` +
+    `3) Run \`bash ${ws}/.claude/scripts/check/wf-result.sh ${key} save ${kind} ${dir}/${kind}.json --sum ${djb2(json)} --len ${json.length}\` ` +
+    `(one Bash call). Return line = its last line, verbatim.\n----- BEGIN -----\n${json}\n----- END -----`,
+    { label: `save:${kind}`, phase: 'Save', model: 'haiku', effort: 'low', schema: SAVE_SCHEMA },
+  )
+  if (res && /^SAVED: /.test(res.line || '')) return { ...out, file: `${ws}/.claude/work/${key}/${kind}.result.json` }
+  return { ...out, lines: [...out.lines.slice(0, 9), `🟠 result not saved (${res ? res.line : 'the transport agent died'}) — the full result is inline`], full }
+}
+// plan-panel's verdict + lines: the gate's disputes and gaps, without the plan text (wf-result.sh `save plan` writes
+// plan.md · scenarios.md · plan-critic.md from the saved result — /dev-plan § 2)
+const finish = r => {
+  const ds = r.disputes || []
+  const lines = [
+    ...ds.slice(0, 6).map((d, i) => `dispute ${i + 1}: [${d.ac || '—'} · ${d.kind || '—'}] ${String(d.question || d.summary || '').slice(0, 160)}`),
+    ds.length > 6 ? `… ${ds.length - 6} more dispute(s) in the file` : '',
+    (r.coverageGaps || []).length ? `coverageGaps: ${r.coverageGaps.length}` : '',
+    (r.unanswered || []).length ? `unanswered: ${r.unanswered.length}` : '',
+    `fixedByRevise: ${(r.fixedByRevise || []).length} · advisory: ${(r.advisory || []).length}`,
+  ]
+  return shortReturn(WS, KEY, 'plan', r, `PLAN: ${ds.length} dispute(s) · ${r.lane === 'S' ? 'S-lane, no critic' : r.revised ? 'revised once' : 'first draft'}`, lines)
+}
+
 // ── S-lane: the plan goes to the gate unchecked, and says so ──────────────────
 if (S_LANE) {
   log('S-lane: no Critique, no Revise — the plan goes to the gate as the planner wrote it.')
-  return {
+  return await finish({
     plan: plan1, revised: false, lane: 'S', disputes: [], fixedByRevise: [],
     advisory: [], premises: [], coverageGaps: [], unanswered: [],
     map: map || null, unitMap: unitMap || null, e2eMap: e2eMap || null, specMap: specMap || null,
     markdown: `## Plan critic — not run (S-lane)\n\nThe ticket met /dev-plan's S-lane bar, so the plan went to ` +
       `the gate without the Chain-of-Verification critic.\n`,
-  }
+  })
 }
 
 // ── Critique ────────────────────────────────────────────────────────────────
@@ -639,7 +677,7 @@ if (crit.plannerGaps.length) {
 const disputes = crit.personGaps.concat(revised ? [] : crit.plannerGaps)
   .map(g => ({ ...g, question: g.question || `${g.summary} — що робимо?` }))
 
-return {
+return await finish({
   plan: revised || plan1,
   revised: Boolean(revised),
   disputes,
@@ -655,4 +693,4 @@ return {
   markdown: crit.markdown.replace('### 🔴 Planner-owned blocking', revised
     ? '### 🟢 Planner-owned blocking — fixed in the revise pass'
     : '### 🔴 Planner-owned blocking'),
-}
+})

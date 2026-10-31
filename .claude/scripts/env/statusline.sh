@@ -40,6 +40,21 @@
 #
 # Test:  echo '{"model":{"display_name":"Opus"},"workspace":{"project_dir":"/home/ilya/WebstormProjects/ispeedtolead"},"context_window":{"used_percentage":28,"context_window_size":1000000},"cost":{"total_cost_usd":1.23},"effort":{"level":"high"}}' | .claude/scripts/env/statusline.sh
 
+# --ctx [<session>] — the context size the last render saw (os-rebuild 3.4): every render leaves
+#   ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ctx/<session>  (`tokens|pct|window|epoch`, session = the transcript's name);
+#   a phase reads it before its gate (rules/flow-phase-report.md § 1): over ISTL_HANDOFF_TOKENS (200000) the
+#   selector puts «Продовжити в новій сесії» first. No session → the newest snapshot (one live session is the
+#   norm; parallel sessions: pass the session id). Last line `CTX: <tokens> tokens … — over|under <n>`; exit 0.
+if [[ "${1:-}" == "--ctx" ]]; then
+  d="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ctx"; lim=${ISTL_HANDOFF_TOKENS:-200000}
+  f=$(ls -t "$d"/${2:-*} 2>/dev/null | head -1)
+  [[ -n "$f" && -f "$f" ]] || { echo "CTX: unknown — no status-line snapshot yet (${2:-any session})"; exit 0; }
+  IFS='|' read -r t p w e <"$f"
+  age=$(( $(date +%s) - ${e:-0} ))
+  if (( ${t:-0} > lim )); then v="over ${lim}: «Продовжити в новій сесії» goes first"; else v="under ${lim}"; fi
+  echo "CTX: ${t:-0} tokens · ${p:-0}% of ${w:-?} · session ${f##*/} · ${age}s ago — $v"
+  exit 0
+fi
 input=""; [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]] || IFS= read -r -d '' input || :
 export LC_ALL=C   # stable number parsing + byte==char widths for the ASCII columns
 
@@ -220,6 +235,11 @@ if [[ -n "$CWPCT" ]]; then PCT=$CWPCT
 elif (( INTOK > 0 && CTXSIZE > 0 )); then PCT=$(( INTOK * 100 / CTXSIZE ))
 else PCT=0; fi
 (( PCT > 100 )) && PCT=100
+# the context snapshot `--ctx` reads (header): one builtin write per render, no fork
+if [[ -n "$TRANSCRIPT" ]]; then
+  _CTXD="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ctx"; [[ -d "$_CTXD" ]] || mkdir -p "$_CTXD" 2>/dev/null
+  _S=${TRANSCRIPT##*/}; printf '%s|%s|%s|%(%s)T\n' "$(( CTXSIZE * PCT / 100 ))" "$PCT" "$CTXSIZE" -1 >"$_CTXD/${_S%.jsonl}" 2>/dev/null || :
+fi
 
 # Render caches are machine state, not ticket artifacts: outside the tree.
 SLCACHE="${XDG_RUNTIME_DIR:-/tmp}/istl-cache"

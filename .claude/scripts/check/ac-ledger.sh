@@ -24,6 +24,8 @@
 #   note "<section>"  stdin: `- ` lines under `### Console / network` · `### Performance` · `### e2e suite`
 #   check <k> [--ws]  stdin: the check row's command, run in the worktree (--ws: the workspace root) → checks/r<N>-row<k>.txt
 #   close [<why>]     the `### Verdict:` line counted from the rows (FAILED → FAIL · ⏳ → PARTIAL · else PASS)
+#   failed            read-only: the last round's FAILED rows as fix-list items with their criterion (lib/fix_list.py —
+#                     the same lines `fix-list.sh <KEY> round --verify` writes; the main loop never reads verify.md for them)
 #   Writes hold one lock per KEY: parallel drivers record at once.
 # Last line: READY: … · OPENED: … · RECORDED: … · NOTED: … · RAN: … · CLOSED: … · NEEDS-DECISION (…) · REFUSED: …
 # Exit: 0 · 2 refused.
@@ -35,15 +37,16 @@ KEY=${1:-}
 shift
 MODE=plan
 case "${1:-}" in
-  plan|open|unmapped|rows|record|note|check|close) MODE=$1; shift ;;
+  plan|open|unmapped|rows|record|note|check|close|failed) MODE=$1; shift ;;
   ''|--*) ;;
-  *) echo "REFUSED: unknown mode '$1' (plan · open · unmapped · rows · record · note · check · close)"; exit 2 ;;
+  *) echo "REFUSED: unknown mode '$1' (plan · open · unmapped · rows · record · note · check · close · failed)"; exit 2 ;;
 esac
 WS="$(ws_root)"
 D="$WS/.claude/work/$KEY"
 WT="$WS/.worktrees/$KEY"
 [ -f "$D/scenarios.md" ] || { echo "REFUSED: no scenarios.md in $D"; exit 2; }
 [ -d "$WT" ] || { echo "REFUSED: no worktree at $WT"; exit 2; }
+[ "$MODE" != failed ] || exec python3 -I "$WS/.claude/scripts/lib/fix_list.py" failed "$D"
 command -v node >/dev/null || { echo "REFUSED: node not on PATH"; exit 2; }
 # the tree id hashes the whole worktree: only the modes that stamp or compare it pay for it (drivers record often)
 TREE=-

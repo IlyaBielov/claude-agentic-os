@@ -12,8 +12,11 @@
 #     another session may own it (the 2026-10-13 runner kill), the person decides.
 #
 #   heavy_enter <label> [wait-s]   take the heavy lock on fd 6 (no-op when ISTL_HEAVY_HELD=1: an outer
-#                                  caller already holds it — the lock is taken once, outermost); prints a
-#                                  WAITING line with the holder; 0 held · 75 lock wait timed out
+#                                  caller already holds it — the lock is taken once, outermost); while it
+#                                  waits it prints `WAITING: heavy lock — <holder>` every ISTL_HEAVY_TICK s
+#                                  (30) to fd HEAVY_MSG_FD (1); sets HEAVY_WAITED (s spent waiting — a caller
+#                                  with a budget adds it back: the wait is not work, fe-check.sh);
+#                                  0 held · 75 lock wait timed out
 #   heavy_leave                    release it (also released when the process exits)
 #   HEAVY_NICE=(nice -n 10 ionice -c3)   prefix for the heavy command
 #   res_check warm|serve [<KEY>]   the caps for starting one more; prints the inventory and a last line
@@ -26,13 +29,20 @@ HEAVY_NICE=(nice -n 10 ionice -c3)
 command -v ionice >/dev/null 2>&1 || HEAVY_NICE=(nice -n 10)
 
 heavy_enter() {
-  local label=$1 wait=${2:-1200} lock
+  local label=$1 wait=${2:-1200} tick=${ISTL_HEAVY_TICK:-30} lock start slice
+  HEAVY_WAITED=0
   [ "${ISTL_HEAVY_HELD:-0}" != 1 ] || return 0
   lock="$(lock_path heavy)"
   exec 6>"$lock"
   if ! flock -n 6; then
-    echo "WAITING: heavy lock — $(cat "$lock.holder" 2>/dev/null || echo 'another heavy job') — up to ${wait}s (one heavy job at a time: cold suite · ng build · e2e)"
-    flock -w "$wait" 6 || { exec 6>&-; return 75; }
+    start=$SECONDS
+    while :; do
+      echo "WAITING: heavy lock — $(cat "$lock.holder" 2>/dev/null || echo 'another heavy job') — $((SECONDS - start))s of up to ${wait}s (one heavy job at a time: cold suite · ng build · e2e)" >&"${HEAVY_MSG_FD:-1}"
+      slice=$(( wait - (SECONDS - start) )); [ "$slice" -le "$tick" ] || slice=$tick
+      [ "$slice" -gt 0 ] || { HEAVY_WAITED=$((SECONDS - start)); exec 6>&-; return 75; }
+      flock -w "$slice" 6 && break
+    done
+    HEAVY_WAITED=$((SECONDS - start))
   fi
   printf '%s · pid %s · since %s\n' "$label" "$$" "$(date +%H:%M:%S)" >"$lock.holder"
   export ISTL_HEAVY_HELD=1

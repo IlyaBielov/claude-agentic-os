@@ -36,6 +36,8 @@ ART=re.compile(r'work/<KEY>/([A-Za-z0-9_.<>-]+\.(?:md|tsv|json))')
 def uniq(xs): return list(dict.fromkeys(xs))
 def skill_row(name):
     p=f'.claude/skills/{name}/SKILL.md'; t=read(p)
+    # a launcher SKILL.md (os-rebuild 3.5) keeps its procedure beside it: its scripts and artifacts count too
+    t+=''.join(read(x) for x in sorted(glob.glob(f'.claude/skills/{name}/*.md')) if not x.endswith('/SKILL.md'))
     wfs=uniq(WF.findall(t))
     ag=[]
     for w in wfs: ag+=re.findall(r"agentType:\s*['\"]([a-z-]+)['\"]",read(f'.claude/workflows/{w}'))
@@ -46,7 +48,7 @@ def skill_row(name):
     return p.replace('.claude/',''), ', '.join(wfs) or '—', ', '.join(uniq(ag)) or '—', ', '.join(scr) or '—', ', '.join(art) or '—'
 out=['# Agentic OS — карта','',
      'Згенеровано `bash .claude/scripts/health/system-doctor.sh --map > .claude/MAP.md`; руками не правити —',
-     'доктор (`--map --check`) тримає файл свіжим. Скрипти й артефакти — ті, що SKILL.md називає сам.','',
+     'доктор (`--map --check`) тримає файл свіжим. Скрипти й артефакти — ті, що називають SKILL.md і файли поруч із ним.','',
      '| крок | команда | SKILL.md | workflow | агенти | скрипти | артефакти work/<KEY>/ |','|---|---|---|---|---|---|---|']
 for n,(step,name) in enumerate([('Research','dev-research'),('Plan','dev-plan'),('Implement','dev-implement'),
                                 ('Review','dev-review'),('Push','dev-push'),('Merge','dev-merge')],1):

@@ -81,6 +81,13 @@ Check stop on an existing spec) → `ownFix: [<items>]`, one implementer of thei
 tsc / lint / build step (no spec) → `checkFix: [<items>]`: the Check agent fixes it, it runs those steps. It runs
 in the background; wait for its notification, never poll.
 
+**Its return is short** (os-rebuild 3.3): `{ verdict: 'IMPLEMENT: <stage>', file, lines }` — `lines` carry the
+criteria's verdicts, `check`, `proof.red` / `proof.regression` and `outdated`; that is what step 3 reads. Any other
+field (a criterion's `files` / `evidence` / `stopReason` in full, `red.prove`, `red.regressionLeft`, the Check
+agent's `scanAsk`) → `jq '<path>' <file>` (`work/<KEY>/implement.result.json`), never the whole file. `file: null` with
+`full` → the save failed and the result is inline, as before. `plan.md` / `scenarios.md` are not read whole here:
+the `## Brief` section and the criteria through `lib/criteria.ts` (`ac-status.sh`, `fe-check ac`) carry what this step needs.
+
 ## 3 — Check the result with scripts (one parallel message)
 
 Workflow `stage: red | green` → only `ac-status.sh` and `red-proof.sh` (the tree is known red; the gate and
@@ -124,7 +131,9 @@ or the gate is not PASS:
    file:line> — <failing assertion / why>`; a critic stop (`stopReason` starts `critic:`) → its gap lines verbatim; a tsc / lint / build step or a TIMEOUT with no red spec → `- own · 🔴 <file:line> — <failing step: the
    error>`; an EXISTING spec the change broke (`stillRed`) → `- own · 🔴 \`<spec>\` — <failing assertion>` (its
    implementer may run `test <spec>`) — go UNDER the open fix-list round when there is one (a fix round or a
-   retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>`;
+   retry keeps all its items and its type), else into a new round `## round N — from check · <ISO>` — written by
+   the script, never by hand: `fix-list.sh <KEY> round --from check` (no open round), then one `fix-list.sh <KEY>
+   add "<item>"` per item and `sub "<line>"` per sub-line;
 2. `state-log.sh <KEY> line "note: implement stopped — <stage>: <why>"`;
    **Settle it yourself first — once per `/dev-implement`, no selector** (`rules/flow-phase-report.md` § 3):
    - a mechanical stop — an agent returned nothing, a `TIMEOUT`, a stop the critic's gap lines say one more

@@ -95,11 +95,16 @@ Record `note: lane S — <n> files · <m> AC` in `state.md` and say
 architectural question → run the full panel once before the gate (once, never twice) and record
 `note: lane S dropped — <why>`.
 
-**The panel's result** (`plan` · `disputes` · `fixedByRevise` · `advisory` · `map` · `unitMap` · `e2eMap` ·
-`markdown` · `coverageGaps` · `unanswered`):
-- `plan` → `plan.md` (below). `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence,
-  and what Review's reviewers can read). `map` → the Brief's `### Index`; `unitMap` + `e2eMap` → the
-  Brief's `### Тести поруч` (step 3).
+**The panel's result** is short (os-rebuild 3.3): `{ verdict: 'PLAN: <n> dispute(s) · …', file, lines }` — `lines`
+name each dispute, the coverage gaps and the unanswered count. The full result (`plan` · `disputes` · `fixedByRevise`
+· `advisory` · `map` · `unitMap` · `e2eMap` · `markdown` · `coverageGaps` · `unanswered`) is in `file`
+(`work/<KEY>/plan.result.json`); take a field with `jq` (`jq -r '.disputes[] | …'`), never the whole file:
+- `plan` → `plan.md` and `markdown` → `work/<KEY>/plan-critic.md` verbatim (the gate's evidence, and what Review's
+  reviewers can read) — already written by `wf-result.sh save plan`, with the scenarios cut below already made; only
+  `file: null` (the save failed, the result is inline as `full`) leaves them to you as before. `map` → the Brief's
+  `### Index`; `unitMap` + `e2eMap` → the Brief's `### Тести поруч` (step 3), each by `jq -r .map <file>`. The main
+  loop never reads `plan.md` / `scenarios.md` whole: a point edit greps its section, the gate reads `lines` and the
+  disputes from the file.
 - `disputes` → each becomes its own § 4 dispute at the gate (step 4), with its `question` as the text
   and the gap's `evidence` in the `preview`.
 - A `coverageGaps` or `unanswered` entry is NOT clean — say `🟠 критик не перевірив: …` in the launch
@@ -107,7 +112,7 @@ architectural question → run the full panel once before the gate (once, never 
 - The workflow failed (the planner or the questions reader returned nothing) → spawn `planner` directly
   with the same prompt, as before the panel, and say `🟠 план без критика` in the launch question.
 
-Save to `plan.md`, then **MOVE** (cut, not copy) the region **between the `<!-- scenarios.md -->` and
+Save to `plan.md` (the script did it when `file` is set), then **MOVE** (cut, not copy) the region **between the `<!-- scenarios.md -->` and
 `<!-- /scenarios.md -->` delimiters** verbatim into `scenarios.md` (the Capability line + the delta in
 living-spec block shape + the Spec map — the contract Implement certifies AND the delta `/dev-close`
 merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE line,

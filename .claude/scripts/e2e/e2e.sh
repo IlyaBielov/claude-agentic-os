@@ -8,7 +8,11 @@
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
-#   e2e.sh run <own|planned|ticket|affected|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache] [--known-red FILE]
+#   e2e.sh run <own|planned|ticket|affected|<spec>…> --key KEY [--grep RE] [--headed] [--no-cache] [--known-red FILE] [--account EMAIL]…
+#                                                       # --account (or E2E_ACCOUNTS=a,b): a shared dev test account the
+#                                                       #   run logs in with — held for the whole run (lib/ws.sh
+#                                                       #   account_take), so no verify driver drives it meanwhile;
+#                                                       #   the suite's own fixtures register fresh users and need none
 #                                                       # --known-red: ids (first token per line, `# ` comments) the
 #                                                       #   verify agent diagnosed env / seed / stale-awaiting-heal —
 #                                                       #   left out via --grep-invert instead of re-run every round
@@ -38,6 +42,12 @@
 #   e2e.sh doctor [--key KEY]                           # repo · deps · browser · env file · hooks · gateway · BE · serve
 #   e2e.sh install                                      # npm ci + chromium in the e2e repo
 #   e2e.sh prune [--days N]                             # drop run artifacts older than N days (14)
+#   e2e.sh account take|give|status <email> --key KEY [--wait S]   # the test-account lock (os-rebuild 3.2):
+#                                                       #   a verify driver takes it before a row on that login and
+#                                                       #   gives it after recording the row. take: `TAKEN:` (0) ·
+#                                                       #   `WAITING: account …` every 30 s, then after --wait (300)
+#                                                       #   `BUSY: …` (75) — another account of the same role, else
+#                                                       #   take again. status: `FREE` · `HELD: <holder>`
 #
 # Never the whole suite: a ticket runs ITS tests and the tests its plan names, nothing else (user,
 # 2026-10-12; 2026-10-15: «тільки ті, які ми змінювали або продумали в плані» — the automatic `affected`
@@ -481,6 +491,11 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
     flock -w "$E2E_LOCK_WAIT" 9 || die "timed out waiting for the e2e run lock ($lock)" 3
   fi
   printf '%s %s · pid %s · since %s\n' "$key" "$scope" "$$" "$(date +%H:%M:%S)" >"$lock.holder"
+  # the shared test accounts this run logs in with (--account / E2E_ACCOUNTS): held for the whole run, pid-bound
+  local acct
+  for acct in ${ACCOUNTS[@]+"${ACCOUNTS[@]}"}; do
+    account_take "$acct" "e2e $key" "$E2E_LOCK_WAIT" "$$" || die "the test account $acct stayed taken for ${E2E_LOCK_WAIT}s ($(account_holder "$acct" || echo '?'))" 3
+  done
 
   # a trace for every red: their config records one only on a retry and runs none, so a local failure
   # had a screenshot and nothing to replay (2026-10-13) — the HTML report opens it in the trace viewer
@@ -770,7 +785,8 @@ usage() { awk 'NR==1{next} !/^#/{exit} {sub(/^# ?/,""); print}' "${BASH_SOURCE[0
 
 [[ $# -gt 0 ]] || { usage; exit 2; }
 CMD="$1"; shift
-KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=(); KNOWN_RED=""; TREE=""
+KEY=""; GREP=""; HEADED=0; NO_CACHE=0; FORCE=0; TITLE=""; BODY=""; PORT=""; DAYS=14; POS=(); KNOWN_RED=""; TREE=""; WAIT=300
+ACCOUNTS=(); [[ -z "${E2E_ACCOUNTS:-}" ]] || IFS=',' read -ra ACCOUNTS <<<"$E2E_ACCOUNTS"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key)       KEY="$2"; shift 2 ;;
@@ -781,6 +797,8 @@ while [[ $# -gt 0 ]]; do
     --port)      PORT="$2"; shift 2 ;;
     --days)      DAYS="$2"; shift 2 ;;
     --tree)      TREE="$2"; shift 2 ;;
+    --account)   ACCOUNTS+=("$2"); shift 2 ;;
+    --wait)      WAIT="$2"; shift 2 ;;
     --headed)    HEADED=1; shift ;;
     --no-cache)  NO_CACHE=1; shift ;;
     --force)     FORCE=1; shift ;;
@@ -818,6 +836,16 @@ case "$CMD" in
   doctor)   cmd_doctor "$KEY" ;;
   install)  cmd_install ;;
   prune)    cmd_prune "$DAYS" ;;
+  account)  # take|give|status <email> --key KEY — the owner is the KEY (+ the driver's session tag when given as KEY-tag)
+            act="${POS[0]:-}"; email="${POS[1]:-}"
+            [[ "$email" == *@* ]] || die "account take|give|status <email> --key KEY" 2
+            case "$act" in
+              take)   need_key "$KEY"; set +e; account_take "$email" "$KEY" "$WAIT"; rc=$?; set -e
+                      [[ $rc -ne 0 ]] || say "TAKEN: account $email — $KEY (give it after the row's record)"; exit "$rc" ;;
+              give)   need_key "$KEY"; if account_give "$email" "$KEY"; then say "GIVEN: account $email"; else say "NOT-HELD: account $email is not $KEY's — nothing released"; fi ;;
+              status) if h="$(account_holder "$email")"; then say "HELD: $h"; else say "FREE"; fi ;;
+              *)      die "account take|give|status <email> --key KEY" 2 ;;
+            esac ;;
   help)     usage ;;
-  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · ui · code-id · doctor · install · prune)" 2 ;;
+  *)        die "unknown command: $CMD (setup · run · affected · lint · status · pr · teardown · report · ui · code-id · doctor · install · prune · account)" 2 ;;
 esac

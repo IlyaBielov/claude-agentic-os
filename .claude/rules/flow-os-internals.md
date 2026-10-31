@@ -29,9 +29,9 @@ call. A script's full usage and the WHY of each rule live in its header — this
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all nine: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all ten: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
-  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8).
+  (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8) · `bash wf-result-selftest.sh` (`wf-result.sh`, `fix-list.sh`, the workflows' short return).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
   the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
 - **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.
@@ -111,13 +111,14 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   line "<text>" | status [token] | show [n]`** — the ONLY writer of `work/<KEY>/state.md`; token-validated,
   idempotent; `approve review` refuses a FAIL round. Once the person answered a gate, recording it is the
   agent's work — never handed back to paste.
-- **`merge-to-dev.sh`** — contract in `skills/dev-merge/SKILL.md`; `--push` needs the `merge` gate held and a
+- **`merge-to-dev.sh`** — contract in `skills/dev-merge/procedure.md`; `--push` needs the `merge` gate held and a
   checked merged tree; after a push it polls GitHub (≤ `MERGE_PR_WAIT` s) and prints `PR #<n> MERGED …` plus
   a `RECORD: merge done: …` line; `--pr-state` is read-only. Exit 3 leaves every conflicted file under
   `.worktrees/.merge/<KEY>.conflicts/`.
 - **`fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test [<spec>…]] [suite] [build] [gate] [warm] [cold]`** —
-  the ONLY way agents run tsc / lint / unit specs / the build: one foreground call, 540 s, last line `RESULT:
-  PASS | FAIL | TIMEOUT` (call again to resume; passed steps cached per tree). `gate` (once per round, the Check
+  the ONLY way agents run tsc / lint / unit specs / the build: one foreground call, 540 s (a heavy-lock wait is
+  outside it), last line `RESULT: PASS | FAIL | TIMEOUT` · `NEEDS-DECISION (lock: <holder>)` (call again to resume;
+  passed steps cached per tree; `gate` runs tsc ∥ lint ∥ suite; `.claude/flaky-specs.txt` is left out of the suite). `gate` (once per round, the Check
   stage) is `check.md`'s only writer; `ac <n>` appends to `ac-runs.md`. The warm runner (`warm` / `cold`,
   `lib/fe-warm.*`, ~5 GB, ~5 s vs ~55 s cold) restarts on a new / deleted spec; the Check stage stays cold.
 - **`red-proof.sh <KEY> <n>…`** — each criterion's NEW specs failed before they passed (`ac-runs.md` since the
@@ -149,7 +150,10 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   (`check.md`'s last round PASS on this very tree, else `/dev-push` runs `fe-check gate` once), the branch's
   PRs. `READY: …` · `READY: nothing to ship` · `NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate
   · `ERROR:`.
-- **`ac-ledger.sh <KEY> plan|open|unmapped|rows|record|note|check|close`** — the verify round from files (which
+- **`wf-result.sh <KEY> save|review-md`** · **`fix-list.sh <KEY> round|add|sub|failed`** — a workflow's full result into
+  `work/<KEY>/<kind>.result.json` (checksum-checked; the return is `{verdict, file, lines ≤ 10}`) and the artifacts
+  rendered from it — `plan.md` / `scenarios.md` / `plan-critic.md`, `review.md`'s round, the fix-list round. `SAVED:` · `WROTE:`.
+- **`ac-ledger.sh <KEY> plan|open|unmapped|rows|record|note|check|close|failed`** — the verify round from files (which
   rows re-drive; a `--carry` row is never proof) and, once open, its ONLY verdict writer under one lock (header;
   `lib/verify-round.ts`). `verify-suite.sh` runs the round's e2e detached.
 - **`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the `retro`
