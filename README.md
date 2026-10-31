@@ -14,10 +14,10 @@ always ask.
 |---|------------------|-----------|------|-------------------------------------------------------------------------------|
 | 1 | `/dev-research`  | Research  | 🔒?  | Parse the Jira ticket, caption mockups, judge related tickets, sweep Slack; then the per-ticket worktree and dev server |
 | 2 | `/dev-plan`      | Plan      | 🔒?  | `plan-panel.js`: scouts ∥ blind questions ∥ BE contract → planner → Chain-of-Verification critic → one revise; plan + BDD scenarios as a delta against the living spec |
-| 3 | `/dev-implement` | Implement | —    | `implement-flow.js`: RED specs, then a fresh implementer per criterion until `fe-check ac <n>` passes, checked by a critic; then tsc · lint · suite · build. Chains into Review |
-| 4 | `/dev-review`    | Review    | 🔒?  | Review panel (or one reviewer) ∥ the verify agent driving the app + the ticket's e2e tests; a 🔴 finding or a FAILED row → fix list → back to 3 |
+| 3 | `/dev-implement` | Implement | —    | `implement-flow.js`: RED specs, then a fresh implementer per criterion until `fe-check ac <n>` passes, checked by a critic; then tsc · lint · suite · build. With `EPOCHS=1`, each criterion gets its own tree on a fixed base, checked alone, then merged; `design-check.sh` measures the design checklist on the serve. Chains into Review |
+| 4 | `/dev-review`    | Review    | 🔒?  | `review-flow.js`: review panel (or one reviewer) ∥ `verify-flow.js` (the verify agent driving the app + the ticket's e2e tests); a 🔴 finding or a FAILED row → fix list → back to 3. With `MICRO_ROUNDS=1`, up to 3 small file:line fixes run as micro-rounds with one reviewer on the delta |
 | 5 | `/dev-push`      | Push      | 🔒   | Convention commits (+ the e2e repo's), push, PR → `dev`, merge dry-run, FE-Impact to Jira behind its own gate |
-| 6 | `/dev-merge`     | Merge     | 🔒   | `merge-to-dev.sh`: the verified merged tree → `dev`                           |
+| 6 | `/dev-merge`     | Merge     | 🔒   | `merge-to-dev.sh`: the verified merged tree → `dev`, then `--smoke`: once the deploy lands, the ★ rows on dev (environment trouble = SKIPPED) |
 
 After the merge, `/dev-close <KEY>` runs one gate for three things: the session retro, the delta folded
 into the living capability spec, and the teardown. The teardown archives the round into
@@ -30,18 +30,25 @@ planner for later tickets in the same capability.
 
 **Done is a script's verdict, never an agent's word.** A criterion is done when `fe-check.sh ac <n>`
 records PASS; a round is checked when `check.md`'s last round is PASS on that very tree. The agent that
-wrote the code never certifies it.
+wrote the code never certifies it. Workflows return a verdict and at most 10 lines; the full result goes
+to a file in the ticket's work dir (`check/wf-result.sh`).
 
 ## Core ideas
 
 - **Gates belong to the human.** A phase ends with one selector: the disputes no source can settle, then
   the launch of the next step. `hooks/phase-launch-guard.sh` refuses a launch the human did not pick, and
-  only `scripts/state-log.sh` writes the ticket's state. Plan and Review with nothing to dispute record
+  only `scripts/ticket/state-log.sh` writes the ticket's state. Plan and Review with nothing to dispute record
   an auto gate and go on.
 - **BDD → TDD → living spec.** Approved scenarios are the contract. Specs fail for the right reason before
   feature code exists (`red-proof.sh`), and `spec-tamper.sh` catches a spec weakened to pass.
   `floor-guard.sh` does the same for code and configs: an `eslint-disable`, an `any` or a raised budget
   becomes a question at the Review gate.
+- **A plan has a budget** (`PLAN_BUDGET=warn|block`, off by default). One ★ headline test per criterion
+  plus two rows, a ceiling by surfaces, one spec file per criterion; `scenarios-lint.sh` counts it, and the
+  plan critic names gaps instead of dictating rows. What is left unproven is listed as a risk for the human.
+- **Two sessions, one ticket each.** The session-start hook names the other live sessions and their
+  tickets; one ticket sits in a heavy phase (implement · review · merge) at a time; test accounts are
+  leased (`e2e.sh account`), and `fe-check` waits for the heavy lock outside its budget.
 - **Living capability specs.** `specs/<capability>/spec.md` describes what the app does today. A ticket
   changes it only through an ADDED / MODIFIED / REMOVED delta, which `/dev-close` merges in after the PR
   ships.
@@ -65,20 +72,24 @@ wrote the code never certifies it.
 ├── agents/      scout, planner, plan-critic, spec-author, implementer, impl-critic, reviewer, verify,
 │                retro, jira-ticket / jira-captions / jira-related, digest-editor
 ├── skills/      the /dev-* commands (research, plan, implement, review, push, merge, close, retro, serve,
-│                be-serve, figma, sweep, exit), angular-unit-testing, playwright-cli
-├── workflows/   plan-panel.js · implement-flow.js · review-panel.js — multi-agent steps
-├── rules/       stack, patterns, domain, measurement, verify design, phase-report, OS internals
+│                be-serve, figma, sweep, exit), angular-unit-testing, playwright-cli; a phase's SKILL.md
+│                is a short launcher, its procedure sits beside it in procedure.md
+├── workflows/   plan-panel.js · implement-flow.js · review-flow.js · review-panel.js · verify-flow.js
+├── rules/       code-* (stack, patterns, domain) and flow-* (phase report, measurement, verify design,
+│                OS internals)
 ├── hooks/       launch guard, path guard, secrets / dangerous-action blockers, scout guard, spec nudge,
 │                session handoff
-├── scripts/     worktree, serve, fe-check, backend, Jira, merge, review bundle, e2e, perf, project index
-│                (claude-db.sh: symbols, routes, path A→B, FE↔BE contract, precedent search), statusline
+├── scripts/     by step: ticket/ (worktree, serve, state) · plan/ · check/ (fe-check, design-check, red
+│                proof) · e2e/ · ship/ (push, merge, dev smoke) · close/ · env/ (backend, flags) · index/
+│                (claude-db.sh: symbols, routes, FE↔BE contract) · health/ · jira/ · perf/ · lib/ · tests/
 ├── mods/        istl-cockpit — the ticket board and AC reader beside the chat, /dev-cockpit, /dev-notify
 ├── specs/       living capability specs: deployed truth, written only through /dev-close
 ├── history/     shipped rounds, retros, returns and lessons.md — the ledger that outlives a ticket
 ├── rationale/   why each rule exists (read on demand, never loaded by default)
 ├── browser/     playwright-cli profile; saved logins and artifacts stay out of git
 ├── team/        team identity map for Slack / Jira
-└── settings.local.json   hook wiring, statusline, env, permissions
+├── settings.local.json   hook wiring, statusline, env, permissions
+└── MAP.md       generated inventory: step → skill · workflow · agents · scripts · artifacts
 CLAUDE.md        the map of the whole system; each SKILL.md owns its procedure, each script header its WHY
 cheatsheet.md    a general Claude Code cheatsheet
 ```
@@ -86,11 +97,10 @@ cheatsheet.md    a general Claude Code cheatsheet
 ## Health checks
 
 ```bash
-bash .claude/scripts/system-doctor.sh        # the system still describes itself correctly
-bash .claude/scripts/hooks-contract-test.sh  # hooks block what they must, and nothing else
-bash .claude/scripts/spec-coverage.sh        # living spec vs e2e vs unit specs, per capability
-bash .claude/scripts/lib/floor-guard-selftest.sh   # each script's selftest, temp dirs only — also limits-,
-bash .claude/scripts/lib/perf-compare-selftest.sh  #   notify- (.sh) and fe-warm-, spec-sync- (python3 -I …py)
+bash .claude/scripts/health/system-doctor.sh        # the system still describes itself; --map regenerates MAP.md
+bash .claude/scripts/health/hooks-contract-test.sh  # hooks block what they must, and nothing else
+bash .claude/scripts/tests/run-all.sh               # every script's selftest, temp dirs only
+bash .claude/scripts/plan/spec-coverage.sh          # living spec vs e2e vs unit specs, per capability
 ```
 
 ## Setup
@@ -124,10 +134,10 @@ Then provide what stays out of git:
 - MCP servers in `~/.claude.json`: `mongodb` and `webstorm` at user scope, `figma` and `chrome-devtools`
   at local scope.
 - `e2e-tests/env/.env.local` (the person's own) and, once per clone,
-  `git -C e2e-tests config core.hooksPath .githooks`. `bash .claude/scripts/e2e.sh doctor` checks both.
+  `git -C e2e-tests config core.hooksPath .githooks`. `bash .claude/scripts/e2e/e2e.sh doctor` checks both.
 - `gh`, `jq`, `sqlite3`, `python3`, Node and `playwright-cli` on `PATH`.
 
-Then run `bash .claude/scripts/system-doctor.sh`. It reports anything that is still missing.
+Then run `bash .claude/scripts/health/system-doctor.sh`. It reports anything that is still missing.
 
 ## Not in git
 
