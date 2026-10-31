@@ -30,8 +30,8 @@ elif grep -qE '^🟤 ' <<<"$out"; then
   grep -E '^🟤 ' <<<"$out" >&2
 fi
 
-if grep -qE '^\.claude/(hooks/|settings\.local\.json$|scripts/hooks-contract-test\.sh$)' <<<"$STAGED"; then
-  if ! hc="$(bash "$WS/.claude/scripts/health/hooks-contract-test.sh" 2>&1)"; then
+if grep -qE '^\.claude/(hooks/|settings\.local\.json$|scripts/health/hooks-contract-test\.sh$)' <<<"$STAGED"; then
+  if ! hc="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX bash "$WS/.claude/scripts/health/hooks-contract-test.sh" 2>&1)"; then
     echo "os-precommit: hooks-contract-test failed:" >&2
     grep -E '🔴|FAIL|failed' <<<"$hc" | tail -20 >&2   # a failing fixture prints `  🔴 GOT <rc> WANT <rc> :: …`
     rc=1

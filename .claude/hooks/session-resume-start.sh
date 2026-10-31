@@ -4,6 +4,7 @@
 # last session's work/_session.md (written by session-handoff-end.sh: /dev-exit's `## note` + the
 # mechanical `## handoff`) — turning /exit → next start into a real handoff.
 # Fail-OPEN: always exit 0. Prints NOTHING when there is no recent open work. No jq.
+# Also names the OTHER live sessions and their tickets (os-rebuild 3.6) — the cockpit's claims, see below.
 set -uo pipefail
 
 INPUT=$(cat 2>/dev/null || true)
@@ -14,6 +15,13 @@ try:
 except Exception:
     print(""); sys.exit()
 print(d.get("source") or "")
+' 2>/dev/null)
+SESSION_ID=$(printf '%s' "$INPUT" | python3 -c '
+import sys, json
+try:
+    print(json.load(sys.stdin).get("session_id") or "")
+except Exception:
+    print("")
 ' 2>/dev/null)
 
 ROOT="${CLAUDE_PROJECT_DIR:-}"
@@ -32,6 +40,41 @@ SESSION="$WORK/_session.md"
 # so the network never delays the start; ff-only, a checked-out branch moves only in the clean FE checkout.
 if [ "$SOURCE" = "startup" ] && [ -f "$ROOT/.claude/scripts/ticket/sync-refs.sh" ]; then
   ( setsid bash "$ROOT/.claude/scripts/ticket/sync-refs.sh" --quiet >/dev/null 2>&1 & ) 2>/dev/null || true
+fi
+
+# Other live sessions (os-rebuild 3.6): the cockpit's claims (mods/istl-cockpit — a heartbeat every 15 s, a claim
+# older than 90 s is a session that is gone), each with its ticket's last phase line from state.md. The rules they
+# bind: CLAUDE.md § What binds — one KEY in one session, no OS edits beside a live ticket, one heavy phase at a time.
+others="$(python3 - "${XDG_RUNTIME_DIR:-/tmp}/istl-cache/claims" "$WORK" "$SESSION_ID" <<'PY' 2>/dev/null || true
+import json, os, re, sys, time
+d, work, me = sys.argv[1], sys.argv[2], sys.argv[3]
+out = []
+for n in (sorted(os.listdir(d)) if os.path.isdir(d) else []):
+    if not n.endswith(".json") or n[:-5] == me:
+        continue
+    try:
+        c = json.load(open(os.path.join(d, n), encoding="utf-8"))
+    except Exception:
+        continue
+    key = c.get("key") or ""
+    if not re.fullmatch(r"[A-Z]+-[0-9]+", key) or time.time() - float(c.get("at") or 0) > 90:
+        continue
+    phase = ""
+    try:
+        for line in open(os.path.join(work, key, "state.md"), encoding="utf-8"):
+            m = re.match(r"^([a-z-]+ (?:started|done|gate)\b[^:]*):", line)
+            if m:
+                phase = m.group(1)
+    except Exception:
+        pass
+    out.append(f"{key} — {phase or 'фаза невідома'}")
+print("; ".join(out))
+PY
+)"
+if [ -n "$others" ]; then
+  echo "▸ Інші сесії: $others."
+  echo "Один KEY — в одній сесії; правки OS не під час тікета в іншій сесії; checkout-тікети не у verify одночасно; один тікет у важкій фазі (implement · review · merge), другий — у research / plan / на гейті (CLAUDE.md § What binds)."
+  echo
 fi
 
 [ -f "$SESSION" ] || exit 0
