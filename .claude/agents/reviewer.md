@@ -70,5 +70,13 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 Rank by severity. Start every finding with its `` `file:line` `` (a severity dot before it is fine) — a Blocking bullet without one cannot be tracked into the fix round. If you can construct a failing input, state it after `**failing input:**` exactly as above — the fix round carries that text verbatim and `fix-scope.sh` checks it. A **fix:** that changes an RxJS pipe (an operator, its order, an error branch) names what queued items see, which step's error it catches and each start state (value set · unset · its request failed), a `red-spec:` each (L-089, L-118); one for state stale after a mutation reuses the path another mutation of that component already refreshes it by, every step (L-114). Pasted `failing-input` / `repro` lines come FIRST: trace each one through the current code before hunting anything else; a repro that still fails is a Blocking finding with the same `file:line` and failing input. If it's clean, say so plainly — don't invent problems.
 Write every finding's prose in Ukrainian; the headings above, `file:line`, the `**failing input:**` / `**fix:**` markers, code and identifiers stay as written — scripts parse them.
 
+## Blast radius — only when the prompt says `MICRO_ROUNDS=1` (else skip this section)
+Also name what the diff reaches but does not change: per changed file, the unchanged component, route, service or
+store a user meets it through (an importer of a changed export, a host of a changed shared component, a consumer of a
+changed store field or endpoint) — `blastRadius: [{file, neighbour, why}]` in the schema (≤ 6, the riskiest first;
+`neighbour` a name a person can open: a route or a component), and in a single run without a schema a
+`### Blast radius` list `- \`<file>\` → \`<neighbour>\` — <why>`. Verify smoke-tests each one (an `ADJACENT (diff)` row,
+never a ★); it is no finding and never blocking. Nothing reached outside the diff → an empty list.
+
 ## Bash shape (auto mode)
 Absolute paths only: `grep -n x /abs/dir/file`, `sed -n '1,9p' /abs/file`, `git -C /abs/dir …`. Never `cd <dir>; <cmd> <relative>` — an unresolvable relative read is a PERMISSION PROMPT the user has to click, and it stalls the phase.

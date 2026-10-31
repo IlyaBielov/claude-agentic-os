@@ -38,6 +38,8 @@ It returns `{ verdict: 'REVIEW-ROUND: PASS | FAIL | PARTIAL | STALE', file, file
 closed verify, `review.md` got its round, a FAIL got its `fix-list.md` round (`fix-list.sh`). Read the verdict and
 the lines; take any other field with `jq` from `files.review` / `files.verify`. `STALE` → re-bundle, launch again.
 After it: `e2e.sh status <KEY>` · `ac-status.sh <KEY>` · the red-proof when due (procedure.md § 2, «The red-proof»).
+`MICRO_ROUNDS=1` → `micro: true` in the args; a `REVIEW-ROUND: MICRO` return is no round and no gate: a `note: review
+micro …` line, then Facts and ONE full round again (procedure.md § Micro rounds). Unset → nothing here changes.
 
 **The gate** (procedure.md § 3): settle before asking (§ 3.4 — each settled item into the round with `fix-list.sh
 <KEY> add | sub`), then `state-log.sh <KEY> line "review done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>"`.

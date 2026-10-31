@@ -42,6 +42,11 @@ export const meta = {
 //   epochs: (optional, EPOCHS=1 — os-rebuild step 4, rationale/epochs.md) true → Red writes only the ★ unit rows, the
 //        Epochs stage replaces Green (lib/epoch.sh), After-green writes the rest; absent → the Green path, unchanged,
 //   epochPar: (optional, epochs) criteria searched at once, 1–3 (default 2; res-guard's tree cap has the last word),
+//   micro: (optional, MICRO_ROUNDS=1 — os-rebuild 5.1, launched by review-flow.js only) { n, items: [fix item strings of
+//        fix-list.md `## micro <n>`], since: '<the tree the review judged>' } → no Red, no Green, no critic, no Check: ONE
+//        implementer fixes the items in the worktree, then `ac-ledger.sh plan --touched --since` names the touched
+//        criteria and only their ★ unit rows run (`fe-check ac <n>` with AC_SPECS_HEADLINE_ONLY=1); a runtime ★ is the
+//        full round's after the last micro fix. Returns IMPLEMENT: micro PASS | FAIL (kind implement-micro); `acs` may be [],
 //   acs[].ui: (optional, epochs) the criterion has a «design-check PASS» check row → design-check.sh before its critic,
 //        and the first one's contact sheet (os-rebuild 4.6–4.7) }
 //
@@ -183,6 +188,54 @@ const finish = r => {
     r.red && (r.red.regressionLeft || []).length ? `regressionLeft: ${r.red.regressionLeft.length}` : '',
   ]
   return shortReturn(A.ws, KEY, 'implement', r, `IMPLEMENT: ${r.stage}`, lines)
+}
+
+// ── Micro (MICRO_ROUNDS=1 — os-rebuild 5.1): a micro fix, not a round ──────────────────────────────────────
+if (A.micro) {
+  const M = A.micro
+  if (!M.n || !Array.isArray(M.items) || M.items.length === 0 || !M.since) throw new Error('implement-flow: micro needs { n, items, since }')
+  phase('Green')
+  const ask = (extra) => agent(
+    `${INPUTS}\n\nMICRO FIX ${M.n} (MICRO_ROUNDS=1): the review found these small defects; fix ONLY them, each at the file:line it ` +
+      'names, in this worktree as it stands — no new spec, no spec edit, no refactor, no file the items do not need. A `failing-input` ' +
+      'under an item is the input the fixed code must handle. Do not run fe-check: the workflow re-runs the ★ rows after you. ' +
+      '`lastResult`: empty. `evidence`: one `file:line` per item.\n' + M.items.join('\n') + (extra || ''),
+    { label: `micro${M.n}:implementer`, phase: 'Green', agentType: 'implementer', schema: AC_SCHEMA },
+  )
+  let impl = await ask('')
+  if (!impl) impl = await ask('')
+  const touched = readyJson(await sh(`bash ${A.ws}/.claude/scripts/check/ac-ledger.sh ${KEY} plan --touched --since ${M.since}`, `micro${M.n}:touched`, 'Check', false))
+  const unitAcs = [...new Set(((touched && touched.star) || []).filter(x => x.route === 'unit').map(x => x.ac))]
+  const runStars = async (tag) => {
+    const res = []
+    for (const n of unitAcs) {
+      const r = await sh(`AC_SPECS_HEADLINE_ONLY=1 ${FE_CHECK} ac ${n}`, `micro${M.n}:${tag}:AC${n}`, 'Check', true)
+      res.push({ n, pass: /RESULT: PASS/.test(r.last), last: r.last, out: r.out })
+    }
+    return res
+  }
+  let stars = impl && impl.verdict !== 'STOPPED' ? await runStars('star') : []
+  const red1 = stars.filter(x => !x.pass)
+  if (impl && impl.verdict !== 'STOPPED' && red1.length) {
+    // one more pass with the red ★ output — then the verdict stands
+    impl = (await ask(`\n\nYour first pass left these ★ unit rows red — fix the code (never the spec):\n` +
+      red1.map(x => `- AC${x.n}: ${x.last}\n${x.out.slice(-8).join('\n')}`).join('\n'))) || impl
+    const again = await runStars('star#2')
+    stars = stars.map(x => again.find(y => y.n === x.n) || x)
+  }
+  const pass = Boolean(impl) && impl.verdict !== 'STOPPED' && touched !== null && stars.every(x => x.pass)
+  const why = !impl ? 'the implementer returned nothing' : impl.verdict === 'STOPPED' ? `stopped — ${impl.stopReason || ''}`
+    : touched === null ? 'ac-ledger --touched gave no READY' : stars.filter(x => !x.pass).map(x => `AC${x.n} ★ red`).join(' · ')
+  const runtime = ((touched && touched.star) || []).filter(x => x.route !== 'unit')
+  return shortReturn(A.ws, KEY, 'implement-micro',
+    { stage: 'micro', n: M.n, impl, touched, stars: stars.map(({ n, pass, last }) => ({ n, pass, last })), runtimeStars: runtime },
+    `IMPLEMENT: micro ${pass ? 'PASS' : 'FAIL'}`,
+    [
+      `micro ${M.n}: ${M.items.length} item(s) · files ${((impl && impl.files) || []).join(' ') || '—'}`,
+      `touched: AC ${((touched && touched.acs) || []).join(' ') || '—'} · ★ unit ${stars.map(x => `AC${x.n} ${x.pass ? 'PASS' : 'FAIL'}`).join(' · ') || 'none'}`,
+      runtime.length ? `runtime ★ for the full round: ${runtime.map(x => `AC${x.ac} ${x.route}`).join(' · ')}` : '',
+      pass ? '' : `why: ${why}`,
+    ])
 }
 
 // ── Red ─────────────────────────────────────────────────────────────────────

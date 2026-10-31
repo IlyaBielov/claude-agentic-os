@@ -248,3 +248,23 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
      "note: review gate: Виправити"`, then `bash .claude/scripts/check/fix-scope.sh <KEY>` on the round just written:
      `NEEDS-DECISION` (a dropped failing input, a `departs` never asked, a nits-only round) → those disputes now,
      the round amended, before the launch; `READY:` / `SKIP:` → launch.
+
+## Micro rounds — `MICRO_ROUNDS=1` only (os-rebuild step 5; unset = everything above, unchanged)
+
+`echo "${MICRO_ROUNDS:-}"` once at the start; `1` → review-flow gets `micro: true`, nothing else changes in the steps.
+- **Blast radius** **(review-flow)**: the reviewer (panel finders and the single reviewer) also returns `blastRadius`
+  (`agents/reviewer.md` § Blast radius); `ac-ledger.sh <KEY> plan --adjacent <review.result.json>` turns it into ≤ 6 rows
+  `[extra] ADJACENT (diff) · <neighbour>` — own, never ★, never a map row — and verify-flow `only: 'adjacent'` drives
+  them before `close` (a FAILED one fails the round like any `[extra]` row); `review.md` gets its `### Blast radius` block
+  (`wf-result.sh review-md`). Every driver reads `requests` + `console` on each ★ (`agents/verify.md` § Every driven row 3).
+  A `check` row «design-check PASS» is run by `ac-ledger.sh check` through `design-check.sh`, not by a driver.
+- **Micro fix** **(review-flow)**: a FAIL with no FAILED row whose findings pass `fix-scope.sh <KEY> --micro --review
+  <json>` (1–5 blocking items, each at `file:line`, no spec, no new test, no requirements finding, < 3 micro fixes since
+  the last `## round`) → `fix-list.sh <KEY> micro` writes `## micro <n>` (no `## round`, no `state.md` round) →
+  implement-flow `micro` (one implementer in the same tree, then only the ★ unit rows of the criteria `ac-ledger.sh plan
+  --touched` names) → `fix-list.sh micro-close` → one reviewer on the micro delta; its blockers may go as the next micro
+  fix (≤ 3). The workflow then returns `REVIEW-ROUND: MICRO`.
+- **`REVIEW-ROUND: MICRO`** → no `review done` line and no gate: `state-log.sh <KEY> line "note: review micro <n…>: <one
+  line>"`, then step 1 again (re-bundle, `ac-ledger.sh plan` + `open`) and ONE full round — panel or reviewer by size,
+  verify, e2e — on the tree after the last micro fix; its verdict goes to the gate as always. A micro fix that FAILs or
+  cannot start → the normal FAIL path (the fix-list round from the same review). The 4th small FAIL is a normal round.

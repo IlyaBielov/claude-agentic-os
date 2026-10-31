@@ -17,6 +17,10 @@
 #          would make every verify round full; run it at the end of Implement
 #   --drive <file>  titles (one per line) to drive whatever the files say (a 🟤 row the user wants re-tried)
 #   --carry <file>  titles to carry although they would re-open — only a PASS / 🟤 row, the caller's call
+#   plan --touched [--since <tree>] [--acs "1 3"]   MICRO_ROUNDS=1 (os-rebuild 5.1): the criteria whose Files moved since
+#          <tree> (default the last verify round's) and their ★ rows — what a micro fix re-runs; READY: {json}
+#   plan --adjacent <review result json>   MICRO_ROUNDS=1 (5.2): the code review's blastRadius as smoke rows
+#          `[extra] ADJACENT (diff) · <neighbour>` (own, never ★, never a map row; ≤ 6); READY: {json}
 # The open round as a ledger (lib/verify-round.ts — the only writer of a round's verdicts; verify-flow.js's agents):
 #   rows      the open round's ⏳ rows + their spec-map cells as JSON (mode drive · check · e2e-wait · author, media index k)
 #   record    stdin: verdict rows (`- [x] <title> — PASS: …` + indented sub-lines) → each replaces its row in place;

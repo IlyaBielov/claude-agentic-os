@@ -29,11 +29,12 @@ call. A script's full usage and the WHY of each rule live in its header — this
   that stages `.claude/**` or `CLAUDE.md` runs `system-doctor --commit` (🔴 / 🟠 block; machine-local
   state and budgets are 🟤), plus hooks-contract-test when hooks, `settings.local.json` or the test
   itself are staged. A fresh clone re-creates the shim by hand.
-- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all thirteen: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
+- **Selftests** in `.claude/scripts/tests/` (temp dirs, never a live worktree; all fourteen: `bash .claude/scripts/tests/run-all.sh`), after touching their subject: `python3 -I fe-warm-selftest.py` (`lib/fe-warm.*`) · `bash limits-selftest.sh` (the heavy lock,
   `res_check` caps, fe-check's `ac` parsing, `e2e-affected.py planned`) · `python3 -I spec-sync-selftest.py`
   (`spec-sync.sh` / `spec_sync.py`) · `bash verify-media-selftest.sh` (`verify-round.ts`) · `bash plan-budget-selftest.sh` (lint § 8) · `bash wf-result-selftest.sh` (`wf-result.sh`, `fix-list.sh`, the workflows' short return) · `bash epoch-selftest.sh`
   (`lib/epoch.sh`, the tree cap, `fe-check --tree`) · `bash design-check-selftest.sh` (`design-check.sh`, `lib/design-check.ts`)
-  · `bash implement-epochs-selftest.sh` (`implement-flow.js`'s control flow, EPOCHS on and off).
+  · `bash implement-epochs-selftest.sh` (`implement-flow.js`'s control flow, EPOCHS on and off) · `bash micro-rounds-selftest.sh`
+  (MICRO_ROUNDS=1: `fix-list.sh micro*`, `fix-scope.sh --micro`, `ac-ledger plan --touched|--adjacent`, the design row, review-flow's micro path).
 - **plan backtest** (`history.sh backtest anchor|prepare|grade|clean <KEY> r<N>`): a plan lesson counts only when
   the panel, run BLIND on the archived round's input, now writes what the escape needed (`BACKTEST c/t`).
 - **spec-coverage** — living spec vs e2e vs unit specs per capability (`--cap <c>`). A priority list.
@@ -153,7 +154,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
   (`check.md`'s last round PASS on this very tree, else `/dev-push` runs `fe-check gate` once), the branch's
   PRs. `READY: …` · `READY: nothing to ship` · `NEEDS-DECISION (<reasons>)` → one dispute each at the ship gate
   · `ERROR:`.
-- **`wf-result.sh <KEY> save|review-md`** · **`fix-list.sh <KEY> round|add|sub|failed`** — a workflow's full result into
+- **`wf-result.sh <KEY> save|review-md`** · **`fix-list.sh <KEY> round|add|sub|failed|micro|micro-close|micro-check`** — a workflow's full result into
   `work/<KEY>/<kind>.result.json` (checksum-checked; the return is `{verdict, file, lines ≤ 10}`) and the artifacts
   rendered from it — `plan.md` / `scenarios.md` / `plan-critic.md`, `review.md`'s round, the fix-list round. `SAVED:` · `WROTE:`.
 - **`ac-ledger.sh <KEY> plan|open|unmapped|rows|record|note|check|close|failed`** — the verify round from files (which

@@ -141,7 +141,11 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
    control keyboard-reachable and operable with a visible focus ring; dynamic changes announced. A
    keyboard/focus failure is a FAILED row, not an aside.
 3. **Console + network**: `-s=<session> console` and `requests` (4xx/5xx, failed calls; `request <n>`).
-   Failures caused by a DOWN backend go in their own note line, never against the app. Perf numbers are
+   Failures caused by a DOWN backend go in their own note line, never against the app.
+   **On a ★ row when the prompt says `MICRO_ROUNDS=1`:** read both on every ★ row, not only when something looks off —
+   a 4xx/5xx the row causes, a request whose shape (method, URL, params, body fields) differs from what the row's
+   `Assert via` names, or a console error the row's action raises makes the row FAILED with a `repro:` sub-line
+   (the request or message verbatim, the step that sent it) — never a note on a PASS. Perf numbers are
    `perf.sh`'s, never yours; a Lighthouse a11y row → the `chrome-devtools` MCP (`rules/flow-measurement.md` § Diagnosis).
 4. **Film what you drive** — every row you drive by hand gets a video and a screenshot (Read
    `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/flow-verify-media.md` once for the captions;

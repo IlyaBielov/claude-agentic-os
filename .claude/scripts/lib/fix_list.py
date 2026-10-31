@@ -9,6 +9,16 @@ CLI: scripts/check/fix-list.sh (the why and the usage live in its header). Modes
                                           under it) and, with --verify, one per FAILED verify row
   add    <work-dir> <line>                one more item (`- AC<n> · …`) in the open (last) round
   sub    <work-dir> <line>                one sub-line (`  - …`) under the last item of the open round
+  micro-check <work-dir> --review <json>  MICRO_ROUNDS=1 (os-rebuild 5.1): may these findings go as a micro fix — not a
+                                          round? READY: micro <n> · <k> item(s) · SKIP: round — <why>   (read-only)
+  micro-check <work-dir> --replay         the same rule over every archived `## round … from review` (a dry check)
+  micro  <work-dir> --review <json>       append `## micro <n> — from review · <ISO>` (refused when micro-check says SKIP);
+                                          prints the items, then WROTE: … — a micro fix is never a `## round`
+  micro-close <work-dir> <n> <verdict>    `closed: micro <n> · <ISO> · <verdict>` under that (last) micro section
+A micro fix (rules: skills/dev-review/procedure.md § Micro rounds): every item a confirmed / unverified blocking finding
+anchored at `file:line`, none a spec (`.spec.ts`, `🔴 red:`), a FAILED row or a new test (`red-spec:`, «unit spec»), none
+of the `requirements` dimension (a criterion missing is no small fix), 1–5 items, no FAILED row in verify.md's last
+round, and fewer than MICRO_CAP (3) `## micro` sections since the last `## round` — the 4th is a normal round.
 Item shape (rules/flow-phase-report.md § 4): `- AC<n> · <severity> <file:line> — <what> — fix: <how>`; a FAILED
 row `- AC<n> · 🔴 FAILED «<row>» — <observed vs expected>` with its `repro:` / `expect:` lines verbatim.
 The criterion of a finding is the spec-map row whose `Files` cell covers its file (else `own`); of a row,
@@ -112,6 +122,64 @@ def finding_items(review_json: Path, rows):
     return items
 
 
+MICRO_CAP = 3
+MICRO_MAX_ITEMS = 5
+ANCHOR = re.compile(r"[\w./@-]+\.(?:ts|html|scss|css|js|mjs|json|svg|sh|py):\d+")
+ASKS_SPEC = re.compile(r"^\s+- red-spec:|\bunit[- ]spec\s*:\s*(?!n/?a\b|none\b|no\b|not\b)\S|\b(?:add|write|with|needs?|plus)\s+(?:a\s+)?(?:new\s+)?unit[- ]spec\b", re.I | re.M)
+
+
+def micro_count(text: str) -> int:
+    """`## micro` sections since the last `## round` (the whole file when there is none)."""
+    at = [m.start() for m in re.finditer(r"(?m)^## round ", text)]
+    return len(re.findall(r"(?m)^## micro ", text[at[-1]:] if at else text))
+
+
+def item_why_not(item: str, dims=()) -> str:
+    """'' when one fix item may ride in a micro fix, else why not."""
+    first = item.split("\n")[0]
+    if "FAILED «" in first:
+        return "a FAILED verify row"
+    if "· 🔴 red:" in first or re.search(r"\.spec\.ts\b", first):
+        return "a spec item — the spec-author's, never a micro implementer's"
+    if not ANCHOR.search(first):
+        return "no file:line anchor"
+    if ASKS_SPEC.search(item):
+        return "asks a new test (red-spec / unit spec) — Red runs only in a round"
+    if "requirements" in dims:
+        return "a requirements finding — a criterion is not built"
+    return ""
+
+
+def micro_check(items, dims_of, failed_rows: int, count: int):
+    """(ok, why) for a set of items."""
+    if count >= MICRO_CAP:
+        return False, f"micro cap: {count} micro fix(es) since the last round — a normal round"
+    if failed_rows:
+        return False, f"{failed_rows} FAILED verify row(s) — a contract miss, a normal round"
+    if not items:
+        return False, "no blocking finding to fix"
+    if len(items) > MICRO_MAX_ITEMS:
+        return False, f"{len(items)} items > {MICRO_MAX_ITEMS}"
+    for it, dims in zip(items, dims_of):
+        why = item_why_not(it, dims)
+        if why:
+            return False, f"«{it.split(chr(10))[0][:70]}» — {why}"
+    return True, ""
+
+
+def review_items(review_json: Path, rows):
+    """(items, dims per item) — finding_items plus each finding's dimension(s)."""
+    r = json.loads(review_json.read_text(encoding="utf-8"))
+    r = r.get("full", r)
+    dims = []
+    for f in r.get("findings", []):
+        blocking = f.get("severity") == "blocking"
+        confirmed = bool(f.get("verdict")) and f["verdict"].get("isReal", True)
+        if blocking and (confirmed or f.get("verdict") is None):
+            dims.append(tuple(f.get("dimensions") or [f.get("dimension") or ""]))
+    return finding_items(review_json, rows), dims
+
+
 def write_round(work: Path, src: str, items):
     p = work / "fix-list.md"
     text = p.read_text(encoding="utf-8") if p.exists() else ""
@@ -161,6 +229,64 @@ def main(argv):
         items.sort(key=key)
         n = write_round(work, src, items)
         print(f"WROTE: fix-list.md round {n} — from {src} · {len(items)} item(s)")
+        return 0
+    if mode in ("micro-check", "micro"):
+        a = argv[2:]
+        p = work / "fix-list.md"
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
+        if mode == "micro-check" and a[:1] == ["--replay"]:
+            # every archived review round, judged as if it were a micro candidate (failed rows: its FAILED items)
+            rounds = [x for x in re.split(r"(?m)^(?=## round )", text) if x.startswith("## round ") and "from review" in x.split("\n")[0]]
+            ok_n = 0
+            for x in rounds:
+                body = re.split(r"(?m)^closed: ", x)[0]
+                items = ["\n".join(b.rstrip("\n").splitlines()) for b in re.split(r"(?m)^(?=- )", body) if b.startswith("- ")]
+                failed = sum(1 for i in items if "FAILED «" in i.split("\n")[0])
+                fixes = [i for i in items if "FAILED «" not in i.split("\n")[0]]
+                ok, why = micro_check(fixes, [()] * len(fixes), failed, 0)
+                ok_n += ok
+                print(f"- {x.split(chr(10))[0][:60]} · {len(items)} item(s) — {'micro' if ok else 'round: ' + why}")
+            print(f"READY: replay — {ok_n} of {len(rounds)} review round(s) would have been a micro fix")
+            return 0
+        if a[:1] != ["--review"] or len(a) < 2 or not Path(a[1]).exists():
+            print(f"ERROR: {mode} needs --review <existing review result json>")
+            return 2
+        rows = map_rows(work)
+        items, dims = review_items(Path(a[1]), rows)
+        failed = len(failed_items(work))
+        count = micro_count(text)
+        ok, why = micro_check(items, dims, failed, count)
+        n = len(re.findall(r"(?m)^## micro ", text)) + 1
+        if mode == "micro-check":
+            for it in items:
+                print(it)
+            print(f"READY: micro {n} · {len(items)} item(s) · {count + 1} of {MICRO_CAP} since the last round" if ok else f"SKIP: round — {why}")
+            return 0
+        if not ok:
+            print(f"REFUSED: not a micro fix — {why}")
+            return 2
+        head = f"## micro {n} — from review · {datetime.now().astimezone().isoformat(timespec='seconds')}"
+        sep = "" if not text else ("\n" if text.endswith("\n") else "\n\n")
+        p.write_text(text + sep + head + "\n" + "".join(i + "\n" for i in items), encoding="utf-8")
+        for it in items:
+            print(it)
+        print(f"WROTE: fix-list.md micro {n} — {len(items)} item(s)")
+        return 0
+    if mode == "micro-close":
+        if len(argv) < 4:
+            print("ERROR: micro-close <n> <verdict>")
+            return 2
+        p = work / "fix-list.md"
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
+        tail = re.split(r"(?m)^(?=## )", text)[-1] if text else ""
+        if not re.match(rf"## micro {re.escape(argv[2])} ", tail):
+            print(f"REFUSED: the last section of fix-list.md is not micro {argv[2]}")
+            return 2
+        if re.search(r"(?m)^closed: ", tail):
+            print(f"REFUSED: micro {argv[2]} is already closed")
+            return 2
+        p.write_text(text + ("" if text.endswith("\n") else "\n") + f"closed: micro {argv[2]} · {datetime.now().astimezone().isoformat(timespec='seconds')} · {' '.join(argv[3:])}\n", encoding="utf-8")
+        print(f"WROTE: fix-list.md — micro {argv[2]} closed")
         return 0
     if mode in ("add", "sub"):
         if len(argv) < 3 or not argv[2].strip():

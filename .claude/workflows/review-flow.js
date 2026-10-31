@@ -19,7 +19,13 @@ export const meta = {
 //            plan.md, scenarios.md, specs.red.md, spec-tamper.md that exist>] },
 //   verify: { …verify-flow.js args: key, ws, serve, backends, logins, design, author, suite, vocabulary, budget } | null
 //            — null when the open round has no ⏳ row and none owed a test (the round is closed alone),
-//   close: true — run `ac-ledger.sh close` after verify (default true) }
+//   close: true — run `ac-ledger.sh close` after verify (default true),
+//   micro: true — MICRO_ROUNDS=1 (os-rebuild step 5; absent = this workflow exactly as before): the reviewer returns its
+//            blastRadius → one smoke row per unchanged neighbour (`[extra] ADJACENT (diff) · …`, verify-flow only:
+//            'adjacent') before the round closes; a FAIL whose findings make a micro fix (fix-scope.sh --micro) runs
+//            ≤ 3 micro fixes instead of a fix-list round — implement-flow `micro` in the same tree, its ★ unit rows, one
+//            reviewer on the micro delta — and returns REVIEW-ROUND: MICRO: the main loop then runs ONE full round
+//            (panel or reviewer, verify, e2e) on the result; a micro fix is no round in state.md }
 // The procedure is skills/dev-review's, moved here verbatim where it is mechanical; the judgment (settling a
 // finding, the red-proof, the gate) stays the main loop's. The workflow never decides the verify verdict: the
 // ledger's `close` counts it from the rows.
@@ -32,6 +38,7 @@ const WT = `${WS}/.worktrees/${KEY}`
 const MODE = A.review || 'none'
 const SCRIPTS = `${WS}/.claude/scripts`
 const TRANSPORT = { model: 'haiku', effort: 'low' }
+const MICRO = A.micro === true || A.micro === 1 || A.micro === '1'
 
 // ── short return (os-rebuild 3.3) ───────────────────────────────────────────
 // The full result goes to work/<KEY>/<kind>.result.json — a workflow has no filesystem, so a transport agent
@@ -75,23 +82,36 @@ const REVIEWER_SCHEMA = {
       },
     },
     reproRecheck: { type: 'array', items: { type: 'string' }, description: 'a fix round: one per failing-input line — `<file:line> — fixed | still failing | cannot tell — why`' },
+    blastRadius: {
+      type: 'array', maxItems: 6,
+      description: 'MICRO_ROUNDS=1 only: unchanged code the diff reaches — `file` the changed file, `neighbour` the unchanged component / route / service a user meets it through, `why` one line',
+      items: { type: 'object', properties: { file: { type: 'string' }, neighbour: { type: 'string' }, why: { type: 'string' } }, required: ['file', 'neighbour', 'why'] },
+    },
     markdown: { type: 'string', description: 'the review as you would write it: findings ranked, ### Repro re-check on a fix round' },
   },
   required: ['findings', 'markdown'],
 }
-async function singleReviewer() {
+const BLAST_ASK = 'MICRO_ROUNDS=1: also return `blastRadius` (agents/reviewer.md § Blast radius) — the unchanged neighbours the diff reaches, at most 6.\n'
+// opts (a micro fix's delta review, MICRO_ROUNDS=1): { microN, prevTree, tree } — saved as review-micro, never review
+async function singleReviewer(opts = {}) {
   const R = A.reviewer || {}
   const files = (R.files || []).map(f => `- ${f}`).join('\n')
+  const micro = opts.microN !== undefined
   const r = await agent(
     `Review the ticket ${KEY}'s change. The repo: ${WT}. Base: origin/main. The bundle: ${A.bundle} (read its MANIFEST.md first).\n` +
     `Ticket artifacts:\n${files || '- (none passed)'}\n` +
-    (R.fix
+    (micro
+      ? `This is MICRO fix ${opts.microN} (MICRO_ROUNDS=1): the delta is \`git -C ${WT} diff ${opts.prevTree} ${opts.tree}\`. FIRST trace every ` +
+        `\`failing-input\` line of \`## micro ${opts.microN}\` in ${WORK}/fix-list.md through the new code (\`### Repro re-check\`: fixed · still ` +
+        'failing · cannot tell); raise only blocking findings the delta caused (the bundle is older than the delta: read the worktree).\n'
+      : R.fix
       ? `This is a FIX round: the delta is \`git -C ${WT} diff ${R.prevTree || '<prev TREE>'} ${A.tree || '<this TREE>'}\`. FIRST trace every ` +
         '`failing-input` line of the fix round (work/<KEY>/fix-list.md, the last round) through the new code (`### Repro re-check`: fixed · still ' +
         'failing · cannot tell); raise only blocking findings the delta caused.\n'
       : 'A small full round: review the whole diff.\n') +
+    (MICRO && !micro ? BLAST_ASK : '') +
     'Return the findings in the schema (severity, file, line, summary, rationale, failingInput, suggestedFix) and the review as markdown.',
-    { label: 'review:reviewer', phase: 'Review', agentType: 'reviewer', schema: REVIEWER_SCHEMA },
+    { label: micro ? `review:micro${opts.microN}` : 'review:reviewer', phase: 'Review', agentType: 'reviewer', schema: REVIEWER_SCHEMA },
   )
   if (!r) return { verdict: 'REVIEW: GAPS', file: null, lines: ['the reviewer returned nothing — the code is UNREVIEWED, not clean'], blocking: 0, unverifiedBlocking: 0, coverageGaps: 1 }
   const findings = (r.findings || []).map(f => f.severity === 'blocking' ? { ...f, verdict: { isReal: true, reasoning: 'single reviewer (no refuter)' } } : { ...f, verdict: null })
@@ -100,20 +120,22 @@ async function singleReviewer() {
     blocking, total: findings.length, unrefuted: findings.filter(f => f.severity === 'non-blocking').length, unverified: 0,
     preExisting: findings.filter(f => f.severity === 'pre-existing').length, refutedCount: 0, coverageGaps: [],
     findings, reproRecheck: r.reproRecheck || [],
-    markdown: `## Review (one reviewer${R.fix ? ' · fix delta' : ''})\n\n${r.markdown || ''}`,
+    ...(MICRO && !micro && (r.blastRadius || []).length ? { blastRadius: r.blastRadius.slice(0, 6) } : {}),
+    markdown: `## Review (one reviewer${micro ? ` · micro ${opts.microN} delta` : R.fix ? ' · fix delta' : ''})\n\n${r.markdown || ''}`,
   }
   const lines = [
     `blocking ${blocking} · non-blocking ${full.unrefuted} · pre-existing ${full.preExisting}`,
     ...findings.filter(f => f.severity === 'blocking').slice(0, 6).map(f => `🔴 ${f.file}${f.line ? ':' + f.line : ''} — ${String(f.summary).slice(0, 150)}`),
     ...(r.reproRecheck || []).filter(x => !/— fixed\b/.test(x)).slice(0, 2).map(x => `repro: ${String(x).slice(0, 150)}`),
   ]
-  return shortReturn(WS, KEY, 'review', full, `REVIEW: ${blocking ? 'FAIL' : 'PASS'}`, lines, { blocking, unverifiedBlocking: 0, coverageGaps: 0 })
+  return shortReturn(WS, KEY, micro ? 'review-micro' : 'review', full, `REVIEW: ${blocking ? 'FAIL' : 'PASS'}`, lines,
+    { blocking, unverifiedBlocking: 0, coverageGaps: 0, ...(full.blastRadius ? { blastRadius: full.blastRadius } : {}) })
 }
 
 // ── Review ∥ Verify ─────────────────────────────────────────────────────────
 const LINE_SCHEMA = { type: 'object', properties: { lines: { type: 'array', items: { type: 'string' } } }, required: ['lines'] }
 const reviewP = (async () => {
-  if (MODE === 'panel') { phase('Review'); return workflow({ scriptPath: `${WS}/.claude/workflows/review-panel.js` }, { ...(A.panel || {}), key: KEY }) }
+  if (MODE === 'panel') { phase('Review'); return workflow({ scriptPath: `${WS}/.claude/workflows/review-panel.js` }, { ...(A.panel || {}), key: KEY, ...(MICRO ? { micro: true } : {}) }) }
   if (MODE === 'reviewer') { phase('Review'); return singleReviewer() }
   return null
 })().catch(e => ({ verdict: 'REVIEW: GAPS', file: null, lines: [`the review threw: ${String(e && e.message || e).slice(0, 200)}`], blocking: 0, unverifiedBlocking: 0, coverageGaps: 1 }))
@@ -128,7 +150,7 @@ const verifyP = (async () => {
       { label: 'verify:serve', phase: 'Verify', ...TRANSPORT, schema: LINE_SCHEMA },
     )
   }
-  return workflow({ scriptPath: `${WS}/.claude/workflows/verify-flow.js` }, { ...A.verify, key: KEY, ws: WS })
+  return workflow({ scriptPath: `${WS}/.claude/workflows/verify-flow.js` }, { ...A.verify, key: KEY, ws: WS, ...(MICRO ? { micro: true } : {}) })
 })().catch(e => ({ verdict: 'VERIFY: threw', file: null, lines: [`verify-flow threw: ${String(e && e.message || e).slice(0, 200)}`], editRows: [], pending: 0 }))
 
 const review = await reviewP
@@ -140,6 +162,26 @@ if (verify && (verify.editRows || []).length) {
   edits = await workflow({ scriptPath: `${WS}/.claude/workflows/verify-flow.js` },
     { ...A.verify, key: KEY, ws: WS, only: 'check-edits', editRows: verify.editRows })
     .catch(e => ({ verdict: `CHECK-EDITS: threw — ${String(e && e.message || e).slice(0, 120)}`, lines: [] }))
+}
+
+// ── smoke ring (MICRO_ROUNDS=1, os-rebuild 5.2): the reviewer's blastRadius → one [extra] ADJACENT row per neighbour,
+// driven before the round closes; never a ★, never a map row (ac-ledger.sh plan --adjacent names them) ──────────
+let adjacent = null
+if (MICRO && A.verify && review && review.file && (review.blastRadius || []).length) {
+  phase('Verify')
+  const ADJ_SCHEMA = { type: 'object', properties: { last: { type: 'string' } }, required: ['last'] }
+  const adj = await agent(
+    `Transport only — no judgement, no edits. Run \`bash ${SCRIPTS}/check/ac-ledger.sh ${KEY} plan --adjacent ${review.file}\` (one Bash call). ` +
+    'Return `last` = its last line, verbatim.',
+    { label: 'verify:adjacent-rows', phase: 'Verify', ...TRANSPORT, schema: ADJ_SCHEMA },
+  )
+  let rows = []
+  try { rows = JSON.parse(/^READY: (\{.*\})\s*$/.exec((adj && adj.last) || '')[1]).rows || [] } catch { rows = [] }
+  if (rows.length) {
+    adjacent = await workflow({ scriptPath: `${WS}/.claude/workflows/verify-flow.js` },
+      { ...A.verify, key: KEY, ws: WS, micro: true, only: 'adjacent', adjacent: rows })
+      .catch(e => ({ verdict: `ADJACENT: threw — ${String(e && e.message || e).slice(0, 120)}`, lines: [] }))
+  }
 }
 
 // ── Round: the ledger closes verify, scripts write review.md and the fix-list round ──
@@ -175,6 +217,49 @@ let verdict = stale ? 'STALE'
   : verifyVerdict === 'PARTIAL' || verifyVerdict === 'UNKNOWN' ? 'PARTIAL'
   : 'PASS'
 
+// ── micro fixes (MICRO_ROUNDS=1, os-rebuild 5.1): small findings that leave the contract alone are fixed in the same
+// tree without a round — ≤ 3, each: fix-list.sh micro → implement-flow micro (★ unit rows of the touched criteria) →
+// fix-list.sh micro-close → one reviewer on the micro delta. Any micro fix done → REVIEW-ROUND: MICRO, and the main
+// loop runs one full round (panel, verify, e2e) on the result. None possible → the normal FAIL path below. ─────────
+const micro = { done: [], stop: '' }
+if (MICRO && verdict === 'FAIL' && verifyVerdict !== 'FAIL' && reviewSaved) {
+  phase('Round')
+  let reviewJson = `${WORK}/review.result.json`
+  let prev = A.tree
+  for (let i = 0; i < 3; i++) {
+    const w = await agent(
+      `Transport only. Run \`bash ${SCRIPTS}/check/fix-list.sh ${KEY} micro --review ${reviewJson}\` (one Bash call). Return lines = its whole output, verbatim, line for line.`,
+      { label: `micro:fix-list`, phase: 'Round', ...TRANSPORT, schema: LINE_SCHEMA },
+    )
+    const out = (w && w.lines) || []
+    const m = /^WROTE: fix-list\.md micro (\d+)/.exec(out[out.length - 1] || '')
+    if (!m) { micro.stop = out[out.length - 1] || 'the fix-list transport died'; break }
+    const n = Number(m[1])
+    const items = []
+    for (const l of out.slice(0, -1)) { if (/^- /.test(l)) items.push(l); else if (/^\s+- /.test(l) && items.length) items[items.length - 1] += `\n${l}` }
+    const impl = await workflow({ scriptPath: `${WS}/.claude/workflows/implement-flow.js` },
+      { key: KEY, ws: WS, worktree: WT, work: WORK, acs: [], micro: { n, items, since: prev } })
+      .catch(e => ({ verdict: `IMPLEMENT: micro threw — ${String(e && e.message || e).slice(0, 120)}`, lines: [] }))
+    const ok = /^IMPLEMENT: micro PASS/.test(impl.verdict || '')
+    const after = await agent(
+      `Transport only. Run these two Bash calls in order and return lines = the LAST line of each, verbatim:\n` +
+      `1. \`bash ${SCRIPTS}/check/fix-list.sh ${KEY} micro-close ${n} "${ok ? 'PASS' : 'FAIL'}"\`\n` +
+      `2. \`bash -c '. ${SCRIPTS}/lib/ws.sh && tree_id ${WT}'\``,
+      { label: `micro:close${n}`, phase: 'Round', ...TRANSPORT, schema: LINE_SCHEMA },
+    )
+    const tree = ((after && after.lines) || []).map(l => String(l).trim()).find(l => /^[0-9a-f]{40}$/.test(l)) || ''
+    if (!ok) { micro.stop = `micro ${n}: ${impl.verdict} — ${(impl.lines || [])[0] || ''}`; break }
+    micro.done.push({ n, items: items.length, tree })
+    if (!tree) { micro.stop = `micro ${n}: no tree id after it — the full round judges it`; break }
+    const rv = await singleReviewer({ microN: n, prevTree: prev, tree })
+    prev = tree
+    if (!rv || !(rv.blocking > 0)) break
+    if (!rv.file) { micro.stop = `micro ${n}: the delta review was not saved — a normal round`; break }
+    reviewJson = rv.file
+  }
+  if (micro.done.length) verdict = 'MICRO'
+}
+
 let fixLine = null
 if (verdict === 'FAIL') {
   const fl = await agent(
@@ -196,11 +281,15 @@ return {
     `close: ${closeLine}`,
     round ? `bundle: ${round.bundle} · review.md: ${round.reviewMd}` : '',
     fixLine ? `fix-list: ${fixLine}` : '',
+    micro.done.length ? `micro: ${micro.done.map(d => `${d.n} (${d.items} item(s))`).join(' · ')} — one full round on tree ${(micro.done[micro.done.length - 1].tree || '?').slice(0, 9)} next` : '',
+    micro.stop ? `micro stopped: ${String(micro.stop).slice(0, 160)}` : '',
+    adjacent ? `adjacent: ${adjacent.verdict}` : '',
     edits ? `edits: ${edits.verdict}` : '',
     gaps ? `🟠 coverage gaps: ${gaps} — a dimension unreviewed, never clean` : '',
     ...((review && review.lines) || []).slice(1, 4),
   ].filter(Boolean).slice(0, 10).map(l => String(l).slice(0, 240)),
   stale, blockers, verifyVerdict, gaps,
+  ...(MICRO ? { micro: micro.done, microStop: micro.stop } : {}),
   ...(review && review.full ? { reviewFull: review.full } : {}),
   ...(verify && verify.full ? { verifyFull: verify.full } : {}),
 }

@@ -7,6 +7,7 @@ from it by a script (os-rebuild 3.3). CLI and the why: scripts/check/wf-result.s
                                                     <kind>.result.json; kind `plan` also renders plan.md ·
                                                     scenarios.md · plan-critic.md (skills/dev-plan § 2's cut)
   review-md <work> --tree <sha> --label <panel|reviewer>   append review.md's round from review.result.json
+                                                    (+ `### Blast radius` from its blastRadius, MICRO_ROUNDS=1)
   sum <file>                                        print `<djb2> <len>` of a file (the selftest's side)
 """
 import json
@@ -99,6 +100,11 @@ def main(a):
         if not md:
             print("ERROR: review.result.json has no markdown")
             return 2
+        # MICRO_ROUNDS=1 (os-rebuild 5.2): the reviewer's blast radius — its own block, below the findings
+        br = [b for b in (r.get("blastRadius") or []) if isinstance(b, dict) and b.get("neighbour")]
+        if br and "### Blast radius" not in md:
+            md += "\n\n### Blast radius\n" + "\n".join(
+                f"- `{b.get('file', '?')}` → `{b['neighbour']}` — {b.get('why', '').strip()}" for b in br)
         p = work / "review.md"
         text = p.read_text(encoding="utf-8") if p.exists() else ""
         n = len(re.findall(r"(?m)^## round ", text)) + 1

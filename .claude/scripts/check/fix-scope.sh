@@ -36,6 +36,11 @@
 #          --emit-repros prints the exact `failing-input` lines of review.md's last round, for /dev-review to paste
 #          (never retype). --work <dir> reads fix-list.md / review.md from <dir> (an archived round): without --to
 #          the scope is not compared.
+# Micro (MICRO_ROUNDS=1, os-rebuild 5.1): --micro --review <review result json> — may the review's findings go as a micro
+#          fix instead of a round (lib/fix_list.py micro-check: 1–5 blocking items, each at file:line, no spec / new test /
+#          FAILED row / requirements finding, < 3 micro fixes since the last round) → READY: micro <n> … · SKIP: round — <why>;
+#          --micro --replay --work <archived round dir> judges every archived review round the same way (a dry check).
+#          MICRO_ROUNDS unset → SKIP: MICRO_ROUNDS is off. A `## micro` section is never part of a round's scope below.
 # Output:  IN-SCOPE / DRIFT lists, REPROS lines, then the verdict line:
 #          READY: no drift · NEEDS-DECISION (<n> file(s) outside the fix list · <n> repro(s) dropped · …) ·
 #          SKIP: <why> · ERROR: <why>. A repro problem turns READY / SKIP into NEEDS-DECISION (only REWRITTEN → paste).
@@ -45,9 +50,12 @@ set -uo pipefail
 
 KEY=${1:-}; shift || true
 [[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: usage: fix-scope.sh <KEY> [--from <tree>] [--to <tree>] [--work <dir>] [--emit-repros]"; exit 2; }
-FROM=""; TO=""; WORKARG=""; EMIT=0
+FROM=""; TO=""; WORKARG=""; EMIT=0; MICRO=0; MREVIEW=""; MREPLAY=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --micro) MICRO=1; shift ;;
+    --review) MREVIEW=${2:-}; shift 2 ;;
+    --replay) MREPLAY=1; shift ;;
     --from) FROM=${2:-}; shift 2 ;;
     --to)   TO=${2:-}; shift 2 ;;
     --work) WORKARG=${2:-}; shift 2 ;;
@@ -56,6 +64,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 WS=$(ws_root); WT="$WS/.worktrees/$KEY"; WORK=${WORKARG:-"$WS/.claude/work/$KEY"}
+if [ "$MICRO" = 1 ]; then
+  [ "$MREPLAY" = 1 ] || [ "${MICRO_ROUNDS:-}" = 1 ] || { echo "SKIP: MICRO_ROUNDS is off — a normal round"; exit 0; }
+  [ -d "$WORK" ] || { echo "ERROR: no work dir $WORK"; exit 2; }
+  if [ "$MREPLAY" = 1 ]; then exec python3 -I "$WS/.claude/scripts/lib/fix_list.py" micro-check "$WORK" --replay; fi
+  [ -n "$MREVIEW" ] || { echo "ERROR: --micro needs --review <json> (or --replay --work <dir>)"; exit 2; }
+  exec python3 -I "$WS/.claude/scripts/lib/fix_list.py" micro-check "$WORK" --review "$MREVIEW"
+fi
 [ -e "$WT/.git" ] || [ -n "$WORKARG" ] || [ "$EMIT" = 1 ] || { echo "ERROR: no ticket worktree $WT"; exit 2; }
 review_py() {   # check | emit — review.md's last round vs the open fix-list round (FIXLIST_ROUND)
   KEY="$KEY" FIXLIST_ROUND="${RAW:-}" python3 -I - "$WORK/review.md" "$1" <<'PY'
@@ -154,7 +169,8 @@ fi
 ROUND=$(awk '/^## round /{n=NR} END{print n+0}' "$WORK/fix-list.md")
 [ "$ROUND" -gt 0 ] || { echo "SKIP: fix-list.md has no '## round' header"; exit 0; }
 HEADER=$(sed -n "${ROUND}p" "$WORK/fix-list.md")
-RAW=$(tail -n +"$ROUND" "$WORK/fix-list.md")
+# the round runs to the next `## ` header that is not a round's: a `## micro` section after it is no part of its scope
+RAW=$(tail -n +"$ROUND" "$WORK/fix-list.md" | awk 'NR>1 && /^## / && !/^## round /{exit} {print}')
 # ── repros: the confirmed 🔴 findings of review.md's last round vs the open round (a round from review) ──
 REPRO_PROBLEMS=(); REPRO_LINES=()
 # The review-side failing input is written `  - failing-input `<file:line>`: <input>` (the older form

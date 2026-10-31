@@ -117,7 +117,8 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
 - **`### BE contract`** (a ticket with BE): the panel's FE↔BE table verbatim (`поле · тип FE · тип BE · валідація FE
   · валідація BE · джерело`); a `розбіжність` row is an Open question or a step that closes it, never a Risk.
 - **Design:** `work/<KEY>/design.md` has a checklist table → one `check` row «design-check PASS» under each UI
-  criterion (Target `design.md` checklist, run in step 4.6), not counted in the ★ + 2.
+  criterion (Target `design-check.sh <KEY>` — the `design.md` checklist, run in step 4.6; Assert via `RESULT: PASS`),
+  not counted in the ★ + 2. Under `MICRO_ROUNDS=1` `ac-ledger.sh check` runs that command itself, never a driver by eye.
 - **`### Slices`** when the ticket has ≥ 15 AC or ≥ 3 surfaces: Foundation + groups of AC that each give one
   observable behavior, in build order (`- S1 «<behavior>» — AC1, AC4 · <files>`); the gate asks, Implement runs
   slice by slice.

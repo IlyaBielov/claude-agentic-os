@@ -14,6 +14,9 @@
 //         group, 300 s; output, exit code and tree id kept in checks/r<N>-row<k>.txt — the evidence `record` asks for
 // close   the `### Verdict:` line, counted from the rows: a FAILED row → FAIL, a `⏳` left → PARTIAL, else PASS
 //         (PLAN_BUDGET on: a FAILED `verify·manual` row that is not the ★ is EVIDENCE — named, never the round's FAIL)
+// design  MICRO_ROUNDS=1 (os-rebuild 5.4): a `check` row «design-check PASS» (the planner's design-checklist row) runs
+//         design-check.sh itself — `rows` gives it `command`, `check <k>` runs that command when stdin names none — so a
+//         script measures the checklist, never a driver by eye
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { normalize } from 'node:path'
@@ -27,6 +30,11 @@ const VERDICT = /^### Verdict[^:\n]*(?::[ \t]*|[ \t]*\n)(PARTIAL-PASS|PASS|FAIL|
 const SECTIONS = ['Console / network', 'Performance', 'e2e suite']
 // `  route: manual` under a row: which map row a title shared by two runtime rows is (ac-ledger open writes it)
 const ROUTE_SUB = /^\s+route:\s*(\w+)\s*$/
+// MICRO_ROUNDS=1 (os-rebuild step 5): unset = the old behavior everywhere it is read
+const microRounds = (): boolean => (process.env.MICRO_ROUNDS ?? '').trim() === '1'
+const DESIGN_CHECK = new URL('../check/design-check.sh', import.meta.url).pathname
+const isDesignRow = (m: MapRow | undefined): boolean => m !== undefined && m.route === 'check' && /design-check/i.test(`${m.name} ${m.targetCell}`)
+const designCommand = (c: Ctx): string => `bash ${DESIGN_CHECK} ${c.dir.split('/').pop() ?? ''}`
 const stdin = (): string => { try { return readFileSync(0, 'utf8').replace(/\r\n?/g, '\n') } catch { return '' } }
 
 // ── the round: its place in verify.md and its rows ────────────────────────────────────────────────────────
@@ -176,6 +184,7 @@ const rowsJson = (c: Ctx) => {
       k: s.k, name: m.name, route: m.route, headline: m.headline, mode, judged: s.state !== 'open', group: ac === undefined ? 'own' : `AC${ac}`,
       acs: m.parents, target: m.targetCell, assert: assertOf(c, m), files: m.files, testId: id, testFiles: files,
       deferred: m.isTestDeferred, manualHead: m.isManualHead === true, tier: m.tier, shared: runtime(c).filter(x => x.name === m.name).length > 1,
+      ...(microRounds() && isDesignRow(m) ? { command: designCommand(c), design: true } : {}),
     })
   }
   return { round: r.n, tree: r.tree, closed: r.closed, rows }
@@ -367,7 +376,10 @@ const check = (c: Ctx) => {
   const row = slots(c, r.lines, r.start).find(x => x.k === k)
   if (row === undefined) c.fail(`no driven row k=${k} in round ${r.n}`)
   if (row.map?.route !== 'check') c.fail(`row k=${k} «${row.name}» is a ${row.map?.route ?? 'unknown'} row, not a check`)
-  const cmd = stdin().trim()
+  const given = stdin().trim()
+  // a design row (MICRO_ROUNDS=1) runs design-check.sh — the caller's own design-check call (a --route, a --bp) is kept
+  const design = microRounds() && isDesignRow(row.map)
+  const cmd = design && !/design-check\.sh/.test(given) ? designCommand(c) : given
   if (cmd === '') c.fail('no command on stdin')
   const cwd = c.opts.includes('--ws') ? c.ws : c.wt
   const t0 = process.hrtime.bigint()

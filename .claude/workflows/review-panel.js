@@ -17,7 +17,9 @@ export const meta = {
 //   scenarios.md exist,
 //   capabilitySpec: ABSOLUTE path to .claude/specs/<capability>/spec.md (may not exist yet),
 //   scope: one-line human description of what changed,
-//   key: the ticket KEY — with it CodeRabbit runs as one more finder (coderabbit: false turns it off) }
+//   key: the ticket KEY — with it CodeRabbit runs as one more finder (coderabbit: false turns it off),
+//   micro: true — MICRO_ROUNDS=1 (os-rebuild 5.2): every finder also returns `blastRadius` (unchanged neighbours the diff
+//          reaches); the panel merges them (deduped by neighbour, ≤ 6) into the result for review-flow's smoke ring }
 //
 // WHY A BUNDLE. Measured over 24 real runs: the panel spent 8.6M tokens on refuters that killed
 // 12% of findings, and every finder independently re-ran the same three `git diff`s, re-read the
@@ -150,6 +152,16 @@ const FINDINGS_SCHEMA = {
           suggestedFix: { type: 'string' },
         },
         required: ['severity', 'file', 'summary', 'rationale'],
+      },
+    },
+    blastRadius: {
+      type: 'array',
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { file: { type: 'string' }, neighbour: { type: 'string' }, why: { type: 'string' } },
+        required: ['file', 'neighbour', 'why'],
       },
     },
   },
@@ -285,7 +297,9 @@ const reviews = await parallel(activeDimensions.map(d => () =>
     `\`file\` MUST be the repo-relative path (\`src/app/...\`), and \`line\` MUST be the line number in ` +
     `the CURRENT SOURCE — i.e. in \`${BUNDLE}/sources/<that path>\` — NEVER a line number inside ` +
     `diff.patch. file:line is how findings from different dimensions are recognised as the same ` +
-    `defect; a patch-relative line reports one bug as several.`,
+    `defect; a patch-relative line reports one bug as several.` +
+    (A.micro ? '\n\nMICRO_ROUNDS=1: also return `blastRadius` (agents/reviewer.md § Blast radius) — the unchanged neighbours ' +
+      'the diff reaches through your dimension, at most 6; none → an empty array.' : ''),
     {
       label: `review:${d.key}`, phase: 'Review', agentType: 'reviewer', schema: FINDINGS_SCHEMA,
       ...(d.model ? { model: d.model } : {}), ...(d.effort ? { effort: d.effort } : {}),
@@ -303,6 +317,13 @@ for (let i = 0; i < activeDimensions.length; i++) {
   if (!slot || !slot.review) { coverageGaps.push(key); continue }
   dimsThatRan.push(key)
   for (const f of (slot.review.findings || [])) allFindings.push({ ...f, dimension: key })
+}
+// MICRO_ROUNDS=1: the finders' blast radius, one entry per neighbour
+const blastRadius = []
+if (A.micro) {
+  for (const slot of reviews) for (const b of ((slot && slot.review && slot.review.blastRadius) || [])) {
+    if (b && b.neighbour && !blastRadius.some(x => x.neighbour === b.neighbour) && blastRadius.length < 6) blastRadius.push(b)
+  }
 }
 
 // CodeRabbit's findings join the same list. Its line is a RANGE (startLine–endLine) where a finder names one
@@ -437,7 +458,8 @@ const finish = r => {
   ]
   const v = r.blocking > 0 || block.some(f => !f.verdict) ? 'FAIL' : (r.coverageGaps || []).length ? 'GAPS' : 'PASS'
   return shortReturn(RP_WS, A.key, 'review', r, `REVIEW: ${v}`, lines,
-    { blocking: r.blocking, unverifiedBlocking: block.filter(f => !f.verdict).length, coverageGaps: (r.coverageGaps || []).length })
+    { blocking: r.blocking, unverifiedBlocking: block.filter(f => !f.verdict).length, coverageGaps: (r.coverageGaps || []).length,
+      ...((r.blastRadius || []).length ? { blastRadius: r.blastRadius } : {}) })
 }
 
 // ── Synthesize, deterministically ──────────────────────────────────────────
@@ -492,5 +514,6 @@ return await finish({
   skippedDims,
   findings: survivors,
   preExistingFindings: preExisting,
+  ...(blastRadius.length ? { blastRadius } : {}),
   markdown,
 })
