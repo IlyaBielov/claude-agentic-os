@@ -6,7 +6,7 @@ The e2e code id is now per spec file: the shared support code (no `*.spec.ts`, `
 The verify agent's `resetAllWithHumanClick()` held Reset 250 ms to land after the 200 ms echo window, so the
 test stood on the healthy side of the very defect (a click ≤ 30 ms left `0`). The window was removed in r4;
 the hold and its comment stayed, and in r5 a commented-out `clearShownBounds()` was not caught by FILTER-07.
-`rules/tdd-bdd.md` («No greenwashed bugs») and their `playwright-conventions.md` («No `page.waitForTimeout()`»)
+`rules/flow-tdd-bdd.md` («No greenwashed bugs») and their `playwright-conventions.md` («No `page.waitForTimeout()`»)
 forbid it, and the author even wrote «(no `waitForTimeout`)» — a rule read and stepped around. `e2e.sh lint`
 now fails an added `waitForTimeout(` or a `delay:` ≥ 100 ms unless the line names its reason with
 `// e2e-hold: <why>`, which the reviewer then sees.

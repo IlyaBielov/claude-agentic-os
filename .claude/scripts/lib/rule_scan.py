@@ -6,10 +6,10 @@ Exit 0 clean · 1 hits · 2 usage. WHY: rationale/fe-check.md § L-120. Selftest
 Added lines: `git diff --unified=0 <base>` of the worktree as it is on disk (staged + unstaged); an untracked file
 is all added. Specs (*.spec.ts) are spec-tamper's and are skipped.
   deep-relative  an import specifier starting `../../` that lands in another top-level `src/app/<dir>` than the
-                 importing file's (rules/naming-structure.md — path aliases across feature boundaries)
+                 importing file's (rules/code-naming-structure.md — path aliases across feature boundaries)
   effect-writes  inside an `effect(` callback (parentheses matched, strings and comments masked) a `patchState(`
                  or a `.set(` / `.update(` on a signal the file declares (`signal(` `model(` `linkedSignal(`)
-                 (rules/async-signals.md — an effect never writes signals)
+                 (rules/code-async-signals.md — an effect never writes signals)
 """
 import os
 import posixpath

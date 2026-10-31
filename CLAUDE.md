@@ -27,15 +27,15 @@ file wins over any skill and any training default.
 
 | Area    | Rule                                              | Out of bounds                 | Owner                                              |
 |---------|---------------------------------------------------|-------------------------------|----------------------------------------------------|
-| Styling | SCSS + BEM                                        | Tailwind, inline styles       | `rules/scss-bem.md`, `rules/component-patterns.md` |
-| Forms   | typed reactive forms                              | Signal Forms, template-driven | `rules/forms-data.md`                              |
-| Version | Angular 22                                        | —                             | `rules/angular-conventions.md`                     |
+| Styling | SCSS + BEM                                        | Tailwind, inline styles       | `rules/code-scss-bem.md`, `rules/code-component-patterns.md` |
+| Forms   | typed reactive forms                              | Signal Forms, template-driven | `rules/code-forms-data.md`                              |
+| Version | Angular 22                                        | —                             | `rules/code-angular-conventions.md`                     |
 | Tests   | Vitest via the `@angular/build:unit-test` builder |                               | `angular-unit-testing` skill                       |
-| State   | NgRx Signal Store                                 |                               | `rules/signal-store.md`                            |
-| Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/domain-knowledge.md`                        |
-| E2E     | the company e2e repo, by its rules, on the local stack | new tests inside `.claude/` · a full-suite run | `rules/e2e-repo.md`                  |
-| Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/measurement.md`                  |
-| Verify design | one `★` headline test per AC, the rest by technique, sized to the delta | a restated row per AC beyond its `★` | `rules/verify-design.md` |
+| State   | NgRx Signal Store                                 |                               | `rules/code-signal-store.md`                            |
+| Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/code-domain-knowledge.md`                        |
+| E2E     | the company e2e repo, by its rules, on the local stack | new tests inside `.claude/` · a full-suite run | `rules/flow-e2e-repo.md`                  |
+| Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/flow-measurement.md`                  |
+| Verify design | one `★` headline test per AC, the rest by technique, sized to the delta | a restated row per AC beyond its `★` | `rules/flow-verify-design.md` |
 
 `rules/phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
 unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, digest-editor, plan-critic,
@@ -80,7 +80,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
    commit of the branch is in `dev`; conflicts with `dev` are resolved in the merge commit by
    `merge-to-dev.sh`. `NEEDS-DECISION` / `REFUSED` from a script means the rule is right: stop and ask.
    Details: `skills/dev-research/worktree.md`, `scripts/lib/git-branch.sh`.
-4. **BDD → TDD → living spec** — `rules/tdd-bdd.md`.
+4. **BDD → TDD → living spec** — `rules/flow-tdd-bdd.md`.
 
 ## Entry points
 
@@ -113,7 +113,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
 
 **Health checks:** `bash .claude/scripts/hooks-contract-test.sh` (hooks still enforce) ·
 `system-doctor.sh` (the OS still describes itself) · `spec-coverage.sh` · `scenarios-lint.sh <KEY>`
-(before the plan gate) · `ac-status.sh <KEY>`. Internals: `rules/os-internals.md`.
+(before the plan gate) · `ac-status.sh <KEY>`. Internals: `rules/flow-os-internals.md`.
 
 ## What binds on every call
 
@@ -138,7 +138,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/phase-
   (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed).
 - Browser: `playwright-cli -s=<KEY>` (a verify driver: `-s=<KEY>-<group>`), never `close-all`, run from the workspace root — it drives and proves.
   Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
-  after `perf/cdt-prep.sh` (`rules/measurement.md` § Diagnosis).
+  after `perf/cdt-prep.sh` (`rules/flow-measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/gb.sh`; a flag that is off is `🟤 SKIPPED`.
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
   only through `/dev-close`. Unfamiliar Angular APIs are resolved from the codebase.

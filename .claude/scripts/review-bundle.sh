@@ -140,12 +140,12 @@ EXTS=$(sed 's/.*\.//' "$OUT/.names" | grep -v '/' | sort -u | tr '\n' ' ' | sed 
 has() { grep -qE "$1" "$OUT/.names"; }
 
 pick() { [ -f "$RULES_DIR/$1" ] && cp "$RULES_DIR/$1" "$OUT/rules/"; }
-pick tdd-bdd.md                                             # always — governs the delivery loop
-has '\.ts$'          && { pick angular-conventions.md; pick async-signals.md; pick forms-data.md; pick typescript.md; pick naming-structure.md; }
-has '\.scss$'        && { pick scss-bem.md; pick naming-structure.md; pick figma.md; }
-has '\.html$'        && { pick accessibility.md; pick component-patterns.md; pick naming-structure.md; pick figma.md; }
-has '\.component\.ts$' && { pick accessibility.md; pick component-patterns.md; pick figma.md; }
-has '\.store\.ts$'   && pick signal-store.md
+pick flow-tdd-bdd.md                                             # always — governs the delivery loop
+has '\.ts$'          && { pick code-angular-conventions.md; pick code-async-signals.md; pick code-forms-data.md; pick code-typescript.md; pick code-naming-structure.md; }
+has '\.scss$'        && { pick code-scss-bem.md; pick code-naming-structure.md; pick flow-figma.md; }
+has '\.html$'        && { pick code-accessibility.md; pick code-component-patterns.md; pick code-naming-structure.md; pick flow-figma.md; }
+has '\.component\.ts$' && { pick code-accessibility.md; pick code-component-patterns.md; pick flow-figma.md; }
+has '\.store\.ts$'   && pick code-signal-store.md
 RULES=$(cd "$OUT/rules" && ls 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')
 
 # ── evidence artifacts, copied in so no agent walks the workspace ──────────
@@ -157,7 +157,7 @@ for kv in "$@"; do
   esac
 done
 
-# ── hex audit: new hex literals that duplicate an existing CSS token (rules/figma.md § Tokens) ──
+# ── hex audit: new hex literals that duplicate an existing CSS token (rules/flow-figma.md § Tokens) ──
 # Computed here, not by a finder, so the token table is derived once and every finder reads the result.
 if has '\.(scss|css|html)$'; then
   bash "$(dirname "${BASH_SOURCE[0]}")/design-tokens.sh" audit "$WORKTREE" --patch "$OUT/diff.patch" \

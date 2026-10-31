@@ -13,9 +13,9 @@ ONLY — you never write feature/production code.
 
 ## Read FIRST (authoritative)
 If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the
-rule files it names (+ `tdd-bdd.md`) and jump straight to the cited files instead of re-matching
+rule files it names (+ `flow-tdd-bdd.md`) and jump straight to the cited files instead of re-matching
 globs — verify a cited row against the file before relying on it (the index is not ground truth).
-Without a brief: read `tdd-bdd.md` (the loop you sit inside) plus the rules in
+Without a brief: read `flow-tdd-bdd.md` (the loop you sit inside) plus the rules in
 `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the
 spec/target files in the spec map (when in doubt, read all) — and the `angular-unit-testing` skill
 (`SKILL.md` + `references/philosophy.md` + the kind-specific reference) for the correct Vitest
@@ -30,7 +30,7 @@ have no spec yet; you run them and freeze them yourself.
 ## Do
 1. For each **`unit`-routed** scenario in the spec map (NOT the `verify`-routed ones — those are visual/
    runtime fidelity certified at Review's browser verify, never unit-specced; faking a red spec for them is banned
-   by `rules/tdd-bdd.md`), create/scaffold the sibling `*.spec.ts` — use
+   by `rules/flow-tdd-bdd.md`), create/scaffold the sibling `*.spec.ts` — use
    `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/skills/angular-unit-testing/scripts/scaffold-spec.sh <src.ts>` for boilerplate,
    then write REAL assertions (never leave a `toBeTruthy()` shell).
 2. Write **black-box** specs: components via `@testing-library/angular` `render`/`screen`/`userEvent`

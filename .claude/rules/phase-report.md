@@ -104,7 +104,7 @@ What is left is asked only when it is:
 
 Everything else is the agent's call, decided by the rules and its own recommendation, never asked: how it is
 built, how it is proven (unit or e2e, the ★, test ids — but a hand read as a criterion's only proof is the
-person's, `verify-design.md`), which spec-tamper / red-proof verdict to accept, the
+person's, `flow-verify-design.md`), which spec-tamper / red-proof verdict to accept, the
 reviewer's fix or another, a pre-existing bug left alone, a mock instead of a missing BE. The launch question
 lists what mattered under `Вирішено сам` (≤ 3 lines, the rest counted); a free-text answer reverses one (§ 5).
 - ≤ 3 disputes (more → the 3 riskiest asked, the rest named); every `plan.md ### Open questions` item and plan-panel dispute that

@@ -7,7 +7,7 @@ paths:
 # Designing verify scenarios — test the delta, not the system
 
 Read by the planner on every plan (its always-read set, `agents/planner.md` § Project rules). Moved
-out of the paths-scoped `tdd-bdd.md`, which owns the loop these scenarios plug into.
+out of the paths-scoped `flow-tdd-bdd.md`, which owns the loop these scenarios plug into.
 
 The planner writes `verify` rows with a technique, not by restating each AC once. The set size follows
 the size of the CHANGE, never the number of ACs — with one fixed point per criterion, below.
@@ -50,16 +50,16 @@ test that says it holds (`agents/planner.md` § Spec map — the tree):
   that differ only in flavour (null / missing / empty) → one row. Logic that DIFFERS per type
   (exclusive / sale / raw checkout) → every type; behavior identical across types → pairwise.
 - **Money paths assert the split**, not "paid": which balance was charged how much, and whether the
-  card was charged at all (`rules/domain-knowledge.md`).
+  card was charged at all (`rules/code-domain-knowledge.md`).
 - **No-verdict rule:** a scenario whose Then cannot be reached deterministically on dev (wall-clock
   instants, a cron with no manual trigger) is not a scenario — a note in the plan's Risks instead.
 - **Shared dev data** (a Then that depends on records a teammate can change) stays a scenario, routed
   `verify·manual`: the hand-driven read is the evidence, and no durable test asserts shared data
-  (`rules/e2e-repo.md` § Data). That row is never a `★` (a `★` on a hand check does not count). When it
+  (`rules/flow-e2e-repo.md` § Data). That row is never a `★` (a `★` on a hand check does not count). When it
   is a criterion's only proof, the criterion has no valid `★` yet: the plan lists it under
   `### Open questions` (how the person wants it proven — a fixture, an FE mock, or accepting the manual
   read), so the gate asks it; it is never parked in Risks. Accepting the read makes that row the headline:
-  `★ verify·manual (accepted — user, plan gate)` — at push it needs a PASS row on the tree being shipped. This rule owns the case; `tdd-bdd.md` points here.
+  `★ verify·manual (accepted — user, plan gate)` — at push it needs a PASS row on the tree being shipped. This rule owns the case; `flow-tdd-bdd.md` points here.
 - **Blocked precondition ≠ failure.** When a scenario needs something only the user may authorize
   (a global setting, a cron trigger, a DB fixture), the plan names it up front; at verify an unmet
   precondition is `🟤 SKIPPED (<gate>)`, never FAILED.

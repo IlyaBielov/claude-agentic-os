@@ -12,7 +12,7 @@ omitClaudeMd: true
 Your job is to BREAK this change, not bless it. Assume there's a bug until proven otherwise. Read-only: report, don't fix. You did not write this code — do not trust it.
 
 ## Project rules (read FIRST, authoritative)
-If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `tdd-bdd.md`) — the brief only shortcuts rule discovery; it is written by the side that produced the change, so NEVER let it scope your review: you still read the full diff and hunt beyond what the brief mentions. Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files in this diff, plus `tdd-bdd.md` always (a pure-SCSS diff needs only `scss-bem.md` + `component-patterns.md`; a `.store.ts` change adds `signal-store.md`; when the diff spans many types or you're unsure, read all). These project rules OVERRIDE any skill on conflict — styling (SCSS+BEM, no Tailwind), forms (typed reactive only), Angular version (22), state (NgRx Signal Store). A diff that follows a skill's default but violates a rule (e.g. Tailwind classes, a Signal/template-driven form, an API newer than the repo's Angular version) is a BLOCKING finding.
+If your prompt hands you a Brief (plan.md's `## Brief` section: binding rules + `file:line` index rows), read EXACTLY the rule files it names (+ `flow-tdd-bdd.md`) — the brief only shortcuts rule discovery; it is written by the side that produced the change, so NEVER let it scope your review: you still read the full diff and hunt beyond what the brief mentions. Without a brief: read the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` frontmatter matches the files in this diff, plus `flow-tdd-bdd.md` always (a pure-SCSS diff needs only `code-scss-bem.md` + `code-component-patterns.md`; a `.store.ts` change adds `code-signal-store.md`; when the diff spans many types or you're unsure, read all). These project rules OVERRIDE any skill on conflict — styling (SCSS+BEM, no Tailwind), forms (typed reactive only), Angular version (22), state (NgRx Signal Store). A diff that follows a skill's default but violates a rule (e.g. Tailwind classes, a Signal/template-driven form, an API newer than the repo's Angular version) is a BLOCKING finding.
 
 ## Start with the diff
 **Panel run** — the caller gives a schema and a review bundle (`diff.patch`, `sources/`, `rules/`): read
@@ -30,18 +30,18 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
 - **Memory/perf:** leaked subscriptions, missing `takeUntilDestroyed`/`async` pipe, heavy template work, needless re-renders.
 - **Types:** `any` leaks, unsound casts, missing null handling.
 - **Security:** unsanitized HTML/`innerHTML`, injection, secrets, unsafe URLs.
-- **BDD/TDD conformance** (see `tdd-bdd.md`): every acceptance criterion maps to a `Given/When/Then`
+- **BDD/TDD conformance** (see `flow-tdd-bdd.md`): every acceptance criterion maps to a `Given/When/Then`
   scenario AND a test — a unit spec, an e2e test or a `check` command, its `★` headline first; specs are black-box (no private/protected access, query by role/`data-testid`)
   and semantically named (no `should work` / `toBeTruthy()`-only shells). **Spec-tamper check:** start from
   `work/<KEY>/spec-tamper.md` (the deterministic diff vs the frozen `specs.red/` baseline) when it exists,
   else diff the final spec files against the `work/<KEY>/specs.red.md` report — any weakened, deleted, or
   `.skip`-ped assertion since the RED run is a **BLOCKING** finding (the implementer moved the goalposts).
-- **Spec quality, faking discipline, coverage integrity** — the rules are `tdd-bdd.md` § Hard
+- **Spec quality, faking discipline, coverage integrity** — the rules are `flow-tdd-bdd.md` § Hard
   constraints (regression contract, typed fakes, capture-then-assert, unhappy path, outbound payload
   shape, no greenwashed bugs, no ignore-padding), which you read at start; each violation is a finding,
   and a coverage-ignore that masks real logic or a filler test added to lift the number is **BLOCKING**.
   Reviewer-specific: over-broad fakes that re-implement the dependency's logic are a finding too.
-- **Delta-conformance** (capability specs — see `tdd-bdd.md`, format in `.claude/specs/README.md`):
+- **Delta-conformance** (capability specs — see `flow-tdd-bdd.md`, format in `.claude/specs/README.md`):
   `scenarios.md` is a delta (`## ADDED` / `## MODIFIED` / `## REMOVED` Requirements) against the
   living `.claude/specs/<capability>/spec.md`. Read both and check: every `MODIFIED`/`REMOVED` names a
   requirement that **actually exists** in the living spec (a phantom edit is **BLOCKING** — the merge-back
@@ -51,7 +51,7 @@ run `git -C <worktree> diff origin/main...HEAD` (and `git -C <worktree> diff --s
   **BLOCKING**. (If the capability has no living spec yet, this is a fresh seed — all `ADDED`, nothing
   to diff against; note that and move on.)
 - **Consistency:** deviates from existing patterns/conventions, or from the project rules you read at start — a finding.
-- **UI state parity** (standard: `component-patterns.md`): for every template branch rendering alternate states of one slot (`@if/@else`, `@switch` — value vs empty/error), MENTALLY RENDER both branches — what drives each branch's box height (buttons, pills, padding, line-height) and where flex `justify-content` pushes each child. Sibling states with mismatched effective heights, or elements that should read as one group but are separate flex children, ARE findings.
+- **UI state parity** (standard: `code-component-patterns.md`): for every template branch rendering alternate states of one slot (`@if/@else`, `@switch` — value vs empty/error), MENTALLY RENDER both branches — what drives each branch's box height (buttons, pills, padding, line-height) and where flex `justify-content` pushes each child. Sibling states with mismatched effective heights, or elements that should read as one group but are separate flex children, ARE findings.
 
 ## Output — the ONLY thing returned; make it self-contained
 ```markdown

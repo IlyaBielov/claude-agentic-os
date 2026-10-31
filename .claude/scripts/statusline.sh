@@ -25,13 +25,13 @@
 #     transcript bytes (an incremental scan memoised by size+mtime; an idle tick costs no scan at all).
 #     Everything else is builtins (bash regex for the stdin JSON, printf -v, REPLY-style helpers).
 #   - Phase/gate come from the frozen state.md grammar only (`^<token> (done|gate: approved|skipped)`,
-#     rules/state-machine.md § Lines); `note:` / `run start:` lines are free text and never move a ticket.
+#     rules/flow-state-machine.md § Lines); `note:` / `run start:` lines are free text and never move a ticket.
 #     The CURRENT phase is the LAST token line's phase (not the furthest ever reached), `<token> started`
 #     (state-log.sh begin, every phase command's first action) included, so a loop-back
 #     (Review → Blocking → /dev-implement) shows Implement again; `analyze done` (/dev-plan's scout pass)
 #     shows Plan in flight, unless the board is already on Plan. 🔒 = the last token line is
 #     `<gated token> done` whose round is `pending` per lib/state-machine.awk — the very program
-#     `state-log.sh approve/status` runs, so the board and a resume agree by construction (rules/state-machine.md § The state machine).
+#     `state-log.sh approve/status` runs, so the board and a resume agree by construction (rules/flow-state-machine.md § The state machine).
 #   - Colour = ROLE, brightness = LOUDNESS: cyan = clickable, grey = name, plum = git ref, green = up now,
 #     periwinkle = this session's ticket, AMBER = act now (and nothing else), red = danger, dim = context
 #     or finished history. No two adjacent cells share a hue. `--legend` is the user-facing reference.

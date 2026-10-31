@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """e2e-coverage.py — which living-spec requirements are proven by a browser test, and where that test lives.
 
-Since 2026-10-12 a ticket's durable tests live in the company e2e repo (rules/e2e-repo.md) and the living
+Since 2026-10-12 a ticket's durable tests live in the company e2e repo (rules/flow-e2e-repo.md) and the living
 spec links them by TEST ID: `_Provenance:_ <KEY> · `UI-<DOMAIN>-<GROUP>-<NN>` · e2e` (/dev-close § 2, the e2e side).
 This reads both sides and says, per capability, where each cited id actually is:
 
@@ -173,7 +173,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0
     if not os.path.isdir(os.path.join(E2E_REPO, ".git")) and not os.path.isfile(os.path.join(E2E_REPO, ".git")):
-        print(f"no e2e repo at {E2E_REPO} — the company ids cannot be resolved (rules/e2e-repo.md § Layout)", file=sys.stderr)
+        print(f"no e2e repo at {E2E_REPO} — the company ids cannot be resolved (rules/flow-e2e-repo.md § Layout)", file=sys.stderr)
         return 3
     idx = Index()
     if len(argv) >= 2 and argv[0] == "--cap":

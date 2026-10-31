@@ -27,4 +27,4 @@ injection, `ngModel`); leave untouched legacy code as it is unless the plan migr
 - **`data-testid` on interactive/verified nodes** (buttons, inputs, key states/toasts) — a stable hook for the `verify` agent and browser tests instead of brittle text/class selectors. kebab format: `data-testid="feature-action"`.
 
 ## State
-Shared/feature/app state lives in an NgRx Signal Store, not in component fields (local ephemeral view state may stay in component signals). See [signal-store.md] for the full rules.
+Shared/feature/app state lives in an NgRx Signal Store, not in component fields (local ephemeral view state may stay in component signals). See [code-signal-store.md] for the full rules.

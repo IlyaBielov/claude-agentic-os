@@ -167,7 +167,7 @@ for f in FILES:
         for m in re.findall(r"Workflow\(\{\s*name:\s*['\"]([\w-]+)['\"]",line):
             add('🟠',f,i,f"`Workflow({{name:'{m}'}})` — named workflows are not registered here; use `scriptPath`")
 # ── 7. a skill that is referenced but does not exist ──────────────────────
-# Found the `figma-design-to-code` class: the Figma MCP renamed its skills, and rules/figma.md,
+# Found the `figma-design-to-code` class: the Figma MCP renamed its skills, and rules/flow-figma.md,
 # agents/implementer.md and skills/dev-figma/SKILL.md all still demanded the old name as a
 # "hard prerequisite" — following it was a guaranteed dead end.
 SKILLREF=[r'the\s+`([a-z][a-z0-9-]{3,})`\s+skill', r'`skills/([a-z][a-z0-9-]+)/', r'\bskill\s+`([a-z][a-z0-9-]{3,})`', r'skill://[a-z-]+/([a-z][a-z0-9-]{3,})/']
@@ -217,7 +217,7 @@ if os.path.isdir(MEM):
 # ── 9. an MCP server the system advertises must be configured AND enabled ──
 # The agents/rules call `mcp__<server>__*` tools; a server that is gone from ~/.claude.json (or sits in
 # this project's disabledMcpServers) does not error — its tools silently vanish and the agent falls
-# back to guessing (rules/dev-db.md: the mongodb read-back is the real casualty). Key-scoped reads
+# back to guessing (rules/flow-dev-db.md: the mongodb read-back is the real casualty). Key-scoped reads
 # only: server NAMES and scope, never a server's env / headers / args.
 ADV={}
 for f in ['CLAUDE.md']+[p for p in FILES if p.startswith(('.claude/agents/','.claude/rules/','.claude/skills/'))]:

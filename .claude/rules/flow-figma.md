@@ -31,7 +31,7 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
    hints. Do NOT substitute `get_metadata`/`get_screenshot` for it (those only orient or validate).
 3. **The returned code is a REFERENCE, never paste-verbatim.** It comes back as React + Tailwind. You
    MUST re-express it in OUR stack — Angular 22 standalone, typed reactive forms, NgRx Signal Store,
-   and **SCSS + BEM only (no Tailwind, no inline styles)** per `scss-bem.md` / `component-patterns.md`.
+   and **SCSS + BEM only (no Tailwind, no inline styles)** per `code-scss-bem.md` / `code-component-patterns.md`.
    A pasted Tailwind/React artifact is a BLOCKING review finding.
 
 ## Tokens & reuse (the two things that make Figma output production-grade)
@@ -58,7 +58,7 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 - Preserve designed geometry: keep the outer asset box and inner leaf dimensions explicit; don't
   stretch unlike assets with one global size or a broad descendant rule.
 
-## Verify = the certification for visual fidelity (see `tdd-bdd.md`)
+## Verify = the certification for visual fidelity (see `flow-tdd-bdd.md`)
 A unit spec cannot certify Figma match (jsdom doesn't evaluate CSS). Visual/`verify`-routed scenarios
 prove out at Review's browser verify: `/dev-review` hands the **verify** agent the cached frames from
 `work/<KEY>/design.md` (PNG path + breakpoint + size + token table); the agent sets the viewport to the

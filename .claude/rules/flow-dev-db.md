@@ -54,10 +54,10 @@ ticket), with an explicit note of what you'll write and how it's reversible. Nev
 collections; never touch another user's documents. Prefer additive, clearly-tagged test data.
 
 ## The company e2e suite's fixtures — the one sanctioned automated write path (user, 2026-10-12)
-The e2e repo's tests (`rules/e2e-repo.md`) run against remote dev (or the local backend) and therefore write to
+The e2e repo's tests (`rules/flow-e2e-repo.md`) run against remote dev (or the local backend) and therefore write to
 `stl-dev`: a fixture registers a fresh `autotest+…` user and seeds a lead, and deletes both after the
 test. That is allowed — QA's own runs on dev already do it (≈1,100 `autotest+` users there) — under
-`rules/e2e-repo.md` § Data: a test writes only records it created itself, hands each one to the cleanup
+`rules/flow-e2e-repo.md` § Data: a test writes only records it created itself, hands each one to the cleanup
 store at once, and never changes the shared seed accounts. It is not a licence for an agent: the agents'
 own access stays read-only as above, and a write outside the suite's fixtures is still gated.
 

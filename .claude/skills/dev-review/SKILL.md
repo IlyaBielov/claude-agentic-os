@@ -103,7 +103,7 @@ answers (`STARTING:` → wait for the port with the Monitor tool, an `until curl
 Workflow({ scriptPath: '<ws>/.claude/workflows/verify-flow.js', args: {
   key, ws: <abs workspace>, serve: 'http://localhost:<port>', backends: <be-status.sh, one line>,
   logins: <per role the rows need: the `ilya-*` account and the values they expect — the main loop reads
-          .claude/rules/dev-db.md § How verify/testing uses the DB; the agents never read a credentials file>,
+          .claude/rules/flow-dev-db.md § How verify/testing uses the DB; the agents never read a credentials file>,
   design: <abs work/<KEY>/design.md + its frames, when the file exists>, author: <e2e.sh doctor ✓>,
   suite: <false only when the ticket has no own tests and plan.md § e2e to check names none>,
   vocabulary: <a test-id DOMAIN/GROUP the person approved at the plan gate> } })
@@ -176,7 +176,7 @@ anyway; the proof waits for the round with zero 🔴); it still cannot run → o
      one line when it is harmless); dev-conflicts are `/dev-merge`'s, one line;
    - e2e: a changed existing test (STALE), an `unplanned:` spec, `authoring stopped` on a ★ row (one more `e2e-author`
      on that row; still stopped → a DISPUTE `Відкласти тест` · `Прийняти ручну перевірку` — a hand read as a
-     criterion's only proof is the person's, `rules/verify-design.md`), a carried row verify contradicts
+     criterion's only proof is the person's, `rules/flow-verify-design.md`), a carried row verify contradicts
      (re-driven), a red-proof missing at a PASS (the break-it run, as `Довести зараз` below);
    - floor-guard's findings are the person's, never settled here: a DISPUTE «послаблено перевірку — так задумано?»
      (`Залишити` · `Прибрати → fix item`), the finding's line in `preview`; more than § 3's three → the riskiest

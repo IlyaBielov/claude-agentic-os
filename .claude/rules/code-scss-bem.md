@@ -5,7 +5,7 @@ paths:
 
 # SCSS — BEM (CRITICAL — these override training defaults)
 
-- **NEVER** Tailwind, CSS-in-JS, styled-components (inline `style=` in templates and `styles:`-array CSS are banned too — see `component-patterns.md`, which covers HTML/TS)
+- **NEVER** Tailwind, CSS-in-JS, styled-components (inline `style=` in templates and `styles:`-array CSS are banned too — see `code-component-patterns.md`, which covers HTML/TS)
 - **NEVER** an ID or a raw tag selector in a component's SCSS
 - **NEVER** nest BEM elements (`block__el__el` is wrong)
 - One BEM block per `.component.scss`; the block name = the component name without the `app-` / `istl-` prefix

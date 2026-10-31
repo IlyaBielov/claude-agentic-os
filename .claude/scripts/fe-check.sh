@@ -25,7 +25,7 @@
 #               run bought nothing but a blind spot (ISTL-7787: a far spec red, found only at /dev-push).
 #               Serialized on the ticket's <KEY>-ng-test lock, the same one parallel spec-authors use.
 #   ac <n>      ONE acceptance criterion's unit specs — the implementer's loop unit (the criterion is the unit of
-#               work, `rules/tdd-bdd.md` § The criterion is the unit): lib/ac-specs.ts resolves the spec files of
+#               work, `rules/flow-tdd-bdd.md` § The criterion is the unit): lib/ac-specs.ts resolves the spec files of
 #               every unit row under AC<n> in work/<KEY>/scenarios.md (the map's Target cell, loosely named,
 #               onto the worktree), judges them on the warm runner (~5 s; cold: `--include` of exactly them),
 #               and records the verdict in work/<KEY>/ac-runs.md — `AC<n> unit: PASS|FAIL <ISO> · tree <sha> ·

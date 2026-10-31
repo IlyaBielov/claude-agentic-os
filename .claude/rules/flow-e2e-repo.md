@@ -44,7 +44,7 @@ review PR opened only after the feature is on dev. The OS's own old suite (`.cla
 - Page Objects only — no raw selector in a spec, no `expect` in a Page Object, `(page, isMobile)`;
 - test hooks are `data-testid` — the FE already carries 245 on `origin/main` (303 on `dev`) and not a single
   `data-test` (checked 2026-10-12); a new hook goes into the FE as `data-testid="feature-action"`
-  (`rules/angular-conventions.md`) and into the Page Object as `getByTestId('…')` (their config keeps
+  (`rules/code-angular-conventions.md`) and into the Page Object as `getByTestId('…')` (their config keeps
   Playwright's default `data-testid`). Their `page-objects.md` example `[data-test="submit"]` is
   illustrative only — no Page Object uses it;
 - commit subject `ISTL-NNNN: <imperative subject>`, English, no AI trailer (their `commit-msg` hook).
@@ -109,7 +109,7 @@ seed their own lead and delete both afterwards — that is the allowed write pat
   `data-providers/user-data-provider.ts`) are logged in and READ, never changed — no balance, card,
   subscription or setting edits on them: two tickets running at once would see each other's state;
 - nothing is asserted about data the test did not create (counts, other users' leads);
-- the agents' own DB access stays READ-ONLY (`rules/dev-db.md`); no `mongosh`, no `update-many`, no
+- the agents' own DB access stays READ-ONLY (`rules/flow-dev-db.md`); no `mongosh`, no `update-many`, no
   hand-made fixture. Writes happen only inside the suite's code, and only through its fixtures.
 Known gap: `autotest+admin_lead_hub_manager@ispeedtolead.com` (`createLeadHubManagerClient`) does not exist
 on stl-dev (2026-10-12) — a test that needs it is `manual` locally.

@@ -21,7 +21,7 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
 "CONFLICTING" cache, or a merge that needs to be done from the CLI).
 
 
-**First action** (`rules/phase-report.md § 2`, `rules/state-machine.md § Lines`):
+**First action** (`rules/phase-report.md § 2`, `rules/flow-state-machine.md § Lines`):
 1. `bash .claude/scripts/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
 2. `bash .claude/scripts/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
    so it is never approved here on a typed command: `approved` or `skipped` → go on · `pending` (the doc was
@@ -127,7 +127,7 @@ Ticket flow only.
    the `merge` selector — `Merge → dev` · `Стоп, не мержити` (`AskUserQuestion`, shape per `rules/phase-report.md § 1`; the exact `<feature> <sha> → dev <sha>` line,
    the lock-regenerated note and the step-1 result «merged tree verified green: tsc + lint + test:ci + ng build, <n> specs» IN the question).
    `Merge → dev` → `bash .claude/scripts/state-log.sh <KEY> approve merge --next-round` right away, BEFORE the push (merge's
-   gate PRECEDES its done — `rules/state-machine.md` § The state machine; a re-merge of an already-merged
+   gate PRECEDES its done — `rules/flow-state-machine.md` § The state machine; a re-merge of an already-merged
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"` (it withdraws a held gate: a later push needs a new pick),
    then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
    moved by the next run anyway (a red one with hand fixes is kept, see step 3).

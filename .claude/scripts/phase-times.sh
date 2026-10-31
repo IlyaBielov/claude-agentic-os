@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # phase-times.sh <KEY> — per-phase wall-clock breakdown from work/<KEY>/state.md.
 #
-# state.md is an append-only log of ISO-timestamped lines (grammar: .claude/rules/state-machine.md § Lines).
+# state.md is an append-only log of ISO-timestamped lines (grammar: .claude/rules/flow-state-machine.md § Lines).
 # The gap between consecutive timestamps IS the phase duration; a "<phase> gate: approved" line's gap is
 # USER WAIT (the 🔒 gate), not work. A "run start:" line resets the anchor so idle time between sessions
 # is never counted; any gap above IDLE_CAP is flagged "idle?" and not summed. `note:` lines are skipped.
-# Every gated phase writes its done BEFORE the selector (rules/state-machine.md § The state machine), so
+# Every gated phase writes its done BEFORE the selector (rules/flow-state-machine.md § The state machine), so
 # done→gate is the human's wait for every token; ship/merge record the gate first, so their gate line's gap
 # also holds the pre-flight work — the ▲ caveat is printed only when such a pre-gate actually occurs.
 #

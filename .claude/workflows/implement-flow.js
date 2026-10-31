@@ -36,7 +36,7 @@ export const meta = {
 // WHY. One agent on a whole ticket fills its context and stops half way; a criterion at a time,
 // each in a fresh context, with the verdict from fe-check (a script) and not from the agent's
 // own words, cannot skip one and cannot call red green. Author ≠ implementer: the RED specs are
-// written once, by a separate agent, and frozen before any feature code (rules/tdd-bdd.md).
+// written once, by a separate agent, and frozen before any feature code (rules/flow-tdd-bdd.md).
 const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 for (const k of ['key', 'ws', 'worktree', 'work', 'acs']) {
   if (!A[k]) throw new Error(`implement-flow: \`${k}\` arg is required`)

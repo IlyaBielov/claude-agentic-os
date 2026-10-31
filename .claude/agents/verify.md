@@ -111,7 +111,7 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
 - **Feature flags first — before you rule anything FAILED** («not there» and «flag off» look identical).
   `bash /home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/gb.sh` lists every served flag and its default; `gb.sh show <flag>` one flag's rules
   (read-only). Behaviour behind an off flag → **🟤 `SKIPPED (flag off: <key>)`**, never FAILED.
-- **Expected results come from `.claude/rules/domain-knowledge.md`** (leads, checkout, balances, subscriptions,
+- **Expected results come from `.claude/rules/code-domain-knowledge.md`** (leads, checkout, balances, subscriptions,
   crons) — the AC, the code, or that file; never an invented label or amount.
 - **Silent no-op triage — before any FAILED.** A 2xx that changed nothing: check its eligibility gates first
   (a user flag, a flag, data age, the 30-day lead visibility window, a cron that never fires on dev). An unmet
@@ -132,14 +132,14 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
 
 ## Every driven row
 1. Navigate, interact, assert via the snapshot (accessibility tree); prefer `getByTestId` / `getByRole`.
-2. **Accessibility** (you are the a11y enforcer — `.claude/rules/accessibility.md`): each acceptance-relevant
+2. **Accessibility** (you are the a11y enforcer — `.claude/rules/code-accessibility.md`): each acceptance-relevant
    control keyboard-reachable and operable with a visible focus ring; dynamic changes announced. A
    keyboard/focus failure is a FAILED row, not an aside.
 3. **Console + network**: `-s=<session> console` and `requests` (4xx/5xx, failed calls; `request <n>`).
    Failures caused by a DOWN backend go in their own note line, never against the app. Perf numbers are
-   `perf.sh`'s, never yours; a Lighthouse a11y row → the `chrome-devtools` MCP (`rules/measurement.md` § Diagnosis).
+   `perf.sh`'s, never yours; a Lighthouse a11y row → the `chrome-devtools` MCP (`rules/flow-measurement.md` § Diagnosis).
 4. **Film what you drive** — every row you drive by hand gets a video and a screenshot (Read
-   `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/verify-media.md` once for the captions;
+   `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/flow-verify-media.md` once for the captions;
    `D=/home/ilya/WebstormProjects/ispeedtolead/.claude/work/<KEY>/screens/r<N>`, `mkdir -p` it once):
    ```bash
    # a phone row: resize FIRST, then start with that size (--size 375x667); a resize mid-take pads it grey
@@ -156,7 +156,7 @@ test that stays green on broken code is `- red-proof: <id> ✗ (<what you broke>
    token table), typography, layout, states — each deviation a FAILED row `FAILED: <what differs> @ <breakpoint>`.
    No frames handed over → skip; never guess a node.
 6. **DB read-back** when a flow should create/update a document: the read-only `mongodb` tools
-   (`find`/`count`/`aggregate`, `.claude/rules/dev-db.md`, PII-safe) — ⛔ NEVER a write of any kind, on any
+   (`find`/`count`/`aggregate`, `.claude/rules/flow-dev-db.md`, PII-safe) — ⛔ NEVER a write of any kind, on any
    account. Fixtures are the caller's; wrong data → stop and say so in the row (`SKIPPED (data: …)`).
 
 ## Return

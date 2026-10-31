@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # red-proof.sh <KEY> <n>… — did each criterion's NEW specs fail before the code that turned them green?
 #
-# WHY: a spec that passes the moment it is written certifies nothing (rules/tdd-bdd.md), and the
+# WHY: a spec that passes the moment it is written certifies nothing (rules/flow-tdd-bdd.md), and the
 # spec-author's own «red» is a claim. fe-check.sh is the only writer of work/<KEY>/ac-runs.md, so the proof is
 # there: in this implement round (since the last `implement started:` line of state.md), each named criterion
 # needs an `AC<n> unit: FAIL` line from a real test failure — not `spec missing` / `scenario without a test`,

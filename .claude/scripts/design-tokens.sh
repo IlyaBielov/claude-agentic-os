@@ -3,7 +3,7 @@
 #
 # WHY: the FE already names its global tokens after the design system (`--text-main-900`,
 # `--stroke-soft-200`, `--main-base`), yet component SCSS carries thousands of raw hex literals —
-# almost every frequent one duplicating an existing token. `rules/figma.md` says "map design
+# almost every frequent one duplicating an existing token. `rules/flow-figma.md` says "map design
 # variables to OUR tokens", but without a table every agent guessed. This script IS the table,
 # derived from the tree at runtime (no path to the Angular repo is hard-coded), plus the audit that
 # keeps a diff from adding more duplicates.
@@ -179,7 +179,7 @@ elif cmd == 'audit':
     if rows:
         dup = sum(1 for r in rows if r[3])
         print(f'# Hex audit — {len(rows)} new hex literal(s), {dup} duplicate an existing token\n')
-        print('A duplicate is a review finding (rules/figma.md § Tokens): use the token. A new color with no')
+        print('A duplicate is a review finding (rules/flow-figma.md § Tokens): use the token. A new color with no')
         print('token is worth a question, not a finding.\n')
         print('| file:line | hex | existing token |\n|---|---|---|')
         for f, n, h, names in rows:

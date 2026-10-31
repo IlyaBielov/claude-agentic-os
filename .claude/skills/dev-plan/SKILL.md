@@ -75,18 +75,18 @@ mockups consult `work/<KEY>/attachments/INDEX.md` (captions + where each file is
 only the relevant images. **If `work/<KEY>/design.md` exists (step 1's Figma pull), read it — its tokens,
 reuse candidates and asset list are your source of design truth over hand-reading a screenshot.**
 **Identify the capability this ticket touches and read `.claude/specs/<capability>/spec.md` if it
-exists (deployed truth — the baseline your scenarios diff against; see `rules/tdd-bdd.md`).** Durable
-browser tests live in the company e2e repo (`e2e-tests/`, read-only for you): read `rules/e2e-repo.md`
+exists (deployed truth — the baseline your scenarios diff against; see `rules/flow-tdd-bdd.md`).** Durable
+browser tests live in the company e2e repo (`e2e-tests/`, read-only for you): read `rules/flow-e2e-repo.md`
 and map the screens the plan touches to its Page Objects and UI specs — `verify·e2e` Targets and
 `### e2e to check` (planner.md § Spec map) — the ONLY existing tests Review's verify will run,
 so the Plan gate shows it and the person approves it. <e2e.sh affected candidates, when step 1 had them.>
 Lessons from returned tickets (`planner.md` § Do 8 — account for each in `### Уроки`): <the `lessons brief`
 lines inline>. <A fix round: `Retro: .claude/history/<KEY>/retro-<n>.md` — its regression scenario is in
 your delta.> Produce a file-level plan **plus the BDD scenarios (as an ADDED/MODIFIED/REMOVED delta
-against the living capability spec) + spec map** (per `rules/tdd-bdd.md`)."
+against the living capability spec) + spec map** (per `rules/flow-tdd-bdd.md`)."
 
 **S-lane** (2026-10-16, user): ≤ 3 FE files in the reused map (or research's rows), ≤ 2 acceptance criteria,
-no Figma link, no measurement trigger (`rules/measurement.md`), no BE change the ticket waits on, not a
+no Figma link, no measurement trigger (`rules/flow-measurement.md`), no BE change the ticket waits on, not a
 returned ticket's fix round → pass `lane: "S"`: the panel runs its Facts and ONE planner (its usual
 model — no critic checks it, so no downgrade) and skips the blind questions, the Critique and the Revise.
 Record `note: lane S — <n> files · <m> AC` in `state.md` and say
@@ -114,7 +114,7 @@ merges back). Strip the delimiter comments. In `plan.md` the region becomes ONE 
 never leave two copies that disagree. A gate change to the scenarios is made in `scenarios.md`, and
 a scenario the answer adds or rewrites gets its criterion in the AC cell: `AC<n> — plan gate: <the pick>`
 when it proves the ticket's criterion (it may be the `★`), `AC<n> · user — plan gate: <the pick>` when it
-exists only because of the decision (`rules/tdd-bdd.md` § The loop).
+exists only because of the decision (`rules/flow-tdd-bdd.md` § The loop).
 Gate answers and lint findings are point edits; a change of approach is one `planner` spawn with the answers
 verbatim (tagged `user`) that returns only the changed sections and spec-map rows, never whole files (L-088).
 
@@ -127,7 +127,7 @@ don't paste). Pre-digested, with provenance — never paraphrase code:
 - **Orientation:** one line — `work/<KEY>/research.md` (`digest` = what the human approved at
   Research · `user-context` = standing decisions): downstream agents read those two sections.
 - **Binding rules:** the rules whose `paths:` globs match the plan's FINAL touched files (a plan may
-  add a file kind the map lacked, e.g. a new `.scss`) → the exact rule FILES that bind (+ `tdd-bdd.md`
+  add a file kind the map lacked, e.g. a new `.scss`) → the exact rule FILES that bind (+ `flow-tdd-bdd.md`
   always). The agents still read those files themselves; the Brief only removes the glob-matching step.
 - **`### Index`:** the panel's `map` (the scout's rows, or the map step 1 reused), plus `claude-db.sh` rows
   only for plan files it did not cover — `file:line` rows verbatim, deduplicated.
@@ -153,7 +153,7 @@ behavior (a MODIFIED/REMOVED the ticket did not ask for is a deliberate regressi
 just a file list. Open questions no source answers → resolve with the user first.
 
 **Measurement — the system proposes, the human decides.** Read the plan's `### Measurement` block
-(`rules/measurement.md`). Put its `measure:` line in the gate question as its own line, e.g.
+(`rules/flow-measurement.md`). Put its `measure:` line in the gate question as its own line, e.g.
 `Заміри до/після: потрібні — index.html і стартові скрипти (bundle + net, 3 маршрути)` or
 `Заміри: не потрібні — логіка одного lazy-компонента`. Approving the plan approves that choice — it is
 never a dispute of its own; a user who disagrees answers `Змінити — …` and the block is edited before the
@@ -164,7 +164,7 @@ BEFORE calling `Skill(dev-implement)`, so it can take `before` without re-readin
 Before presenting, run `bash .claude/scripts/scenarios-lint.sh <KEY>` and
 `bash .claude/scripts/ac-status.sh <KEY>` (0 tokens each) and put both verdicts in the gate question.
 `ac-status.sh` checks the criteria side: a ticket AC with no `- AC<n> → <fate>` line, a spec-map row
-citing an AC the ticket lacks, an AC this round owes with no scenario, and the tree (`rules/verify-design.md`
+citing an AC the ticket lacks, an AC this round owes with no scenario, and the tree (`rules/flow-verify-design.md`
 § One headline test per criterion): a criterion of the round without a `★` (`no-headline`) or with two, a `★`
 that does not count (`bad-headline` — ours, a hand check, under a criterion this round does not prove), a
 deferral in the wrong form (`bad-deferral`), a decision of the person's under no criterion (`no-ac`), a

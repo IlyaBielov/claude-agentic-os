@@ -60,7 +60,7 @@ spawn them, sweep Slack (the MCP does not reach subagents) and hold the gate. Ou
 
 ## Steps
 
-**First action** (`rules/phase-report.md § 2`, `rules/state-machine.md § Lines`): `state-log.sh <KEY> start`
+**First action** (`rules/phase-report.md § 2`, `rules/flow-state-machine.md § Lines`): `state-log.sh <KEY> start`
 (always), then `begin research` — the first two lines of A3's Bash call; nothing precedes this step, so
 there is no previous gate to clear.
 
@@ -249,7 +249,7 @@ D4. **Obey the report's stderr.** `▲ digest:` lines = the digest still violate
 D5. **Stamp the fact hashes — LAST, and only after every verdict is written:**
    `bash .claude/scripts/jira/jira-ctx-changed.sh <KEY> --stamp`. ⛔ Never stamp before the writes:
    a stamp with a verdict left unwritten suppresses that verdict forever.
-D6. **Log it — BEFORE the selector** (`rules/state-machine.md`: the `done` line precedes the gate): append
+D6. **Log it — BEFORE the selector** (`rules/flow-state-machine.md`: the `done` line precedes the gate): append
    `research done: <ISO> · agents:<n>[ · captions:<n>]`
    via `bash .claude/scripts/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
    fast path with nothing to polish … 4: jira-ticket · jira-captions · jira-related · digest-editor).
@@ -281,7 +281,7 @@ D9. **Report (in the `Далі` launch question, `AskUserQuestion`) + STOP** —
    `spec-sync done` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу закрити раунд → /dev-close <KEY>`
    — never both: dev-plan refuses that pick); launch on the pick, else STOP. Name the branch and the serve
    URL (`http://localhost:<port>`). Node-scoped figma links in the digest → mention `/dev-figma` as the step
-   before planning. **If the ticket matches `rules/measurement.md`'s «needed» list by its own words**
+   before planning. **If the ticket matches `rules/flow-measurement.md`'s «needed» list by its own words**
    (performance, bundle, load, scripts, budgets, a number in an AC), add one `Зверни увагу` line: `▲ заміри
    до/після, схоже, потрібні — запропоную модулі й маршрути на Plan` — a heads-up; the decision is the Plan
    gate's. Full URLs (Jira, PR, serve) per the reports rule.

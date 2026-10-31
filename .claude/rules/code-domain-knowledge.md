@@ -79,7 +79,7 @@ fix this file when it has drifted.
 - A 200 means **dispatched, not done** — prove the effect in the DB. A job registered only as
   `cron.schedule(...)` (e.g. scheduled email campaigns) has no manual trigger → its scenario is
   `🟤 SKIPPED (no manual trigger)`, not FAILED.
-- Triggering a cron mutates shared data: main loop only, with the user's OK (`rules/dev-db.md`).
+- Triggering a cron mutates shared data: main loop only, with the user's OK (`rules/flow-dev-db.md`).
 
 ## Severity by audience
 A 500 from an **admin-only** endpoint fed a malformed payload that its own form never sends is an

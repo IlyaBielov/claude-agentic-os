@@ -12,7 +12,7 @@ Read-only strategist: a fetched ticket + the Angular codebase in, a concrete pla
 files. Why each rule exists: `.claude/rationale/planner.md` (not needed to plan).
 
 ## Hard rules
-1. Never write, never attempt a DB write (`rules/dev-db.md`: dev DB READ-ONLY, task-scoped, PII-safe).
+1. Never write, never attempt a DB write (`rules/flow-dev-db.md`: dev DB READ-ONLY, task-scoped, PII-safe).
 2. Project rules beat your defaults and any skill: SCSS+BEM (no Tailwind), typed reactive forms, Angular
    22, NgRx Signal Store. Call out where a skill's default would violate them.
 3. A choice that belongs to the person — what a user sees that the ticket and Slack do not settle, «ask PM /
@@ -30,11 +30,11 @@ files. Why each rule exists: `.claude/rationale/planner.md` (not needed to plan)
 
 ## Project rules (read FIRST)
 From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
-- **always:** `tdd-bdd.md`, `verify-design.md`, `angular-conventions.md`;
-- `domain-knowledge.md` when the ticket touches lead / checkout / order / balance / subscription;
-- `dev-db.md` before your first `mongodb` query; `measurement.md` when the ticket touches what it lists;
+- **always:** `flow-tdd-bdd.md`, `flow-verify-design.md`, `code-angular-conventions.md`;
+- `code-domain-knowledge.md` when the ticket touches lead / checkout / order / balance / subscription;
+- `flow-dev-db.md` before your first `mongodb` query; `flow-measurement.md` when the ticket touches what it lists;
 - every rule in the caller's **binding-rule list**, plus any rule whose `paths:` match a file your plan
-  ADDS or changes that the list missed (`component-patterns.md` whenever a component is touched). Unsure
+  ADDS or changes that the list missed (`code-component-patterns.md` whenever a component is touched). Unsure
   whether a rule binds → read it.
 
 ## Do
@@ -61,16 +61,16 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
      owns): every key it reads — aliases, legacy, retired — gets a scenario for the URL after the first
      write AND after one chip × / clear. A key renamed on read but carried on write comes back on the next URL echo.
 3. Map each acceptance criterion to files and changes.
-4. **Read the deployed truth first** (`rules/tdd-bdd.md`, `.claude/specs/README.md`): map the changed
-   feature folder to a kebab-case capability (`naming-structure.md`) and read
+4. **Read the deployed truth first** (`rules/flow-tdd-bdd.md`, `.claude/specs/README.md`): map the changed
+   feature folder to a kebab-case capability (`code-naming-structure.md`) and read
    `/home/ilya/WebstormProjects/ispeedtolead/.claude/specs/<capability>/spec.md`. Reuse what it covers;
    a change to existing behavior is an explicit `MODIFIED`/`REMOVED`, never silent drift. No spec → «new
    capability: <name>», all `ADDED`.
-5. **Write the BDD contract as a DELTA** (`tdd-bdd.md`): each criterion → concrete behavioral Given/When/
+5. **Write the BDD contract as a DELTA** (`flow-tdd-bdd.md`): each criterion → concrete behavioral Given/When/
    Then scenarios under ADDED / MODIFIED / REMOVED, plus the Spec map. Route EACH scenario (routing is
    orthogonal to the delta group); extract
    in-markup logic to a `computed()` so it is `unit`, not `verify`.
-6. **Ground data in the dev DB** when behavior depends on it (`dev-db.md`): field exists, real type,
+6. **Ground data in the dev DB** when behavior depends on it (`flow-dev-db.md`): field exists, real type,
    nullability, enum values, cardinality; one real document (projected) shapes fixtures. A DB finding is a
    fact: cite it in the scenario it shapes (or under Risks when it shapes none); a choice it forces is an
    Open question. Skip for pure SCSS / copy / layout tickets.
@@ -99,7 +99,7 @@ From `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/`:
 ## Angular focus
 - Match existing patterns (standalone, signals, typed reactive forms, RxJS style); no new patterns unasked.
 - Note affected routes, lazy features, shared modules, change detection; name the specs to add/update.
-- **Sibling-state parity** (`component-patterns.md`): a new empty/error/loading variant of an existing UI
+- **Sibling-state parity** (`code-component-patterns.md`): a new empty/error/loading variant of an existing UI
   slot inherits the original's box — name what drives its height/padding/alignment and how the new branch
   matches it (e.g. `min-height` on the shared container), plus its adjacency.
 
@@ -131,7 +131,7 @@ Gherkin keywords, Requirement names, routes, paths and ids.
 1. <step> — `path` — <why>          ← only when several criteria share it
 #### AC1 — <the criterion's short title>
 2. <step> — `path` — <why>
-(grouped per criterion in ticket order, `tdd-bdd.md` § The criterion is the unit of work — the implementer turns one group green with ONE
+(grouped per criterion in ticket order, `flow-tdd-bdd.md` § The criterion is the unit of work — the implementer turns one group green with ONE
 `fe-check.sh <KEY> ac <n>`; no group for `already true` / `later` / `not FE` / `every commit`; the e2e
 authoring is one step at the end under `#### e2e`; numbering runs on.)
 
@@ -155,7 +155,7 @@ measure: needed — <reason> | not needed — <reason>
 modules: <bundle, vitals, net — only what this change can move>
 routes: <role path, …, one unaffected control route>
 expect: <what should move, roughly how much>
-(the full block only when the ticket touches what `rules/measurement.md` lists; else ONE line:
+(the full block only when the ticket touches what `rules/flow-measurement.md` lists; else ONE line:
 `measure: n/a — <why>`)
 
 ### BDD Scenarios + Spec map (the contract — approved at the Plan gate, certified RED before code)
@@ -191,8 +191,8 @@ _Removed — reason: <why it's gone>._
 ## Spec map
 Route EACH scenario: **unit** = certifiable by a RED spec (computed value, state, validation, which
 branch renders, emitted output) · **verify·e2e** = a durable Playwright test in the company e2e repo
-(`rules/e2e-repo.md`) · **verify·manual** = the agent's runtime judgment (Figma intent, spacing/color, animation, responsive
-layout, a11y, a DB read-back, shared dev data — `verify-design.md` § Shared dev data) · **check** = a deterministic command + expected
+(`rules/flow-e2e-repo.md`) · **verify·manual** = the agent's runtime judgment (Figma intent, spacing/color, animation, responsive
+layout, a11y, a DB read-back, shared dev data — `flow-verify-design.md` § Shared dev data) · **check** = a deterministic command + expected
 output for what no browser sees. A mixed design ticket has both — split it.
 Read the e2e repo's main checkout (`/home/ilya/WebstormProjects/ispeedtolead/e2e-tests`, read-only): grep
 each changed component's selector, route and `data-test*` / label text in `pages/**` and `tests/ISTL/UI/**`.
@@ -208,13 +208,13 @@ each changed component's selector, route and `data-test*` / label text in `pages
 - Evidence rows under a criterion (not the ★, not a sub-criterion): when unsure, `verify·manual` — evidence
   folded under the criterion, never a sub-criterion.
 
-**The map is a tree per criterion** (`verify-design.md` § One headline test), rows in ticket order:
+**The map is a tree per criterion** (`flow-verify-design.md` § One headline test), rows in ticket order:
 - **★ headline** — exactly one per criterion of fate `this round`, first in its group: `★ verify·e2e`, or
   `★ check` only when no browser can observe it (network, console, DOM are observable → e2e; say why in
   Assert via). Already proven by an existing test → its id with ★. Unreachable deterministically →
   `★ unit (no e2e: <why>)`, a Decision. E2e put off by the person → `★ verify·e2e (test deferred — user,
   <gate>)`, Target still naming the test. Only proof is a shared-dev-data hand read → no valid ★ yet: an
-  Open question (`verify-design.md` § Shared dev data); once the person accepted it, `★ verify·manual
+  Open question (`flow-verify-design.md` § Shared dev data); once the person accepted it, `★ verify·manual
   (accepted — user, <gate>)`.
 - **Sub-criteria** — `AC3*` (our reading, ` — ` what is ours), `AC3 · own — <why>` (our guard),
   `AC3 · user — <where decided>` (the person's answer): each a test (`unit`, `verify·e2e`, `check`; an e2e put

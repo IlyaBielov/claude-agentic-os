@@ -7,7 +7,7 @@ Angular 22**. Scope here is **UNIT tests only** — e2e, Cypress/Playwright, Spe
 runner are dropped. Every tool-specific instruction has a Vitest / Angular-20 mapping.
 
 This is a reference for the philosophy, naming, and antipatterns — it does **not** replace this
-repo's authoritative `rules/tdd-bdd.md`; it *underpins* it. The book's "black box, semantic,
+repo's authoritative `rules/flow-tdd-bdd.md`; it *underpins* it. The book's "black box, semantic,
 risk-weighted" stance is exactly what that rule already encodes.
 
 ---
@@ -286,7 +286,7 @@ useClass }`, and all RxJS (`of`/`Subject`/`throwError`).
   (with auto change-detection). The book's principles map 1:1; only the helper layer differs — which
   is *why* the book's DOM-event approach ports cleanly.
 - jsdom (Vitest default) does **not** evaluate CSS → visual/layout fidelity cannot be unit-tested;
-  route those scenarios to runtime **verify** (matches this repo's `rules/tdd-bdd.md` `unit` vs
+  route those scenarios to runtime **verify** (matches this repo's `rules/flow-tdd-bdd.md` `unit` vs
   `verify` split).
 
 ---

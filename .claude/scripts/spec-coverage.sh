@@ -43,4 +43,4 @@ echo "Reading this: ON MAIN / REVIEW count test ids cited in spec.md (REVIEW = t
 echo "MISSING is an id cited but gone from the e2e repo — fix the Provenance at the next /dev-close of that area."
 echo "E2E-TODO is requirements routed verify·e2e with no test yet — a PRIORITY"
 echo "list, not a defect list. Pick by blast radius (auth, money, the lead/order pipeline); new tests come only with"
-echo "a ticket, written at its /dev-review verify in the company repo (rules/e2e-repo.md) — never a backfill run outside one."
+echo "a ticket, written at its /dev-review verify in the company repo (rules/flow-e2e-repo.md) — never a backfill run outside one."

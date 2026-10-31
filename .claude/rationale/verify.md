@@ -16,7 +16,7 @@ carries the row instead of re-driving it by hand.
 
 ## No `run affected`
 2026-10-15: the computed `affected` run left the flow — it ran every round and slowed the machine; only
-own + planned tests run (`rules/e2e-repo.md` § Which tests run).
+own + planned tests run (`rules/flow-e2e-repo.md` § Which tests run).
 
 ## Mock before you skip
 ISTL-7706: three rows skipped as «shared-data write» in round 1 passed with exactly these mocks

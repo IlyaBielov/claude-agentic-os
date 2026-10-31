@@ -75,15 +75,15 @@ out="$(python3 -I "$HERE/rule_scan.py" "$R" "$BASE" src/app/shared/utils/old.ts 
 has()  { grep -qxF "$1" <<<"$out" && ok "$2" || bad "$2 — missing «$1»"; }
 hasnt() { grep -qF "$1" <<<"$out" && bad "$2 — unexpected «$1»" || ok "$2"; }
 
-has "src/app/shared/utils/old.ts:3 — rules/naming-structure.md (deep-relative)" "deep-relative: from"
-has "src/app/shared/utils/old.ts:6 — rules/naming-structure.md (deep-relative)" "deep-relative: import()"
-has "src/app/shared/utils/new.ts:1 — rules/naming-structure.md (deep-relative)" "deep-relative: untracked file"
+has "src/app/shared/utils/old.ts:3 — rules/code-naming-structure.md (deep-relative)" "deep-relative: from"
+has "src/app/shared/utils/old.ts:6 — rules/code-naming-structure.md (deep-relative)" "deep-relative: import()"
+has "src/app/shared/utils/new.ts:1 — rules/code-naming-structure.md (deep-relative)" "deep-relative: untracked file"
 hasnt "old.ts:1 " "quiet: old violation on an untouched line"
 hasnt "old.ts:4 " "quiet: ../../ within the same src/app/<dir>"
 hasnt "old.ts:5 " "quiet: alias import"
-has "src/app/pages/leads/x/store.ts:13 — rules/async-signals.md (effect-writes)" "effect-writes: signal .set"
-has "src/app/pages/leads/x/store.ts:15 — rules/async-signals.md (effect-writes)" "effect-writes: this.x.update"
-has "src/app/pages/leads/x/store.ts:18 — rules/async-signals.md (effect-writes)" "effect-writes: patchState, multi-line callback"
+has "src/app/pages/leads/x/store.ts:13 — rules/code-async-signals.md (effect-writes)" "effect-writes: signal .set"
+has "src/app/pages/leads/x/store.ts:15 — rules/code-async-signals.md (effect-writes)" "effect-writes: this.x.update"
+has "src/app/pages/leads/x/store.ts:18 — rules/code-async-signals.md (effect-writes)" "effect-writes: patchState, multi-line callback"
 hasnt "store.ts:7 " "quiet: an old effect write on an untouched line"
 hasnt "store.ts:9 " "quiet: Map .set"
 hasnt "store.ts:10 " "quiet: effect( in a comment"

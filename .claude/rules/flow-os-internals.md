@@ -155,7 +155,7 @@ on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
 - **`history.sh`** — the ONLY writer of `.claude/history/` (rounds, `returns.md`, `lessons.md`; the `retro`
   agent writes its own `retro-<n>.md`). `archive <KEY>` runs before every `rm -rf work/<KEY>/` and must answer
   `ARCHIVED` / `SKIP`.
-- **`e2e.sh`** — the company e2e repo's runner (`rules/e2e-repo.md`): `setup` / `teardown` / `pr` end in
+- **`e2e.sh`** — the company e2e repo's runner (`rules/flow-e2e-repo.md`): `setup` / `teardown` / `pr` end in
   `READY:` / `REFUSED:` / `ERROR:` (`setup` finds the pushed branch on origin once the FE worktree is gone;
   several → `NEEDS-DECISION (branch)`);
   `run own|planned|ticket|affected|<spec>… --key <KEY>` exits 0 pass · 1 fail · 2 usage · 3 environment, ONE
@@ -208,7 +208,7 @@ call names the tools (claude-db, the WebStorm MCP, playwright-cli, gb.sh). What 
 - **The WebStorm MCP** needs WebStorm open; ⛔ `.worktrees/**` is excluded on purpose (inotify) — an empty
   result there means "not indexed"; a failed call is normal, fall back to grep.
 - **Skeletons**: FE-impact → `skills/dev-push/fe-impact.md` (procedure `impact.md`)
-  · PR body → `skills/dev-push/SKILL.md` · phase report → `rules/phase-report.md` · state grammar → `rules/state-machine.md`.
+  · PR body → `skills/dev-push/SKILL.md` · phase report → `rules/phase-report.md` · state grammar → `rules/flow-state-machine.md`.
 - **Mods** — `.claude/mods/` is the local `istl-mods` marketplace (enabled in `settings.local.json`; edit in
   place, `/reload-plugins`). `istl-cockpit` = the board pane, the AC reader, one session ↔ one ticket; advisory
   (fails open; the hooks guard). Checks: `claude plugin validate|test .claude/mods/istl-cockpit`.

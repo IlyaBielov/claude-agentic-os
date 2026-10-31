@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-log.sh — the ONE writer of work/<KEY>/state.md (grammar + the per-phase rule table:
-# .claude/rules/state-machine.md § The state machine).
+# .claude/rules/flow-state-machine.md § The state machine).
 #
 # Why a script: auto mode's permission classifier reads a raw `echo "… gate: approved" >> state.md` as the
 # agent approving its own gate and denies it; this allow-listed script records a HUMAN's answer

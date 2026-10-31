@@ -47,7 +47,7 @@ while IFS=: read -r ln text; do
 done < <(grep -n "^## " "$F")
 
 grep -qE "^## (ADDED|MODIFIED|REMOVED) Requirements$" "$F" || \
-  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-close has nothing to fold in (tdd-bdd.md requires the delta shape)"
+  fail 1 "no valid '## ADDED|MODIFIED|REMOVED Requirements' section at all — this is not a delta and /dev-close has nothing to fold in (flow-tdd-bdd.md requires the delta shape)"
 
 # ── 3. requirement blocks + their scenarios ────────────────────────────────
 SECTION=""
@@ -56,7 +56,7 @@ CUR_REQ=""; CUR_LN=""; CUR_SCEN=0
 flush_req() {
   [ -n "$CUR_REQ" ] || return 0
   [ "$CUR_SCEN" -gt 0 ] || [ "$SECTION" = "REMOVED" ] || \
-    fail "$CUR_LN" "requirement '$CUR_REQ' has no '#### Scenario:' block — a requirement with no Given/When/Then example certifies nothing (tdd-bdd.md)"
+    fail "$CUR_LN" "requirement '$CUR_REQ' has no '#### Scenario:' block — a requirement with no Given/When/Then example certifies nothing (flow-tdd-bdd.md)"
   # MODIFIED replaces the living block by name: every living scenario is restated verbatim or named in _Was:_
   if [ "$SECTION" = "MODIFIED" ] && [ -n "$SPEC" ] && [ -f "$SPEC" ]; then
     local d t
@@ -111,9 +111,9 @@ flush_req
 # ── 4. scenarios must actually be Given/When/Then ──────────────────────────
 GWT=$(awk -v f="$F" '
   /^#### Scenario: /{ name=substr($0,16); ln=NR; g=0; w=0; t=0; open=1; next }
-  open && /^#### |^### |^## /{ if(!(g&&w&&t)) printf "%s:%d  scenario \"%s\" is missing %s%s%s — tdd-bdd.md requires a Given/When/Then example\n", f, ln, name, (g?"":"Given "), (w?"":"When "), (t?"":"Then"); open=0 }
+  open && /^#### |^### |^## /{ if(!(g&&w&&t)) printf "%s:%d  scenario \"%s\" is missing %s%s%s — flow-tdd-bdd.md requires a Given/When/Then example\n", f, ln, name, (g?"":"Given "), (w?"":"When "), (t?"":"Then"); open=0 }
   open && /[Gg]iven/{g=1} open && /[Ww]hen/{w=1} open && /[Tt]hen/{t=1}
-  END{ if(open && !(g&&w&&t)) printf "%s:%d  scenario \"%s\" is missing %s%s%s — tdd-bdd.md requires a Given/When/Then example\n", f, ln, name, (g?"":"Given "), (w?"":"When "), (t?"":"Then") }
+  END{ if(open && !(g&&w&&t)) printf "%s:%d  scenario \"%s\" is missing %s%s%s — flow-tdd-bdd.md requires a Given/When/Then example\n", f, ln, name, (g?"":"Given "), (w?"":"When "), (t?"":"Then") }
 ' "$F" 2>/dev/null)
 if [ -n "$GWT" ]; then printf '%s\n' "$GWT"; N=$((N+$(printf '%s\n' "$GWT" | wc -l))); fi
 

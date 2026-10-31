@@ -28,7 +28,7 @@ paths:
 - Reusable wrappers project content with `<ng-content>`; don't pass HTML strings.
 
 ## Styling in templates
-- **No inline `style=`** in templates and **no `styles:`-array CSS** in `@Component` — all styles live in the component's `.scss` file per `scss-bem.md`. Use `class`/`style` bindings for dynamic values, not literal inline styles.
+- **No inline `style=`** in templates and **no `styles:`-array CSS** in `@Component` — all styles live in the component's `.scss` file per `code-scss-bem.md`. Use `class`/`style` bindings for dynamic values, not literal inline styles.
 
 ## UI state parity (canonical — user rule, 2026-07-07)
 When you add or change an ALTERNATE STATE of an existing UI slot (empty / no-data / error / loading variant of a row, cell, badge, or button area):

@@ -83,7 +83,7 @@ A return with no archived round (shipped before the ledger existed) → work fro
    is useless; «редагування існуючої сутності: сценарій на очищення кожного обов'язкового поля» is a lesson.
    Pick the cheapest form that would have caught it, in this order:
    `script` (a check in `scenarios-lint.sh` / `spec-tamper.sh` / a hook — deterministic, costs nothing per
-   ticket) › `e2e` (a test in the company e2e repo — `rules/e2e-repo.md`) › `agent` (one checklist line in `agents/<name>.md`) › `rule` (a line
+   ticket) › `e2e` (a test in the company e2e repo — `rules/flow-e2e-repo.md`) › `agent` (one checklist line in `agents/<name>.md`) › `rule` (a line
    in `rules/<file>.md`) › `brief` (a capability trap the planner sees for tickets in that scope only).
    A prose lesson whose scope is a capability or glob (not `*`) is a `brief` by default — it reaches the
    planner only for tickets in that scope and adds no bytes to every run; `agent` / `rule` edits are for `*`.

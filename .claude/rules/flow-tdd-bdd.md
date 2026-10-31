@@ -30,7 +30,7 @@ mechanics live in the `angular-unit-testing` skill (`references/philosophy.md`);
    ` — ` (`AC2 — added at the plan gate 2026-10-12`) — it may be the `★`; one that exists only because of
    the person's decision is `AC<n> · user — <gate>` — a sub-criterion, never the `★`. The map is a tree per criterion, in the ticket's order:
    one `★` headline test per criterion of the round, and under it the sub-criteria, each a test
-   (`rules/verify-design.md` § One headline test per criterion).
+   (`rules/flow-verify-design.md` § One headline test per criterion).
 2. **TDD red — the certification (`/dev-implement`, the workflow's Red stage → spec-author).** Write the specs from the scenarios
    and run them. Each MUST **fail for the right reason** — an assertion or a missing implementation,
    **not** a compile/import/setup error. A spec that errors on setup certifies nothing; a symbol that does
@@ -93,7 +93,7 @@ spec-author, and reviewer. Format + registry: `.claude/specs/README.md`.
 ## Durable e2e tests — in the company e2e repo (since 2026-10-12)
 The living spec (above) is deployed truth in prose; its executable proof is a Playwright test in the
 company e2e repo `iSpeedToLead/e2e-tests`, written by THAT repo's rules against the ticket's serve.
-Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the delivery loop:
+Layout, precedence, data and lifecycle: `rules/flow-e2e-repo.md`. Rules that bind the delivery loop:
 - **Linked by test id, not by name.** A `verify·e2e` scenario becomes a test whose title starts with its
   id (`UI-LEADFEED-FLOW-06 …`); `/dev-close` stamps that id into the scenario's Provenance.
 - **Unmerged until the feature is on dev, merged when it is on stage.** The ticket's tests live on its e2e
@@ -107,7 +107,7 @@ Layout, precedence, data and lifecycle: `rules/e2e-repo.md`. Rules that bind the
   e2e branch, shown at the review gate. Deleting or `.skip`-ping a test to green a run is a BLOCKING finding.
 - **A test arranges its own data.** Remote dev and the local backend both write to `stl-dev`; a test writes
   only records it created and cleans them up, and never asserts or mutates shared data
-  (`rules/e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual` (`rules/verify-design.md` § Shared dev data).
+  (`rules/flow-e2e-repo.md` § Data). A scenario that needs a specific shared state stays `manual` (`rules/flow-verify-design.md` § Shared dev data).
 - **The ticket's tests run next to the hand-driven pass** at Review (`/dev-review` step 2b) — a row that has a
   test waits for its result (`e2e-wait`) instead of being driven; a `verify·e2e` row is authored on its
   first PASS and from then on carried by its test, not re-driven. An unchanged tree is not run twice
@@ -167,7 +167,7 @@ So each scenario is routed independently (the planner's spec map does this):
   This IS the certification for visual work — just not a unit one. Each `verify` row is further marked
   **`e2e`** (becomes a durable test in the company e2e repo, so the proof survives the ticket)
   or **`manual`** (stays the agent's judgment: Figma intent, DB read-back, anything riding live shared
-  dev data — `rules/verify-design.md` § Shared dev data). See "Durable e2e tests" above.
+  dev data — `rules/flow-verify-design.md` § Shared dev data). See "Durable e2e tests" above.
 - **`check` → a deterministic command at Review's verify.** What no browser can observe — a build, the dist, a
   file size, a grep: the Target names the command, Assert via the expected output; verify runs
   it through `ac-ledger.sh check`, which keeps the output as the evidence. No judgment, so it is a test, unlike `manual`.
@@ -178,5 +178,5 @@ does Implement write no RED specs (its Red stage is skipped) and everything is p
 
 ## Designing verify scenarios
 Planner-only technique (bucket by diff, paired negatives, caps per shape, money split, no-verdict
-rule, blocked precondition): `rules/verify-design.md`. Reviewer conformance checks live in
+rule, blocked precondition): `rules/flow-verify-design.md`. Reviewer conformance checks live in
 `agents/reviewer.md`.

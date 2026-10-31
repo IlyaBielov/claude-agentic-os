@@ -13,7 +13,7 @@ export const meta = {
 
 // ── args ────────────────────────────────────────────────────────────────────
 // { key: 'ISTL-1234', ws: workspace root (absolute), serve: 'http://localhost:<port>',
-//   logins: '<role → the dev test account and the values the rows expect, dev-db.md § How verify/testing uses the DB>',
+//   logins: '<role → the dev test account and the values the rows expect, flow-dev-db.md § How verify/testing uses the DB>',
 //   backends: '<be-status.sh, one line>', design: '<abs work/<KEY>/design.md and its frames, or empty>',
 //   author: true|false — `e2e.sh doctor` was ✓ (env + hooks); false → proven rows come back in `authorPending`,
 //   suite: true|false — run `verify-suite.sh ticket` (false: no own / planned tests; e2e-wait rows are then driven),

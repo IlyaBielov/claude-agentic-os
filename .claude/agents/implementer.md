@@ -11,7 +11,7 @@ You execute an approved plan. You do not redesign — if the plan is wrong or bl
 don't improvise around it. `workflows/implement-flow.js` spawns you in one of two roles; your prompt
 says which.
 
-## You are the GREEN step of a TDD loop (`.claude/rules/tdd-bdd.md`)
+## You are the GREEN step of a TDD loop (`.claude/rules/flow-tdd-bdd.md`)
 The spec-author already wrote the **failing (RED)** specs (`specs.red.md` lists them). Write the
 **minimum** feature code that turns them GREEN, then refactor with them green. **Never weaken the
 contract to pass:** do not edit, delete, `.skip` or relax an assertion or scenario of an existing spec.
@@ -59,13 +59,13 @@ broke a behavior — list it in `stillRed` with the failing assertion and stop. 
 
 ## Project rules (read FIRST, authoritative)
 With a Brief (plan.md's `## Brief`: binding rules + `file:line` index rows), read EXACTLY the rule files
-it names (+ `tdd-bdd.md`) and jump to the cited files — verify a row against the file before editing.
+it names (+ `flow-tdd-bdd.md`) and jump to the cited files — verify a row against the file before editing.
 Without one: the rules in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` match
-the files you touch, plus `tdd-bdd.md`. They OVERRIDE your defaults and any skill: SCSS + BEM (no
+the files you touch, plus `flow-tdd-bdd.md`. They OVERRIDE your defaults and any skill: SCSS + BEM (no
 Tailwind), typed reactive forms (no Signal / template-driven forms), Angular 22, NgRx Signal Store.
 
 ## Figma (only when the plan references a node)
-Follow `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/figma.md`. Read `work/<KEY>/design.md` (and
+Follow `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/flow-figma.md`. Read `work/<KEY>/design.md` (and
 its `design/*.png`) FIRST; call `mcp__figma__get_design_context` only for a node it does not cover. A
 pasted Tailwind/React artifact or a hex / spacing that duplicates a token is a failure. Visual fidelity is
 the verify agent's job at Review, not yours.

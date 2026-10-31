@@ -4,7 +4,7 @@
 # Since 2026-10-12 a ticket's browser tests are written in the company Playwright repo, by ITS rules
 # (its PROJECT_MANIFEST.md Gates, Page Objects, test-id grammar, Subsystem Maps), against the ticket's
 # stack: its worktree serve + the backend it talks to (remote dev, or the local one for a --local ticket).
-# rules/e2e-repo.md is the why.
+# rules/flow-e2e-repo.md is the why.
 #
 #   e2e.sh setup <KEY>                                  # the ticket's e2e worktree <repo>/.worktrees/<KEY>,
 #                                                       #   on the FE worktree's branch name, cut from origin/main
@@ -51,7 +51,7 @@
 #     (be-lib serve_backend): remote dev by default (one host for /api and /api/v2, VPN on), the stateless
 #     local gateway for a ticket served --local;
 #   - data: the suite's fixtures register a fresh user / seed their own lead and delete them after
-#     (rules/e2e-repo.md § Data) — two tickets never share a record they write;
+#     (rules/flow-e2e-repo.md § Data) — two tickets never share a record they write;
 #   - runs: one lock per serve origin, artifacts per KEY; computed scopes run UI specs only (their API
 #     specs write state all of stl-dev shares: global settings, premiums, one SMS number);
 #   - shared main checkout: lane-less runs hold a shared lock, setup fast-forwards it under the exclusive
@@ -80,7 +80,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 . "$ROOT/.claude/scripts/lib/ff-refs.sh"   # git_fetch — every fetch queued per repo
 E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 E2E_REMOTE_SLUG="iSpeedToLead/e2e-tests"
-E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/e2e-repo.md § Merge into main)
+E2E_REVIEWER="kasianov-kas"   # merges every PR into their main — we only open it (rules/flow-e2e-repo.md § Merge into main)
 ART_ROOT="$ROOT/.claude/browser/.artifacts"
 AFFECTED="$ROOT/.claude/scripts/e2e-affected.py"
 GW_PORT="${E2E_GATEWAY_PORT:-3005}"
@@ -432,7 +432,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   art="$ART_ROOT/runs/$key"; mkdir -p "$art"
   run_log="$art/run.log"
 
-  # known reds (rules/e2e-repo.md § Which tests run): diagnosed once, skipped until the person removes the line
+  # known reds (rules/flow-e2e-repo.md § Which tests run): diagnosed once, skipped until the person removes the line
   local known=() kre=""
   if [[ -n "${KNOWN_RED:-}" ]]; then
     [[ -f "$KNOWN_RED" ]] || die "--known-red: no such file $KNOWN_RED" 2
@@ -461,7 +461,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   fi
 
   check_backend "$key" || die "refusing to run: $(backend_hint "$key") (E2E_IGNORE_BE=1 overrides)" 3
-  [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
+  [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/flow-e2e-repo.md § Env); agents never read it" 3
   [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
   local api; api="$(api_url "$key")"
   [[ "$api" == "http://127.0.0.1:$GW_PORT" ]] && ensure_gateway
@@ -517,7 +517,7 @@ cmd_run() {             # $1 = scope, $2 = KEY, $3 = grep, $4 = headed, $5.. = e
   local result
   if [[ $code -eq 0 ]]; then result="${c_grn}PASS${c_rst}  $scope"
   else result="${c_red}FAIL${c_rst}  $scope  ${c_dim}(report: bash .claude/scripts/e2e.sh report --key $key)${c_rst}
-${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose REGRESSION vs STALE before touching it (rules/e2e-repo.md)${c_rst}"; fi
+${c_dim}a red test is two facts — the FE regressed, or the test's locator is stale; diagnose REGRESSION vs STALE before touching it (rules/flow-e2e-repo.md)${c_rst}"; fi
   # a cut-short run is PARTIAL with the ids still owed, never a red verdict (L-111)
   if [[ $code -ne 0 ]] && grep -qE '^  [0-9]+ (interrupted|did not run)' "$run_log"; then
     local owed; owed="$(awk -F'\t' -v t="$run_iso" '$4 >= t && $2 == "skipped" {print $1}' "$led" 2>/dev/null | sort -u | paste -sd'|')"
@@ -658,7 +658,7 @@ cmd_doctor() {          # $1 = KEY ("" = none)
   if [[ -n "$v" && -d "$v" ]]; then say "  ${c_grn}✓${c_rst} browser     ${v##*/}"
   else say "  ${c_red}✗${c_rst} browser     bash .claude/scripts/e2e.sh install"; ok=1; fi
   if [[ -e "$E2E_REPO/env/.env.local" ]]; then say "  ${c_grn}✓${c_rst} env         env/.env.local exists (contents are the user's; not read)"
-  else say "  ${c_red}✗${c_rst} env         the user creates $E2E_REPO/env/.env.local — rules/e2e-repo.md § Env"; ok=1; fi
+  else say "  ${c_red}✗${c_rst} env         the user creates $E2E_REPO/env/.env.local — rules/flow-e2e-repo.md § Env"; ok=1; fi
   if hooks_on; then say "  ${c_grn}✓${c_rst} git hooks   core.hooksPath = .githooks (freshness + test-id gates run on commit)"
   else say "  ${c_red}✗${c_rst} git hooks   the user runs once: git -C $E2E_REPO config core.hooksPath .githooks"; ok=1; fi
   if port_listening "$GW_PORT"; then say "  ${c_grn}✓${c_rst} gateway     :$GW_PORT up"
@@ -719,7 +719,7 @@ cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filte
   # Playwright UI mode: the test tree, run by click, each step replayed with DOM / network / console.
   # For a person watching, not for the flow: no run cache, no run.log, and no run lock — it stays open
   # for hours, and holding the lock would stall the ticket's own runs. The Desktop Chrome project only:
-  # their API specs write stl-dev state every developer shares (rules/e2e-repo.md § Which tests run).
+  # their API specs write stl-dev state every developer shares (rules/flow-e2e-repo.md § Which tests run).
   # One per ticket, on 9400 + the serve's offset (:4202 → :9402), so tickets never take each other's.
   # `ui.pid` (`<pid> <port>`) is how a second call tells an open one: it reports the URL instead of starting another.
   local key="$1" port="$2"; shift 2
@@ -732,7 +732,7 @@ cmd_ui() {              # $1 = KEY, $2 = port, $3.. = spec files (optional filte
     say "READY: http://127.0.0.1:$port  ${c_dim}(already open · stop: kill $pid)${c_rst}"; return 0
   fi
   check_backend "$key" || die "refusing to open UI mode: $(backend_hint "$key") (E2E_IGNORE_BE=1 overrides)" 3
-  [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/e2e-repo.md § Env); agents never read it" 3
+  [[ -e "$E2E_REPO/env/.env.local" ]] || die "no env/.env.local in $E2E_REPO — the user creates it (rules/flow-e2e-repo.md § Env); agents never read it" 3
   [[ -e "$wt/env/.env.local" ]] || ln -sfn "$E2E_REPO/env/.env.local" "$wt/env/.env.local"
   port_listening "$port" && die "port $port is taken — an open UI mode? stop it: fuser -k $port/tcp, or --port N" 3
   local api; api="$(api_url "$key")"

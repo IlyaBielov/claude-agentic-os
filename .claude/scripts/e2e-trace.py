@@ -2,7 +2,7 @@
 """e2e-trace.py — the living-spec parser (.claude/specs/<capability>/spec.md), imported by e2e-coverage.py.
 
 The capability e2e suite it once traced (`.claude/e2e/`) was removed 2026-10-15 — durable tests live in
-the company e2e repo (rules/e2e-repo.md), linked from spec.md by test id — so its suite modes
+the company e2e repo (rules/flow-e2e-repo.md), linked from spec.md by test id — so its suite modes
 (coverage · delta · check · promote · counts) went with it (2026-10-26). What stays: `parse_spec` (a
 `### Requirement:` with its `#### Scenario:` names and `_Provenance:_` lines), `spec_caps`, `BACKLOG_RE`.
 """

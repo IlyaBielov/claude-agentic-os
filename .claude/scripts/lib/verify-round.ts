@@ -102,7 +102,7 @@ export const e2eTestFiles = (ws: string, key: string, id: string): string[] => {
 // cell's. An exact id (`…-NN`) is written once a test file holds it; an existing family (`UI-LEADFEED-PERF`) once any
 // test of it does; a NEW family (`new UI-ASSETS-PAGE`) only by the id its own row recorded — the family may already
 // exist on main, and two rows may share it. `stopped`: the author gave up on it (`  test: stopped — <why>` under the
-// row's latest line), so the row is no longer owed its test — the gate decides (rules/verify-design.md).
+// row's latest line), so the row is no longer owed its test — the gate decides (rules/flow-verify-design.md).
 export const e2eTest = (m: MapRow, verifyMd: string, ws: string, key: string): { id: string; files: string[]; stopped: boolean } => {
   const lines = verifyMd.split('\n')
   let recorded = ''
@@ -179,7 +179,7 @@ const rowsJson = (c: Ctx) => {
 
 // ── record ────────────────────────────────────────────────────────────────────────────────────────────────
 const checkFile = (c: Ctx, n: number, k: number) => `${c.dir}/checks/r${n}-row${k}.txt`
-// `shot:` / `clip:` sub-lines (rules/verify-media.md) keep only a file of THIS round's screens/r<N>/ that exists, as a
+// `shot:` / `clip:` sub-lines (rules/flow-verify-media.md) keep only a file of THIS round's screens/r<N>/ that exists, as a
 // path relative to the work dir: an earlier round's picture under a re-check would show the person a PASS this round
 // never saw, and a missing file is a dead link. A dropped line is named, never a refusal — media is not proof.
 const MEDIA_SUB = /^(\s+)(shot|clip):\s*`?(\S+?)`?(\s+[—–-]\s+.*)?$/
@@ -265,7 +265,7 @@ const record = (c: Ctx) => {
     }
     // the shared-title marker survives the rewrite: the next reader must still tell the two rows apart
     if (slot.route !== '') text.splice(1, 0, `  route: ${slot.route}`)
-    // a row driven by hand this round with no video: the person sees no take of it (rules/verify-media.md)
+    // a row driven by hand this round with no video: the person sees no take of it (rules/flow-verify-media.md)
     const isByHand = (slot.map?.route === 'manual' || slot.map?.route === 'e2e') && !/^PASS \(e2e:/.test(rest)
     if (slot.state === 'open' && word !== 'SKIPPED' && isByHand && !sub.some(s => /^\s+clip:/.test(s))) {
       warnings.push(`🔵 «${split.name}»: no clip — a row driven by hand gets screens/r${r.n}/row${slot.k}.webm (record it again with the clip: line once video-stop wrote it)`)
@@ -304,7 +304,7 @@ const record = (c: Ctx) => {
       const keep = groups.filter(g => g.kind !== '' && !given.has(g.kind) && g.kind !== 'route' && g.kind !== 'earlier'
         && (sameWord || (g.kind !== 'shot' && g.kind !== 'clip'))).flatMap(g => g.lines)
       text = [...text, ...keep, ...(said !== '' && said !== now2 ? [`  earlier: ${said}`] : [])]
-      // a clip added to the shots kept from before still goes last: shots first, then the video (rules/verify-media.md)
+      // a clip added to the shots kept from before still goes last: shots first, then the video (rules/flow-verify-media.md)
       const isMedia = (l: string) => /^ {2}(shot|clip):/.test(l)
       const sub = text.slice(1)
       text = [text[0] ?? '', ...sub.filter(l => !isMedia(l)), ...sub.filter(l => l.startsWith('  shot:')), ...sub.filter(l => l.startsWith('  clip:'))]

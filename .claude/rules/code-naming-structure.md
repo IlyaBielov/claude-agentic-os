@@ -20,4 +20,4 @@ paths:
 - kebab-case filenames with role suffix: `*.component.ts`, `*.service.ts`, `*.store.ts`, `*.guard.ts`, `*.resolver.ts`, `*.pipe.ts`, `*.directive.ts`, `*.spec.ts` (spec alongside its subject).
 - PascalCase classes, camelCase members, `SCREAMING_SNAKE` for module-level constants.
 - One public concept per file.
-- Selectors are prefixed (`app-` / `istl-`); the SCSS BEM block name = component name **without** that prefix (see [scss-bem.md]).
+- Selectors are prefixed (`app-` / `istl-`); the SCSS BEM block name = component name **without** that prefix (see [code-scss-bem.md]).

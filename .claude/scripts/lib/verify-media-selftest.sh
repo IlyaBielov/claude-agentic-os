@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/verify-media-selftest.sh — ~2 s, temp dirs only: `ac-ledger.sh record` keeps a verify row's `shot:` / `clip:`
-# lines only when they name a file of THIS round's screens/r<N>/ (rules/verify-media.md), and the reader
+# lines only when they name a file of THIS round's screens/r<N>/ (rules/flow-verify-media.md), and the reader
 # (lib/criteria.ts) shows exactly what was kept. Run after touching lib/verify-round.ts or the media rules.
 #   kept:    a relative path · an absolute path under the work dir (cut to relative) · a take shared by two rows
 #   dropped: a missing file · an earlier round's file · a `../` escape · a clip that is not a .webm

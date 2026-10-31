@@ -5,7 +5,7 @@ paths:
 
 # State — NgRx Signal Store (CRITICAL — overrides training defaults)
 
-All **shared / feature / app** state lives in a `signalStore`, not in component fields. Genuinely local, ephemeral view state may stay in component signals — a `toSignal()` bridge (`async-signals.md`), reactive-form control state (`forms-data.md`), or a purely-local open/closed toggle. The rule targets domain/shared state, not every signal. One store per feature, named `*.store.ts`.
+All **shared / feature / app** state lives in a `signalStore`, not in component fields. Genuinely local, ephemeral view state may stay in component signals — a `toSignal()` bridge (`code-async-signals.md`), reactive-form control state (`code-forms-data.md`), or a purely-local open/closed toggle. The rule targets domain/shared state, not every signal. One store per feature, named `*.store.ts`.
 
 ## Shape
 - Pattern: `signalStore(withState(), withComputed(), withMethods())`.

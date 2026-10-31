@@ -167,7 +167,7 @@ escape means no lesson for that escape.
    so `/dev-plan` puts it in the delta. No work dir yet → `/dev-research` picks the retro up from history.
 4. A system file edited → `bash .claude/scripts/system-doctor.sh` once (a clean run is `findings: 0`);
    a 🔴 or 🟠 it reports is fixed before the launch — a lesson that changed one copy of a fact must change
-   its owner and every copy (`rules/os-internals.md` § 10, system-doctor). A hook or `settings.local.json` edited → also
+   its owner and every copy (`rules/flow-os-internals.md` § 10, system-doctor). A hook or `settings.local.json` edited → also
    `bash .claude/scripts/hooks-contract-test.sh`, all passed.
 5. Launch per the pick (`phase-launch-guard.sh`), or STOP with one line.
 

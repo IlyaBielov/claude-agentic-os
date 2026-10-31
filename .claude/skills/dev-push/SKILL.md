@@ -109,7 +109,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
 2. **Secret scan** — part of step 1 (`## scan` → `secret`). Standalone: grep the diff for obvious creds
    (`api[_-]?key|token|password|secret|BEGIN .* PRIVATE KEY|\.jira-creds`). Hit → STOP, show the line, ask.
 3. **Group.** Propose the commit set: files per commit + message each (use `$ARGUMENTS` hint if given). Anything that looks accidental (unrelated files, the scan's hits, commented-out code) → list it and ask whether to include.
-   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/e2e-repo.md`):
+   The e2e worktree gets its OWN commit in the e2e repo, by THEIR format (`rules/flow-e2e-repo.md`):
    `ISTL-NNNN: <imperative subject>`, English, no body unless it carries something, no AI trailer — e.g.
    `ISTL-7706: cover the cached provider list on the lead feed`. Explicit paths only (spec, Page Objects,
    the reconciled Subsystem Map); never `node_modules` or `env/`. It goes in the same `preview` as the FE
@@ -128,7 +128,7 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    the `review.md` findings they name), write `## round N — from push · <ISO>` with those items ending
    ` (user: Спершу виправити)`, `note: ship gate: Спершу виправити`, then launch — nothing is committed.
    Pre-flight facts go in the question, with Implement's `note: implement — …` line (the step had no gate).
-   **Recording (ship's gate PRECEDES its done — `rules/state-machine.md` § The state machine):** Q2
+   **Recording (ship's gate PRECEDES its done — `rules/flow-state-machine.md` § The state machine):** Q2
    `Push + відкрити PR → dev` → `bash .claude/scripts/state-log.sh <KEY> approve ship --next-round` right away, BEFORE
    the push (a push that then fails keeps the held gate for the retry: `ALREADY`). Commit-only (bare
    `/dev-push`, or `Тільки коміт, без push`) writes no `ship` line at all — nothing left the machine.

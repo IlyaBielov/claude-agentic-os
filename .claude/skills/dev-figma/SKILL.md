@@ -9,7 +9,7 @@ argument-hint: "<figma-node-url>... [TICKET-KEY]"
 Runs in MAIN context. A thin front door to the **`figma`** MCP (local scope in `~/.claude.json`, remote
 `https://mcp.figma.com/mcp`) for the design-to-code direction. It does NOT write code — it fetches and
 digests the design so a later implement step (or you) starts with real tokens/components, not guesses.
-Governed by `.claude/rules/figma.md`.
+Governed by `.claude/rules/flow-figma.md`.
 
 **Fetch once, read many.** Every later consumer — planner, implementer, the verify agent — reads the
 cache this skill writes, never Figma. The verify agent has no Figma MCP tools (only the read-only
@@ -27,7 +27,7 @@ whatever limit the plan has (`mcp__figma__whoami` names it).
 
 ## Steps (per node)
 Which MCP calls, how their output is read (reference only, tokens over hex, reuse before new, assets
-downloaded) and the breakpoint ladder are `rules/figma.md` § Mandatory workflow / Tokens & reuse /
+downloaded) and the breakpoint ladder are `rules/flow-figma.md` § Mandatory workflow / Tokens & reuse /
 Assets / Responsive frames. This skill's own steps:
 1. **Pull context.** `mcp__figma__get_design_context` on the node, then `get_variable_defs` for the
    design tokens; `get_metadata` only to orient when the node is a whole page.
@@ -40,7 +40,7 @@ Assets / Responsive frames. This skill's own steps:
    `⚠ value differs` and `no token`. `<worktree>` = `.worktrees/<KEY>` — never the main FE checkout
    (CLAUDE.md § Constraint). No worktree yet → cache the screenshot and digest now, write `### Tokens`
    as `pending — /dev-research`, and fill it once the worktree exists (still before Plan).
-4. **Breakpoint.** Classify the frame by `original_width` against the ladder in `rules/figma.md`.
+4. **Breakpoint.** Classify the frame by `original_width` against the ladder in `rules/flow-figma.md`.
 5. **Digest** — what `design.md` records for the planner, implementer and verify agent:
    - **Tokens** — the `design-tokens.sh` table as-is; a `no token` row is a question for the plan,
      never a reason to hard-code.
@@ -48,7 +48,7 @@ Assets / Responsive frames. This skill's own steps:
      (`bash .claude/scripts/claude-db.sh find <name>` / the scout map); what to reuse vs build.
    - **Assets** — icons/images to export.
    - **Structure** — the component/section breakdown and state variants.
-   - **Hints applied** — which hint source each choice came from, in `rules/figma.md`'s priority order.
+   - **Hints applied** — which hint source each choice came from, in `rules/flow-figma.md`'s priority order.
 
 ## Cache format — `.claude/work/<KEY>/design.md`
 One section per node; a re-run appends a new section, prior nodes are never overwritten:
@@ -77,6 +77,6 @@ and the verify agent knows which widths have a reference and which are judgment.
 ## Reliability rules
 - Output is a REFERENCE and a plan, never final code — this skill never edits app files.
 - SCSS + BEM, typed reactive forms, Signal Store are non-negotiable in any code the digest suggests
-  (`rules/figma.md` overrides the Figma skill's Tailwind/React output).
+  (`rules/flow-figma.md` overrides the Figma skill's Tailwind/React output).
 - On a `get_design_context` error, STOP and read the message before retrying; on a timeout, retry a
   smaller node/selection — don't hand-write the screen from the screenshot alone.

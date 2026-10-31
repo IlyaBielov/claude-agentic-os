@@ -199,10 +199,10 @@ def planner_prompt(key, work):
         f"`paths:` match a file the code map names. For mockups consult `{work}/attachments/INDEX.md` and Read only "
         "the relevant images. Identify the capability this ticket touches and read its living spec in the `specs` "
         "dir you were given, if it exists (deployed truth — the baseline your scenarios diff against; see "
-        "`rules/tdd-bdd.md`). Durable browser tests live in the company e2e repo (`e2e-tests/`, read-only): read "
-        "`rules/e2e-repo.md` and map the screens the plan touches to its Page Objects and UI specs. Produce a "
+        "`rules/flow-tdd-bdd.md`). Durable browser tests live in the company e2e repo (`e2e-tests/`, read-only): read "
+        "`rules/flow-e2e-repo.md` and map the screens the plan touches to its Page Objects and UI specs. Produce a "
         "file-level plan plus the BDD scenarios (an ADDED/MODIFIED/REMOVED delta against the living capability "
-        f"spec) + spec map (per `rules/tdd-bdd.md`). BACKTEST of {key}: never open .claude/history/ or a retro.")
+        f"spec) + spec map (per `rules/flow-tdd-bdd.md`). BACKTEST of {key}: never open .claude/history/ or a retro.")
 
 
 def cmd_prepare(key, rn, rest):

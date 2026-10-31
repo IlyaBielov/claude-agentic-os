@@ -120,7 +120,7 @@ export type MapRow = {
   /** `★ unit (no e2e: <why>)`: a headline only unit specs can prove, the reason stated — the person decides at the gate. */
   isUnitHead: boolean
   /** `★ verify·manual (accepted — user, <gate>)`: the person accepted a hand read as a shared-data criterion's
-   *  proof (rules/verify-design.md § Shared dev data) — a headline that needs a PASS row on this tree, no test. */
+   *  proof (rules/flow-verify-design.md § Shared dev data) — a headline that needs a PASS row on this tree, no test. */
   isManualHead?: boolean
   /** ticket: answers to the criteria in `acs` · own: we added it · user: the person decided it */
   origin: 'ticket' | 'own' | 'user'

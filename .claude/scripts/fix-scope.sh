@@ -175,9 +175,9 @@ fi
 # ── a fix direction a binding rule forbids (L-044): the implementer follows the item's `fix:` text, so a
 #    rule-breaking one costs the next review round — add `  - departs (agent: <rule> — <how>)` and re-run
 RULE_FIX=(
-  $'\\beffect\\b.*\\bset\\(\trules/async-signals.md:13 — an effect never writes a signal (linkedSignal / computed)'
-  $'\\bas (any|unknown as)\\b\trules/typescript.md — no unchecked cast'
-  $'::ng-deep|\\bngModel\\b\trules/scss-bem.md · rules/forms-data.md'
+  $'\\beffect\\b.*\\bset\\(\trules/code-async-signals.md:13 — an effect never writes a signal (linkedSignal / computed)'
+  $'\\bas (any|unknown as)\\b\trules/code-typescript.md — no unchecked cast'
+  $'::ng-deep|\\bngModel\\b\trules/code-scss-bem.md · rules/code-forms-data.md'
   $'setTimeout|MessageChannel|queueMicrotask|afterNextRender|Date\\.now|macro ?task|micro ?task|_WINDOW_MS|(same|next|later) (tick|task)|таск\trationale/fix-scope.md L-046 — telling two writers apart by time or task order fails where the browser runs input before posted tasks (jsdom does not): the initiator signals explicitly (a method the parent calls)'
 )
 if ! grep -qE '^[[:space:]]+- departs \(' <<<"$RAW"; then
