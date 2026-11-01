@@ -57,7 +57,7 @@ const VERIFY_SCHEMA = {
 const LINE_SCHEMA = { type: 'object', properties: { lines: { type: 'array', items: { type: 'string' } } }, required: ['lines'] }
 
 const range = A.fix
-  ? `This is a FIX round: review the delta \`git -C ${WT} diff ${A.prevTree || '<prev tree>'} ${A.tree || '<tree>'}\` and FIRST check every item of the open round in ${WORK}/fix-list.md.\n`
+  ? `This is a FIX round: review the delta \`git -C ${WT} diff ${A.prevTree || '<prev tree>'} ${A.tree || '<tree>'}\` and FIRST check every item of the last \`## round\` in ${WORK}/fix-list.md (closed by implement — its items are what this delta fixes).\n`
   : `Review the whole change: \`git -C ${WT} diff origin/main...HEAD\`, \`git -C ${WT} diff\` and the untracked files (\`git -C ${WT} status --porcelain\`).\n`
 const LENSES = A.lane === 'L' && !A.fix
   ? [['logic', 'Your lens: logic, the FE↔BE contract, RxJS and state.'], ['ui', 'Your lens: UI states (empty / error / loading), the screens of each AC, accessibility, project rules.']]

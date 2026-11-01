@@ -19,6 +19,9 @@ The last phase line is `review done (…)` with the review gate `pending` → ho
 **First action:** `state-log.sh <KEY> start` (first of the session) · `state-log.sh <KEY> begin review`.
 
 ## 1 — Facts (one parallel message)
+- no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent first (its prompt: the KEY,
+  the work dir, «write the cases»; on a fix round also «only the behavior the fix items change, 1–4 cases») — verify
+  has nothing to run without it;
 - the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
   count of `## round` in `verify.md` + 1; a **fix round** when `fix-list.md`'s last round is `closed: implement
   done` and `review.md` has a round — then `prevTree` = the tree of `review.md`'s last round, and `cases` = the TC

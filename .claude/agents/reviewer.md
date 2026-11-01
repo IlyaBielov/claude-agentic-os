@@ -15,7 +15,7 @@ You did not write this code; assume a bug until you have looked. Read-only.
 The prompt names the worktree and the range: a full round `git -C <wt> diff origin/main...HEAD` plus
 `git -C <wt> diff` and `git -C <wt> status --porcelain` (untracked files are part of the change); a fix round
 the delta `git -C <wt> diff <prev tree> <tree>` — review the delta, and FIRST check every item of the fix round
-(`work/<KEY>/fix-list.md`, the open round): fixed · still failing · cannot tell.
+(`work/<KEY>/fix-list.md`, the last `## round`): fixed · still failing · cannot tell.
 Read `work/<KEY>/plan.md` (`## Розуміння`, `## Контракт FE↔BE`) and `work/<KEY>/ticket.md` for what it must do.
 Rules: the files in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` match the diff.
 

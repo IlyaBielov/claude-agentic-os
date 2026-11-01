@@ -11,7 +11,8 @@ argument-hint: "<TICKET-KEY>"
 **Precondition:** `state-log.sh <KEY> status plan` is `approved`; else present the plan gate again (`/dev-plan`).
 
 **Round type:** `bash .claude/scripts/check/fix-list.sh <KEY> open` prints an open round → a **fix round**, its items
-are the scope; nothing → a **first round**, the plan is the scope. Lane = the `plan done … · lane <x>` line.
+are the scope; nothing → a **first round**, the plan is the scope. Lane = the last `plan done … · lane <x>` line;
+none (a plan from before 2026-11-01) → S for a fix round whose items cite ≤ 5 files, else M.
 
 ## 1 — Prepare (one parallel message)
 - `bash .claude/scripts/ticket/worktree-setup.sh <KEY>` (`timeout: 600000`) — only when `.worktrees/<KEY>` is
