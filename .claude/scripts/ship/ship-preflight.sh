@@ -441,6 +441,10 @@ if [ "$NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
   # the QA verdict itself (agents/verify.md: `### Вердикт:`; rounds before 2026-11-01 wrote `### Verdict:`):
   # a FAIL or PARTIAL round never ships, whatever was approved
   VV="$(grep -E '^### (Verdict|Вердикт)( \(round [0-9]+\))?:' "$WD/verify.md" 2>/dev/null | tail -n 1 | sed -E 's/^### (Verdict|Вердикт)( \(round [0-9]+\))?:\s*//')"
+  # the person accepted a PARTIAL / CAP round at Review (a `review gate: approved` without `· auto` after the last
+  # `review done`): shipped as is — asking again at push would ask the same question twice (audit 2026-11-01)
+  HUMANOK="$(awk '/^review done /{h=0} /^review gate: approved/ && !/· auto/{h=1} END{print h+0}' "$WD/state.md" 2>/dev/null)"
+  [ "$HUMANOK" = 1 ] && [ -n "$VV" ] && case "$VV" in PASS*) ;; *) echo "  🔵 verify verdict: $VV — accepted by the person at Review"; VV="";; esac
   case "$VV" in
     PASS*|"") ;;
     *) echo "  🔴 verify verdict: $VV"; REASONS+=("verify verdict ${VV%% *} — the last QA round did not pass") ;;

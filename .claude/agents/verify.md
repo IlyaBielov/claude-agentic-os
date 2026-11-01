@@ -56,8 +56,9 @@ A case you are not sure about is not FAILED: say what you saw in the note.
 - TC5 — BLOCKED (дані: у профілі власника номер не US)
 ### Вердикт: PASS | FAIL (<n> код) | PARTIAL (<n> не перевірено)
 ```
-FAIL only when a case FAILED (код). BLOCKED cases never make a FAIL; PARTIAL when a P1 case could not be
-run at all.
+FAIL only when a case FAILED (код). BLOCKED cases (data, environment) are recorded and never make a FAIL or a
+PARTIAL. PARTIAL only when a case the prompt put in scope was not run at all (`NOT-RUN` — the turn cap, the serve
+died mid-round). Report only the cases in scope; a case outside it is not listed.
 
 ## Return
 The workflow's schema: per case its id, verdict, cause and a one-line note; `fixItems` — for each FAILED (код)

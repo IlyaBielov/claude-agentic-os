@@ -79,7 +79,8 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    one `- fe-check · <step>: <error> — <file:line>` item per failing line on stdin) · `Поки що зупинитися`.
    `review <closed|none>` (no review stands for this code) or a verify verdict `FAIL` → never a dispute,
    nothing is committed: a launch call `header: "Рев'ю"` — `Рев'ю → /dev-review` (a FAIL verdict: `Виправити →
-   /dev-implement`) · `Поки що зупинитися`. A `PARTIAL` the person accepted at Review is shipped as is.
+   /dev-implement`) · `Поки що зупинитися`. A `PARTIAL` / `CAP` round the person accepted at Review (a `review gate:
+   approved` without `· auto` after its `review done`) is shipped as is — the preflight skips the verify verdict then.
    `ERROR:` → stop and report. Standalone (no KEY): `git -C <repo> status --porcelain` + `git -C <repo> diff` by hand.
    Every git command in this skill names its tree with `-C` (standalone: the repo the user is in) — the
    workspace root is itself a git repo (the Agentic OS), so a bare `git` from it silently hits the wrong repo.

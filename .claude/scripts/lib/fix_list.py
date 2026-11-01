@@ -11,7 +11,8 @@ review.md / verify.md as a note, never into a fix round.
 
 Modes:
   round <work> --from review|check|push [--person]   items on stdin, one per line (`  - …` lines continue the item
-                                                     above); writes `## round N — from <src> · <ISO>`
+                                                     above); writes `## round N — from <src> · <ISO>`; `--from check`
+                                                     while a round is open adds its items to that round
   close <work> <verdict>                             `closed: <verdict> · <ISO>` under the open round
   open  <work>                                       print the open round (nothing when none)
   plan  <work>                                       `## plan · <ISO>` — a new plan starts a new count
@@ -125,6 +126,11 @@ def main(argv):
         if src == "review" and n_review >= CAP and not person:
             print(f"REFUSED: cap — {n_review} fix rounds from review since the plan; the third is the person's call (--person after their answer)")
             return 2
+        if src == "check" and is_open(text):
+            # a red gate inside an open round: its items join that round — superseding it would drop the review items
+            p.write_text(text + ("" if text.endswith("\n") else "\n") + "\n".join(items) + "\n", encoding="utf-8")
+            print(f"WROTE: fix-list.md — {len(items)} check item(s) added to the open round")
+            return 0
         if is_open(text):
             text += f"closed: superseded · {now()}\n"
         n = len(re.findall(r"(?m)^## round ", text)) + 1

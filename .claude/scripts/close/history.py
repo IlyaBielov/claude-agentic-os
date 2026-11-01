@@ -788,7 +788,7 @@ def ticket_metrics(d: Path):
     st, qa, sc, pl, ck, fx, tr = (rd(n) for n in ("state.md", "qa-cases.md", "scenarios.md", "plan.md", "check.md",
                                                  "fix-list.md", "session-trace.md"))
     m = {}
-    rev = re.findall(r"^review done \((PASS|FAIL)", st or "", re.M)
+    rev = re.findall(r"^review done \((PASS|FAIL|PARTIAL|CAP)", st or "", re.M)
     m["review"] = len(rev)
     m["review_fail"] = sum(r == "FAIL" for r in rev)
     # cases: qa-cases.md's `## TC<n>` (rounds archived before 2026-11-01: scenarios.md's `#### Scenario:`)

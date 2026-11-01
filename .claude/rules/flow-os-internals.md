@@ -90,7 +90,7 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
 - **`scripts/jira/`** — Jira READS through scripts: `jira-fetch.sh` the ONLY parser, `jira-key.sh` normalises a
   link, `jira-get.sh </rest/…>` the ad-hoc GET, `jira-slice.sh` one `## ` slice, `research-write.sh` /
   `jira-verdict.sh` the writers of `research.md`. The only Jira WRITE is `jira-upload.sh`.
-- **`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto plan|review|review-fix
+- **`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto review|review-fix
   "<why>" | start | begin <token> | line "<text>" | status [token] | show [n]`** — the ONLY writer of
   `work/<KEY>/state.md`; token-validated, idempotent; `approve review` refuses a FAIL round. Once the person
   answered a gate, recording it is the agent's work.

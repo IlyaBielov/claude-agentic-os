@@ -27,7 +27,7 @@ Plus `Хто` (role and account state) and `Кроки` with concrete values. Ex
 
 ## P1 / P2
 - **P1** — each AC's main path, and every case where the request or the DB is the point. Every AC has at least
-  one P1. A P1 that cannot run makes the round PARTIAL.
+  one P1. A case in scope that was not run at all (`NOT-RUN`) makes the round PARTIAL; a BLOCKED case never does.
 - **P2** — an edge the ticket or a comment names (an empty field, a toggle off, a BE error). No case for
   behavior the ticket never mentions.
 

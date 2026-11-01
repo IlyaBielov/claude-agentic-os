@@ -14,8 +14,9 @@ no gate, no state.
 **Precondition:** an `implement done` line newer than any `implement started`, and `check.md`'s last round PASS on
 the tree (else `fe-check.sh <KEY> gate` once; still red → a `Далі` selector `→ /dev-implement`).
 **Re-entry:** the last phase line is `review gate: auto-fix …` → `Виправити → /dev-implement` selector, nothing re-run.
-The last phase line is `review done (…)` with the review gate `pending` → hold § 3 again from `review.md` /
-`verify.md`, nothing re-run.
+The last phase line is `review done (…)` with the review gate `pending` and NO `note: review gate: …` line after it
+→ hold § 3 again from `review.md` / `verify.md`, nothing re-run. A `note: review gate: Перевірити ще раз` after it is
+the person's re-check → a new round (go on below).
 **First action:** `state-log.sh <KEY> start` (first of the session) · `state-log.sh <KEY> begin review`.
 
 ## 1 — Facts (one parallel message)
@@ -23,8 +24,8 @@ The last phase line is `review done (…)` with the review gate `pending` → ho
   the work dir, «write the cases»; on a fix round also «only the behavior the fix items change, 1–4 cases») — verify
   has nothing to run without it;
 - the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
-  count of `## round` in `verify.md` + 1; a **fix round** when `fix-list.md`'s last round is `closed: implement
-  done` and `review.md` has a round — then `prevTree` = the tree of `review.md`'s last round, and `cases` = the TC
+  count of `## round` in `verify.md` + 1; a **fix round** when the last `## ` section of `fix-list.md` is a `## round` closed `implement
+  done` (a `## plan` after it means a new plan — a full round) and `review.md` has a round — then `prevTree` = the tree of `review.md`'s last round, and `cases` = the TC
   ids of the fix items plus the cases whose steps touch the fixed files;
 - a fresh serve: `worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`; `be-status.sh`;
 - the logins the cases need (`rules/flow-dev-db.md` § How verify/testing uses the DB — the agents never read a
@@ -37,20 +38,29 @@ Workflow({ scriptPath: '<ws>/.claude/workflows/review-flow.js', args: {
   key, ws, tree, serve: 'http://localhost:<port>', session: '<KEY>', logins, round: N, lane,
   fix: <bool>, prevTree, cases: 'all' | '<TC ids>' } })
 ```
-It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL | CAP`, the fix `items` and ≤ 10 lines; `review.md`, `verify.md`
-and (on a FAIL) the fix-list round are already written.
+It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix `items`, `reviewMd` and ≤ 10 lines; the verify agent has
+already appended its round to `verify.md`.
+
+**2.5 — Write the round (the main loop, never a transport agent; files, never a heredoc of agent text):**
+- Write `reviewMd` verbatim to `work/<KEY>/.round/review-r<N>.md`, then `cat <that file> >> <abs work/<KEY>/review.md>`.
+- FAIL → Write the `items` (one per line, verbatim) to `work/<KEY>/.round/items-r<N>.txt`, then
+  `bash .claude/scripts/check/fix-list.sh <KEY> round --from review < <that file>`. Its last line decides:
+  `WROTE:` → FAIL · `REFUSED: cap …` → **CAP** (a third round — the person's) · any other `REFUSED:` / `ERROR:` →
+  **PARTIAL**, the line shown at the gate (a round that was not written must never loop back to Implement).
 
 ## 3 — After it
 `state-log.sh <KEY> line "review done (PASS|FAIL|PARTIAL|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>"`.
 - **PASS** → print the launch question as plain text, `state-log.sh <KEY> auto review "PASS"`, then `Skill(dev-push,
   <KEY> --push)` (push asks before anything leaves the machine).
-- **FAIL** → `state-log.sh <KEY> auto review-fix "<n> items"`, then `Skill(dev-implement, <KEY>)`. A REFUSED →
-  the selector below.
+- **FAIL** (§ 2.5 wrote the round: `fix-list.sh <KEY> open` prints it) → `state-log.sh <KEY> auto review-fix "<n>
+  items"`, then `Skill(dev-implement, <KEY>)`. A REFUSED → ONE `AskUserQuestion` with only `Виправити →
+  /dev-implement` (the round is already written — no new one) · `Поки що зупинитися`; a FAIL is never accepted.
 - **PARTIAL** (a reviewer died, verify blocked, a P1 case not run) or **CAP** (a third fix round) → ONE
   `AskUserQuestion`, `header: "Рев'ю"`: what was checked, what not and why, the items in plain words.
   PARTIAL → `Перевірити ще раз → /dev-review` · `Прийняти → /dev-push --push` · `Поки що зупинитися`.
   CAP → `Виправити ще раз → /dev-implement` (then `fix-list.sh <KEY> round --from review --person` with the
   workflow's `items` on stdin) · `Прийняти як є → /dev-push --push` · `Поки що зупинитися`.
-  Answers per `rules/flow-phase-report.md` § 2 (`Прийняти` → `state-log.sh <KEY> approve review` + launch).
+  Answers per `rules/flow-phase-report.md` § 2 (`Прийняти` → `state-log.sh <KEY> approve review` + launch — the
+  person's approval after a PARTIAL / CAP round is what lets `/dev-push` ship it; `ship-preflight.sh` reads it).
 
 BLOCKED cases (data, environment) and the reviewer's notes are shown as `🔵` lines at push — never a fix item.

@@ -9,7 +9,7 @@
 # Usage:
 #   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round]
 #                                                                       → "<token> gate: approved <ISO>"
-#   state-log.sh <KEY|path> auto plan|review|review-fix "<why>"          → an AUTO gate (below)
+#   state-log.sh <KEY|path> auto review|review-fix "<why>"               → an AUTO gate (below; `auto plan` is refused)
 #   state-log.sh <KEY|path> start                                       → "run start: <ISO>"
 #   state-log.sh <KEY|path> begin <token>                               → "<token> started: <ISO>"
 #   state-log.sh <KEY|path> line "<one line of state grammar>"          → verbatim, grammar-checked
@@ -40,7 +40,7 @@
 # auto (2026-10-20, user: «гейти тільки коли справді незрозуміло» — rules/flow-phase-report.md § 2): a gate whose phase
 #   found nothing to ask (no dispute after the § 3 lookup) is recorded here, never through `approve`, and the
 #   phase launches the next step itself (hooks/phase-launch-guard.sh's auto links read these lines):
-#   - `auto plan "<why>"`   → "plan gate: approved <ISO> · auto — <why>"   (plan pending)
+#   - `auto plan` — REFUSED since 2026-11-01: the plan gate is always the person's
 #   - `auto review "<why>"` → "review gate: approved <ISO> · auto — <why>" (review pending, its last done PASS)
 #   - `auto review-fix "<why>"` → "review gate: auto-fix <ISO> — <why>" (review pending, its last done FAIL) — a
 #     loop-back, it approves nothing; REFUSED after 2 in a row with no answer of the person's in between
@@ -230,7 +230,7 @@ case "$CMD" in
         echo "REFUSED: not a state.md line. Allowed (ISO = $(now), seconds required):"
         echo "  note: <free text — exit lines: note: <status> · NEXT: <command>>"
         echo "  run start: <ISO>  ·  spec-sync done: <ISO>"
-        echo "  <token> done: <ISO> · agents:<n>[ · …]   (review: review done (PASS|FAIL, n/m runtime): <ISO> · agents:<n> · implement: implement done (clean): …)"
+        echo "  <token> done: <ISO> · agents:<n>[ · …]   (review: review done (PASS|FAIL|PARTIAL|CAP, n/m cases): <ISO> · agents:<n> · implement: implement done (clean): …)"
         echo "  research done (no gate): <ISO> · agents:<n>   (research with no signal — no gate shown)"
         echo "  <token> skipped (<reason>): <ISO>"
         echo "  tokens: $TOKENS"
@@ -244,5 +244,5 @@ case "$CMD" in
     tail -n "${1:-5}" "$STATE"
     ;;
   *)
-    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto plan|review|review-fix \"<why>\" | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
+    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto review|review-fix \"<why>\" | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
 esac
