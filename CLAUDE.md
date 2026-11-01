@@ -4,22 +4,20 @@
 
 Root of the Claude Code Agentic OS for the ispeedtolead project; the OS itself is `.claude/`. The root
 also holds the main checkouts (`ispeedtolead-fe`, `ispeedtolead-be`, `istl-monorepo`) — the backend is
-served from them and the WebStorm MCP indexes them — and `e2e-tests`, the company Playwright repo. FE
-ticket work happens only in per-ticket worktrees `.worktrees/<KEY>/`; a ticket's browser tests in
-`e2e-tests/.worktrees/<KEY>/`.
+served from them and the WebStorm MCP indexes them. FE ticket work happens only in per-ticket worktrees
+`.worktrees/<KEY>/`.
 
 The goal is to finish the ticket. This file is the map; procedures live in each `SKILL.md`, rationale
 in each script's header. When this file and a SKILL disagree, the SKILL wins and this file gets fixed.
 The generated inventory (step → skill · workflow · agents · scripts · artifacts, hooks, mods, rules): `.claude/MAP.md`.
 
 - **Language: Ukrainian for everything a person reads** — reports, gate prompts, and every artifact
-  the OS writes: `research.md` (its `title:` too), `plan.md`, `scenarios.md`, `review.md`, `fix-list.md`,
+  the OS writes: `research.md` (its `title:` too), `plan.md`, `qa-cases.md`, `review.md`, `fix-list.md`,
   `verify.md`, retros. The writer writes it in Ukrainian; nothing is translated after the fact.
   English stays: code, commands, paths, Jira keys, test ids; the skeleton scripts parse — section
-  headings (`### Scope`, `## round N`), Gherkin keywords (`Requirement:` `Scenario:` `Given` `When`
-  `Then` `SHALL`), Requirement names (the living spec's keys), status tokens (`PASS` `FAILED`
-  `blocking` `this round` `later` `own` `user`…); UI text and ticket quotes as written; git
-  artifacts — branch names, commit messages, PR title and body; the FE-IMPACT file; the e2e repo.
+  headings (`### Scope`, `## round N`, `## TC<n> · P1`), status tokens (`PASS` `FAILED` `BLOCKED`
+  `blocking` `own` `user`…); UI text and ticket quotes as written; git artifacts — branch names, commit
+  messages, PR title and body; the FE-IMPACT file.
 
 ## Project rules
 
@@ -34,13 +32,12 @@ file wins over any skill and any training default.
 | Tests   | Vitest via the `@angular/build:unit-test` builder |                               | `angular-unit-testing` skill                       |
 | State   | NgRx Signal Store                                 |                               | `rules/code-signal-store.md`                            |
 | Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/code-domain-knowledge.md`                        |
-| E2E     | the company e2e repo, by its rules, on the local stack | new tests inside `.claude/` · a full-suite run | `rules/flow-e2e-repo.md`                  |
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/flow-measurement.md`                  |
-| Verify design | one `★` headline test per AC, the rest by technique, sized to the delta | a restated row per AC beyond its `★` | `rules/flow-verify-design.md` |
+| QA cases | screen · request · DB per case, P1/P2, sized to the lane | cases for behavior the ticket never names | `rules/flow-verify-design.md` |
 
 `rules/flow-phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
-unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, digest-editor, plan-critic,
-impl-critic, reviewer); the rules they need they read themselves.
+unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, qa-cases, plan-critic,
+reviewer); the rules they need they read themselves.
 
 ## The ticket flow — six steps
 
@@ -48,28 +45,28 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 
 | # | Command          | Step      | Gate | Token      | What happens |
 |---|------------------|-----------|------|------------|--------------|
-| 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`, `digest-editor`), then the worktree + serve |
-| 2 | `/dev-plan`      | Plan      | 🔒?  | `plan`     | `workflows/plan-panel.js`: scouts ∥ blind questions ∥ BE contract → `planner` → `plan-critic` → revise; plan + BDD scenarios = the contract |
-| 3 | `/dev-implement` | Implement | —    | `implement`| `workflows/implement-flow.js`: RED specs (`spec-author`) → a fresh `implementer` per AC until `fe-check ac <n>` PASS, then `impl-critic` (one revise on gaps) → tsc · lint · suite · build; chains into Review |
-| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | review panel (or one `reviewer`) ∥ `workflows/verify-flow.js` (a `verify` driver per criterion group, the ticket's e2e tests, `e2e-author`); a 🔴 or FAILED row → fix-list → back to 3 |
-| 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits (+ the e2e repo's), push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
+| 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`) + Slack sweep, then the worktree + serve |
+| 2 | `/dev-plan`      | Plan      | 🔒   | `plan`     | `workflows/plan-panel.js`: `planner` (plan + FE↔BE contract) ∥ `qa-cases` (blind to the plan); L adds `plan-critic` premises + one revise. The gate is ALWAYS shown — it is the understanding check |
+| 3 | `/dev-implement` | Implement | —    | `implement`| lane S in the main loop, else `workflows/implement-flow.js`: one `implementer`, code then tests; `fe-check.sh <KEY> gate` is the verdict; chains into Review |
+| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | `workflows/review-flow.js`: `reviewer` (two lenses on L) ∥ `verify` running `qa-cases.md` (screen · request · DB read-only); FAIL only on a code defect → fix round (cap 2) → back to 3; PASS → push |
+| 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits, push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
 | 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
 
-After the merge: `/dev-close <KEY>` — one run, one gate: the session retro (lessons; a new rule only in
-exchange for a removed one) ∥ the delta → the living spec, then the round archived and the caches torn down.
+After the merge: `/dev-close <KEY>` — the round archived (`history.sh archive`) and the caches torn down.
 
-**Done is a script's verdict, never an agent's word:** a criterion is done when `fe-check.sh ac <n>`
-recorded PASS in `ac-runs.md`; the round is checked when `check.md`'s last round is PASS on the tree;
-the browser verdict is `verify.md`'s rows, ticked by `ac-status.sh`. Writer ≠ certifier: the reviewer
-and the verify agent never wrote the code they judge.
+**Lanes:** S ≤ 5 files or a QA return · M · L > 15 files or a new screen. Time ceilings: S 1 h, M half a day —
+over it, stop and explain to the person instead of adding another round.
+
+**Done is a script's verdict, never an agent's word:** the code is done when `check.md`'s last round
+(`fe-check.sh <KEY> gate`) is PASS on the tree; the browser verdict is `verify.md`'s last round over the QA
+cases. Writer ≠ certifier: the reviewer and the verify agent never wrote the code they judge.
 
 How a phase ends, how a gate is held, how answers are recorded → `rules/flow-phase-report.md`.
 
 ## Four load-bearing rules
 
-1. **Gates belong to the person — and are shown only when there is something to ask.** Only the person
-   answers a question; Plan and Review with no dispute left record an auto gate (`state-log.sh auto`) and go
-   on by themselves, push and merge always ask (`rules/flow-phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
+1. **Gates belong to the person.** Only the person answers a question. Plan is always shown; Review
+   records an auto gate (`state-log.sh auto`) on PASS / FAIL and goes on by itself; push and merge always ask (`rules/flow-phase-report.md` § 2–3). On resume, cached work is trusted only with its `done` line AND, for a gated step,
    its `gate: approved` line in `work/<KEY>/state.md`; otherwise the gate is presented again.
 2. **Cache.** `.claude/work/<KEY>/` (artifacts) and `.worktrees/<KEY>/` (code, deps, port) persist until
    teardown; a returning ticket is a delta refetch on the same port. `/dev-close` is the teardown
@@ -81,7 +78,12 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
    commit of the branch is in `dev`; conflicts with `dev` are resolved in the merge commit by
    `merge-to-dev.sh`. `NEEDS-DECISION` / `REFUSED` from a script means the rule is right: stop and ask.
    Details: `skills/dev-research/worktree.md`, `scripts/lib/git-branch.sh`.
-4. **BDD → TDD → living spec** — `rules/flow-tdd-bdd.md`.
+4. **Understanding first, fix rounds only for code.** The plan gate checks the understanding (the plan's
+   `## Розуміння` + the QA cases); a contradiction between two people about what the user gets is ALWAYS
+   asked, even when a source calls one of them «the decision». A fix round opens only on a code defect (a
+   blocking finding with a repro, a QA case FAILED (код)) — data, environment and notes never; at most 2
+   rounds per plan, a third is the person's. Lessons only remove or replace, never add a check
+   (`/dev-retro --stats`, weekly).
 
 ## Entry points
 
@@ -95,7 +97,6 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
 | Serve / stop a worktree | `/dev-serve [KEY] [--all] [--restart] [--local\|--remote]` · `worktree-stop.sh <KEY>` |
 | Local backend (the person's call only) | `/dev-be-serve --for <KEY> [--svc a,b] [--sync]` · `be-stop.sh` · `be-status.sh` |
 | Figma node | `/dev-figma <url> [KEY]` |
-| e2e by hand | `e2e.sh run <spec> --key <KEY>` · `e2e.sh status` · `e2e.sh doctor` |
 | Clear old tickets' caches | `/dev-sweep` (a merged ticket closes with `/dev-close <KEY>`) |
 | Before `/exit` | `/dev-exit [KEY \| --all]` — also a gate's `Продовжити в новій сесії` (context past 200k) |
 | Design edits from screenshots · a Slack thread | a separate session or a subagent — never the ticket's session (its context is the phase's) |
@@ -114,8 +115,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
 - A script or agent failing twice → STOP and report, never loop.
 
 **Health checks:** `bash .claude/scripts/health/hooks-contract-test.sh` (hooks still enforce) ·
-`system-doctor.sh` (the OS still describes itself) · `spec-coverage.sh` · `scenarios-lint.sh <KEY>`
-(before the plan gate) · `ac-status.sh <KEY>`. Internals: `rules/flow-os-internals.md`.
+`system-doctor.sh` (the OS still describes itself). Internals: `rules/flow-os-internals.md`.
 
 ## What binds on every call
 
@@ -129,7 +129,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
   what it asks, never do it.
 - A script's last line is its verdict: `READY:` go on · `NEEDS-DECISION (…)` / `REFUSED:` stop and ask ·
   `ERROR:` stop and report.
-- `fe-check.sh <KEY> [tsc] [lint] [fix] [ac <n>] [test …] [suite] [build] [gate] [warm] [cold]` is the
+- `fe-check.sh <KEY> [tsc] [lint] [fix] [test …] [suite] [build] [gate] [warm] [cold]` is the
   ONLY way agents run tsc / lint / specs / the build; `worktree-serve.sh` and `fe-check.sh` are plain
   foreground calls — never `run_in_background`, never polled (`pgrep -f` matches itself and hangs).
   Over the serve cap `worktree-serve.sh` ends `NEEDS-DECISION (res-cap)` (exit 0 — read the line).
@@ -142,12 +142,11 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
 - Code questions: `bash .claude/scripts/index/claude-db.sh {find|uses|route|component|…}` (indexes
   `origin/main`, never the ticket's diff); the backend via the WebStorm MCP
   (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed).
-- Browser: `playwright-cli -s=<KEY>` (a verify driver: `-s=<KEY>-<group>`), never `close-all`, run from the workspace root — it drives and proves.
+- Browser: `playwright-cli -s=<KEY>` (the verify agent uses the same session), never `close-all`, run from the workspace root — it drives and proves.
   Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
   after `perf/cdt-prep.sh` (`rules/flow-measurement.md` § Diagnosis).
-- Feature flags: `bash .claude/scripts/env/gb.sh`; a flag that is off is `🟤 SKIPPED`.
-- The terminal is the report surface: no HTML dashboards, no Artifact for reports. `specs/*/spec.md`
-  only through `/dev-close`. Unfamiliar Angular APIs are resolved from the codebase.
+- Feature flags: `bash .claude/scripts/env/gb.sh`; a flag that is off is `🟤 SKIPPED` (a QA case behind it is `BLOCKED (середовище)`).
+- The terminal is the report surface: no HTML dashboards, no Artifact for reports. Unfamiliar Angular APIs are resolved from the codebase.
 
 ## Output style
 

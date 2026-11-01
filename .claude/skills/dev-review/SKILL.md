@@ -1,54 +1,53 @@
 ---
 name: dev-review
-description: Step 4 of 6 (Review) — the code review panel (or one reviewer on a small or fix-delta diff) runs in parallel with the browser verify (the verify agent + the ticket's e2e tests); one 🔒 gate judges both when something is left to ask, else an auto gate goes on. A 🔴 finding or a FAILED row writes a fix-list round and goes back to /dev-implement. Also usable standalone on any diff (`--staged`, `--range`), then it only reports. Invoke explicitly as /dev-review; launch from the user's pick or from /dev-implement's hand-off (phase-launch-guard.sh).
+description: Step 4 of 6 (Review) — one reviewer (two lenses on an L ticket) in parallel with the verify agent running the QA cases (screen · request · DB) on the ticket's serve. FAIL only on a code defect (a blocking finding with a repro, or a QA case failed because of the code); data and environment are notes. A FAIL writes a fix round (at most 2 per plan) and goes back to /dev-implement by itself; a PASS goes on to /dev-push. Standalone (`--staged`, `--range`) it only reports. Invoke explicitly as /dev-review; launch from the user's pick or /dev-implement's hand-off (phase-launch-guard.sh).
 argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
 ---
 
-# /dev-review — step 4 of 6  🔒 GATE
+# /dev-review — step 4 of 6  🔒 only when the person must decide
 
-A launcher: the round runs in `workflows/review-flow.js`; the procedure it follows and the judgment left to the
-main loop are in `skills/dev-review/procedure.md` (read the section a step names, never the whole file at once).
-`rules/flow-phase-report.md` binds. Writer ≠ certifier. Every path handed on is absolute.
+`rules/flow-phase-report.md` binds. Writer ≠ certifier: the reviewer and the verify agent never wrote this code.
 
-**Trigger and input.** `/dev-review <KEY>` from a pick, a typed command or `/dev-implement`'s hand-off. Standalone
-(`--staged`, `--range a..b`, no KEY) → procedure.md § Standalone: findings ranked, no gate, no state.
+**Standalone** (`--staged`, `--range a..b`, no KEY): ONE `reviewer` agent on that diff; report its findings ranked,
+no gate, no state.
 
-**State check, in this order** (procedure.md, top): the precondition (`implement done` newer than any `implement
-started`, `check.md`'s last round PASS on the tree — else `fe-check.sh <KEY> gate` once; not met → a `Далі`
-selector `→ /dev-implement`) · the auto-fix re-entry · the gate re-entry (re-run nothing, hold step 3 again). Then
-`state-log.sh <KEY> start` (first phase command of the session) · `state-log.sh <KEY> begin review`, and the
-**round type** (proof · fix · verify-only · full — procedure.md § Round type).
+**Precondition:** an `implement done` line newer than any `implement started`, and `check.md`'s last round PASS on
+the tree (else `fe-check.sh <KEY> gate` once; still red → a `Далі` selector `→ /dev-implement`).
+**Re-entry:** the last phase line is `review gate: auto-fix …` → `Виправити → /dev-implement` selector, nothing re-run.
+The last phase line is `review done (…)` with the review gate `pending` → hold § 3 again from `review.md` /
+`verify.md`, nothing re-run.
+**First action:** `state-log.sh <KEY> start` (first of the session) · `state-log.sh <KEY> begin review`.
 
-**Facts — one parallel message** (procedure.md § 1): `bash .claude/scripts/check/review-bundle.sh` (its `BUNDLE=` ·
-`FILES= LINES=` · `EXTS=` · `TREE=`) · `bash .claude/scripts/check/ac-ledger.sh <KEY> plan` · `be-status.sh` + a fresh
-serve (`worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`) · `e2e.sh setup <KEY>` · `perf/baseline.sh
-check <KEY>` · `floor-guard.sh <KEY>` · a fix round: `fix-scope.sh <KEY>`. Then `ac-ledger.sh <KEY> open`, and
-`perf.sh after` + `compare` when `plan.md` says `measure: needed`.
+## 1 — Facts (one parallel message)
+- the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
+  count of `## round` in `verify.md` + 1; a **fix round** when `fix-list.md`'s last round is `closed: implement
+  done` and `review.md` has a round — then `prevTree` = the tree of `review.md`'s last round, and `cases` = the TC
+  ids of the fix items plus the cases whose steps touch the fixed files;
+- a fresh serve: `worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`; `be-status.sh`;
+- the logins the cases need (`rules/flow-dev-db.md` § How verify/testing uses the DB — the agents never read a
+  credentials file);
+- `plan.md` says `measure: needed` → `perf.sh <KEY> after --only <modules>` + `perf.sh <KEY> compare` before § 2.
 
-**One call** — the round:
+## 2 — The round
 ```
 Workflow({ scriptPath: '<ws>/.claude/workflows/review-flow.js', args: {
-  key, ws, tree: <TREE>, bundle: <BUNDLE>,
-  review: 'panel' (full round, FILES > 4 or LINES > 200) | 'reviewer' (small full round, every fix round) | 'none' (proof / verify-only),
-  panel: { <procedure.md § 2a's review-panel args> }, reviewer: { fix, prevTree, files: [<abs ticket/plan/scenarios/specs.red/spec-tamper>] },
-  verify: { <procedure.md § 2b's verify-flow args> } | null (no ⏳ row and none owed a test — the round is closed alone) } })
+  key, ws, tree, serve: 'http://localhost:<port>', session: '<KEY>', logins, round: N, lane,
+  fix: <bool>, prevTree, cases: 'all' | '<TC ids>' } })
 ```
-A small full round of a ticket → `coderabbit.sh <KEY>` beside it, ONE Bash call with `run_in_background: true`.
-It returns `{ verdict: 'REVIEW-ROUND: PASS | FAIL | PARTIAL | STALE', file, files, lines }` (≤ 10 lines): the ledger
-closed verify, `review.md` got its round, a FAIL got its `fix-list.md` round (`fix-list.sh`). Read the verdict and
-the lines; take any other field with `jq` from `files.review` / `files.verify`. `STALE` → re-bundle, launch again.
-After it: `e2e.sh status <KEY>` · `ac-status.sh <KEY>` · the red-proof when due (procedure.md § 2, «The red-proof»).
-`MICRO_ROUNDS=1` → `micro: true` in the args; a `REVIEW-ROUND: MICRO` return is no round and no gate: a `note: review
-micro …` line, then Facts and ONE full round again (procedure.md § Micro rounds). Unset → nothing here changes.
+It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL | CAP`, the fix `items` and ≤ 10 lines; `review.md`, `verify.md`
+and (on a FAIL) the fix-list round are already written.
 
-**The gate** (procedure.md § 3): settle before asking (§ 3.4 — each settled item into the round with `fix-list.sh
-<KEY> add | sub`), then `state-log.sh <KEY> line "review done (PASS|FAIL, <n>/<m> runtime): <ISO> · agents:<n>"`.
-- **Auto gate** — no dispute, not PARTIAL, no coverage gap: print the launch question as plain text; PASS →
-  `state-log.sh <KEY> auto review "PASS · 0 disputes"`, then `Skill(dev-push, <KEY> --push)`; FAIL → `fix-scope.sh
-  <KEY>` `READY:` / `SKIP:`, `state-log.sh <KEY> auto review-fix "<n> items"`, then `Skill(dev-implement, <KEY>)` —
-  each `Skill` only after its `auto` call returned. A REFUSED or a fix-scope `NEEDS-DECISION` → the selector.
-- **The selector** — ONE `AskUserQuestion`, `header: "Рев'ю"`, ≤ 3 disputes then the launch question: PASS →
-  `Прийняти → /dev-push --push` · `Виправити → /dev-implement` · `Поки що зупинитися`; FAIL → only `Виправити →
-  /dev-implement` · `Поки що зупинитися`; PARTIAL → `Перевірити ще раз → /dev-review` · `Поки що зупинитися`.
-- **Answers** — procedure.md § 3.5 (`Прийняти` → `state-log.sh <KEY> approve review` + launch; `Виправити` →
-  `note: review gate: Виправити`, `fix-scope.sh <KEY>`, launch; a spec-tamper keep → `spec-tamper.sh <KEY> accept`).
+## 3 — After it
+`state-log.sh <KEY> line "review done (PASS|FAIL|PARTIAL|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>"`.
+- **PASS** → print the launch question as plain text, `state-log.sh <KEY> auto review "PASS"`, then `Skill(dev-push,
+  <KEY> --push)` (push asks before anything leaves the machine).
+- **FAIL** → `state-log.sh <KEY> auto review-fix "<n> items"`, then `Skill(dev-implement, <KEY>)`. A REFUSED →
+  the selector below.
+- **PARTIAL** (a reviewer died, verify blocked, a P1 case not run) or **CAP** (a third fix round) → ONE
+  `AskUserQuestion`, `header: "Рев'ю"`: what was checked, what not and why, the items in plain words.
+  PARTIAL → `Перевірити ще раз → /dev-review` · `Прийняти → /dev-push --push` · `Поки що зупинитися`.
+  CAP → `Виправити ще раз → /dev-implement` (then `fix-list.sh <KEY> round --from review --person` with the
+  workflow's `items` on stdin) · `Прийняти як є → /dev-push --push` · `Поки що зупинитися`.
+  Answers per `rules/flow-phase-report.md` § 2 (`Прийняти` → `state-log.sh <KEY> approve review` + launch).
+
+BLOCKED cases (data, environment) and the reviewer's notes are shown as `🔵` lines at push — never a fix item.

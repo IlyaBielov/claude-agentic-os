@@ -10,8 +10,7 @@ The ticket's last step: `/dev-push` opened the PR and told the team what changed
 code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
 blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
 this step for a day without anything being wrong. After it, `/dev-close <KEY>` closes the ticket
-in one run: the session retro (while `work/<KEY>/` and the transcripts are fresh), the delta folded into the
-living spec, and the caches torn down.
+in one run: the round archived into history, the worktree and its port freed.
 
 Runs in MAIN context. Wraps `.claude/scripts/ship/merge-to-dev.sh` with the human gate. This is the
 canonical way to land a merged/approved feature PR into `dev` when the GitHub button won't (stale
@@ -128,12 +127,6 @@ Ticket flow only.
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"` (it withdraws a held gate: a later push needs a new pick),
    then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
    moved by the next run anyway (a red one with hand fixes is kept, see step 3).
-   **Q2 — the e2e review PR, same call** (only when `e2e.sh status <KEY>` shows the ticket's e2e branch with
-   commits; outward-facing, so it rides this gate rather than the closing one): `header: "PR тестів"`,
-   `PR тестів після мержу` · `Поки що не відкривати`. The user's order (2026-10-12): the feature
-   is on dev FIRST, then its tests go to QA review — so it runs only after step 3's push succeeded. The
-   question names the e2e branch, its commit subject(s) and the PR title `ISTL-NNNN: <imperative subject>`
-   (`preview`: the title + the body, one short paragraph + the `Jira:` line — no AI attribution).
 3. **Push — the verified tree.** On approval run:
    `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --push --continue` — it refuses (exit 3) unless `merge` is
    `held` in state.md and `origin/<feature>` is the tree check.md last judged PASS; it pushes the commit step 1 verified
@@ -185,13 +178,6 @@ Ticket flow only.
    - Parallel sessions: a per-KEY lock makes a second run on the same ticket wait (≤ 15 min); different
      tickets merge concurrently (the deps cache has its own lock), and the slower push is rejected by origin
      (exit 3, dev advanced) — re-run it.
-3b. **The e2e review PR** — after exit `0` and only when Q2 said `PR тестів після мержу`: write the body to
-   `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/e2e-pr.md`, then
-   `bash .claude/scripts/e2e/e2e.sh pr <KEY> --title "<KEY>: <subject>" --body-file <that file>` — it refuses
-   unless the FE branch is in `origin/dev`, pushes the e2e branch if needed and prints `READY: <url>` (an
-   open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
-   feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
-   `Поки що не відкривати` → `… line "note: e2e-pr: later"`; `/dev-close` asks again.
 4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state —
    all printed by the push itself: after the push the script polls GitHub (≤ 30 s, `MERGE_PR_WAIT=<s>`)
    and prints `PR #<n> MERGED <at> <url>` (or `PR #<n> OPEN … ▲ GitHub has not marked it merged after
@@ -208,28 +194,12 @@ Ticket flow only.
    `state.md`'s `ship done` line.) A PR still `OPEN` after the push goes in the question as `🔵`, it is
    not a failure: the push to dev is the merge.
    Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
-   were folded into the merge commit (list the files — they are part of what landed on dev), and the e2e
-   review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (step 6). Prose like
+   were folded into the merge commit (list the files — they are part of what landed on dev).
+   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (step 6). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   The `Далі` selector: `Закрити → /dev-close` (the session retro, the delta into the living
-   capability spec, then `work/<KEY>/` and the worktree removed — one gate) · `Без ретро → /dev-close
-   --no-retro` · `Поки що зупинитися`.
-
-## Dev smoke (after the push — os-rebuild step 6)
-What QA opens is the deployed dev build, not the merged tree. Contract in `scripts/lib/dev-smoke.sh`'s header.
-1. `bash .claude/scripts/ship/merge-to-dev.sh <KEY> --smoke` (plain call, 600 s): waits ≤ 540 s per call for dev to
-   serve a `main-*.js` newer than the merge commit; `WAITING:` → the same call again; 15 min after the merge with no
-   deploy → `RESULT: SKIPPED (deploy pending)`. No WARP / dev down → `SKIPPED (env: …)`. Never a failure.
-   It checks the bundle, the merge's new assets (`curl -sI`) and the hosts FE-IMPACT names, and opens
-   `## dev-smoke` in `work/<KEY>/verify.md` (a closed ticket: `.worktrees/.merge/<KEY>.smoke.md`) with one `⏳` row per
-   runtime ★ (e2e / manual) and per design-check criterion. Builds and pushes nothing; any merged ticket can run it.
-2. `READY:` → ONE `verify` agent, mode `dev-smoke`: the `SMOKE:` line verbatim, the test account of the role, 10 min.
-   It resets the service worker and caches, drives the ★ rows on dev, runs `design-check.sh <KEY> --url <dev>` on the
-   UI criteria and records through `--smoke-record`.
-3. `merge-to-dev.sh <KEY> --smoke-close` → `### Verdict:` + `RESULT: PASS|FAILED|PARTIAL|SKIPPED`. FAILED with a live
-   work dir → `fix-list.md` round `from dev-smoke` (`- AC<n> · 🔴 FAILED «<row>» — <observed>`); the `Далі` selector
-   leads with it and offers `Виправити → /dev-implement <KEY>` first. PARTIAL (the agent hit its limit) → a `🟠` line.
+   The `Далі` selector: `Закрити → /dev-close` (the round archived, the worktree and its port freed) ·
+   `Поки що зупинитися`.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)
 Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names

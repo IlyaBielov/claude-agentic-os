@@ -13,7 +13,7 @@
 #   design-tokens.sh resolve <tree> <figma-var|#hex>...    each → matching CSS var(s), or `no token`
 #   design-tokens.sh resolve <tree> --json <file|->        get_variable_defs JSON ({"text/main-900":"#0A0D14"})
 #   design-tokens.sh audit   <tree> [base]                 new hex literals in the tree's diff vs merge-base
-#   design-tokens.sh audit   <tree> --patch <diff.patch>   same, over a pre-computed patch (review-bundle.sh)
+#   design-tokens.sh audit   <tree> --patch <diff.patch>   same, over a pre-computed patch
 #
 # Token source: every `--name: #hex` declared in a *.scss/*.css file that is NOT a component stylesheet
 # (`*.component.scss`) and not under node_modules/dist/.angular. Component-local custom properties are

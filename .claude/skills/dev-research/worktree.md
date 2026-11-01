@@ -25,7 +25,7 @@ Before its gate the script prints a **«Свіжість»** block: it fast-forw
 is clean with no commits of its own (agents and the WebStorm MCP read reference code from it — on
 2026-10-15 it was 588 commits behind), else a 🟠 row; then `freshness.sh <KEY>`'s rows — the ticket branch
 vs origin/main, the conflict forecast vs origin/dev (throwaway index, nothing in the tree moves), the BE
-checkouts vs origin/dev, `e2e-tests`, `project.db`. Advisory here — carry its 🟠 / 🔴 rows into D9's
+checkouts vs origin/dev, `project.db`. Advisory here — carry its 🟠 / 🔴 rows into D9's
 `Далі` question. `freshness.sh <KEY> hot` lists the dev-only files (changed on dev, not
 in main) for the planner. `/dev-implement` and `/dev-push` run `freshness.sh` again and stop on its
 `NEEDS-DECISION`.

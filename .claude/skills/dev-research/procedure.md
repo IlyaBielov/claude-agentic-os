@@ -197,6 +197,11 @@ C2. **Write the `git` and `slack` verdicts it named** — both in ONE message (t
    - **`slack`** — what the off-Jira chatter settles or unsettles: рішення, які не доїхали в тікет;
      хто чекає на кого; чи `~`-хіти (пошук за назвою) справді про цей тікет. `results: 0` → write
      one honest line («поза Jira тікет не обговорювали») rather than skipping the block.
+   - ⛔ **Two people, two answers — never settled here** (2026-11-01, ISTL-7895: the agent «settled» a PM-vs-QA
+     contradiction itself and two days went to the wrong feature). When two people (ticket, comments, Slack) say
+     different things about what the user gets, the verdict names both — who · when · what — and settles nothing,
+     even when one source calls its side «the decision» or is newer. The `overall` verdict repeats it as open;
+     the planner puts it under `### Open questions` and the plan gate (always shown) asks the person.
    - **Форма — ОБОВ'ЯЗКОВА (2026-09-01, вимога користувача).** Перший рядок: `→ одне речення, ≤160 символів`
      — це все, що людина побачить у звіті; далі порожній рядок і, за потреби, 0–8 рядків деталей, тільки
      якщо вони змінюють рішення. `jira-verdict.sh` **REFUSE-ить** вердикт без `→` або з довшим першим
@@ -212,23 +217,16 @@ D1. **Save the digest:** pipe `jira-ticket`'s return VERBATIM into
    `bash .claude/scripts/jira/research-write.sh <KEY> digest` (a quoted heredoc; replaces the section
    each run). Don't paraphrase it, don't re-open `ticket.md` to "check" it. On the B0 fast path the cached
    section already IS the digest.
-D2. **Quality pass ∥ the `overall` verdict.** When THIS run produced a NEW digest, spawn
-   `digest-editor` (model-invocable) with the KEY — only AFTER `jira-captions` has returned (or no caption is
-   `_(not yet viewed)_` in INDEX.md): the editor settles the digest's `design:` line against the captions, so a
-   pending caption leaves it wrong. Forward any `▲ digest:` lint warnings a previous `research-report.sh` run
-   printed. It polishes the `digest` section + the INDEX captions IN PLACE (style/structure only — facts
-   immutable) and returns a ≤5-line change report. **Do not wait idle:** the `overall` verdict depends on the
-   digest's FACTS, not its polish, so write it while the editor runs — re-run `jira-ctx-changed.sh <KEY>` first
-   and obey its `overall:` line (on the B0 fast path with nothing moved it says SKIP → write nothing).
+D2. **The `overall` verdict.** Re-run `jira-ctx-changed.sh <KEY>` first and obey its `overall:` line (on the B0
+   fast path with nothing moved it says SKIP → write nothing).
    ```bash
    printf '%s\n' "…" | bash .claude/scripts/jira/jira-verdict.sh <KEY> overall
    ```
    - **`overall` — the ONE cross-block conclusion, and it is YOURS.** The LAST 💭 line of the report, the
      thing the user acts on: a synthesis, not a recap — what this ticket really is now, what is genuinely
      open (ranked), the concrete next step. The only place allowed to contradict a stale digest outright
-     (git says released, Slack says the blocker moved). Same style rules as C2.
-   - A `digest-editor` `flags:` line about a FACTUAL problem → resolve it (usually back to
-     `jira-ticket`) BEFORE showing the user anything.
+     (git says released, Slack says the blocker moved). Same style rules as C2. A contradiction between two
+     people stays open here (C2) — name it, never pick a side.
 D3. **Print the report (the review surface).** Run
    `bash .claude/scripts/jira/research-report.sh <KEY>` — deterministic, 0 tokens, no network. Its
    stdout is ONE fixed block: the digest · the `git:` line from `git.md`'s frontmatter (never re-derived,
@@ -239,7 +237,7 @@ D3. **Print the report (the review surface).** Run
    added`. Do NOT read `ticket.md`, `research.md` or `INDEX.md` back to "check" the report — the script is
    the verified reader.
 D4. **Obey the report's stderr.** `▲ digest:` lines = the digest still violates the canon → pass those
-   exact lines to `digest-editor` (a follow-up message to the D2 agent works), re-run the script, and
+   exact lines back to `jira-ticket` (a follow-up message to the B1 agent works), re-run the script, and
    show only a warning-free report. `▲ verdict:` lines = a writer ran but its block is
    missing → send THAT agent back (or write your own `git`/`slack`/`overall`), never fill in another
    writer's section yourself.
@@ -249,7 +247,7 @@ D5. **Stamp the fact hashes — LAST, and only after every verdict is written:**
 D6. **Log it — BEFORE the selector** (`rules/flow-state-machine.md`: the `done` line precedes the gate): append
    `research done: <ISO> · agents:<n>[ · captions:<n>]`
    via `bash .claude/scripts/ticket/state-log.sh <KEY> line "research done: …"` — n = spawns this run (0 on the
-   fast path with nothing to polish … 4: jira-ticket · jira-captions · jira-related · digest-editor).
+   fast path … 3: jira-ticket · jira-captions · jira-related).
    No gate this run (D7's condition is false) → `research done (no gate): <ISO> · agents:<n>[ · captions:<n>]`
    instead: the round is `ungated`, no 🔒, `/dev-plan`'s `approve research --if-pending` records nothing.
 D7. **GATE (conditional).** If the digest says `gate: NEEDED` (🔴 signals or open uncertainties),
@@ -275,7 +273,7 @@ D9. **Report (in the `Далі` launch question, `AskUserQuestion`) + STOP** —
    worktree setup's «Свіжість» 🟠 / 🔴 rows among them; `rules/flow-phase-report.md § 1`), then the options
    `Далі → /dev-plan` · `Поки що зупинитися` (an `open` return puts `Розібрати повернення →
    /dev-retro <KEY> --return` first, A4; a live work dir where the last `merge done` of `state.md` has neither a
-   `spec-sync done` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу закрити раунд → /dev-close <KEY>`
+   `note: close: cache kept` nor a `plan done` after it REPLACES `Далі → /dev-plan` with `Спершу закрити раунд → /dev-close <KEY>`
    — never both: dev-plan refuses that pick); launch on the pick, else STOP. Name the branch and the serve
    URL (`http://localhost:<port>`). Node-scoped figma links in the digest → mention `/dev-figma` as the step
    before planning. **If the ticket matches `rules/flow-measurement.md`'s «needed» list by its own words**

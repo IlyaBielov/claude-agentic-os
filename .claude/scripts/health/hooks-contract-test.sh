@@ -57,7 +57,7 @@ bash_case(){
 }
 # <expected-exit> <description> <file_path> [hook]
 file_case(){
-  local exp=$1 desc=$2 fp=$3 hook=${4:-spec-nudge.sh} out rc
+  local exp=$1 desc=$2 fp=$3 hook=${4:?file_case needs a hook} out rc
   out=$(printf '{"tool_name":"Write","tool_input":{"file_path":%s}}' "$(jstr "$fp")" \
         | bash "$H/$hook" 2>&1); rc=$?
   if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
@@ -251,7 +251,7 @@ bash_case 0 "git push -u (no force)"                       'git push -u origin f
 bash_case 0 "worktree-serve without --remote-dev"          'bash .claude/scripts/ticket/worktree-serve.sh ISTL-1'
 bash_case 0 "tracked script under .claude/scripts"         'bash .claude/scripts/ticket/state-log.sh ISTL-1 status'
 bash_case 0 "tracked lib sourced"                          '. .claude/scripts/lib/ws.sh; fe_repo'
-bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/e2e/e2e.sh status'
+bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/env/be-status.sh'
 bash_case 0 "printenv HOME"                                'printenv HOME'
 bash_case 0 "(env) as a word inside a python heredoc"     $'python3 - <<EOF\nprint("the dev server (env) is local")\nEOF'
 bash_case 0 "gh pr create --base dev (REQUIRED PR target)" 'gh pr create --base dev --title x'
@@ -468,12 +468,6 @@ PY
 else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard wiring: ${_w:-python/yaml failed}"; fi
 
 say ""
-say "spec-nudge — advisory only, MUST NEVER block (always exit 0)"
-file_case 0 "component without a sibling spec" "$WS/.worktrees/ISTL-7542/src/app/app.component.ts"
-file_case 0 "a .spec.ts itself"                "$WS/.worktrees/ISTL-7542/src/app/app.component.spec.ts"
-file_case 0 "a non-ts file"                    "$WS/.claude/README.md"
-file_case 0 "empty file_path"                  ""
-
 say ""
 say "phase-launch-guard — a phase Skill launches ONLY from the user's launch pick in THIS turn"
 # Transcript fixtures are synthesized JSONL in a temp dir (the shape observed in a real transcript on
@@ -910,20 +904,6 @@ if CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/n
    && [ "$(cat "$_FX/.worktrees/.ports")" = "KEEP-1=4991" ] && [ -s "$_FX/.claude/work/_session.md" ]; then
   PASS=$((PASS+1)); say "  ok   (0) session-handoff-end.sh runs (temp project: .ports pruned, _session.md written)"
 else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh failed on a temp project — a SessionEnd hook must never fail"; fi
-rm -rf "$_FX"
-
-# Uncommitted tests in a ticket's e2e worktree must reach the handoff — on the ticket's row, and on a row
-# of their own when the FE worktree is gone (they are committed only at /dev-push).
-_FX=$(mktemp -d); mkdir -p "$_FX/.claude/work" "$_FX/.worktrees" "$_FX/e2e-tests/.worktrees"
-for _k in WITH-1 ONLY-2; do
-  git init -q -b main "$_FX/e2e-tests/.worktrees/$_k" && touch "$_FX/e2e-tests/.worktrees/$_k/new.spec.ts"
-done
-git init -q -b main "$_FX/.worktrees/WITH-1"
-CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/null 2>&1
-if grep -q '^- WITH-1 .*e2e-tests 1 uncommitted' "$_FX/.claude/work/_session.md" 2>/dev/null \
-   && grep -q '^- ONLY-2  e2e worktree only' "$_FX/.claude/work/_session.md" 2>/dev/null; then
-  PASS=$((PASS+1)); say "  ok   (0) session-handoff-end.sh lists uncommitted e2e-repo tests (ticket row + orphan row)"
-else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh dropped uncommitted tests of an e2e worktree from the handoff"; fi
 rm -rf "$_FX"
 
 echo

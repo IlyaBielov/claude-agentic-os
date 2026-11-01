@@ -3,13 +3,13 @@
 #
 # Deterministic: no network, no creds, no judgment. It re-presents what the run wrote to work/<KEY>/
 # in ONE fixed skeleton so two parses of two tickets read the same way:
-#   1. research.md § digest verbatim (the judge's ≤25-line TL;DR, polished by digest-editor)
+#   1. research.md § digest verbatim (the judge's ≤25-line TL;DR)
 #   2. `git:` — ONE line from git.md's frontmatter (the fact the judge cannot carry)
 #   3. 💭 verdicts — the `→` one-liners only (git · slack · attachments · related · overall),
 #      the detail paragraphs stay on disk in research.md
 #   4. attachment captions from attachments/INDEX.md
 # stdout = markdown for the assistant message. stderr = `▲ digest:` lint (canon violations the
-# caller forwards to digest-editor) and `▲ verdict:` gaps (a writer that ran but wrote nothing).
+# caller fixes in research.md) and `▲ verdict:` gaps (a writer that ran but wrote nothing).
 # Exit 0 always once research.md has a digest; REFUSED (2) without it.
 set -euo pipefail
 
@@ -35,7 +35,7 @@ def read(name):
 
 warn = lambda s: sys.stderr.write(s + "\n")
 
-# ── 1. digest — verbatim, plus the canon lint (the digest-editor's contract) ──────────────
+# ── 1. digest — verbatim, plus the canon lint ──────────────
 BLOCKS, BLOCK_ORDER = R.parse(read("research.md") or "")
 if "digest" not in BLOCKS:
     sys.stderr.write(f"REFUSED: no digest in {WORK}/research.md — run the research fan-out first\n"); sys.exit(2)
@@ -43,7 +43,7 @@ digest = R.strip_stamp(BLOCKS["digest"]).rstrip("\n")
 DG_KEYS = ('parse', 'title', 'body', 'context', '🔴 signals', '❓ uncertainties',
            'design', 'PR', 'completeness', 'gate', 'artifacts')
 CANON_LABELS = ('Статус', 'Критерії приймання', 'AC', 'Проблема', 'Варіанти фіксу',
-                'Пул реквести', 'Рішення', 'Коментарі')  # 'AC' = legacy alias · 'Коментарі' = PLAN_BUDGET's comment verdicts
+                'Пул реквести', 'Рішення', 'Коментарі')  # 'AC' = legacy alias · 'Коментарі' = the comment verdicts
 dg, cur = {'header': []}, 'header'
 for ln in digest.split("\n"):
     if ln.strip().startswith("```"): continue

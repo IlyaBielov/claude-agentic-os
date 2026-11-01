@@ -34,21 +34,14 @@ into dev. Its outcome:
 
 **2 — 🔒 GATE** — ONE `AskUserQuestion`: `Merge → dev` · `Стоп, не мержити`, the exact `<feature> <sha> → dev <sha>`
 line, the lock note and «merged tree verified green: tsc + lint + test:ci + ng build, <n> specs» in the question;
-an active freeze is its first line `🔴 заборона мержу в dev: …` and `Стоп, не мержити` comes first. Q2 in the same
-call when the ticket's e2e branch has commits: `header: "PR тестів"` — `PR тестів після мержу` · `Поки що не відкривати`.
+an active freeze is its first line `🔴 заборона мержу в dev: …` and `Стоп, не мержити` comes first.
 `Merge → dev` → `state-log.sh <KEY> approve merge --next-round` BEFORE the push. `Стоп` → `line "note: merge gate:
 Стоп — <why>"`, then `merge-to-dev.sh <KEY|branch> --abandon`.
 
 **3 — Push the verified tree:** `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --push --continue`. Exit 3
 «origin/dev advanced» → `--abandon`, then `--push` with the same flags (the approval stands); exit 4 / 5 →
-procedure.md § Flow 3 (fixes folded with `--verify --continue`, the gate asked again). Q2 picked → `e2e.sh pr <KEY>
---title "<KEY>: <subject>" --body-file <file>` (procedure.md § 3b).
+procedure.md § Flow 3 (fixes folded with `--verify --continue`, the gate asked again).
 
 **4 — Report + `Далі` + STOP:** the push prints `PR #<n> MERGED …` and `RECORD: merge done: …` →
-`state-log.sh <KEY> line "<the RECORD text>"`. Then **the dev smoke** (procedure.md § Dev smoke):
-`merge-to-dev.sh <KEY> --smoke` (600 s; `WAITING:` → call again, ≤ 15 min after the merge) → `READY:` → ONE `verify`
-agent, mode `dev-smoke`, its prompt = the `SMOKE:` line + the test account → `merge-to-dev.sh <KEY> --smoke-close`.
-`RESULT: FAILED` → its fix-list round `from dev-smoke` is the selector's first line `🔴 dev-smoke — …` and
-`Виправити → /dev-implement <KEY>` its first option, before the ticket goes to QA; `SKIPPED (…)` → a `🟤` line. The `Далі` selector: `Закрити → /dev-close` · `Без ретро → /dev-close
---no-retro` · `Поки що зупинитися`. A dev-only lint fix after a pushed merge: `--format-dev` (procedure.md § The
+`state-log.sh <KEY> line "<the RECORD text>"`. The `Далі` selector: `Закрити → /dev-close` · `Поки що зупинитися`. A dev-only lint fix after a pushed merge: `--format-dev` (procedure.md § The
 strong rule, last item), behind the same gate.

@@ -15,7 +15,7 @@
 #                    backend is down; `/dev-be-serve --for <KEY>` starts only the services the ticket needs.
 #   --remote       → back to the remote dev API (`--remote-dev`, the old opt-in spelling, still works).
 #   The choice is STICKY per ticket: written to .worktrees/.serves/<KEY>.backend and reused by the next
-#   serve without a flag (a restart keeps a ticket on local); e2e.sh, the status line and verify read it
+#   serve without a flag (a restart keeps a ticket on local); the status line and verify read it
 #   (be-lib serve_backend). WORKTREE_SERVE_BACKEND=local|remote sets it from the env.
 #
 # DETACHED BY DEFAULT: `ng serve` is started in its own session (setsid, stdio → log) and the script

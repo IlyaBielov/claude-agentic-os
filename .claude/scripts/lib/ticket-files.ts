@@ -1,5 +1,5 @@
-// Which files that moved between a judged tree and now are the TICKET's change — shared by ac-status (--ship)
-// and ac-ledger (the verify round's re-drive list), so a ship gate and a re-drive never disagree.
+// Which files that moved between a judged tree and now are the TICKET's change — read by ship-preflight.sh
+// (the files the review never saw), so a fast-forward of main never reads as unreviewed ticket code.
 // No base is recorded next to a judged tree, and origin/main moves under the ticket (a fast-forward before the
 // push, a rebase): a file main changed would otherwise reopen every row on it. Two questions, from git alone:
 //   mainText — was the file's text in the judged tree one main's own history had? (a fix that REVERTS a ticket

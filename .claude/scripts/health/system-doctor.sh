@@ -251,7 +251,7 @@ SKILLREF=[r'the\s+`([a-z][a-z0-9-]{3,})`\s+skill', r'`skills/([a-z][a-z0-9-]+)/'
 # check exists to catch; skills living in .claude/skills are found on disk and need no entry here)
 EXTERNAL_SKILLS={'artifact-design','artifact-capabilities','artifact-diagramming','dataviz','workflow-authoring',
  'claude-api','code-review','security-review','simplify','update-config','init','run','loop','schedule',
- 'review-panel','figma-use','figma-generate-design','figma-generate-library','figma-code-connect','figma-use-figjam'}
+ 'figma-use','figma-generate-design','figma-generate-library','figma-code-connect','figma-use-figjam'}
 for f in FILES:
     if f.endswith('system-doctor.sh'): continue
     L=read(f).splitlines()

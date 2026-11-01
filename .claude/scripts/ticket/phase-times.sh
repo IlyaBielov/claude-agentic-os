@@ -93,7 +93,7 @@ done
 echo "   ──"
 echo "   work $(fmt "$work") · gate-wait $(fmt "$wait") · total $(fmt $(( work + wait )))"
 (( pregate )) && echo "   ▲ ship/merge: the gate line precedes its done (answered before the push/merge), so its 🔒 wait includes the pre-flight work before the selector (suite, lint, dry-run); the push/merge after it counts as work"
-# the loop metrics of this ticket (review rounds and FAIL share, scenarios per AC, real gate runs, …): history.py
+# the loop metrics of this ticket (review rounds and FAIL share, QA cases per AC, real gate runs, …): history.py
 echo
 bash "$_here/../close/history.sh" stats --key "$KEY" --work 2>/dev/null | sed 's/^/   /' || :
 exit 0

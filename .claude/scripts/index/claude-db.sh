@@ -21,10 +21,10 @@
 #   claude-db.sh path <A> <B> [--rel renders,template,injects,imports] [--max 6]
 #                                     # the shortest chain of edges A → B (else B → A, marked), each edge with
 #                                     #   its file; A / B = a class, a selector or a route URL ('/leads/42')
-#   claude-db.sh precedent "<text>" [--k 5]  # past tickets / living-spec requirements / lessons like this text
+#   claude-db.sh precedent "<text>" [--k 5]  # past tickets / lessons like this text
 #   claude-db.sh precedent --key <KEY>        #   … like that ticket's title + description + AC (itself excluded)
 #   claude-db.sh precedent-index              # rebuild .claude/precedent.db (FTS5; a query rebuilds it by itself
-#                                             #   when history/ or specs/ moved) — lib/precedent.py has the WHY
+#                                             #   when history/ moved) — lib/precedent.py has the WHY
 #   claude-db.sh sql "<SELECT ...>"   # raw read-only SQL; tables: components services pipes directives guards
 #                                     #   interceptors interfaces enums stores exports routes api_endpoints edges
 #                                     #   (+ views symbols, pages); edges.rel ∈ injects|imports|template|renders

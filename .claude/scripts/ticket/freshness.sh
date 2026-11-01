@@ -15,7 +15,7 @@
 #                and only on files BOTH changed (peer_probe: the rest is base drift, the dev row's business); a
 #                ticket already in dev counts only what it adds on top (own_base). A conflict after a rename on one
 #                side is reported under the new name the other side never touched, so it is not counted (known gap).
-#   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
+#   main checkout · BE (be-lib.sh repo_freshness) · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
 #   NEEDS-DECISION (stale-branch|dev-conflicts|ticket-changed, …) — the ticket branch is behind origin/main and
 #                not shipped, and/or the tree conflicts with origin/dev, and/or the Jira ticket got a comment,
@@ -23,7 +23,7 @@
 #   ERROR: … — no FE repo
 # Exit 0 on READY / NEEDS-DECISION (the last line is the verdict), 1 on ERROR.
 #
-# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel, then the local
+# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev), in parallel, then the local
 #          main / dev fast-forwarded to them (lib/ff-refs.sh, its 🟠 lines become rows); a ref-lock
 #          collision with another session cannot happen: git_fetch queues them. Without it: the refs as last fetched.
 # --all peers  instead: every pair of open tickets (the same probe), one 🟠 per conflicting pair with its files in
@@ -57,7 +57,6 @@ SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../lib/ff-refs.sh"
 REPO="$(fe_repo 2>&1)" || { echo "ERROR: $REPO"; exit 1; }
 WT="$ROOT/.worktrees/$KEY"
-E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 DB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
 DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
 DEF="${DEF:-main}"
@@ -176,13 +175,11 @@ if [ "$FETCH" = "1" ]; then
   fetch_repo "$REPO" "$DEF" "$DEV" & p_fe=$!
   fetch_repo "$BE_DIR" dev & p_be=$!
   fetch_repo "$MONO_DIR" dev & p_mono=$!
-  fetch_repo "$E2E_REPO" main & p_e2e=$!
   wait "$p_fe" || FETCH_FAIL="FE"
   wait "$p_be" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }ispeedtolead-be"
   wait "$p_mono" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }istl-monorepo"
-  wait "$p_e2e" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }e2e-tests"
   # a fetch never moves a local branch — move the base ones (checked-out ones stay: their owners move them)
-  FF_ROWS="$(ff_local_refs "$REPO" "$DEF" "$DEV"; ff_local_refs "$BE_DIR" main dev; ff_local_refs "$MONO_DIR" main dev; ff_local_refs "$E2E_REPO" main)"
+  FF_ROWS="$(ff_local_refs "$REPO" "$DEF" "$DEV"; ff_local_refs "$BE_DIR" main dev; ff_local_refs "$MONO_DIR" main dev)"
 fi
 
 # ── hot: dev-only drift ────────────────────────────────────────────────────────────────────────────
@@ -330,14 +327,6 @@ fi
 
 repo_freshness "ispeedtolead-be" "$BE_DIR" || true
 repo_freshness "istl-monorepo" "$MONO_DIR" || true
-
-if git -C "$E2E_REPO" rev-parse --git-dir >/dev/null 2>&1; then
-  e_br="$(git -C "$E2E_REPO" branch --show-current 2>/dev/null || echo '')"
-  e_behind="$(git -C "$E2E_REPO" rev-list --count HEAD..origin/main 2>/dev/null || echo '?')"
-  if [ "$e_br" != "main" ]; then echo "🟠 e2e-tests — на '$e_br', не на main"
-  elif [ "$e_behind" = "0" ]; then echo "🟢 e2e-tests — 0 позаду origin/main"
-  else echo "🟠 e2e-tests — $e_behind позаду origin/main (e2e.sh підтягне на наступному запуску)"; fi
-fi
 
 if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1; then
   idx="$(sqlite3 -readonly "$DB" "SELECT value FROM meta WHERE key='fe_head_sha'" 2>/dev/null || true)"

@@ -3,26 +3,25 @@
 
 WHY: nothing searched the past by CONTENT. `history.sh lessons brief --cap` finds lessons only by an exact
 capability, `jira-related` only Jira links, `history.sh show` only the same KEY. The corpus is small (history/
-~4 MB, specs/ ~1 MB), so plain SQLite FTS5 + BM25 is enough — no embeddings, no service. `unicode61
+~4 MB), so plain SQLite FTS5 + BM25 is enough — no embeddings, no service. `unicode61
 remove_diacritics 2` + prefix terms search Ukrainian and English alike.
 
 WHY a separate `.claude/precedent.db`, not project.db: claude-reseed.py builds project.db in a .tmp and swaps
 it in atomically — a `docs` table there would vanish on every reseed.
 
 Documents (one FTS row each; kind · key · capability · path · text):
-  history/<KEY>/r<N>/{ticket,research,plan,scenarios,review,fix-list}.md  kind = file stem (ticket = title +
-      Description + Custom fields only — comments and change history are noise for matching)
+  history/<KEY>/r<N>/{ticket,research,plan,qa-cases,review,fix-list}.md  kind = file stem (ticket = title +
+      Description + Custom fields only — comments and change history are noise for matching); rounds archived
+      before 2026-11-01 also carry scenarios.md, read as one more kind
   history/<KEY>/retro-<n>.md → retro · history/<KEY>/returns.md → returns
-  specs/<cap>/spec.md        → one `requirement` per `### Requirement:` block (key = the Provenance tickets)
   history/lessons.md         → one `lesson` per `## L-<nnn>` (key = its «з: <KEY>» ticket)
-  capability: round.md `capabilities:` (else scenarios.md `**Capability: x**`); a ticket with no round → the
-  specs whose Provenance names it; a requirement → its spec folder; a lesson → its scope.
+  capability: round.md `capabilities:` (else an old round's scenarios.md `**Capability: x**`); a lesson → its scope.
 
 Auto-rebuild: a signature (count + newest mtime of every source) is kept in meta; a query whose sources moved
 rebuilds first (~1 s), into a .tmp swapped in atomically — the same shape as claude-reseed.
 
 CLI (wrapped by claude-db.sh):
-  precedent.py query "<text>" [--k 5] [--exclude KEY]   # top-k tickets + top requirements + top lessons
+  precedent.py query "<text>" [--k 5] [--exclude KEY]   # top-k tickets + top lessons
   precedent.py key <KEY> [--k 5]                        # the query = that ticket's title + description + AC
   precedent.py index                                     # full rebuild
   precedent.py eval [--k 5]                              # leave-one-out hit@k (the plan's threshold check)
@@ -39,11 +38,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WS = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 CL = os.path.join(WS, ".claude")
 HIST = os.environ.get("PRECEDENT_HISTORY", os.path.join(CL, "history"))
-SPECS = os.environ.get("PRECEDENT_SPECS", os.path.join(CL, "specs"))
 WORK = os.path.join(CL, "work")
 DB = os.environ.get("PRECEDENT_DB", os.path.join(CL, "precedent.db"))
 
-ROUND_KINDS = ("ticket", "research", "plan", "scenarios", "review", "fix-list")
+ROUND_KINDS = ("ticket", "research", "plan", "qa-cases", "scenarios", "review", "fix-list")
 # a Jira key standing alone — not the tail of a test id like `UI-AUTOMATCH-READ-01`
 KEY_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]+-\d+(?![\w-])")
 TICKET_SECTIONS = ("## Description", "## Custom fields")
@@ -113,11 +111,6 @@ def sources():
                     out.append(p)
         if os.path.isfile(os.path.join(HIST, "lessons.md")):
             out.append(os.path.join(HIST, "lessons.md"))
-    if os.path.isdir(SPECS):
-        for cap in sorted(os.listdir(SPECS)):
-            p = os.path.join(SPECS, cap, "spec.md")
-            if os.path.isfile(p):
-                out.append(p)
     return out
 
 
@@ -129,18 +122,6 @@ def signature(files):
 
 def documents():
     """yield (kind, key, capability, path, text)"""
-    spec_keys = {}   # capability → the tickets its Provenance lines name
-    spec_docs = []
-    if os.path.isdir(SPECS):
-        for cap in sorted(os.listdir(SPECS)):
-            p = os.path.join(SPECS, cap, "spec.md")
-            if not os.path.isfile(p):
-                continue
-            t = read(p)
-            for block in re.split(r"(?m)^(?=### Requirement:)", t)[1:]:
-                keys = sorted(set(KEY_RE.findall(" ".join(re.findall(r"_Provenance:_[^\n]*", block)))))
-                spec_keys.setdefault(cap, set()).update(keys)
-                spec_docs.append(("requirement", " ".join(keys), cap, p, block.strip()))
     ticket_caps = {}
     if os.path.isdir(HIST):
         for key in sorted(os.listdir(HIST)):
@@ -151,8 +132,6 @@ def documents():
             caps = set()
             for r in rounds:
                 caps |= round_caps(os.path.join(kd, r))
-            if not caps:
-                caps = {c for c, ks in spec_keys.items() if key in ks}
             ticket_caps[key] = caps
             cap_s = " ".join(sorted(caps))
             for r in rounds:
@@ -177,7 +156,6 @@ def documents():
             src = re.search(r"^- з: ([A-Z][A-Z0-9]+-\d+)", block, re.M)
             yield ("lesson", src.group(1) if src else "", m.group(2).strip() if m else "",
                    f"{lp}#{m.group(1) if m else head[3:12]}", block.strip())
-    yield from spec_docs
 
 
 def build():
@@ -252,12 +230,12 @@ def terms(con, text, limit=40):
 
 
 def search(text, k=5, exclude=None):
-    """→ (tickets, requirements, lessons); tickets = [(key, caps, best doc row, score)], best first"""
+    """→ (tickets, lessons); tickets = [(key, caps, best doc row, score)], best first"""
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
         ts = terms(con, text)
         if not ts:
-            return [], [], []
+            return [], []
         match = " OR ".join('"' + t.replace('"', '""') + '"*' for t in ts)
         rows = con.execute("""SELECT kind, key, capability, path, bm25(docs) AS s,
                                      snippet(docs, 4, '«', '»', '…', 14)
@@ -265,13 +243,9 @@ def search(text, k=5, exclude=None):
     finally:
         con.close()
     ex = {exclude} if exclude else set()
-    tickets, reqs, lessons = {}, [], []
+    tickets, lessons = {}, []
     for r in rows:
         kind, key = r[0], r[1]
-        if kind == "requirement":
-            if not (ex & set(key.split())):
-                reqs.append(r)
-            continue
         if key in ex:
             continue
         if kind == "lesson":
@@ -286,7 +260,7 @@ def search(text, k=5, exclude=None):
         ss = sorted(x[4] for x in t["rows"])
         ranked.append((key, t["caps"], min(t["rows"], key=lambda x: x[4]), ss[0] + 0.5 * (ss[1] if len(ss) > 1 else 0)))
     ranked.sort(key=lambda x: x[3])
-    return ranked[:k], reqs[:3], lessons[:3]
+    return ranked[:k], lessons[:3]
 
 
 def rel(p):
@@ -300,27 +274,22 @@ def oneline(s, n=150):
 
 def show(text, k, exclude):
     ensure()
-    tickets, reqs, lessons = search(text, k, exclude)
+    tickets, lessons = search(text, k, exclude)
     if tickets:
         print("## Схожі тікети")
         for key, caps, best, _ in tickets:
             print(f"- {key} · {caps or '—'} · {best[0]} · {rel(best[3])}")
             print(f"    {oneline(best[5])}")
-    if reqs:
-        print("## Вимоги живої специфікації")
-        for r in reqs:
-            print(f"- {r[2]} · {rel(r[3])}{' · ' + r[1] if r[1] else ''}")
-            print(f"    {oneline(r[5])}")
     if lessons:
         print("## Уроки")
         for r in lessons:
             print(f"- {rel(r[3]).split('#')[-1]} · {r[2]} · з {r[1] or '—'}")
             print(f"    {oneline(r[5])}")
-    n = len(tickets) + len(reqs) + len(lessons)
+    n = len(tickets) + len(lessons)
     if n == 0:
         print("(0 збігів)")
     print()
-    print(f"READY: precedent — {len(tickets)} тікетів · {len(reqs)} вимог · {len(lessons)} уроків")
+    print(f"READY: precedent — {len(tickets)} тікетів · {len(lessons)} уроків")
 
 
 def ticket_query(key):
@@ -344,7 +313,7 @@ def evaluate(k):
     ensure()
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     caps = {}
-    for key, cap in con.execute("SELECT DISTINCT key, capability FROM docs WHERE kind NOT IN ('requirement','lesson')"):
+    for key, cap in con.execute("SELECT DISTINCT key, capability FROM docs WHERE kind != 'lesson'"):
         caps.setdefault(key, set()).update(cap.split())
     queries = {key for (key,) in con.execute("SELECT DISTINCT key FROM docs WHERE kind='ticket'")}
     con.close()
@@ -354,7 +323,7 @@ def evaluate(k):
         if not any(mine & c for o, c in caps.items() if o != key):
             alone.append(key)
             continue
-        tickets, _, _ = search(ticket_query(key), k, key)
+        tickets, _ = search(ticket_query(key), k, key)
         ok = [t[0] for t in tickets if mine & set(t[1].split())]
         total += 1
         hits += bool(ok)

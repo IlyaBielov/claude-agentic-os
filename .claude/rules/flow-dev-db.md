@@ -53,24 +53,16 @@ them to **seed/adjust a test fixture you own** (your `ilya-*` account, a throwaw
 ticket), with an explicit note of what you'll write and how it's reversible. Never bulk-mutate shared
 collections; never touch another user's documents. Prefer additive, clearly-tagged test data.
 
-## The company e2e suite's fixtures — the one sanctioned automated write path (user, 2026-10-12)
-The e2e repo's tests (`rules/flow-e2e-repo.md`) run against remote dev (or the local backend) and therefore write to
-`stl-dev`: a fixture registers a fresh `autotest+…` user and seeds a lead, and deletes both after the
-test. That is allowed — QA's own runs on dev already do it (≈1,100 `autotest+` users there) — under
-`rules/flow-e2e-repo.md` § Data: a test writes only records it created itself, hands each one to the cleanup
-store at once, and never changes the shared seed accounts. It is not a licence for an agent: the agents'
-own access stays read-only as above, and a write outside the suite's fixtures is still gated.
-
 ## How planning uses the DB (Plan phase — via the planner)
 BE code tells you the *intended* shape; the DB tells you the *real* one. When a ticket's behavior
 depends on data, verify assumptions against `stl-dev` before writing the contract:
 - Confirm a field **exists**, its real **type/nullability**, and its actual **enum/values** (schemas
   drift from the TS types).
 - Check **cardinality / presence** (does every `lead` really have the ref the FE assumes? how often is
-  it null?) so edge-case scenarios in `scenarios.md` are grounded, not guessed.
-- Pull **one real document** for the feature area to shape fixtures and the BDD Given/When/Then.
+  it null?) so the QA cases' `Хто:` / `БД:` and the plan's contract table are grounded, not guessed.
+- Pull **one real document** for the feature area to shape the contract table and the QA cases.
 Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for ~40% of
-seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
+seeded orders → the empty state is real"). See § Known dev data below (MyCRM AI linkage and the
 other hand-seeded rows).
 
 ## How verify/testing uses the DB (Review's verify — via the verify agent)
@@ -119,6 +111,6 @@ What is actually in `stl-dev` beyond the accounts above — read before planning
   `/game-mode`.
 - **AutoMatch programs of `ilya-wholesaler@`** (ISTL-7793, 2026-10-08): #6 `6a70673c41cb740c7644ffbb` =
   the only ACTIVE one (AL + Autauga); #3 `6a350a0e86590b212c4e4b2e` = draft AZ/15 counties; #7
-  `6ac78c8b75dbfa3c4ac382c4` = draft GA kept on purpose as the e2e fixture (owner DELETE → 403, only
+  `6ac78c8b75dbfa3c4ac382c4` = draft GA kept on purpose as a test fixture (owner DELETE → 403, only
   admin can remove). No active program without geo exists on dev → mock the list response with
   `page.route`, never a DB write.

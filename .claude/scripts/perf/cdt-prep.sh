@@ -5,7 +5,7 @@
 # A diagnosis run under other conditions than perf.sh's, on a page the login never reached, or next to a build
 # explains a different load — and reads just as convincing. This script refuses those starts:
 #   · the ticket's serve (port from .worktrees/.ports, never :4200) must answer;
-#   · no perf.sh run and no heavy job (cold suite · ng build · e2e) may hold its lock — CPU contention inflates
+#   · no perf.sh run and no heavy job (cold suite · ng build) may hold its lock — CPU contention inflates
 #     every long task the trace attributes;
 #   · a role's saved login (.claude/browser/.state/, this port else the newest — the JWT is not origin-bound) must
 #     not be expired. The token goes into a JS file (0600, /tmp/claude-<uid>/istl-cdt/ — inside the server's

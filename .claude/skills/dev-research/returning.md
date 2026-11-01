@@ -3,11 +3,11 @@
 Loaded by the MAIN loop of `/dev-research` when `history.sh show <KEY> --brief` (Pass A) says anything but `history: none`: we shipped this ticket before (`.claude/history/<KEY>/`, or a live `work/<KEY>/` with `ship done:`) and it is back. The bullets below are step A4 verbatim; the steps they name (B1, B2, Pass B, Pass D, D9) are the SKILL's.
 
    - The newest RETURN retro (the newest `retro-<n>` line of `history.sh show <KEY>` that is not `· сесія`;
-     read that file's `## Регресійний сценарій для фіксу`) whose regression scenario `research.md` § user-context
+     read that file's `## Регресійний QA-кейс для фіксу`) whose missed QA case `research.md` § user-context
      does not hold yet → append it now (`printf '%s\n' "### <ISO> — retro-<n>"
-     "<its ## Регресійний сценарій для фіксу>" | bash .claude/scripts/jira/research-write.sh <KEY> user-context
-     --append`): the retro wrote it into a work dir the spec-sync teardown deleted, and the plan's blind questions
-     read the round's scope from user-context.
+     "<its ## Регресійний QA-кейс для фіксу>" | bash .claude/scripts/jira/research-write.sh <KEY> user-context
+     --append`): the retro wrote it into a work dir the teardown deleted, and the plan's qa-cases agent reads
+     user-context.
    - B1 tells `jira-ticket` `returning: yes — shipped <date> (PR #<n>)`, so 3.1's critical signals are
      weighed against the ship date: a `reopened / QA failed / QA found` comment AFTER it is a return.
    - B2's `"<KEY>"` search also keeps hits after the ship date that describe wrong behavior (a DM from QA,

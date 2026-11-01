@@ -41,10 +41,9 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
   and the script matches by name, then by value. `design-tokens.sh map <worktree>` lists them all;
   a single value resolves with `design-tokens.sh resolve <worktree> <figma-var|#hex>…`.
   Raw hex / absolute positioning from the reference is a fallback for *intent* only — lean on the screenshot, then express it in our tokens
-  and layout primitives. Hardcoded colors/spacing that duplicate an existing token = review finding;
-  `review-bundle.sh` runs `design-tokens.sh audit` over the diff (`evidence/hexAudit.md`) so the
-  reviewer sees every new hex next to the token it duplicates. Legacy hex the diff does not touch is
-  out of scope.
+  and layout primitives. Hardcoded colors/spacing that duplicate an existing token = review finding
+  (`design-tokens.sh audit` over the diff shows every new hex next to the token it duplicates). Legacy hex
+  the diff does not touch is out of scope.
 - **Reuse existing components before generating new ones.** Search the project (plan.md's
   `### Index` / `claude-db.sh find`) for a component, layout pattern, or token that already matches
   the design intent and use it. Honor hints by priority: Code Connect snippet → component docs link →
@@ -58,28 +57,15 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 - Preserve designed geometry: keep the outer asset box and inner leaf dimensions explicit; don't
   stretch unlike assets with one global size or a broad descendant rule.
 
-## Verify = the certification for visual fidelity (see `flow-tdd-bdd.md`)
-A unit spec cannot certify Figma match (jsdom doesn't evaluate CSS). Visual/`verify`-routed scenarios
-prove out at Review's browser verify: `/dev-review` hands the **verify** agent the cached frames from
-`work/<KEY>/design.md` (PNG path + breakpoint + size + token table); the agent sets the viewport to the
-frame's width, screenshots the running app, `Read`s both images and compares — spacing, color, type,
-layout — reporting deviations as FAILED criteria, not asides. A breakpoint with no frame is judged
-against `design.md`'s `mobile:` answer, never against an invented reference.
+## Visual fidelity is checked in the browser
+A unit spec cannot certify a Figma match (jsdom doesn't evaluate CSS). A QA case whose `Екран:` is a design
+(`rules/flow-verify-design.md`) is checked at Review: the verify agent sets the viewport to the frame's width
+from `work/<KEY>/design.md`, screenshots the running app and compares with the cached frame — layout, spacing,
+color, type. A breakpoint with no frame is judged against `design.md`'s `mobile:` answer, never against an
+invented reference.
 
 ## Responsive frames
 A desktop-only design for components whose SCSS already has `@media` rules (or a ticket that asks for
 mobile) needs a mobile frame or an explicit answer — `/dev-figma` asks before Plan (`breakpoints:`
 line in `design.md`); otherwise it records that it did not ask. The FE's ladder: `≤ 767` mobile · `768–991`
 tablet · `992–1199` laptop · `≥ 1200` desktop.
-
-## Design checklist (`PLAN_BUDGET=warn|block`; unset → not written)
-`/dev-figma` writes under each node of `design.md` a `### Checklist` table — what a design check measures, one
-row per element × breakpoint × state × property:
-`| елемент | селектор або data-testid | брейкпоінт | стан | властивість | очікуване |` (e.g.
-`| кнопка «Go» | [data-testid=pager-go] | 991 | default | height | 40px |`).
-- **Breakpoints** — the ones the design names, plus every `@media` width the repo's SCSS uses ≥ 20 times
-  (`grep -rhoE "@media[^{]*[0-9]+px" src --include=*.scss | sort | uniq -c` in the worktree; today 767, 991, 1199).
-- **States** — only those the frame has: default, hover, focus, active, disabled, empty, loading, error.
-- **Values** in our units (SCSS px, tokens by name); a row with no frame behind it is never written.
-The planner adds one `check` row «design-check PASS» under each UI criterion; the check itself runs in step 4.6.
-

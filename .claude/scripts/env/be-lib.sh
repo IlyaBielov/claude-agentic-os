@@ -52,7 +52,7 @@ MONO_LOG="$BE_STATE/mono.log"
 #   v2  GET /health/ready         — the gateway's terminus readiness (outside the /api/v2 prefix).
 #   search GET /health/ready      — terminus with the searchClient indicator: 503 when its backend is down.
 # BE_ALIVE_PATH (/api/version, a static 200, no DB) separates "process up, Mongo not" from "down".
-# Callers pass the path, so e2e.sh / worktree-serve.sh use these same constants. Degrades to a bare TCP
+# Callers pass the path, so worktree-serve.sh uses these same constants. Degrades to a bare TCP
 # probe only when curl is absent, so it never hard-fails.
 BE_HEALTH_PATH="/api/settings/version"
 BE_ALIVE_PATH="/api/version"

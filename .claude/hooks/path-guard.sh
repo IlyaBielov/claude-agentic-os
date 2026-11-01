@@ -99,8 +99,8 @@ STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/ticke
 SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-close after its diff gate. "
              "Outside that phase it is read-only: put the change in work/<KEY>/scenarios.md as an ADDED/MODIFIED/REMOVED "
              "delta and let the sync fold it in — or STOP and ask the user.")
-PROOF_WHY = ("work/<KEY>/ac-runs.md and check.md are written ONLY by `fe-check.sh` (ac <n> · suite · gate), and "
-             "e2e-runs.tsv ONLY by `e2e.sh run` from Playwright\x27s report: a line written by hand is a verdict nobody ran. "
+PROOF_WHY = ("work/<KEY>/check.md is written ONLY by `fe-check.sh <KEY> gate` (ac-runs.md / e2e-runs.tsv are retired "
+             "ledgers, kept read-only): a line written by hand is a verdict nobody ran. "
              "Run the script; if it says FAIL, the code is not done — STOP and ask the user, never write the line.")
 RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/close/history.sh archive <KEY>` answered "
              "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "

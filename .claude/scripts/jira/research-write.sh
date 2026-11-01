@@ -4,14 +4,14 @@
 # research.md is the whole Research phase in ONE file. Every block is a `## section: <name>`; the file
 # is rewritten in a FIXED section order (_research-sections.sh), so two tickets read the same way:
 #
-#   digest        the ≤25-line digest the human approved (main loop saves it; digest-editor polishes it)
+#   digest        the ≤25-line digest the human approved (the main loop saves it)
 #   user-context  the user's standing steers + gate decisions — APPEND-only (main loop, /dev-plan)
 #   analysis      jira-ticket's judgment (### 3.1–3.5) — later judgments are APPENDED, never rewritten
 #   slack-sweep   the distilled Slack sweep (main loop)
 #   summary … overall   the per-section 💭 verdicts (see jira-verdict.sh — the `→` contract lives there)
 #
 # Why one script: up to FIVE writers touch this file in one run, concurrently (jira-ticket ·
-# jira-captions · jira-related · digest-editor · the main loop). An upsert keyed by section name,
+# jira-captions · jira-related · the main loop). An upsert keyed by section name,
 # serialized by flock, is the only write that survives that — a hand-edit drops a co-writer's block.
 #
 # Usage:

@@ -9,7 +9,6 @@
       "Bash(bash .claude/scripts/jira/jira-attachments.sh:*)",
       "Bash(bash .claude/scripts/jira/jira-key.sh:*)",
       "Bash(bash .claude/scripts/jira/research-report.sh:*)",
-      "Bash(bash .claude/scripts/e2e/e2e.sh:*)",
       "Bash(bash .claude/scripts/env/be-status.sh:*)",
       "WebSearch",
       "WebFetch(domain:github.com)",
@@ -177,17 +176,6 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/path-guard.sh"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/spec-nudge.sh"
           }
         ]
       }

@@ -153,7 +153,7 @@ EOF
 
 Exactly these five headings, in this order, every one present — «немає» under an empty one, never
 dropped. `### 3.5 Передісторія` names what this work builds on: the ticket the feature came from, the PR
-that introduced the bug, a related Done ticket («тост створено в ISTL-7035»), or «немає». Later
+that introduced the bug, a related Done ticket, or «немає». Later
 additions APPEND dated blocks after 3.5 (`### 🆕 Delta judgment <iso>` · `### 🆕 Context judgment
 <iso>`, via `--append`) — the numbered sections are never rewritten.
 
@@ -200,8 +200,7 @@ printf '%s\n' "…твій висновок…" | bash .claude/scripts/jira/jira
   `jira-related`; `git`, `slack`, `overall` → the MAIN LOOP (it produced those facts; `overall` is its
   synthesis, written last).
 - **`summary` is mandatory** (the report leads with it): what the ticket really is beneath its framing,
-  what has gone stale, what to distrust. The other five only when you have one — three good beat seven
-  filler. The related neighbourhood is still judged in `### 3.2` / `### 3.5`.
+  what has gone stale, what to distrust. The other five only when you have one. The related neighbourhood is still judged in `### 3.2` / `### 3.5`.
 - **Форма — ОБОВ'ЯЗКОВА.** Перший рядок: `→ одне речення, ≤160 символів` — це **все, що людина побачить
   на сторінці**; `jira-verdict.sh` REFUSE-ить інше. Далі порожній рядок і, за потреби, 0–8 рядків
   деталей під катом «розгорнуті висновки» — тільки якщо вони змінюють рішення.
@@ -247,14 +246,14 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       titles + the ticket's comments; ⛔ NEVER fetch, diff, or parse the PR's code. The `Рішення` row:
       one item per settled question — `**<автор питання>: питання, як воно стояло в коментарях** →
       <автор рішення>: ухвалене рішення[ — виконує <хто>]` (question bold, decision after the arrow).
-      `Коментарі` (only if `$PLAN_BUDGET` is set): each comment after the description by a PM/BA/QA
-      (`.claude/team/team.json`) or the author → `<who> <dd.mm>: підтверджує AC<n> | змінює AC<n>: <what> | не про AC`[ — суперечить опису].
+      `Коментарі`: each comment after the description by a PM/BA/QA (`.claude/team/team.json`) or the
+      author → `<who> <dd.mm>: підтверджує AC<n> | змінює AC<n>: <what> | не про AC`[ — суперечить опису].
+      Two people who disagree on what the user gets is NEVER a `Рішення`, even when one calls it «the
+      decision»: a ❓ naming both, for the plan's Open questions.
       The «виконує …» tail appears ONLY when the ticket itself names the executor (a tagged person,
       «окремою таскою на бекенд») — ⛔ never guess an owner. Unanswered questions belong in ❓
       uncertainties, never here. **Every list item is SELF-CONTAINED** — a full sentence with its own
-      explicit subject: «Тост Closer Program видимий на будь-якій сторінці», ніколи «Видимий на
-      будь-якій сторінці» (видимий ХТО?). No cryptic provenance parentheticals like «(ER з Bug
-      Description)» — the source is the ticket, that is implied. The `Статус` row also NAMES the
+      subject («Тост Closer Program видимий…», never «Видимий…»). The `Статус` row also NAMES the
       ticket's передісторія when one exists — the related ticket the feature came from, the PR that
       introduced the bug, «фікс поверх ISTL-xxxx»: a linked key in the digest is often the implementer's
       fastest orientation. The lead + rows MUST absorb every substantive custom field (Acceptance

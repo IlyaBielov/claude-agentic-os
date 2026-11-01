@@ -6,11 +6,10 @@
 #       run <cmd> under the ONE machine-wide heavy lock ($XDG_RUNTIME_DIR/istl-locks/heavy.lock), with
 #       nice 10 + idle I/O and a timeout (default 1200 s; RES_GUARD_TIMEOUT). While another heavy job holds
 #       the lock it prints `WAITING: heavy lock — <holder>` and waits (RES_GUARD_WAIT, default 1200 s).
-#       The child sees ISTL_HEAVY_HELD=1, so a script that takes the lock itself (fe-check suite / build,
-#       e2e.sh run) does not wait on its own parent. Exit: the command's · 124 timeout · 75 no lock in time.
-#   res-guard.sh check warm|serve|tree [<KEY>]
-#       may one more warm runner / serve / epoch tree start? Caps: ISTL_MAX_WARM 2 · ISTL_MAX_SERVE 3 ·
-#       ISTL_MAX_TREES (= ISTL_MAX_WARM: each epoch tree carries its own warm runner, lib/epoch.sh) · ISTL_MIN_FREE_GB 6.
+#       The child sees ISTL_HEAVY_HELD=1, so a script that takes the lock itself (fe-check suite / build)
+#       does not wait on its own parent. Exit: the command's · 124 timeout · 75 no lock in time.
+#   res-guard.sh check warm|serve [<KEY>]
+#       may one more warm runner / serve start? Caps: ISTL_MAX_WARM 2 · ISTL_MAX_SERVE 3 · ISTL_MIN_FREE_GB 6.
 #       Lists the live ones, idlest first. Last line `READY: …` (exit 0) or
 #       `NEEDS-DECISION (res-cap): …` (exit 3) — it names what could be stopped and never stops anything.
 #   res-guard.sh status
@@ -35,12 +34,12 @@ case "$cmd" in
     [ $rc -ne 124 ] || echo "ERROR: $label hit the ${t}s timeout"
     exit $rc ;;
   check)
-    kind=${1:-}; [[ "$kind" == warm || "$kind" == serve || "$kind" == tree ]] || { echo "ERROR: usage: res-guard.sh check warm|serve|tree [<KEY>]"; exit 2; }
+    kind=${1:-}; [[ "$kind" == warm || "$kind" == serve ]] || { echo "ERROR: usage: res-guard.sh check warm|serve [<KEY>]"; exit 2; }
     res_check "$kind" "${2:-}"; exit $? ;;
   status)
     h="$(lock_path heavy)"
     if ( flock -n 7 ) 7>"$h"; then echo "heavy lock: free"; else echo "heavy lock: held — $(cat "$h.holder" 2>/dev/null || echo '?')"; fi
-    res_check warm | sed '$d'; res_check serve | sed '$d'; res_check tree | sed '$d'
+    res_check warm | sed '$d'; res_check serve | sed '$d'
     exit 0 ;;
-  *) echo "ERROR: usage: res-guard.sh heavy <label> [--timeout <s>] -- <cmd…> · check warm|serve|tree [<KEY>] · status"; exit 2 ;;
+  *) echo "ERROR: usage: res-guard.sh heavy <label> [--timeout <s>] -- <cmd…> · check warm|serve [<KEY>] · status"; exit 2 ;;
 esac

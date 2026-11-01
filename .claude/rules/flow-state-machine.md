@@ -20,12 +20,11 @@ run start: <ISO>                                     # state-log.sh <KEY> start 
 <token> started: <ISO>                               # state-log.sh <KEY> begin <token> — every phase's first action
 <token> done: <ISO> · agents:<n>                     # state-log.sh <KEY> line "…" — before the selector
 <token> gate: approved <ISO>                         # state-log.sh <KEY> approve <token> — only on the person's answer
-<token> gate: approved <ISO> · auto — <why>          # state-log.sh <KEY> auto plan|review — no dispute left (phase-report § 2)
-review gate: auto-fix <ISO> — <why>                  # state-log.sh <KEY> auto review-fix — a FAIL looped back unasked (≤ 2 in a row)
+<token> gate: approved <ISO> · auto — <why>          # state-log.sh <KEY> auto review — a PASS round (phase-report § 2)
+review gate: auto-fix <ISO> — <why>                  # state-log.sh <KEY> auto review-fix — a FAIL looped back unasked (≤ 2 per plan)
 <token> skipped (<reason>): <ISO>
 note: <free text>                                    # never a phase, gate or PR signal
 note: <status> · NEXT: <command>                     # /dev-exit's resume line
-spec-sync done: <ISO>
 ```
 
 Tokens the six steps write:
@@ -33,14 +32,14 @@ Tokens the six steps write:
 | Step | Token | `done` | Gate |
 |---|---|---|---|
 | 1 `/dev-research` | `research` | end of the run · `research done (no gate): …` when nothing needs the person | conditional |
-| 2 `/dev-plan` | `plan` | before the selector | 🔒 · auto when no dispute is left |
+| 2 `/dev-plan` | `plan` | `plan done: <ISO> · agents:<n> · lane <S\|M\|L>` before the selector | 🔒 always |
 | 3 `/dev-implement` | `implement` | `implement done (clean): <ISO> · agents:<n>` — always clean: done is fe-check's verdict, and the line lets `phase-launch-guard.sh` pass the chain into Review | — |
-| 4 `/dev-review` | `review` | `review done (PASS\|FAIL, <n>/<m> runtime): <ISO> · agents:<n>` before the selector | 🔒 · auto when no dispute is left |
+| 4 `/dev-review` | `review` | `review done (PASS\|FAIL\|PARTIAL\|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>` | auto on PASS / FAIL · 🔒 on PARTIAL / CAP |
 | 5 `/dev-push` | `ship` · `report-back` | `ship done: … · PR #<n>` after the push · `report-back done` / `report-back skipped (<reason>)` | 🔒 (ship: before the push) |
 | 6 `/dev-merge` | `merge` | `merge done: … · PR #<n> → dev <sha>` after the push | 🔒 (before the push) |
-| – `/dev-close` | `retro` · `spec-sync done` | `retro done` before the selector · `spec-sync done` after the spec is written | 🔒 |
+| – `/dev-close` | — | `note: close: …` lines only | 🔒 keep-or-clean only when the ticket goes on |
 
-Legacy tokens (`analyze` `workspace` `certify` `check` `verify`) stay valid so older files parse; no
+Legacy tokens (`analyze` `workspace` `certify` `check` `verify` `retro`) and the old `spec-sync done` line stay valid so older files parse; no
 step writes them any more.
 
 ## The state machine — `scripts/lib/state-machine.awk`

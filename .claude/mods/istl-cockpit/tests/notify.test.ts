@@ -158,7 +158,7 @@ test('/dev-notify turns the sound off for a while, back on, and plays a test', a
 
 const ticket = (key: string, pr: Record<string, unknown> | null) => ({
   key, title: 't', rank: 5, step: 'Push', gate: '', pr, git: { dirty: 0, ahead: 0, behind: 0 }, port: null, serving: false,
-  backend: 'remote', next: '', cmd: '', touched: 0, jira: '', acs: null,
+  backend: 'remote', next: '', cmd: '', touched: 0, jira: '',
 })
 const pr = (fields: Record<string, unknown>) => ({ num: 941, state: 'OPEN', ci: 'pending', review: 'none', merge: 'mergeable', base: 'dev', url: 'https://github.com/o/r/pull/941', ...fields })
 

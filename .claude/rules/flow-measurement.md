@@ -46,7 +46,7 @@ modules: bundle, vitals, net
 routes: guest /, wholesaler /leads, guest /auth/login (control)
 expect: <what should move and roughly how much — e.g. 3p JS on guest / −400 KB; initial ≤ before>
 ```
-A `needed` measurement adds a `verify` scenario whose proof is `work/<KEY>/perf/compare.md`
+A `needed` measurement adds a QA case whose proof is `work/<KEY>/perf/compare.md`
 ("Then the first load of `/` carries ≥300 KB less third-party JS than before"). The `expect:` line is
 a prediction, not an AC — the AC is what the ticket says.
 

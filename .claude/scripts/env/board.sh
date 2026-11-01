@@ -10,12 +10,6 @@
 # caches (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes — refreshed by its 1 Hz render) and
 # work/<KEY>/{state,ticket,research}.md. No network, no git: a call costs one awk and one python.
 #
-# `acs` — the ticket's acceptance criteria as ac-status.sh --json ticks them (lib/criteria.ts, the one parser
-# every gate reads), slimmed for reading: each criterion's short title, the ticket's own text, its state and
-# fate, and the tests under it. ac-status costs ~0.7 s a ticket, so its answer is cached per ticket in
-# istl-cache/board-ac/<KEY>.json under a signature of work/<KEY>/'s files and the worktree's git counts, and
-# re-run when that moves or the cache is older than AC_TTL seconds (a spec run can go stale without either).
-#
 # `cmd` — the command a person would type next, by the resume rule (CLAUDE.md § Entry points, the
 # SessionStart "Resume state" block): a 🔒 gate → the SAME step's command (it shows the gate again);
 # a /dev-exit `NEXT: /dev-…` note newer than the last phase line → that; a step started and not
@@ -46,8 +40,7 @@ ROWS=""
 (( ${#KEYS[@]} > 0 )) && ROWS=$(awk -v keys="${KEYS[*]}" -v gs=1 "$SM_AWK$BOARD_AWK" "${files[@]}" /dev/null 2>/dev/null)
 
 ROWS="$ROWS" WS="$WS" C="$C" AC_TTL="${AC_TTL:-300}" python3 -I - <<'PY'
-import json, os, re, subprocess, time
-from concurrent.futures import ThreadPoolExecutor
+import json, os, re, time
 
 ws, c = os.environ["WS"], os.environ["C"]
 work = os.path.join(ws, ".claude", "work")
@@ -146,83 +139,6 @@ for row in os.environ.get("ROWS", "").splitlines():
         "touched": touched,
         "jira": f"{jira}/browse/{key}",
     })
-
-# ── acceptance criteria (ac-status.sh --json), cached per ticket
-acdir = os.path.join(c, "board-ac")
-os.makedirs(acdir, exist_ok=True)
-ttl = int(os.environ.get("AC_TTL", "300"))
-DONE = {"pass", "skipped"}
-
-def signature(t):
-    d = os.path.join(work, t["key"])
-    try:
-        names = sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)))
-    except OSError:
-        return ""
-    stamp = ",".join(f"{n}:{os.stat(os.path.join(d, n)).st_mtime_ns}" for n in names)
-    # verify's media dirs too: a video lands after its `clip:` line, and a link is drawn only once its file exists
-    shots = os.path.join(d, "screens")
-    try:
-        stamp += "," + ",".join(f"{r}:{os.stat(os.path.join(shots, r)).st_mtime_ns}" for r in sorted(os.listdir(shots))
-                                if os.path.isdir(os.path.join(shots, r)))
-    except OSError:
-        pass
-    return f"{stamp}|{t['git']['dirty']}/{t['git']['ahead']}"
-
-# verify's screenshots and videos (`shot:` / `clip:` under a row), as absolute paths the pane links to;
-# a file gone (a pruned round, a teardown) is dropped, never linked
-def media(key, items):
-    out = [{"path": os.path.join(work, key, m.get("path", "")), "caption": m.get("caption", "")} for m in items or []]
-    return [m for m in out if os.path.isfile(m["path"])]
-
-def slim(raw, key):
-    items = []
-    for a in raw.get("items", []):
-        tests = [{"name": s.get("name", ""), "state": s.get("state", ""), "route": s.get("route", ""),
-                  "headline": s.get("headline") is True, "note": s.get("note", "") if s.get("state") != "pass" else "",
-                  "shots": media(key, s.get("shots")), "clips": media(key, s.get("clips"))}
-                 for s in [*a.get("scenarios", []), *(a.get("children") or [])]]
-        items.append({"n": a.get("n"), "title": a.get("title", ""), "text": a.get("text", ""),
-                      "state": a.get("state", ""), "fate": a.get("fate", ""), "fateNote": a.get("fateNote", ""),
-                      "note": a.get("note", ""), "tests": tests})
-    live = [a for a in items if a["state"] != "deferred"]
-    return {"source": raw.get("source", ""), "verdict": raw.get("verdict") or "",
-            "done": sum(a["state"] in DONE for a in live), "total": len(live),
-            "likely": sum(a["state"] == "likely" for a in live), "failed": sum(a["state"] in ("fail", "partial") for a in live),
-            "later": len(items) - len(live), "items": items}
-
-def criteria(t):
-    # one ticket's trouble (a file renamed under the scan, a full disk, an odd ac-status answer) costs that
-    # ticket its criteria, never the whole board
-    try:
-        return criteria_of(t)
-    except Exception:
-        return None
-
-def criteria_of(t):
-    sig, cache, held = signature(t), os.path.join(acdir, f"{t['key']}.json"), {}
-    try:
-        with open(cache, encoding="utf-8") as f:
-            held = json.load(f)
-        if held.get("sig") == sig and time.time() - held.get("at", 0) < ttl:
-            return held["acs"]
-    except (OSError, ValueError, KeyError):
-        pass
-    try:
-        out = subprocess.run(["bash", os.path.join(ws, ".claude", "scripts", "check", "ac-status.sh"), t["key"], "--json"],
-                             capture_output=True, text=True, timeout=30).stdout  # exit 1 = findings, JSON still printed
-        acs = slim(json.loads(out), t["key"])
-    except (subprocess.TimeoutExpired, ValueError):
-        return held.get("acs")       # a slow or broken run keeps the last good criteria, never «no criteria yet»
-    tmp = f"{cache}.tmp.{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"sig": sig, "at": time.time(), "acs": acs}, f, ensure_ascii=False)
-    os.replace(tmp, cache)
-    return acs
-
-with ThreadPoolExecutor(max_workers=4) as pool:
-    for t, acs in zip(tickets, pool.map(criteria, tickets)):
-        t["acs"] = acs if acs and acs["items"] else None
 
 tickets.sort(key=lambda t: (t["touched"], t["key"]), reverse=True)
 print(json.dumps({"tickets": tickets, "repo": repo, "remote": remote, "at": int(time.time())}, ensure_ascii=False))

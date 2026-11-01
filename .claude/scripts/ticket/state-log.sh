@@ -160,7 +160,8 @@ case "$CMD" in
     ;;
   auto)
     TOKEN=${1:-}; WHY=${2:-}
-    case "$TOKEN" in plan|review|review-fix) ;; *) echo "REFUSED: auto takes plan | review | review-fix"; exit 2;; esac
+    # the Plan gate is always shown since 2026-11-01 (it is the understanding check, ISTL-7895): no auto plan
+    case "$TOKEN" in review|review-fix) ;; plan) echo "REFUSED: the plan gate is always the person's — present the selector"; exit 2;; *) echo "REFUSED: auto takes review | review-fix"; exit 2;; esac
     [ -n "$WHY" ] || { echo "REFUSED: an auto gate says why nothing was asked (e.g. \"0 disputes · lint clean\")"; exit 2; }
     case "$WHY" in *$'\n'*) echo "REFUSED: one line"; exit 2;; esac
     [ -f "$STATE" ] || { echo "REFUSED: no state.md at $STATE"; exit 2; }

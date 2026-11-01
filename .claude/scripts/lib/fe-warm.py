@@ -12,7 +12,7 @@ later reader, which could miss a report between two calls).
         (plus angular.json / package.json / tsconfig*.json), then print the verdict from the state.
         --expect: spec files (relative to WT) that must be in the state, else exit 5 — a spec file created
         after the watcher started is NOT an entry point of its bundle (the Angular builder fixes the list at
-        start), so the caller restarts the watcher. --only: judge just these files (the spec-author's slice);
+        start), so the caller restarts the watcher. --only: judge just these files (the caller's slice);
         without it the whole state is judged (the suite as the watcher knows it).
         --pidfile: the runner's pidfile — a missing file or a dead pid ends the wait at once (exit 3)
         instead of sitting on the deadline after a worktree-stop or a crash.
@@ -342,7 +342,7 @@ def cmd_test(logs, wt, timeout_s, expect, only, pidfile=''):
             print(' FAIL  %s' % rel(wt, p))
             if v['message'] and not v['failed']:
                 print('       ' + v['message'].splitlines()[0][:200])
-            for t in v['failed'][:60]:   # red-proof.sh reads every failed scenario from these lines
+            for t in v['failed'][:60]:
                 print('   × %s' % t['name'])
                 for line in [x for x in t['message'].splitlines() if x.strip()][:3]:
                     print('       ' + line[:200])

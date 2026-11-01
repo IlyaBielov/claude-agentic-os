@@ -29,10 +29,13 @@ related keys).
 **Pass C — while they run** (procedure.md § Pass C): `bash .claude/scripts/jira/jira-ctx-changed.sh <KEY>` names what
 to rewrite; your `git` and `slack` verdicts through `jira-verdict.sh`.
 
-**Pass D** (procedure.md § Pass D, in order): the digest VERBATIM → `research-write.sh <KEY> digest` · `digest-editor`
-(a new digest, after the captions) ∥ your `overall` verdict · `bash .claude/scripts/jira/research-report.sh <KEY>` pasted
+**Pass D** (procedure.md § Pass D, in order): the digest VERBATIM → `research-write.sh <KEY> digest` · your `overall` verdict · `bash .claude/scripts/jira/research-report.sh <KEY>` pasted
 verbatim under `━━ <KEY> · <title> — parse <mode>` · its `▲` stderr obeyed · `jira-ctx-changed.sh <KEY> --stamp` LAST ·
 `state-log.sh <KEY> line "research done[ (no gate)]: <ISO> · agents:<n>"` BEFORE any selector.
+
+**Two people, two answers** (procedure.md § C2): a contradiction between two people about what the user gets is
+never settled at research — not by the newer date, not by a source that calls one of them «the decision». Name both
+(who · when · what) in the `overall` verdict; the planner carries it into `### Open questions` and the plan gate asks it.
 
 **🔒 Gate — only when there is something to ask** (procedure.md § D7): the digest says `gate: NEEDED` or `git.md`
 says `decision: NEEDS-DECISION` → ONE `AskUserQuestion` (≤ 4 questions, no `Далі` in it; the branch question per

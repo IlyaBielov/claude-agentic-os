@@ -23,12 +23,6 @@ let boardJson = BOARD
 const NOW = () => Math.round(Date.now() / 1000)
 
 // The engine beneath the mod: a workspace with board.sh, a claims dir holding `claims`, a prompt box.
-// What the small model answers for ISTL-7709's criteria (only AC1 and AC2 retold).
-const RETOLD = JSON.stringify([
-  { n: 1, what: 'Брейкпоінти описані в одному місці, і перший компонент уже бере їх звідти.', check: 'Збірка дає той самий CSS, що й до зміни.', tests: ['CSS пілота не змінився'] },
-  { n: 2, what: 'Стор знає, чи це мобільна ширина, і перемикається рівно на межі 767/768.', check: 'Юніт-тести на межах.', tests: ['isMobile на межі 767/768'] },
-])
-
 const TEAM = { people: [{ name: 'Dmytro Ovcharenko', github: 'Dmitrovich2022' }] }
 // gh pr view <n> --json reviewRequests,latestReviews, per PR number
 const PR_REVIEWS: Record<string, unknown> = {
@@ -39,26 +33,9 @@ const engine = (
   on: On,
   claims: Record<string, { key: string; at: number }> = {},
   messages: unknown[] = [],
-  model: { isAnswered: true; text: string } | { isAnswered: false; reason: string } | 'hang' = { isAnswered: true, text: RETOLD },
   boardFails: () => boolean = () => false,
-  fate: string[] = [],
 ) => {
   const filled: string[] = []
-  const stored: Record<string, unknown> = {}
-  const asked: string[] = []
-  const fated: string[] = []
-  on('store.get', (_, e) => ({ value: stored[e.key] }))
-  on('store.set', (_, e) => { stored[e.key] = e.value; return { value: undefined } })
-  on('model.complete', (_, e) => {
-    // a deferred criterion's reason has a prompt of its own, answered by `fate`
-    if (String(e.system).includes('перенесено')) {
-      fated.push(String(e.prompt))
-      return { value: { isAnswered: true, text: JSON.stringify(fate), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
-    }
-    asked.push(String(e.prompt))
-    if (model === 'hang') return new Promise<never>(() => undefined)
-    return { value: model.isAnswered ? { ...model, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } : model }
-  })
   const copied: string[] = []
   on('command.register', () => ({ value: { command: 'dev-cockpit' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -80,7 +57,7 @@ const engine = (
   on('clock.after', () => ({ value: { cancel: () => undefined } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  return { filled, copied, stored, asked, fated }
+  return { filled, copied }
 }
 
 const submit = ($: EngineInterface, name: string, args: string) =>
@@ -158,34 +135,6 @@ test('an owned session narrows to its ticket; the others get no button', async (
   expect(copied).toEqual([])
 })
 
-test('the AC reader shows a ticket\'s criteria in full, later ones in view too', async ($, on) => {
-  engine(on)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await cockpit.find({ key: 'ac-ISTL-7709' })).toBeDefined()
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-
-  const READER = { ...PANE, requestId: 'istl-ac', props: { ...PANE.props, title: 'AC ISTL-7709' } }
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...READER, surface })
-    expect(await ui.find({ type: 'Text', text: /AC 1\/3/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /breakpoints\.ts \+ токени SCSS/ })).toBeDefined()
-    // criteria moved out of this round stay in view, never folded
-    expect(await ui.find({ type: 'Text', text: /DevTools device toolbar/ })).toBeDefined()
-    // every criterion folds its tests to one line; a click on it opens that criterion's alone
-    expect(await ui.find({ type: 'Text', text: /isMobile\(\) у сторі перемикається/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Пілот на 767 і 768 px рендериться як раніше/ })).toBeUndefined()
-    await ui.press({ key: 'tests1' })
-    expect(await ui.find({ type: 'Text', text: /Пілот на 767 і 768 px рендериться як раніше/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
-    await ui.press({ key: 'tests1' })
-    expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
-    await ui.unmount()
-  }
-})
-
 test('a resumed session takes back the ticket it last ran a /dev- command for', async ($, on) => {
   engine(on, {}, [
     { role: 'user', text: '<command-name>/dev-review</command-name>\n<command-args>ISTL-7708</command-args>', toolUses: [] },
@@ -195,83 +144,6 @@ test('a resumed session takes back the ticket it last ran a /dev- command for', 
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /сесія веде ISTL-7711/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /AC10 / })).toBeDefined()
-  await ui.unmount()
-})
-
-const settle = () => new Promise(resolve => setTimeout(resolve, 20))
-const READER_OF = (key: string) => ({ ...PANE, requestId: 'istl-ac', props: { ...PANE.props, title: `AC ${key}` } })
-
-test('the reader shows the ticket text first, then retells the criteria in plain words', async ($, on) => {
-  const { stored, asked } = engine(on)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Як перевіряємо: Юніт-тести на межах/ })).toBeDefined()
-  // the ticket's own words stand above the retelling, no key needed
-  expect(await ui.find({ type: 'Text', text: /З тікета: .*exports BREAKPOINTS/ })).toBeDefined()
-  // an AC the model did not retell keeps the ticket's own words
-  expect(await ui.find({ type: 'Text', text: /npm run lint, npm test/ })).toBeDefined()
-  await ui.unmount()
-
-  expect(asked).toHaveLength(1)
-  expect(Object.keys(stored)).toEqual(['plain:ISTL-7709'])
-  const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await again.press({ key: 'ac-ISTL-7709' })
-  await again.unmount()
-  await settle()
-  expect(asked).toHaveLength(1)
-})
-
-test('the reader retells why a criterion left the round, and hides the raw plan note', async ($, on) => {
-  const told = Array.from({ length: 8 }, (_, i) => `Причину ${i + 1} пояснено простими словами.`)
-  const { stored, fated } = engine(on, {}, [], { isAnswered: true, text: RETOLD }, () => false, told)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-
-  expect(fated).toHaveLength(1)
-  expect(JSON.parse(fated[0])).toContain('крок 2 (`ticket.md:74-82`)')
-  expect(Object.keys(stored).filter(k => k.startsWith('note:'))).toHaveLength(8)
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Чому перенесено: Причину 1 пояснено простими словами/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /ticket\.md:74-82/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a reply with a stray quote and a cut-off tail still retells the criteria that parse', async ($, on) => {
-  const broken = `[{"n":1,"what":"Брейкпоінти описані в одному місці.","check":"Збірка дає той самий CSS.","tests":[]},` +
-    `{"n":2,"what":"Див. "A/B test data".","check":"x","tests":[]},` +
-    `{"n":3,"what":"Обірвано на півсло`
-  engine(on, {}, [], { isAnswered: true, text: broken })
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Не вдалося пояснити простими словами/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a failed retelling says so and shows the ticket text', async ($, on) => {
-  engine(on, {}, [], { isAnswered: false, reason: 'api-error' })
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Не вдалося пояснити простими словами/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /exports BREAKPOINTS with the values above/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -323,27 +195,13 @@ test('a resume skips refused calls and honours release', async ($, on) => {
 
 test('a failed board run keeps the last good board on screen', async ($, on) => {
   let fail = false
-  engine(on, {}, [], undefined, () => fail)
+  engine(on, {}, [], () => fail)
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   fail = true
   await $.command.run({ command: 'dev-cockpit', args: '' } as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /boom/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /ISTL-7708/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('while the model is still answering, the reader shows the ticket text, not placeholders', async ($, on) => {
-  engine(on, {}, [], 'hang')
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /пояснюю простими словами, а поки показую текст тікета/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /exports BREAKPOINTS with the values above/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^пояснюю простими словами…$/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -385,47 +243,6 @@ test('an approved PR leaves «Чекає інших» for the person\'s own lane
     expect(await ui.find({ type: 'Text', text: /⏳ .*PR #941/ })).toBeUndefined()
     await ui.press({ key: 'run-ISTL-7708' })
     expect(filled).toEqual(['/dev-merge ISTL-7708'])
-    await ui.unmount()
-  } finally {
-    boardJson = BOARD
-  }
-})
-
-test('the reader folds verify\'s screenshots and video under a criterion, one captioned link a line', async ($, on) => {
-  const W = '/ws/.claude/work/ISTL-7709/screens/r1'
-  const withMedia = JSON.parse(BOARD)
-  const t = withMedia.tickets.find((x: { key: string }) => x.key === 'ISTL-7709')
-  t.acs.items[0].tests[0] = {
-    ...t.acs.items[0].tests[0],
-    shots: [{ path: `${W}/row1-1.png`, caption: 'панель після «austin»' }, { path: `${W}/row1-2.png`, caption: '' }],
-    clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }],
-  }
-  // a take two tests share is listed once
-  t.acs.items[0].tests[1] = { ...t.acs.items[0].tests[1], clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }] }
-  boardJson = JSON.stringify(withMedia)
-  try {
-    engine(on)
-    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-    const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await cockpit.press({ key: 'ac-ISTL-7709' })
-    await cockpit.unmount()
-    await settle()
-
-    const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-    const hrefs = async () => (await ui.findAll({ type: 'Link' })).map(l => String(l.props.href)).filter(h => h.startsWith('file://'))
-    // folded: the count only, no link yet
-    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▸')
-    expect(await hrefs()).toEqual([])
-    await ui.press({ key: 'media1' })
-    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▾')
-    // each test's shots, then its video; the take two tests share once
-    expect(await hrefs()).toEqual([`file://${W}/row1-1.png`, `file://${W}/row1-2.png`, `file://${W}/row1.webm`])
-    expect(await ui.find({ type: 'Text', text: /^панель після «austin»/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^набір «aus»→«austin»/ })).toBeDefined()
-    // no caption → the test's (retold) name
-    expect(await ui.find({ type: 'Text', text: /^CSS пілота не змінився/ })).toBeDefined()
-    // a criterion with no media has no fold
-    expect(await ui.find({ key: 'media2' })).toBeUndefined()
     await ui.unmount()
   } finally {
     boardJson = BOARD
