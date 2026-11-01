@@ -21,7 +21,7 @@ run start: <ISO>                                     # state-log.sh <KEY> start 
 <token> done: <ISO> · agents:<n>                     # state-log.sh <KEY> line "…" — before the selector
 <token> gate: approved <ISO>                         # state-log.sh <KEY> approve <token> — only on the person's answer
 <token> gate: approved <ISO> · auto — <why>          # state-log.sh <KEY> auto review — a PASS round (phase-report § 2)
-review gate: auto-fix <ISO> — <why>                  # state-log.sh <KEY> auto review-fix — a FAIL looped back unasked (≤ 2 per plan)
+review gate: auto-fix <ISO> — <why>                  # state-log.sh <KEY> auto review-fix — a FAIL looped back unasked (≤ 2 in a row without the person's answer, within the lane's time ceiling; fix-list.sh caps 2 fix rounds per plan)
 <token> skipped (<reason>): <ISO>
 note: <free text>                                    # never a phase, gate or PR signal
 note: <status> · NEXT: <command>                     # /dev-exit's resume line
@@ -39,7 +39,7 @@ Tokens the six steps write:
 | 6 `/dev-merge` | `merge` | `merge done: … · PR #<n> → dev <sha>` after the push | 🔒 (before the push) |
 | – `/dev-close` | — | `note: close: …` lines only | 🔒 keep-or-clean only when the ticket goes on |
 
-Legacy tokens (`analyze` `workspace` `certify` `check` `verify` `retro`) and the old `spec-sync done` line stay valid so older files parse; no
+`retro` is `/dev-retro`'s gate token. Legacy tokens (`analyze` `workspace` `certify` `check` `verify`) and the old `spec-sync done` line stay valid so older files parse; no
 step writes them any more.
 
 ## The state machine — `scripts/lib/state-machine.awk`

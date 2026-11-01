@@ -53,9 +53,14 @@ def is_open(text: str) -> bool:
 
 
 def review_rounds_since_plan(text: str) -> int:
+    """`from review` rounds after the last `## plan` line. A fix-list from before 2026-11-01 has no `## plan`: then only
+    rounds in the new item format count — an old round (`- AC<n> · …` items) never spends the new cap."""
     at = [m.end() for m in re.finditer(r"(?m)^## plan · .*$", text)]
     tail = text[at[-1]:] if at else text
-    return len(re.findall(r"(?m)^## round \d+ — from review ", tail))
+    rounds = [r for r in re.split(r"(?m)^(?=## )", tail) if re.match(r"## round \d+ — from review ", r)]
+    if at:
+        return len(rounds)
+    return sum(1 for r in rounds if any(ITEM.match(l) for l in r.splitlines()[1:]))
 
 
 def parse_items(lines):

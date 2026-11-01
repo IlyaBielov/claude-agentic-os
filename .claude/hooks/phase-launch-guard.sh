@@ -27,9 +27,9 @@
 # origin.kind = task-notification: no person spoke, so it is no turn boundary (ISTL-7787: the guard
 # read it as one and refused every chain link after a background agent).
 # THE auto links (2026-10-20, user: «гейти тільки коли справді незрозуміло»): a gate whose phase found nothing to
-# ask is recorded by `state-log.sh auto` and the phase launches the next step itself — plan `gate: approved … ·
-# auto` → /dev-implement · review `gate: auto-fix` → /dev-implement · review `gate: approved … · auto` →
-# /dev-push (only `--push`; push still asks before anything leaves the machine). Each holds only while that auto
+# ask is recorded by `state-log.sh auto` and the phase launches the next step itself — review `gate: auto-fix` → /dev-implement · review `gate: approved … · auto` →
+# /dev-push (only `--push`; push still asks before anything leaves the machine). The plan link was removed 2026-11-01:
+# the plan gate is the understanding check, always the person's (a legacy `plan gate: approved … · auto` line links nothing). Each holds only while that auto
 # line is the KEY's LAST phase line and the KEY's last phase launch in this session was the phase that wrote it.
 # Fixtures: scripts/health/hooks-contract-test.sh (both directions). No jq (uses python3).
 set -uo pipefail
@@ -87,7 +87,7 @@ def clean_before(skill, args):
 
 # skill → [(the phase that writes the auto line, its prefix, a mark it must carry)] — state-log.sh `auto`
 AUTO = {
-    "dev-implement": [("dev-plan", "plan gate: approved", "· auto"), ("dev-review", "review gate: auto-fix", "")],
+    "dev-implement": [("dev-review", "review gate: auto-fix", "")],   # no plan link: the plan gate is always shown (2026-11-01)
     "dev-push": [("dev-review", "review gate: approved", "· auto")],
 }
 

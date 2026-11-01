@@ -36,7 +36,7 @@ never add a new check; the human approves each one. Once a week `/dev-retro --st
 
 **Done is a script's verdict, never an agent's word.** Implement is done when `check.md`'s last round
 (`fe-check.sh <KEY> gate`) is PASS on that very tree; Review's browser verdict is `verify.md`'s round. The
-agent that wrote the code never certifies it. Workflows return a verdict and at most 10 lines.
+agent that wrote the code never certifies it. Workflows return a verdict and a few lines; plan-panel and review-flow also return the plan / review markdown the main loop writes to a file.
 
 ## Core ideas
 

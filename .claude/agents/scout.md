@@ -48,8 +48,8 @@ before reporting. If it prints **⚠ STALE** or "no index yet", fall back to `gi
 
 ## Output — the ONLY thing returned
 A concise list of `file:line` hits, each with a one-line note. No prose essays.
-When the prompt explicitly asks what a hit DOES today (the plan panel's test-map and living-spec
-scouts: the behaviour a test pins, what a call returns per case, a requirement verbatim), the one-line
+When the prompt explicitly asks what a hit DOES today (the behaviour a test pins, what a call returns per
+case), the one-line
 note IS that behaviour, read from the code or text — one line per row, quoted where asked, still no
 verdict on whether it is right.
 

@@ -7,7 +7,7 @@
 |---|---|---|---|---|---|---|
 | 1 Research | `/dev-research` | skills/dev-research/SKILL.md | — | jira-ticket, jira-captions, jira-related | jira-key.sh, history.sh, jira-ctx-changed.sh, research-report.sh, worktree-setup.sh, worktree-serve.sh, git-branch.sh, research-write.sh, state-log.sh, git-context.sh, claude-reseed.sh, jira-fetch.sh, jira-attachments.sh, jira-slice.sh, jira-verdict.sh, deps-store.sh | research.md, .ticket-state.json, git.md |
 | 2 Plan | `/dev-plan` | skills/dev-plan/SKILL.md | plan-panel.js | planner, qa-cases, plan-critic | claude-reseed.sh, fix-list.sh | research.md, qa-cases.md, plan.md |
-| 3 Implement | `/dev-implement` | skills/dev-implement/SKILL.md | implement-flow.js | implementer | fix-list.sh, worktree-setup.sh, freshness.sh, worktree-serve.sh, fe-check.sh | — |
+| 3 Implement | `/dev-implement` | skills/dev-implement/SKILL.md | implement-flow.js | implementer | fix-list.sh, worktree-setup.sh, freshness.sh, worktree-serve.sh, ship-preflight.sh, fe-check.sh | — |
 | 4 Review | `/dev-review` | skills/dev-review/SKILL.md | review-flow.js | reviewer, verify, qa-cases | ws.sh, fix-list.sh | qa-cases.md, review.md |
 | 5 Push | `/dev-push` | skills/dev-push/SKILL.md | — | — | worktree-setup.sh, freshness.sh, ship-preflight.sh, fe-check.sh, state-log.sh, merge-to-dev.sh, phase-times.sh, dev-impact.sh, jira-upload.sh | state.md, <KEY>-FE-IMPACT.md |
 | 6 Merge | `/dev-merge` | skills/dev-merge/SKILL.md | — | implementer | merge-to-dev.sh, state-log.sh, deps-store.sh | state.md |

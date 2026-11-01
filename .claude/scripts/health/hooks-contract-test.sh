@@ -433,7 +433,7 @@ else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard blocked on malformed JSON �
 # agent_type check stays as the second fence. The read-only agents that dropped CLAUDE.md
 # (omitClaudeMd) keep their own Bash: the guard must never reach them.
 scout_case 2 "ls of the workspace (refused in the 2026-10-16 smoke run)" "$S" 'ls -d /ws/*/'
-for _a in reviewer plan-critic jira-ticket jira-related digest-editor; do
+for _a in reviewer plan-critic jira-ticket jira-related qa-cases; do
   scout_case 0 "$_a untouched (cd + raw grep)" "\"agent_type\":\"$_a\"" 'cd /ws; grep -rn x src | head'
 done
 if _w=$(python3 -I - "$AGENTS_DIR" "$H" "$SETTINGS" <<'PY'
@@ -641,8 +641,8 @@ SP="Далі → /dev-plan ISTL-7420"
 { t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_launch tI dev-implement ISTL-7422; t_notify; t_launch tR dev-review ISTL-7422; t_notify; t_bash; } > "$_GT/a-fix"
 { t_prompt "x"; t_launch tR dev-review ISTL-7423; t_notify; t_bash; } > "$_GT/a-pass"
 { t_prompt "x"; t_launch tR dev-review ISTL-7420; t_bash; } > "$_GT/a-wrong-writer"
-guard_case 0 "auto plan gate, /dev-plan was the last launch → /dev-implement"           a-plan        '{"skill":"dev-implement","args":"ISTL-7420"}'
-guard_case 0 "same, /dev-plan typed and the person typed meanwhile"                     a-plan-typed  '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "legacy auto plan line links nothing (plan gate always the person's)"     a-plan        '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "same, /dev-plan typed: still no link"                                     a-plan-typed  '{"skill":"dev-implement","args":"ISTL-7420"}'
 guard_case 2 "auto plan gate already spent by an implement launch"                      a-plan-spent  '{"skill":"dev-implement","args":"ISTL-7420"}' tI2
 guard_case 2 "a human-approved plan gate is no auto link (needs the pick)"              a-plan-human  '{"skill":"dev-implement","args":"ISTL-7421"}'
 guard_case 2 "auto plan gate licenses only /dev-implement — /dev-push refused"          a-plan        '{"skill":"dev-push","args":"ISTL-7420 --push"}'

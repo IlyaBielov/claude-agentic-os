@@ -15,7 +15,11 @@ Your cases catch both before anyone writes code. You never see the plan: you tes
 of it.
 
 ## Read (absolute paths in the prompt)
-1. `work/<KEY>/research.md` — `digest` and `user-context` (standing decisions of the person; they bind).
+1. The person's decisions — they bind and the NEWEST wins: your prompt's «The person said» line, every
+   `note: … gate: …` line of `work/<KEY>/state.md` (newer than research), and the items of the last round in
+   `work/<KEY>/fix-list.md`. Then `work/<KEY>/research.md` — `digest` and `user-context`; where it disagrees with a
+   newer gate note, the note wins (ISTL-7895: research said «global window», the person later chose the buyer's
+   AutoConnect hours).
 2. `work/<KEY>/ticket.md` — the description, every AC, and EVERY comment: a later comment that changes an AC IS
    the AC now (name the comment's author and date in the case). Two people who say different things → do not
    pick: write the case for each reading and mark it `❓ суперечність: <хто> vs <хто>` — the plan gate asks it.
@@ -41,7 +45,8 @@ of it.
 - **P1** — the AC's main path and every case where the request or the DB is the point; **P2** — an edge the
   ticket or a comment names (an empty field, a turned-off toggle, an error from the BE). Nothing else: no case
   for behavior the ticket does not mention.
-- Size: S ticket 3–5 cases, M up to 10 P1 + a few P2. Every AC has at least one P1 case.
+- Size by the lane your prompt names: S 3–5 cases, M up to 10 P1 + a few P2, L as M per screen. Every AC has at
+  least one P1 case. A fix round (your prompt says so): only the behavior its items change, 1–4 cases.
 - `Запит` and `БД` are filled whenever the feature saves or loads anything — that is where QA found our bugs.
 - A case needs data dev may lack (a specific account state) → say so in `Хто:`; never plan a write to the dev DB.
 

@@ -15,7 +15,7 @@ Gitignored, persist after merge.
 | `qa-cases.md`                      | the `qa-cases` agent (blind to the plan) | `## TC<n> · P1|P2 · AC<m>` — Хто · Кроки · Екран · Запит · БД (`rules/flow-verify-design.md`); read at the plan gate, run at Review |
 | `design.md` + `design/*.png`       | `/dev-figma`      | per-node tokens · breakpoint · cached frame    |
 | `check.md`                         | `fe-check.sh gate` | one round per gate run: tree id · verdict · a line per step; `/dev-push` ships only that tree (`ship-preflight.sh` `## check`) |
-| `review.md`                        | `review-flow.js`  | the reviewer's findings per `## round N · <ISO> · tree <id>` |
+| `review.md`                        | `/dev-review` § 2.5 (main loop) | the reviewer's findings per `## round N · tree <id> · <lens>` (from `review-flow.js`'s `reviewMd`) |
 | `verify.md`                        | the verify agent  | per round: one line per QA case — PASS · FAILED (код) · BLOCKED (дані / середовище) — and `### Вердикт` |
 | `fix-list.md`                      | `fix-list.sh`     | the open fix round: only code defects, ≤ 2 rounds per plan; read by `/dev-implement` |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |

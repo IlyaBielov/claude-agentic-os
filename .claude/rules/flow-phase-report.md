@@ -61,7 +61,8 @@ never a gate.
 After the six: `/dev-close` (archive + teardown; 🔒 keep-or-clean only when the ticket goes on). Outside the flow:
 `/dev-retro` (🔒 each lesson — a return, a scan, `--stats`, an ad-hoc retro) · `/dev-sweep` (🔒 what to delete).
 
-**Time ceilings.** Lane S 1 h, M half a day (`plan done … · lane <x>`). Over it → stop and explain to the person in
+**Time ceilings.** Lane S 1 h, M 4 h, L 8 h since the plan was approved (`plan done … · lane <x>`); `state-log.sh auto
+review-fix` refuses past it, so the loop stops at the person. Over it → stop and explain to the person in
 the next selector what is eating the time; never add another round to catch up.
 
 **Recording.** The phase writes its `done` line BEFORE the selector. Then:

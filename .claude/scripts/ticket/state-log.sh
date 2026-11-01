@@ -180,6 +180,15 @@ case "$CMD" in
         [[ "$lastd" == "review done (FAIL"* ]] || { echo "REFUSED: auto review-fix needs a FAIL round"; exit 2; }
         n=$(awk '/^[a-z-]+ gate: approved/ && !/· auto/ {n=0; next} /^note: [^ ]+ gate:/ {n=0; next} /^review gate: auto-fix / {n++} END {print n+0}' "$STATE")
         (( n < 2 )) || { echo "REFUSED: $n automatic fix rounds in a row — the person decides (present the review selector)"; exit 2; }
+        # the time ceiling (2026-11-01): lane S 1 h · M 4 h · L 8 h since the plan was approved — past it, another
+        # automatic round is refused and the person hears what is eating the time (rules/flow-phase-report.md § 2)
+        lane=$(grep -oP '^plan done: .*· lane \K[SML]' "$STATE" | tail -n 1)
+        pa=$(grep -oP '^plan gate: approved \K\S+' "$STATE" | tail -n 1)
+        if [ -n "$lane" ] && [ -n "$pa" ]; then
+          cap=$(case "$lane" in S) echo 3600;; M) echo 14400;; *) echo 28800;; esac)
+          el=$(( $(date +%s) - $(date -d "$pa" +%s 2>/dev/null || date +%s) ))
+          (( el <= cap )) || { echo "REFUSED: time ceiling — lane $lane, $((el / 60)) min since the plan was approved (ceiling $((cap / 60)) min): the person decides (present the review selector)"; exit 2; }
+        fi
         append "review gate: auto-fix $(now) — $WHY"; exit 0
       fi
     fi

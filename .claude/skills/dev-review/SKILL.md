@@ -19,14 +19,18 @@ The last phase line is `review done (…)` with the review gate `pending` and NO
 the person's re-check → a new round (go on below).
 **First action:** `state-log.sh <KEY> start` (first of the session) · `state-log.sh <KEY> begin review`.
 
-## 1 — Facts (one parallel message)
-- no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent first (its prompt: the KEY,
-  the work dir, «write the cases»; on a fix round also «only the behavior the fix items change, 1–4 cases») — verify
-  has nothing to run without it;
+## 1 — Facts
+First, alone: no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent (its prompt: the
+KEY, the work dir, the lane, «write the cases»; on a fix round also «a fix round: only the behavior these items
+change, 1–4 cases» + the items of `fix-list.md`'s last round verbatim) — verify has nothing to run without it. Then
+one parallel message:
 - the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
-  count of `## round` in `verify.md` + 1; a **fix round** when the last `## ` section of `fix-list.md` is a `## round` closed `implement
-  done` (a `## plan` after it means a new plan — a full round) and `review.md` has a round — then `prevTree` = the tree of `review.md`'s last round, and `cases` = the TC
-  ids of the fix items plus the cases whose steps touch the fixed files;
+  count of `## round` in `verify.md` + 1;
+- the round type: a **fix round** when the last `## ` section of `fix-list.md` is a `## round` closed `implement
+  done` (a `## plan` after it means a new plan — a full round), `review.md` has a round, and that round's tree is
+  not the current tree — then `prevTree` = that tree, and `cases` = the TC ids of the round's `- TC<n>` items when
+  every item is one, else `all`. A re-check after PARTIAL (`note: review gate: Перевірити ще раз`) or a
+  `prevTree` equal to the current tree → a **full round** (`fix: false`, `cases: all`);
 - a fresh serve: `worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`; `be-status.sh`;
 - the logins the cases need (`rules/flow-dev-db.md` § How verify/testing uses the DB — the agents never read a
   credentials file);

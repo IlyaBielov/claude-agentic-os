@@ -53,7 +53,8 @@ phase('Plan')
 const [plan, cases] = await parallel([
   () => agent(plannerPrompt(), { label: 'planner', phase: 'Plan', agentType: 'planner', schema: PLAN_SCHEMA }),
   () => agent(
-    `Write the QA cases for ticket ${KEY} into ${A.work}/qa-cases.md (overwrite it). Work dir: ${A.work}. ` +
+    `Write the QA cases for ticket ${KEY} into ${A.work}/qa-cases.md (overwrite it). Work dir: ${A.work}. Lane: ${A.lane || 'M'}. ` +
+    (A.note ? `The person said (binding, newer than research): ${A.note}\n` : '') +
     'You do not see any plan — test the ticket. Return `lines` = your return lines, `written` = the file is written.',
     { label: 'qa-cases', phase: 'Plan', agentType: 'qa-cases', schema: CASES_SCHEMA },
   ),

@@ -1000,7 +1000,7 @@ for _i in "${!R_HEAD[@]}"; do
 done
 (( TOTAL > MAX_WORKTREES )) && printf '%b\n' "${GREY}… +$(( TOTAL - MAX_WORKTREES )) more worktree(s)${RESET}"
 
-# ── Attention band — only what no row can say: hidden (capped) tickets due a spec-sync or teardown,
+# ── Attention band — only what no row can say: hidden (capped) tickets due a /dev-close or teardown,
 # a backend down while something serves, stale worktrees.
 if (( ATTENTION )); then
   _att=(); _rendered=" ${KEYS[*]} "; ATT_SYNC=(); ATT_CLOSE=()

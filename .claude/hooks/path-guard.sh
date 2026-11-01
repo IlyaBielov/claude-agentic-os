@@ -96,9 +96,8 @@ SUBAGENT = bool(d.get("agent_id") or d.get("agent_type"))
 STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/ticket/state-log.sh <KEY> start | begin <token> | "
              "line \"<text>\" | approve <token>`. A direct write is a self-approved gate. Use the script; if it refuses "
              "the line, the grammar is right — STOP and ask the user, never rephrase the write.")
-SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-close after its diff gate. "
-             "Outside that phase it is read-only: put the change in work/<KEY>/scenarios.md as an ADDED/MODIFIED/REMOVED "
-             "delta and let the sync fold it in — or STOP and ask the user.")
+SPEC_WHY  = ("specs/<capability>/spec.md belongs to the retired living spec (removed 2026-11-01); it is not written by "
+             "hand — STOP and ask the user.")
 PROOF_WHY = ("work/<KEY>/check.md is written ONLY by `fe-check.sh <KEY> gate` (ac-runs.md / e2e-runs.tsv are retired "
              "ledgers, kept read-only): a line written by hand is a verdict nobody ran. "
              "Run the script; if it says FAIL, the code is not done — STOP and ask the user, never write the line.")

@@ -49,7 +49,8 @@ statement of another person is a contradiction, not a settlement. Settled → ed
 - **Options:** `Затвердити → /dev-implement` (Рекомендую …) · `Змінити план` · `Поки що зупинитися`.
 Answers (`rules/flow-phase-report.md` § 2): `Затвердити` → `state-log.sh <KEY> approve plan`, then
 `Skill(dev-implement, <KEY>)`. `Змінити план` / free text → a point edit of `plan.md` / `qa-cases.md`, or a re-run
-of § 1 with `note` = the answer (a change of what the user gets), then this gate again. A dispute answered →
+of § 1 with `note` = the answer (a change of what the user gets), then this gate again. A dispute answered, or a
+`Змінити план` / free-text answer that changes what the user gets →
 append it to `research.md` `user-context` (`research-write.sh <KEY> user-context --append`) so every later agent
 reads it.
 `measure: needed` → on approval write `work/<KEY>/perf/routes.json` before launching (`rules/flow-measurement.md`).

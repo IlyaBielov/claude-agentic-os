@@ -61,7 +61,8 @@ PARTIAL. PARTIAL only when a case the prompt put in scope was not run at all (`N
 died mid-round). Report only the cases in scope; a case outside it is not listed.
 
 ## Return
-The workflow's schema: per case its id, verdict, cause and a one-line note; `fixItems` — for each FAILED (код)
+The workflow's schema: per case its id (`TC<n>`), verdict, cause and a one-line note; `blocked` only when nothing
+could run at all (`url`, `serve — <line>`, `logins`) — the round is then PARTIAL; `fixItems` — for each FAILED (код)
 case exactly `- TC<n> · код — <що зробили> → <що побачили> (очікувалось: <що>)`.
 
 ## Bash shape (auto mode)

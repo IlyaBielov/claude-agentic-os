@@ -149,7 +149,9 @@ Ticket flow only.
         input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
         behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` (spawn `implementer` with that path,
         the failing output and the rule «make the merged tree green without weakening any assertion — a
-        fixture/stub update is a fix, a deleted or `.skip`-ped test is not»). ⛔ Never edit the feature
+        fixture/stub update is a fix, a deleted or `.skip`-ped test is not; edit ONLY in .worktrees/.merge/<KEY>/;
+        do NOT run fe-check.sh (it targets the feature worktree) — `merge-to-dev.sh <KEY> --verify --continue` is
+        the check, run by the main loop»). ⛔ Never edit the feature
         worktree or branch for this, never commit inside the merge worktree (the script amends).
      c. Re-run `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
         working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (b); it

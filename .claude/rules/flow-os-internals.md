@@ -132,10 +132,11 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
   revise over the refuted premises. Returns the plan, the lane, open questions and contradictions; the main loop
   writes `plan.md` and holds the gate (always shown).
 - **`implement-flow.js`** (step 3, lanes M / L) — one `implementer`: the code, then the tests the plan names, then
-  `fe-check gate`; one more implementer pass on a red gate, else `IMPLEMENT: STOPPED`.
+  `fe-check gate`; one more implementer pass on a red gate; returns `IMPLEMENT: PASS | GATE-RED | STOPPED`.
 - **`review-flow.js`** (step 4) — `reviewer` (two lenses on L) ∥ `verify` running the QA cases (screen · request
-  · DB read-only) on the serve; appends `review.md` / `verify.md`, counts the verdict from code defects only and
-  writes the fix round through `fix-list.sh`. `REVIEW-ROUND: PASS | FAIL | PARTIAL | CAP`.
+  · DB read-only) on the serve (verify appends `verify.md`); counts the verdict from code defects only and returns
+  `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix items and the review markdown. The main loop writes `review.md` and
+  the fix round (`fix-list.sh`; its `REFUSED: cap` makes the round CAP) from files (`skills/dev-review` § 2.5).
 
 **Invariants** — a dead agent is a coverage gap (PARTIAL), not a clean result · data and environment are notes,
 never a fix item · writer ≠ certifier.

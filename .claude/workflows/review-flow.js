@@ -84,7 +84,8 @@ const rItems = blockers.map((b, i) => `- R${i + 1} · код — \`${flat(b.file
 const fixFirst = verify ? (verify.fixItems || []).map(l => flat(String(l).split('\n')[0]).replace(/^-?\s*/, '- ')) : []
 const failedCode = verify ? verify.cases.filter(c => c.verdict === 'FAILED' && !/дані|data|середовищ|env/i.test(c.cause || '')) : []
 const tcItems = failedCode.map(c => {
-  const id = flat(c.id).replace(/^TC?/i, 'TC')
+  const num = (/\d+/.exec(flat(c.id)) || [''])[0]
+  const id = num ? `TC${num}` : flat(c.id)
   return fixFirst.find(l => l.startsWith(`- ${id} · код — `)) || `- ${id} · код — ${flat(c.note) || 'кейс не пройшов'}`
 })
 const notRun = verify ? verify.cases.filter(c => c.verdict === 'NOT-RUN').length : 0

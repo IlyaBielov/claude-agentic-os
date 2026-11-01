@@ -32,16 +32,19 @@ none (a plan from before 2026-11-01) → S for a fix round whose items cite ≤ 
     key, ws, worktree: <abs .worktrees/<KEY>>, work: <abs .claude/work/<KEY>>,
     fix: [<each item of the open round WITH its indented lines>] | null } })
   ```
-  It runs in the background; wait for its notification. `IMPLEMENT: STOPPED` → § 4.
+  It runs in the background; wait for its notification. `IMPLEMENT: STOPPED` or `IMPLEMENT: GATE-RED` → § 4.
 
 ## 3 — The verdict is the script's
+First `bash .claude/scripts/ship/ship-preflight.sh <KEY> --scan-only` — a hit (debug, focus, key-comment, a secret)
+is fixed now, in the main loop, so it never moves the tree after Review. Then
 `bash .claude/scripts/check/fe-check.sh <KEY> gate` (plain, `timeout: 600000`) — after the workflow every step answers
 `cached`; it must end `RESULT: PASS`. Red after lane S → fix and run it again (at most twice), then § 4.
 
 ## 4 — Stopped (a STOPPED return, or the gate still red)
 Write the red as a round: `bash .claude/scripts/check/fix-list.sh <KEY> round --from check` with one
 `- fe-check · <step>: <error> — <file:line>` item per failing line on stdin; `state-log.sh <KEY> line "note: implement
-stopped — <why>"`. A mechanical stop (an agent returned nothing, a TIMEOUT) → run § 2 once more; again → ONE
+stopped — <why>"`. A mechanical stop (an agent returned nothing, a TIMEOUT) → run § 2 once more, once. Every other
+stop (`IMPLEMENT: GATE-RED`, a `stopReason`, the gate still red, the retry stopped again) → ONE
 `AskUserQuestion` (`header: "Реалізація"`): what stopped, in plain words · `Повторити → /dev-implement` · `Змінити
 план → /dev-plan` · `Поки що зупинитися`.
 
