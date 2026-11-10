@@ -35,8 +35,13 @@ bash .claude/scripts/jira/jira-slice.sh <KEY> related
 - `related` = `## Зв'язані тікети …` (a scan line per key, `✓` = resolved, plus each one's
   description snippet and AC-shaped fields) + `## Informal ticket mentions …`.
 
-An empty `related` slice → the ticket has no neighbourhood. Report `related: 0 (none)` and stop —
-write no verdict at all.
+You run on EVERY `/dev-research` (since 2026-11-05; before, only from 3 related keys, and `jira-ticket` wrote the
+1–2 paragraph cases itself). So stop early when there is nothing to do:
+- An empty `related` slice → the ticket has no neighbourhood. Report `related: 0 (none)` and stop —
+  write no verdict at all.
+- `parse-mode: CACHED` in your prompt AND `bash .claude/scripts/jira/research-write.sh <KEY> related --has`
+  exits 0 → the ticket did not move and its neighbourhood is already judged. Report `related: 0 (nothing new)` and
+  stop — read no slice. Put that `--has` call in the same Bash call as the slices above when the mode is CACHED.
 
 ⛔ **Never fetch a related ticket yourself** (no `jira-get.sh`, no MCP, no `gh`). One level is the
 budget and the script already spent it. A `▲ not readable` / `▲ … beyond the cap` line in the slice
@@ -45,7 +50,7 @@ is a real gap — surface it in your report and say so in the section verdict, n
 ## 1. One paragraph per related ticket
 
 ```bash
-printf '%s\n' "…" | bash .claude/scripts/jira/jira-verdict.sh <KEY> related:ISTL-7204
+printf '%s\n' "…" | bash .claude/scripts/jira/research-write.sh <KEY> related:ISTL-7204
 ```
 
 ⚠ **The page prints the related ticket's scan line and YOUR paragraph — its AC/description is
@@ -59,7 +64,7 @@ restatement of the AC the reader already sees above it.
 **Форма — ОБОВ'ЯЗКОВА (2026-09-01, вимога користувача).** Перший рядок:
 `→ одне речення, ≤160 символів` — і це **все, що людина побачить на сторінці**. Далі порожній
 рядок і, за потреби, 0–8 рядків деталей: вони під катом і читаються лише тоді, коли `→`-рядок
-змусив туди зазирнути. `jira-verdict.sh` REFUSE-ить вердикт без `→` або з довшим першим рядком.
+змусив туди зазирнути. `research-write.sh` REFUSE-ить вердикт без `→` або з довшим першим рядком.
 `→`-рядок — це висновок, а не переказ того, що сторінка вже показує; конкретний якір у ньому
 (номер файла, екран, ключ, дата) вартий більше за абзац пояснень. Немає що додати після `→` —
 не пиши нічого. Українською, простими реченнями.
@@ -78,7 +83,7 @@ What is worth saying, in rough priority:
 ## 2. The `related` section verdict — the neighbourhood as a whole
 
 ```bash
-printf '%s\n' "…" | bash .claude/scripts/jira/jira-verdict.sh <KEY> related
+printf '%s\n' "…" | bash .claude/scripts/jira/research-write.sh <KEY> related
 ```
 
 Not «5 сабтасків, усі Done» (the ticket already says that) but what it MEANS: «усі сабтаски Done →
@@ -86,7 +91,7 @@ Not «5 сабтасків, усі Done» (the ticket already says that) but wha
 **Форма — ОБОВ'ЯЗКОВА (2026-09-01, вимога користувача).** Перший рядок:
 `→ одне речення, ≤160 символів` — і це **все, що людина побачить на сторінці**. Далі порожній
 рядок і, за потреби, 0–8 рядків деталей: вони під катом і читаються лише тоді, коли `→`-рядок
-змусив туди зазирнути. `jira-verdict.sh` REFUSE-ить вердикт без `→` або з довшим першим рядком.
+змусив туди зазирнути. `research-write.sh` REFUSE-ить вердикт без `→` або з довшим першим рядком.
 `→`-рядок — це висновок, а не переказ того, що сторінка вже показує; конкретний якір у ньому
 (номер файла, екран, ключ, дата) вартий більше за абзац пояснень. Немає що додати після `→` —
 не пиши нічого. Українською, простими реченнями.
@@ -94,7 +99,7 @@ Not «5 сабтасків, усі Done» (the ticket already says that) but wha
 ## 3. Batch every write into ONE message
 
 All your verdict writes are independent Bash calls, so they go in **one** message, not one per
-turn — a 12-related epic must not cost 13 turns. `jira-verdict.sh` takes an flock, so concurrent
+turn — a 12-related epic must not cost 13 turns. `research-write.sh` takes an flock, so concurrent
 calls serialize safely instead of clobbering each other's blocks. ⛔ Never hand-edit
 `research.md`: five writers touch it in one run and only the script's upsert survives that.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# merge-to-dev.sh <KEY | feature-branch> [--push | --verify] [--continue | --abandon] [--skip-tests] [--dev <branch>]
+# merge-to-dev.sh <KEY | feature-branch> [--push | --verify] [--continue | --abandon] [--dev <branch>]
 #                 [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]...
 #                 [--rm <path|@list>]... [--apply <path>=<file>]...
 # merge-to-dev.sh <KEY | feature-branch> --format-dev <path|@list>... [--push]
@@ -42,7 +42,7 @@
 #      merge commit (amend keeps both parents, so GitHub still marks the PR merged), re-verifies and
 #      pushes. Never a fix commit on the feature branch, never a second branch: the feature branch
 #      stays untouched (STRONG RULE above) and dev receives ONE merge commit that is green.
-#      `--abandon` drops the kept worktree; `--skip-tests` is the documented escape hatch (say why).
+#      `--abandon` drops the kept worktree.
 #      Deps for the merged tree: a hardlink clone from the shared deps store .worktrees/.deps/
 #      (lib/deps-store.sh); a lock no worktree holds yet is `npm ci --force`'d once and stored.
 #   ── WHAT THE GATE NEEDS, PRINTED (2026-10-15 — every /dev-merge run dug these out by hand):
@@ -110,7 +110,7 @@ stop() { echo; echo "🟠 NEEDS-DECISION: $*" >&2; exit 3; }
 # LIST FORM: --take-dev, --take-feature, --rm and --format-dev also accept `@<file>` — a newline-separated list of
 #   repo-relative paths (blank lines and `#` comments ignored). A sweep-scale merge decides hundreds
 #   of paths by one rule, and 300 repeated flags on a command line is how a typo silently drops one.
-ARG=""; DO_PRSTATE=0; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; SKIP_TESTS=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
+ARG=""; DO_PRSTATE=0; DO_PUSH=0; DO_VERIFY=0; DO_CONTINUE=0; DO_ABANDON=0; DEV="dev"; TAKE_FEATURE=(); TAKE_DEV=(); RESOLVE_PATHS=(); RESOLVE_FILES=(); RM_PATHS=(); APPLY_PATHS=(); APPLY_FILES=(); FORMAT_PATHS=()
 
 # read_list <@file|path> — echo one path per line (expands the @file form)
 read_list() {
@@ -148,7 +148,6 @@ while [ $# -gt 0 ]; do
     --verify) DO_VERIFY=1 ;;
     --continue) DO_CONTINUE=1 ;;
     --abandon) DO_ABANDON=1 ;;
-    --skip-tests) SKIP_TESTS=1 ;;
     --dev)  shift; DEV="${1:-}"; [ -n "$DEV" ] || die "--dev needs a branch name" ;;
     --rm) shift; [ -n "${1:-}" ] || die "--rm needs a repo-relative path or @list-file"
           while IFS= read -r p; do [ -n "$p" ] && RM_PATHS+=("$p"); done < <(read_list "$1") ;;
@@ -168,20 +167,20 @@ while [ $# -gt 0 ]; do
                [ -n "$RP" ] && [ -n "$RF" ] || die "--resolve needs <repo-relative-path>=<resolved-file>"
                [ -f "$RF" ] || die "--resolve: no such file: $RF"
                RESOLVE_PATHS+=("$RP"); RESOLVE_FILES+=("$RF") ;;
-    -*)     die "unknown flag: $1  (usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push])" ;;
+    -*)     die "unknown flag: $1  (usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push])" ;;
     *)      [ -z "$ARG" ] && ARG="$1" || die "unexpected extra arg: $1" ;;
   esac; shift
 done
-[ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--skip-tests] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push]"
+[ -n "$ARG" ] || die "usage: merge-to-dev.sh <KEY|feature-branch> [--push|--verify] [--continue|--abandon] [--dev <branch>] [--take-feature <path|@list>]... [--take-dev <path|@list>]... [--resolve <path>=<file>]... [--rm <path|@list>]... [--apply <path>=<file>]... | <KEY> --format-dev <path|@list>... [--push]"
 [ "$DO_PUSH" -eq 1 ] && [ "$DO_VERIFY" -eq 1 ] && die "--push and --verify are exclusive (--push already verifies)"
-[ "$DO_PRSTATE" -eq 1 ] && [ $(( DO_PUSH + DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} + ${#FORMAT_PATHS[@]} )) -gt 0 ] && die "--pr-state only reads the PR's state — it takes no other mode or resolution flag"
+[ "$DO_PRSTATE" -eq 1 ] && [ $(( DO_PUSH + DO_VERIFY + DO_CONTINUE + DO_ABANDON + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} + ${#FORMAT_PATHS[@]} )) -gt 0 ] && die "--pr-state only reads the PR's state — it takes no other mode or resolution flag"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_ABANDON" -eq 1 ] && die "--continue and --abandon are exclusive"
 [ "$DO_CONTINUE" -eq 1 ] && [ "$DO_PUSH" -eq 0 ] && [ "$DO_VERIFY" -eq 0 ] && die "--continue needs --push (ship the fixed merge) or --verify (re-check it)"
 # the resolution flags BUILD a merge; --continue reuses a built one — they would be silently ignored there
 [ "$DO_CONTINUE" -eq 1 ] && [ $(( ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} )) -gt 0 ] \
   && die "--continue folds the kept worktree's edits into its merge commit; --take-*/--resolve/--rm/--apply apply only when a merge is built — edit the files in the kept worktree instead, or --abandon and rebuild with the flags"
 # --format-dev repairs an ALREADY pushed merge — it builds no merge, so every merge-building flag is a contradiction
-[ "${#FORMAT_PATHS[@]}" -gt 0 ] && [ $(( DO_VERIFY + DO_CONTINUE + DO_ABANDON + SKIP_TESTS + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} )) -gt 0 ] \
+[ "${#FORMAT_PATHS[@]}" -gt 0 ] && [ $(( DO_VERIFY + DO_CONTINUE + DO_ABANDON + ${#TAKE_FEATURE[@]} + ${#TAKE_DEV[@]} + ${#RESOLVE_PATHS[@]} + ${#RM_PATHS[@]} + ${#APPLY_PATHS[@]} )) -gt 0 ] \
   && die "--format-dev takes only --push (and --dev): it formats an already-merged feature's paths on $DEV, it builds no merge"
 
 # ── Discover the Angular repo at runtime (no hardcoded path; ambiguity is an error) ─────────────
@@ -272,7 +271,7 @@ fi
 # feature branch on origin must be the tree check.md last judged PASS. A branch with no work/<KEY>/state.md
 # (ad hoc, outside the ticket flow) is the caller's call.
 if [ "$DO_PUSH" -eq 1 ]; then   # --format-dev --push too: it pushes to dev as well
-  GKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+  GKEY="${KEY:-$(grep -oE "$KEY_PAT" <<<"$FEATURE" | head -n 1)}"
   GWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$GKEY}"   # the canonical path: state-log.sh refuses any other spelling
   if [ -n "$GKEY" ] && [ -f "$GWORK/state.md" ]; then
     GST="$(bash "$SDIR/../ticket/state-log.sh" "$GWORK/state.md" status merge 2>/dev/null | tail -n 1)"
@@ -529,9 +528,7 @@ do_push() {   # $1 = "lock" when package-lock.json was regenerated
 
 verify_then_ship() {   # $1 = "lock" | "" — the ONE exit for every successfully built merge commit
   local head; head="$(git -C "$SCRATCH" rev-parse HEAD)"
-  if [ "$SKIP_TESTS" -eq 1 ]; then
-    echo "   ▲ --skip-tests: merged-tree checks SKIPPED by request — dev-ci after the push is the only proof."
-  elif [ -f "$GREEN_MARK" ] && [ "$(cat "$GREEN_MARK")" = "$head" ] && [ -z "$(git -C "$SCRATCH" status --porcelain)" ]; then
+  if [ -f "$GREEN_MARK" ] && [ "$(cat "$GREEN_MARK")" = "$head" ] && [ -z "$(git -C "$SCRATCH" status --porcelain)" ]; then
     echo "   merged tree already verified green at this exact commit ($(cut -c1-12 <<<"$head")) — not re-running."
   else
     local rc=0; run_checks || rc=$?
@@ -739,7 +736,7 @@ done
 # Approved --resolve / --rm outlive the run (L-038): a merge held at the gate overnight is rebuilt by another
 # session whose scratchpad never had the resolved file. work/<KEY>/merge/<path>.{approved|rm} + <path>.sides
 # (the dev and feature blobs it was decided against); re-applied only while both blobs are unchanged.
-AKEY="${KEY:-$(grep -oE '[A-Z][A-Z0-9]*-[0-9]+' <<<"$FEATURE" | head -n 1)}"
+AKEY="${KEY:-$(grep -oE "$KEY_PAT" <<<"$FEATURE" | head -n 1)}"
 AWORK="${MERGE_WORK_DIR:-$ROOT/.claude/work/$AKEY}"
 APPROVED_DIR=""; [ -n "$AKEY" ] && [ -f "$AWORK/state.md" ] && APPROVED_DIR="$AWORK/merge"
 side_blobs() {   # <path> → "<dev blob|-> <feature blob|->"

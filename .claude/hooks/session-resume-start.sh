@@ -41,6 +41,10 @@ SESSION="$WORK/_session.md"
 if [ "$SOURCE" = "startup" ] && [ -f "$ROOT/.claude/scripts/ticket/sync-refs.sh" ]; then
   ( setsid bash "$ROOT/.claude/scripts/ticket/sync-refs.sh" --quiet >/dev/null 2>&1 & ) 2>/dev/null || true
 fi
+# Each ticket's column on the Jira board for the status line — once per session, detached (scripts/jira/jira-status.sh).
+if [ "$SOURCE" = "startup" ] && [ -f "$ROOT/.claude/scripts/jira/jira-status.sh" ]; then
+  ( setsid bash "$ROOT/.claude/scripts/jira/jira-status.sh" >/dev/null 2>&1 & ) 2>/dev/null || true
+fi
 
 # Other live sessions (os-rebuild 3.6): the cockpit's claims (mods/istl-cockpit — a heartbeat every 15 s, a claim
 # older than 90 s is a session that is gone), each with its ticket's last phase line from state.md. The rules they

@@ -1,13 +1,14 @@
 ---
 name: dev-push
 description: "Step 5 of 6 (Push) — checks that Implement's check and Review's verify judged the tree being shipped (re-running the check only for a moved tree), then convention-correct commits ([KEY] type(scope): summary) — then push, the PR against dev, a merge dry-run, and the FE-Impact doc uploaded to Jira behind its own gate. Gated before anything leaves the machine. Also usable standalone for commit-only work. Invoke explicitly as /dev-push; launch only from the user's selector pick or Review's auto gate (rules/flow-phase-report.md § 2, phase-launch-guard.sh)."
-argument-hint: "[<TICKET-KEY>] [message hint] [--push]"
+argument-hint: "[посилання | ISTL-XXXX | istl-xxxx] [що врахувати — додатковий контекст] [--push]"
 ---
 
 # /dev-push — step 5 of 6 (Push)  🔒 GATE
 
 In the ticket flow, follow `.claude/rules/flow-phase-report.md` (resident rule, nothing to read) — report contract, STOP
 rule. Standalone (no KEY / no work dir) it skips steps 0, 7 and 8 (no state.md).
+Input: `rules/flow-phase-report.md` § 6 — the context is also the commit-message hint.
 
 Runs in MAIN context, inside the repo/worktree where the work happened (a ticket
 worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other repos.
@@ -29,8 +30,7 @@ worktree `.worktrees/<KEY>` or any repo the user is in). Never touches other rep
 - No AI attribution lines (no Co-Authored-By), no emojis.
 
 
-**First action** (ticket flow only): `state-log.sh <KEY> start` (first phase command for the KEY in this
-session) · then the newest of `grep -E '^(review|verify) done' .claude/work/<KEY>/state.md | tail -n 1` (an
+**First action** (ticket flow only): the newest of `grep -E '^(review|verify) done' .claude/work/<KEY>/state.md | tail -n 1` (an
 older-flow ticket ends in `verify done`) — a `FAIL` verdict whose round is still `pending` is never approved here: a launch call `header: "Рев'ю"`, the failing rows and
 blockers from `review.md` in the question, `Виправити → /dev-implement` (the fix-list round first, as at the
 review gate) · `Рев'ю ще раз → /dev-review` · `Поки що зупинитися` · otherwise
@@ -95,7 +95,11 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    Q1 `Коміт` — `Так, комітити` · `Змінити повідомлення` · `Змінити групування`, the message(s) in `preview`; Q2 `Push і PR`, only when `--push` was given —
    `Push + відкрити PR → dev` · `Тільки коміт, без push` (that answer IS the second confirmation of step 6).
    The question carries Review's `🔵` lines: BLOCKED QA cases (data, environment) and the reviewer's notes — what
-   was not checked and why, so the person knows what QA may still find.
+   was not checked and why, so the person knows what QA may still find; and, when `bash
+   .claude/scripts/check/db-ledger.sh <KEY> status` is not `0 open`, a `🟠 лишилось на dev: <what, where>` line per
+   row (a QA case's write that was not cleaned up) with its own question `Залишок на dev` — `Прибрав сам` · `Лишити
+   як є`; the answer is recorded by `db-ledger.sh <KEY> close W<k> "людина: прибрано вручну | лишити як є"` so the
+   row stops turning later rounds PARTIAL.
    Review passed by an auto gate (its gate line carries `· auto`) → this call is the person's only look at the
    round, so its LAST question also offers `Спершу виправити → /dev-implement`: picked → ask what (free text, or
    the `review.md` findings they name), write them as a round (`fix-list.sh <KEY> round --from push --person`,

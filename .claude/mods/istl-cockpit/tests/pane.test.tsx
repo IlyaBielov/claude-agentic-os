@@ -158,7 +158,7 @@ test('a key typed in lower case is still the ticket, and free text after it neve
   // a key further in is free text: /dev-retro --scan mentions AC-3 and ISTL-7708, claims and refuses nothing
   expect('drop' in (await submit($, 'dev-retro', '--scan like ISTL-7708 and AC-3'))).toBe(false)
   // teardown and a Figma pull never claim
-  expect('drop' in (await submit($, 'dev-figma', 'https://figma.com/design/x/UI-2024?node-id=1-2'))).toBe(false)
+  expect('drop' in (await submit($, 'dev-design', 'https://figma.com/design/x/UI-2024?node-id=1-2'))).toBe(false)
 })
 
 test('a call a hook beneath denies claims nothing', async ($, on) => {

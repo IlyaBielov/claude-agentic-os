@@ -35,7 +35,7 @@ const CMD = /\/dev-[a-z-]+(?: [A-Z][A-Z0-9]+-\d+)?(?: --[a-z-]+)?/
 // A slash command as the transcript records it: <command-name>/dev-review</command-name> … <command-args>KEY
 const TYPED = /<command-name>\/(dev-[a-z-]+)<\/command-name>\s*<command-args>([^<]*)<\/command-args>/g
 // Per-ticket commands that do not pull a ticket into the session's context.
-const FREE_COMMANDS = new Set(['dev-exit', 'dev-serve', 'dev-be-serve', 'dev-figma', 'dev-cockpit'])
+const FREE_COMMANDS = new Set(['dev-exit', 'dev-serve', 'dev-be-serve', 'dev-design', 'dev-cockpit'])
 // Closing and sweeping: refused while another live session holds the ticket, but never claim one — it is
 // going away, and the «Можна закрити» lane closes it from whatever session the person is in.
 const NO_CLAIM = new Set(['dev-close', 'dev-sweep'])

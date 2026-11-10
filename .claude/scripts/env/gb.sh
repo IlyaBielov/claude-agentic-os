@@ -34,7 +34,6 @@ ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENVNAME="${2:?--env needs a name}"; shift 2 ;;
-    --prod) ENVNAME="prod"; shift ;;
     -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) if [ -z "$CMD" ]; then CMD="$1"; else ARG="$1"; fi; shift ;;
   esac

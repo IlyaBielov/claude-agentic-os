@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WS = HERE.parent.parent.parent
 PROJ = Path(os.environ.get("ISTL_TRANSCRIPTS") or Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(WS)))
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]+-[0-9]+$")
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+-[0-9]+$")   # = lib/ws.sh KEY_PAT
 KEY_IN = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")

@@ -35,7 +35,7 @@ fi
 # means the caller meant something else — fail loudly rather than hit a surprising host.
 if [[ "$API_PATH" != /rest/* ]]; then
   echo "REFUSED: path must start with /rest/ (got: ${API_PATH%%\?*})" >&2
-  echo "  the base comes from .jira-creds — pass a PATH, never a full URL" >&2
+  echo "  the base comes from JIRA_BASE in .claude/.env — pass a PATH, never a full URL" >&2
   exit 2
 fi
 

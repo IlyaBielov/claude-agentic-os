@@ -17,8 +17,8 @@ DO_BE=0; DO_MONO=0; DO_SWAGGER=0
 for a in "$@"; do
   case "$a" in
     --be)              DO_BE=1 ;;
-    --mono|--monorepo) DO_MONO=1 ;;
-    --swagger|--docs)  DO_SWAGGER=1 ;;
+    --mono) DO_MONO=1 ;;
+    --swagger) DO_SWAGGER=1 ;;
     *) echo "unknown arg: $a  (usage: be-stop.sh [--be] [--mono] [--swagger])" >&2; exit 2 ;;
   esac
 done

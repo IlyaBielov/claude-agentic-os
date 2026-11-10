@@ -25,7 +25,7 @@ round rewrites it in place and re-uploads; never a second file. Nothing team-fac
    «why» claim the team will read is a dispute. Options (outward-facing — they name no command):
    `Завантажити в Jira` → `state-log.sh <KEY> approve report-back` +
    `bash .claude/scripts/jira/jira-upload.sh <KEY> .claude/work/<KEY>/<KEY>-FE-IMPACT.md`: exit 0 → done ·
-   exit 7 = uploaded, an old copy left → 🟠 with its id · exit 3 = no `.jira-creds`: ask the person to
+   exit 7 = uploaded, an old copy left → 🟠 with its id · exit 3 = no Jira creds in `.claude/.env`: ask the person to
    create it (never read it), then the same as · exit 2 / 4 / 5 / 6 = NOTHING reached Jira → `state-log.sh <KEY> line "report-back done: <ISO> · agents:0"` (a new round, pending again) and a
    `note:` with the error, then this gate again — an approval must never stand for an upload that failed ·
    `Відредагувати` → edit, present again · `Не завантажувати` →

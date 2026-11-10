@@ -24,16 +24,16 @@ Caught in testing: after the scripts moved to `scripts/jira/`, an agent reported
 cache while `jira-fetch.sh` was erroring on every call. `CACHED` asserts a freshness nobody verified.
 
 ## Figma is not fetched here
-`/dev-figma` runs in the main loop: its MCP is OAuth-gated and a failure there needs a human.
+`/dev-design` runs in the main loop: its MCP is OAuth-gated and a failure there needs a human.
 
 ## Verdicts in one message
 Measured: 11–16 verdict blocks per real ticket, and one Bash turn per section was the biggest single cost
-in the whole phase. The flock in `jira-verdict.sh` makes concurrent calls safe. `overall` is the caller's:
+in the whole phase. The flock in `research-write.sh` makes concurrent calls safe. `overall` is the caller's:
 it is written last, after every other verdict exists, and may contradict a stale digest.
 
 ## The `→` line (user, 2026-09-01)
 Measured 2026-09-01: the median verdict was 943 characters, 167 of them in the cache — the user did not
-read them, and was right. Since then the first line is `→ ` + one sentence ≤ 160 chars (`jira-verdict.sh`
+read them, and was right. Since then the first line is `→ ` + one sentence ≤ 160 chars (`research-write.sh`
 refuses anything else), details 0–8 lines under the «розгорнуті висновки» fold.
 
 ## Digest keys are fixed
@@ -54,5 +54,5 @@ could only drift from it.
 ## One file, five writers
 `research.md` is written concurrently by five writers (this agent, `jira-captions`, `jira-related`, the
 main loop's slack and git sweeps); a hand-write of the whole file drops what another writer landed in
-between. `research-write.sh` and `jira-verdict.sh` upsert one section under a flock, so every write goes
+between. `research-write.sh` upserts one section under a flock, so every write goes
 through them.

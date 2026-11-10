@@ -298,7 +298,9 @@ a_idx, labels, offered = turn_answers[-1]
 
 # Free text is an instruction, not a pick (rules/flow-phase-report.md § Other): it may launch only when it is
 # a bare command — exactly what typing the command as a prompt would do. A label of the call always may.
-BARE_RE = re.compile(r"^/dev-[a-z0-9-]+(\s+[A-Z][A-Z0-9]+-\d+)?(\s+--[A-Za-z][\w-]*)*$")
+# The command may carry the step input (rules/flow-phase-report.md § 6): a KEY in any case or a Jira link, then the
+# context of the person — it still STARTS with the command, so «Не запускай /dev-push …» stays an instruction.
+BARE_RE = re.compile(r"^/dev-[a-z0-9-]+(\s+(\S*[A-Za-z][A-Za-z0-9]+-\d+\S*|--[A-Za-z][\w-]*))?(\s+.*)?$", re.S)
 is_label = (labels in offered) if offered is not None else ("→" in labels)
 if not is_label and not BARE_RE.match(labels.strip()):
     block("the answer (%r) is free text, not one of the offered labels — free text is an instruction: do it "
@@ -308,7 +310,7 @@ if ("/" + skill) not in labels:
     block("the last label of the latest selector answer (%r) does not name /%s" % (labels[:120], skill), skill, args)
 
 want = KEY_RE.findall(args)
-have = KEY_RE.findall(labels) or qkeys.get(a_idx, [])     # «Далі → /dev-merge»: the question\x27s `KEY · …` says whose
+have = KEY_RE.findall(labels) or [k.upper() for k in re.findall(r"\b[A-Za-z][A-Za-z0-9]+-\d+\b", labels) if not is_label] or qkeys.get(a_idx, [])     # «Далі → /dev-merge»: the question\x27s `KEY · …` says whose
 if want and have and want[0] not in have:
     block("the answer names %s, this call passes %s" % (have[0], want[0]), skill, args)
 

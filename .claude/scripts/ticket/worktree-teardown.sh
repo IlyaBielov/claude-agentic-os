@@ -41,10 +41,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "ERROR: not a ticket key: $KEY"; exit 2; }
-
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-. "$HERE/../lib/ws.sh"; . "$HERE/../lib/git-branch.sh"
+. "$HERE/../lib/ws.sh"
+key_ok "$KEY" || { echo "ERROR: not a ticket key: $KEY"; exit 2; }
+. "$HERE/../lib/git-branch.sh"
 ROOT="$(ws_root)" || { echo "ERROR: workspace root not found"; exit 2; }
 FE="$(fe_repo)" || { echo "ERROR: the Angular repo was not found (fe_repo)"; exit 2; }
 WT="$ROOT/.worktrees/$KEY"

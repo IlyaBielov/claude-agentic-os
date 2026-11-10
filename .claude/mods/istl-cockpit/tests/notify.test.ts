@@ -38,7 +38,6 @@ const engine = (on: On, beneath: { bash?: { stdout: string } | { deny: string } 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('classic.Notification', () => ({}))
   on('tool.call', (_, e) => {
     if (e.tool === 'Bash') {
       const said = beneath.bash ?? { stdout: 'ok' }
@@ -112,19 +111,6 @@ test('a command a hook refused rings a warning with the reason', async ($, on) =
   await ($ as any).tool.call({ tool: 'Bash', command: 'git push -f' })
   await settle()
   expect(rang).toEqual([['warn', '-', 'Хук зупинив команду', 'Reason: force-push']])
-})
-
-test('a permission prompt and the idle reminder ring; other notifications do not', async ($, on) => {
-  const { rang } = engine(on)
-  await start($)
-  await ($ as any).classic.Notification({ message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt' })
-  await ($ as any).classic.Notification({ message: 'Claude is waiting for your input', notification_type: 'idle_prompt' })
-  await ($ as any).classic.Notification({ message: 'Signed in', notification_type: 'auth_success' })
-  await settle()
-  expect(rang).toEqual([
-    ['ask', '-', 'Потрібен дозвіл', 'Claude needs your permission to use Bash'],
-    ['idle', '-', 'Сесія чекає на тебе', 'Claude is waiting for your input'],
-  ])
 })
 
 test('a long turn rings when it ends, a short or aborted one does not, an error does', async ($, on) => {

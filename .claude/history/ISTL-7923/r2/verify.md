@@ -1,0 +1,13 @@
+
+## round 1 · 2026-11-03 · tree 9eb6b7466f7e2f97ae6c769c8ef46c49e2f671cd
+- TC1 — PASS: кошик покупця (Coupon Club) з 5 лідів → `cart_page_view` і `cart_start_checkout_click`: cart_leads = 3 елементи (list_price 314, 186, 186 — спадно), cart_leads_count = 5, кожен елемент має lead_id, lead_location, lead_type, deal_score, list_price, amount_due, hold_extra, verification (рівно 8 ключів, рішення Nane); cart_total/cart_membership_charge на місці. Кошик з 1 лідом: cart_leads = 1, cart_leads_count = 1. UI не змінився. У `cart_start_checkout_click` нема cart_subtotal (у `cart_page_view` є) — відзначено, у кейсі не вимога для цієї події.
+  shot: screens/r1/tc1.png
+- TC2 — PASS: ліда Riverton: list_price 314, amount_due 314, hold_extra 88, cart_amount_due 402 = «Estimated total» $402. Після вибору 48-hour hold → hold_extra 38, cart_amount_due 352 = Estimated total $352. 5-лідовий кошик: amount_due 155 (Coupon Club) при list_price 186, hold_extra 0, cart_amount_due 872 = Estimated total $872 (352+3×155+55). Варіант (б) NEXT70 не перевірявся (дані).
+  shot: screens/r1/tc2.png
+- TC3 — PASS (частково): член Coupon Club (wholesaler): popup показує «Charged to card today» $55, payment_popup_view amount_due 55, charged_to_card 55, price 155 (list). Не-член без купона (company owner, баланс $3167): amount_due 186 = повна ціна, price 186, але «Charged to card today» $0 бо платить з балансу, charged_to_card 0 — amount_due ≠ рядок «Charged to card», вважаю очікуваною семантикою (ціна до сплати), не FAILED. Не-член з купоном і P2 user_added_coupon не перевірялись (BLOCKED дані: нема акаунта з $0 балансу / купона).
+  shot: screens/r1/tc3.png, screens/r1/tc3b.png
+- TC4 — PASS: in-house лід (Glenview): provider_type in_house, provider_name "", provider_level/rank null, verification phone_verified, off_market true, lead_source Google Search SEO Generated, seller_motivation Financial reasons, selling_urgency 6+ months, occupancy Vacant, repair_scope Cosmetic updates, coupon_club_price 155, discount_pct 17 — збігається з карткою ($155, %17 OFF). Partner лід (AQA-KAS_PRIVIDER, Rock Springs): provider_type partner, provider_name AQA-KAS_PRIVIDER, provider_level under_performer, verification phone_verified, off_market true, coupon_club_price 55, discount_pct 80 та інші 13 полів присутні. cart_leads — 8 ключів без provider-полів (гейт).
+  shot: screens/r1/tc4.png
+- TC5 — BLOCKED (середовище: нема доступу до Customer.io activity log)
+- Нотатки: dev на першому GET /api/v2/cart дав 500 (одноразово, сторінка показала порожній кошик до повторного заходу) — не пов'язано з тікетом. Add-on рядка у кошику на dev не було, list_price add-on не зафіксовано.
+### Вердикт: PASS

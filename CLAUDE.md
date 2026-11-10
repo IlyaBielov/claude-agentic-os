@@ -33,7 +33,7 @@ file wins over any skill and any training default.
 | State   | NgRx Signal Store                                 |                               | `rules/code-signal-store.md`                            |
 | Domain  | lead statuses · checkout · charging · crons       | invented expected results     | `rules/code-domain-knowledge.md`                        |
 | Measure | before/after via `scripts/perf/perf.sh`, proposed at Plan | hand-built harnesses in `work/` | `rules/flow-measurement.md`                  |
-| QA cases | screen · request · DB per case, P1/P2, sized to the lane | cases for behavior the ticket never names | `rules/flow-verify-design.md` |
+| QA cases | screen · request · DB per case, P1/P2, sized to the lane; source and dev write per case | cases for behavior the ticket never names; direct Mongo writes, money, messages | `rules/flow-verify-design.md`, `rules/flow-dev-db.md` § Writes |
 
 `rules/flow-phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
 unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, qa-cases, plan-critic,
@@ -45,10 +45,10 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 
 | # | Command          | Step      | Gate | Token      | What happens |
 |---|------------------|-----------|------|------------|--------------|
-| 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`) + Slack sweep, then the worktree + serve |
-| 2 | `/dev-plan`      | Plan      | 🔒   | `plan`     | `workflows/plan-panel.js`: `planner` (plan + FE↔BE contract) ∥ `qa-cases` (blind to the plan); L adds `plan-critic` premises + one revise. The gate is ALWAYS shown — it is the understanding check |
-| 3 | `/dev-implement` | Implement | —    | `implement`| lane S in the main loop, else `workflows/implement-flow.js`: one `implementer`, code then tests; `fe-check.sh <KEY> gate` is the verdict; chains into Review |
-| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | `workflows/review-flow.js`: `reviewer` (two lenses on L) ∥ `verify` running `qa-cases.md` (screen · request · DB read-only); FAIL only on a code defect → fix round (cap 2) → back to 3; PASS → push |
+| 1 | `/dev-research`  | Research  | 🔒?  | `research` | Jira parse (`jira-ticket` ∥ `jira-captions` ∥ `jira-related`) ∥ `jira-slack`, then the worktree + serve |
+| 2 | `/dev-plan`      | Plan      | 🔒   | `plan`     | `workflows/plan-panel.js`: `planner` (plan + FE↔BE contract + the ticket's texts verbatim) ∥ `qa-cases` (blind to the plan, tried on the serve); M / L add two `plan-critic` readers (plan · cases), one point revise by each author and one recheck. The gate is ALWAYS shown — it is the understanding check |
+| 3 | `/dev-implement` | Implement | —    | `implement`| lane S in the main loop, else ONE `implementer` agent kept for the whole ticket (the QA cases first, code, tests, each criterion once on the serve; a red gate and fix rounds go back to it by `SendMessage`); `impl-ledger.sh` checks its report, `fe-check.sh <KEY> gate` is the verdict; chains into Review |
+| 4 | `/dev-review`    | Review    | 🔒?  | `review`   | `workflows/review-flow.js`: `reviewer` (two lenses on L) ∥ `verify` running `qa-cases.md` (screen · request · DB; a case's own save goes through the app for real, ledgered and cleaned up); FAIL only on a code defect → fix round (cap 2) → back to 3; PASS → push |
 | 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits, push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
 | 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
 
@@ -96,13 +96,13 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
 | A shipped ticket came back | `/dev-retro <KEY> <link \| text>` · `--return` · `--scan` · `--stats` |
 | Serve / stop a worktree | `/dev-serve [KEY] [--all] [--restart] [--local\|--remote]` · `worktree-stop.sh <KEY>` |
 | Local backend (the person's call only) | `/dev-be-serve --for <KEY> [--svc a,b] [--sync]` · `be-stop.sh` · `be-status.sh` |
-| Figma node | `/dev-figma <url> [KEY]` |
+| Design: mockups, «before» shots, a visual check | `/dev-design <KEY> [mockup links / images] [--check]` |
 | Clear old tickets' caches | `/dev-sweep` (a merged ticket closes with `/dev-close <KEY>`) |
 | Before `/exit` | `/dev-exit [KEY \| --all]` — also a gate's `Продовжити в новій сесії` (context past 200k) |
 | Design edits from screenshots · a Slack thread | a separate session or a subagent — never the ticket's session (its context is the phase's) |
 | Sound and banners | `/dev-notify off [min] \| on \| test` (a cockpit mod command) |
 
-- `/dev-serve`, `/dev-figma` are run without asking (idempotent). `/dev-be-serve` and `--local` — only on
+- `/dev-serve`, `/dev-design` are run without asking (idempotent). `/dev-be-serve` and `--local` — only on
   the person's word.
 - Worktrees serve on a stable port ≥ 4201 against the REMOTE dev API by default (VPN on; nothing local
   starts); `:4200` is the person's own serve. BE code is READ in the local checkouts, never run by an agent
@@ -111,7 +111,8 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
   legacy BE `:3000` + only the monorepo services it needs behind `:3001`. With the legacy BE,
   `search-service :3002` is load-bearing — down, every lead search 500s (`be-status.sh` warns).
 - A hook rejection means STOP — never `--no-verify`. "▸ Resume state" at startup is context; do nothing.
-- No `.jira-creds` → ask the person to create it; agents never read it (hook-blocked).
+- Secrets live in ONE file, `.claude/.env` (`JIRA_*` — `scripts/jira/_jira-lib.sh` header; `ISTL_*` —
+  `rules/flow-dev-db.md`). Missing → ask the person to create it; agents never read it (hook-blocked).
 - A script or agent failing twice → STOP and report, never loop.
 
 **Health checks:** `bash .claude/scripts/health/hooks-contract-test.sh` (hooks still enforce) ·
@@ -135,8 +136,8 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
   Over the serve cap `worktree-serve.sh` ends `NEEDS-DECISION (res-cap)` (exit 0 — read the line).
 - `state-log.sh` is the ONLY writer of `work/<KEY>/state.md` (`hooks/path-guard.sh`); once the person
   answered a gate, recording it is the agent's work.
-- Backend only through `be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`. `.env` files and
-  `.jira-creds` are the person's and hook-blocked (a jq path like `.env` trips it — rephrase).
+- Backend only through `be-serve.sh` / `be-stop.sh` / `be-status.sh` / `be-sync.sh`. `.env` files
+  (`.claude/.env` included) are the person's and hook-blocked.
 - Jira reads through `scripts/jira/` (`jira-fetch.sh` the only parser, `jira-get.sh` ad hoc); the only
   write is `jira-upload.sh`; a rare comment or transition via the Atlassian MCP behind a gate.
 - Code questions: `bash .claude/scripts/index/claude-db.sh {find|uses|route|component|…}` (indexes

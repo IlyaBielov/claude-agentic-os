@@ -13,8 +13,8 @@ paths:
 
 ## Control flow (templates)
 - Every `@for` has a `track` on a stable identity (an id), NOT `$index` — unless the list is static and primitive. Wrong/missing `track` causes needless re-renders.
-- Give lists an `@empty { }` block instead of a separate `@if (items.length === 0)`.
-- Use `@defer` (with `@placeholder` / `@loading`) for heavy or below-the-fold blocks. It code-splits only in a
+- Lists get `@empty { }`, not `@if (items.length === 0)`.
+- Use `@defer` + `@placeholder` for heavy or below-the-fold blocks, `@error` rendering what it replaces (`fe-check lint` refuses an added `@defer` + `@placeholder` without it). It code-splits only in a
   standalone host; an NgModule-declared host lazy-loads via `import()` + `ngComponentOutlet` (L-039).
 
 ## Keep templates thin

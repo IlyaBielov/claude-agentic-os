@@ -74,7 +74,7 @@ while [ $# -gt 0 ]; do
     *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
   esac
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "$USAGE"; exit 2; }
+key_ok "$KEY" || { echo "$USAGE"; exit 2; }
 WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"
 [ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
 g() { git -C "$WT" "$@"; }

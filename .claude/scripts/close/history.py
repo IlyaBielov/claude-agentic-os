@@ -15,14 +15,14 @@ WS = HERE.parent.parent.parent
 WORK = WS / ".claude" / "work"
 HIST = Path(os.environ.get("ISTL_HISTORY_DIR") or WS / ".claude" / "history")
 LESSONS = HIST / "lessons.md"
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]+-[0-9]+$")
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+-[0-9]+$")   # = lib/ws.sh KEY_PAT
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 
 # What a round keeps: the decisions and the evidence, not the code (git has it) and not the images
 # (INDEX.md has their captions). ticket.md stays — it is the requirement AS WE READ IT, which is what
 # tells «we missed it» from «the ticket changed after we shipped».
 KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "qa-cases.md",
-        "design.md", "design-feedback.md", "check.md", "verify.md", "fix-list.md", "review.md",
+        "design.md", "design-feedback.md", "implement.md", "check.md", "verify.md", "db-writes.md", "fix-list.md", "review.md",
         "perf/compare.md", "attachments/INDEX.md", "session-trace.md", "dev-test-plan.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
@@ -165,7 +165,7 @@ def round_md(key, name, f, nfiles):
 # `archive --rotate` (L-063): a cache kept after the merge («ticket goes on») moves the shipped round's
 # files — the proof ledgers too — into r<N>/.work/, so the next round starts clean. The script moves them,
 # not an agent's `mv` (path-guard refuses a Bash write that names a ledger). These stay in work/<KEY>/:
-STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments",
+STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments", "db-writes.md",
         ".ticket-state.json", ".ctx-hashes"}   # the fetch caches are the next round's delta base (L-081)
 
 
@@ -431,9 +431,16 @@ def cmd_show(args):
     st = read(WORK / key / "state.md")
     live = "ship done:" in st or "merge done:" in st
     if brief:
-        if not (rounds or rets or retros):
+        # an archived round that never shipped (`archive --any`: a restart from zero, a rework) is not a return —
+        # research-collect would otherwise run scan-jira with `PR #—` and read the ticket as «came back» (2026-11-06,
+        # ISTL-7951). Only a round with a `ship done:` counts as shipped before.
+        shipped_rounds = [r for r in rounds if (fm(read(r / "round.md")).get("ships") or "0").strip() not in ("0", "")]
+        if not (shipped_rounds or rets or retros):
+            if rounds:
+                print(f"archived: {len(rounds)} незавершений(их) раунд(и) без ship — не повернення")
             print("history: live-shipped (shipped from a live work dir, not archived yet)" if live else "history: none")
             return
+        rounds = shipped_rounds or rounds
         last = fm(read(rounds[-1] / "round.md")) if rounds else {}
         opn = sum(r["status"] == "open" for r in rets)
         # a shipped live ticket with a retro but no archived round is still shipped — «0 раунд(и)» read as «never

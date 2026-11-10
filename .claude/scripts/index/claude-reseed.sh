@@ -8,18 +8,18 @@
 # origin/main AND the parser are both unchanged since the last build.
 #
 # Usage:
-#   claude-reseed.sh [--full] [--no-fetch]   shared index of origin/main (--full: rebuild even if current;
-#                                            --no-fetch: the caller already fetched — /dev-research runs
-#                                            this right after git-context.sh, so two fetches never race)
+#   claude-reseed.sh [--full]                shared index of origin/main, fetched first through the locked
+#                                            git_fetch (lib/ff-refs.sh), so a parallel fetch never races
+#                                            (--full: rebuild even if current)
 #   claude-reseed.sh --repo <dir> [--db <p>] index <dir>'s files AS THEY ARE (e.g. a ticket worktree with
 #                                            its uncommitted work) into a SEPARATE db — default
 #                                            .claude/work/<basename dir>/project.db — never the shared one.
 #                                            Query it with  CLAUDE_DB=<p> claude-db.sh …
 set -euo pipefail
 
-FULL=0; FETCH=1; REPO_OVERRIDE=""; DB_OVERRIDE=""
+FULL=0; REPO_OVERRIDE=""; DB_OVERRIDE=""
 while [ $# -gt 0 ]; do case "$1" in
-  --full) FULL=1;; --no-fetch) FETCH=0;;
+  --full) FULL=1;;
   --repo) REPO_OVERRIDE="${2:?--repo needs a dir}"; shift;;
   --db)   DB_OVERRIDE="${2:?--db needs a path}"; shift;;
   *) echo "unknown arg: $1" >&2; exit 2;; esac; shift; done
@@ -50,9 +50,7 @@ git -C "$FE" rev-parse --git-dir >/dev/null 2>&1 || { echo "reseed: $FE is not a
 
 exec 9>"$(lock_path project-db)"; flock 9      # one writer of project.db at a time (claude-be-index.sh takes it too)
 
-if [ "$FETCH" = 1 ]; then
-  . "$SCRIPT_DIR/../lib/ff-refs.sh"; git_fetch "$FE" -q origin main 2>/dev/null || echo "reseed: ▲ fetch failed — indexing the last fetched origin/main" >&2
-fi
+. "$SCRIPT_DIR/../lib/ff-refs.sh"; git_fetch "$FE" -q origin main 2>/dev/null || echo "reseed: ▲ fetch failed — indexing the last fetched origin/main" >&2
 SHA="$(git -C "$FE" rev-parse --verify -q origin/main)" || { echo "reseed: no origin/main ref in $FE" >&2; exit 1; }
 meta() { sqlite3 "$DB" "SELECT value FROM meta WHERE key='$1'" 2>/dev/null || true; }
 if [ "$FULL" = 0 ] && [ -f "$DB" ] && [ "$(meta fe_head_sha)" = "$SHA" ] && [ "$(meta parser)" = "$PARSER_SHA" ]; then

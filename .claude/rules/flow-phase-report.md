@@ -17,14 +17,14 @@ never a gate.
   ISTL-7698 · План готовий                       ← KEY · what happened, in words
 
   Готово                                         ← 2–4 lines, concrete, with numbers
-  🟢 план — 6 кроків у 6 файлах, plan.md
-  🟢 QA-кейси — 7 (P1 5), qa-cases.md
+  🟢 план — 6 кроків, зміни в 6 файлах
+  🟢 сценарії перевірки — 7, з них 5 обов'язкові
 
   Зверни увагу                                   ← 0–3 lines; none → left out
-  🔵 dev-сервер :4202 ще збирається
+  🔵 сайт для перевірки ще збирається — http://localhost:4202
 
   Вирішено сам                                   ← 0–3 lines (§ 3); none → left out
-  🔵 тест AC2 — unit, браузер його не досягає
+  🔵 «порожній список після фільтра» перевіряю тестом у коді — браузером туди не дійти
 
   Затверджуємо розуміння і план?                 ← the one decision, one line
   ```
@@ -37,14 +37,18 @@ never a gate.
   from `work/_session.md`), STOP. `unknown` → nothing changes.
 - **A step with nothing left to launch** (`/dev-close` of a ticket that does not go on) ends with its report
   and no selector.
-- **Exception — outward-facing gates** (push, the FE-Impact upload, merge) and Research's D7 questions are
+- **Exception — outward-facing gates** (push, the FE-Impact upload, merge) and Research's C7 questions are
   their own calls before the closing `Далі` call: their options name no command (the action follows the
   answer) and need no stop option.
   Approve + launch is one click. With a `preview`, labels ≤ 20 characters.
 - **`header`** ≤ 12 chars: `Дослідження` `План` `Рев'ю` `Push і PR` `FE-Impact` `Мерж` `Закриття` `Ретро`;
   `Далі` for a step with nothing to judge; a dispute → its subject in one word.
-- **Style:** literate Ukrainian, a real question with «?», one thought per line, no markdown in the
-  question text (only a bare URL is clickable), colors only from the leading dots
+- **Style:** literate, human Ukrainian — what happened to the ticket and what the user gets, not the OS's
+  machinery: no parse modes, verdict or status tokens, AC / TC numbers, endpoints, HTTP codes, counts of
+  agents or verdicts (2026-11-04, the person: «FULL parse, 13 AC, POST /api/leads/all 500, AC9» read as noise).
+  A criterion is named by what it says («одна сторінка — лише діапазон»), an error by what broke for whom
+  («стрічка лідів раз не завантажилась»), Slack by who said what. A real question with «?», one thought per
+  line, no markdown in the question text (only a bare URL is clickable), colors only from the leading dots
   🟢 🟠 🔴 🔵 🟤. `Рекомендую` starts the recommended option's description.
 
 ## 2 — Gates
@@ -136,7 +140,7 @@ the gate again.
 ## 4 — Loops
 
 A code defect → a round in `work/<KEY>/fix-list.md`, written only by `fix-list.sh` (item shapes in its header:
-`- R<n> · код — <file:line> — … — відтворення: … — fix: …`, `- TC<n> · код — <дія> → <побачили> (очікувалось: …)`,
+`- R<n> · код — <file:line> — … — відтворення: … — fix: …`, `- D<n> · код — <екран> <ширина> — … (очікувалось: …)`, `- TC<n> · код — <дія> → <побачили> (очікувалось: …)`,
 `- fe-check · <step>: …`) → `/dev-implement` (only those items) → `/dev-review` again (the fix delta; verify re-runs
 only the failed cases and those the fix touched). At most 2 rounds per plan; a third is the person's (CAP).
 
@@ -146,7 +150,25 @@ New behavior the approved plan never had — a gate answer, a BE merge — is a 
 ## 5 — Free text and notes
 
 Free text answers nothing: it is an instruction or a question. Record `note: <token> gate: Other — …`,
-do what it asks if it is within this phase, and present the same selector again. Only a bare
-`/dev-<skill> <KEY>` launches. A note on a picked option amends that option.
+do what it asks if it is within this phase, and present the same selector again. Only an answer that IS a
+command — `/dev-<skill> <KEY | link> [context]` (§ 6) — launches. A note on a picked option amends that option.
 `Обговорити` → present the same call again with that question rewritten: one concrete example and what
 each option changes for the user.
+
+## 6 — Step input
+
+Every phase command and `/dev-close`: `/dev-<step> <посилання | ISTL-XXXX | istl-xxxx> [що врахувати — додатковий контекст]`.
+- The first token → `KEY=$(bash .claude/scripts/jira/jira-key.sh "<token>")`; REFUSED → say why, STOP. No token (or
+  a flag first) → the KEY from the current worktree's branch, else ask. `/dev-merge` also takes a branch (kept as the branch, not reduced to its KEY);
+  `/dev-review` keeps `--staged` / `--range`. A selector launch passes the bare KEY.
+- The rest, flags aside, is the person's **context** — binding, newer than research. Check `work/<KEY>/research.md`
+  exists FIRST (`research-write.sh` creates a missing file — a stub would pass a step's «needs research.md»):
+  `printf '%s\n' "- <ISO> · /dev-<step>: <context>" | research-write.sh <KEY> user-context --append`, then it reaches
+  this step's agents (a workflow's `note` arg — the recorded text, copies' paths included) and is done within this
+  step. No `research.md` → a ticket step stops: `Спершу дослідження → /dev-research <KEY>`; a standalone run
+  (`/dev-push`, `/dev-review --staged`) applies the context unrecorded, files used where they are. `/dev-push`: it is also the commit-message hint.
+- A file in the context — a path the person gave or a pasted image (`/tmp/pasted-image-<n>.png`; `/tmp` is wiped) →
+  copy it into the work dir first (an image → `work/<KEY>/screens/ctx-<n>.<ext>`, any other file →
+  `work/<KEY>/context/<name>`; `<n>` = the next free number) and record, in place of the bare path, the copy's path
+  and one line of what it shows (you see an image — say what is on it; a text file — what it is). The agents read
+  `user-context` and open the copy. A path that does not exist → say so, record the text without it.

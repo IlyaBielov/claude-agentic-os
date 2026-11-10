@@ -17,6 +17,8 @@ The prompt names the worktree and the range: a full round `git -C <wt> diff orig
 the delta `git -C <wt> diff <prev tree> <tree>` — review the delta, and FIRST check every item of the fix round
 (`work/<KEY>/fix-list.md`, the last `## round`): fixed · still failing · cannot tell.
 Read `work/<KEY>/plan.md` (`## Розуміння`, `## Контракт FE↔BE`) and `work/<KEY>/ticket.md` for what it must do.
+`work/<KEY>/implement.md` (when it exists) is the implementer's claims — its `### Пастки` (a guard against a
+second submit, a cleanup, focus) and every «НЕ ЗРОБЛЕНО» are where you look first; a claim is not a fact.
 Rules: the files in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` match the diff.
 
 ## Hunt for

@@ -1,0 +1,9 @@
+## plan · 2026-11-05T10:44:49+02:00
+
+## round 1 — from review · 2026-11-05T11:25:50+02:00
+- R1 · код — `src/app/pages/my-leads/my-leads.component.scss:210` — Кнопку фільтра для карткового режиму показує медіа-запит за шириною вікна (`@media (max-width: 767px)`), а таблиця переходить у картки за шириною свого контейнера (`IstlTableComponent.isCardMode = containerWidth() < 768`, istl-table.component.ts:29,108). На планшеті gutter дорівнює 16px з кожного боку (`--padding-xl` при ≤991px), а нижче 1199px сайдбар місця не займає. Тому на вікні від 768 до приблизно 800px (з вертикальним скролбаром до приблизно 815px) таблиця вже показана картками, тобто без `<thead>` і без воронки в заголовку Lead type, а кнопка `my-leads__lead-type-mobile` ще має `display: none`. У цьому діапазоні фільтра немає взагалі, тож AC1 не виконується (серед іншого на iPad у портретній орієнтації, 768px). — відтворення: Відкрити My CRM (list view) у вікні шириною 768px, наприклад iPad portrait 768x1024 або DevTools responsive 780px. Таблиця показана картками, у тулбарі немає кнопки «Lead type», а заголовка колонки з воронкою немає, бо в картковому режимі thead не рендериться. Відфільтрувати за типом ліда нічим. — fix: Прив'язати показ кнопки до самого режиму таблиці, а не до медіа-запиту. У шаблоні: `@if (currentViewType() === 'list' && !leadTypeColumnHidden() && leadsTable()?.isCardMode())`. `leadsTable` уже є як `viewChild(IstlTableComponent)`, `isCardMode` у нього публічний computed. Після цього `display:none` і `@media` з `.my-leads__lead-type-mobile` прибрати.
+closed: implement done · 2026-11-05T11:33:17+02:00
+
+## round 2 — from review · 2026-11-05T11:40:25+02:00
+- TC1 · код — відкрив фільтр Lead type у заголовку таблиці MyCRM (/my-leads) і порівняв з design-filter-menu.png → іконка в блідо-синьому квадраті — «sliders» (символ `filter` з lucide-icons.svg, два повзунки) (очікувалось: лійка/funnel, як у макеті)
+closed: implement done · 2026-11-05T11:43:45+02:00

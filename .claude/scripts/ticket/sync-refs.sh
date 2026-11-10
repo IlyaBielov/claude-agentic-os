@@ -3,8 +3,8 @@
 # to them (lib/ff-refs.sh). Run detached by hooks/session-resume-start.sh, so every session starts on
 # fresh base branches; safe by hand and in parallel (each ref moves by compare-and-swap).
 #
-#   FE        main + dev; the main checkout (on main) moves too when clean — the same rule as
-#             worktree-setup.sh's «Свіжість» block
+#   FE        main + dev; the main checkout (on main) moves too when clean — the same ff_local_refs call
+#             worktree-setup.sh makes
 #   BE, mono  main + dev refs only; a checked-out dev is be-sync.sh's (nodemon reloads under a running BE) → 🟠 line
 #
 # Output: one line per moved branch and per 🟠, then the verdict `READY: …`. --quiet prints only the

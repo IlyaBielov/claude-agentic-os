@@ -1,7 +1,7 @@
 ---
 name: dev-review
 description: Step 4 of 6 (Review) — one reviewer (two lenses on an L ticket) in parallel with the verify agent running the QA cases (screen · request · DB) on the ticket's serve. FAIL only on a code defect (a blocking finding with a repro, or a QA case failed because of the code); data and environment are notes. A FAIL writes a fix round (at most 2 per plan) and goes back to /dev-implement by itself; a PASS goes on to /dev-push. Standalone (`--staged`, `--range`) it only reports. Invoke explicitly as /dev-review; launch from the user's pick or /dev-implement's hand-off (phase-launch-guard.sh).
-argument-hint: "[TICKET-KEY] [--staged | --range <a..b>]"
+argument-hint: "[посилання | ISTL-XXXX | istl-xxxx] [що врахувати — додатковий контекст] [--staged | --range <a..b>]"
 ---
 
 # /dev-review — step 4 of 6  🔒 only when the person must decide
@@ -17,30 +17,36 @@ the tree (else `fe-check.sh <KEY> gate` once; still red → a `Далі` selecto
 The last phase line is `review done (…)` with the review gate `pending` and NO `note: review gate: …` line after it
 → hold § 3 again from `review.md` / `verify.md`, nothing re-run. A `note: review gate: Перевірити ще раз` after it is
 the person's re-check → a new round (go on below).
-**First action:** `state-log.sh <KEY> start` (first of the session) · `state-log.sh <KEY> begin review`.
+**Input:** `rules/flow-phase-report.md` § 6; the context goes to `review-flow.js` as `note`.
+**First action:** `state-log.sh <KEY> begin review`.
 
 ## 1 — Facts
 First, alone: no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent (its prompt: the
 KEY, the work dir, the lane, «write the cases»; on a fix round also «a fix round: only the behavior these items
-change, 1–4 cases» + the items of `fix-list.md`'s last round verbatim) — verify has nothing to run without it. Then
+change, 1–4 cases» + the items of `fix-list.md`'s last round verbatim; and always «every `Запис:` line is `нема` —
+these cases never passed the plan gate, so verify mocks every save») — verify has nothing to run without it. Then
 one parallel message:
 - the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
   count of `## round` in `verify.md` + 1;
 - the round type: a **fix round** when the last `## ` section of `fix-list.md` is a `## round` closed `implement
   done` (a `## plan` after it means a new plan — a full round), `review.md` has a round, and that round's tree is
-  not the current tree — then `prevTree` = that tree, and `cases` = the TC ids of the round's `- TC<n>` items when
+  not the current tree — then `prevTree` = that tree, and `cases` = the round's `- TC<n>` ids + the last verify round's NOT-RUN when
   every item is one, else `all`. A re-check after PARTIAL (`note: review gate: Перевірити ще раз`) or a
   `prevTree` equal to the current tree → a **full round** (`fix: false`, `cases: all`);
 - a fresh serve: `worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`; `be-status.sh`;
 - the logins the cases need (`rules/flow-dev-db.md` § How verify/testing uses the DB — the agents never read a
   credentials file);
+- `bash .claude/scripts/check/db-ledger.sh <KEY> status` and `… <KEY> others` — rows left open by an earlier round
+  («прибери спершу: W<k> …») and the accounts another ticket is writing with («цим акаунтом зараз пише інша сесія —
+  мок: <account>») go to the workflow as `ledger` (verify's prompt);
 - `plan.md` says `measure: needed` → `perf.sh <KEY> after --only <modules>` + `perf.sh <KEY> compare` before § 2.
 
 ## 2 — The round
 ```
 Workflow({ scriptPath: '<ws>/.claude/workflows/review-flow.js', args: {
   key, ws, tree, serve: 'http://localhost:<port>', session: '<KEY>', logins, round: N, lane,
-  fix: <bool>, prevTree, cases: 'all' | '<TC ids>' } })
+  fix: <bool>, prevTree, cases: 'all' | '<TC ids>', design: <work/<KEY>/design/shots.json exists>,
+  note: <the person's context, § Input>, ledger: <the two ledger lines of § 1, or null> } })
 ```
 It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix `items`, `reviewMd` and ≤ 10 lines; the verify agent has
 already appended its round to `verify.md`.
@@ -53,6 +59,10 @@ already appended its round to `verify.md`.
   **PARTIAL**, the line shown at the gate (a round that was not written must never loop back to Implement).
 
 ## 3 — After it
+First `bash .claude/scripts/check/db-ledger.sh <KEY> status` — the script's word on what verify left on dev, not
+the agent's: `LEDGER: <n> open` with n > 0 turns a PASS into **PARTIAL** (`лишилось на dev: <the rows>`); a FAIL
+stays a FAIL — its note (`auto review-fix "<n> items · лишилось на dev: W<k>"`) says so, and the fix round's
+verify cleans up first.
 `state-log.sh <KEY> line "review done (PASS|FAIL|PARTIAL|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>"`.
 - **PASS** → print the launch question as plain text, `state-log.sh <KEY> auto review "PASS"`, then `Skill(dev-push,
   <KEY> --push)` (push asks before anything leaves the machine).
@@ -67,4 +77,6 @@ already appended its round to `verify.md`.
   Answers per `rules/flow-phase-report.md` § 2 (`Прийняти` → `state-log.sh <KEY> approve review` + launch — the
   person's approval after a PARTIAL / CAP round is what lets `/dev-push` ship it; `ship-preflight.sh` reads it).
 
-BLOCKED cases (data, environment) and the reviewer's notes are shown as `🔵` lines at push — never a fix item.
+BLOCKED cases (data, environment) and the reviewer's notes are shown as `🔵` lines at push — never a fix item. A
+`BLOCKED (середовище: BE — …)` from a real write (the BE refused or stored something the ticket does not say) is a
+finding about the BE: a `🟠` line at push with the request and the answer, ready to send to the BE's author.

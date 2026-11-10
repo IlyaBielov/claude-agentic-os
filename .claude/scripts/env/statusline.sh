@@ -81,6 +81,8 @@ MCP_SEG=1         # 1 = the MCP row; 0 = off
 MCP_CONNECTORS=1  # 1 = also list AUTHENTICATED claude.ai connectors (>2 tools, past the auth-stub pair)
 MCP_CFG_TTL=600   # seconds between background refreshes of the configured-server list (ordering hint)
 MCP_INFLIGHT_MAX=300   # seconds: a ▶ in a transcript untouched for longer is abandoned, not live
+JIRA_STATUS=1     # 1 = the ticket's Jira board column (cache filled once per session by jira/jira-status.sh); 0 = off
+JIRA_STATUS_MAX=24  # a longer status name ends in "…"
 PORT_SHORT=0      # 1 = label links `:4204` instead of `localhost:4204` (auto on very narrow terminals)
 RULE_MARGIN=6     # columns kept clear at the right so the divider never touches the terminal edge
 
@@ -93,6 +95,7 @@ C_LIVE=$'\033[38;5;114m'   # green — up right now: serving link, open PR, used
 C_MINE=$'\033[38;5;105m'   # periwinkle — THIS session's ticket key
 C_MINE2=$'\033[38;5;147m'  # pale periwinkle — …and its title
 C_REF=$'\033[38;5;176m'    # plum — the worktree's git ref
+C_JIRA=$'\033[38;5;75m'    # blue — a Jira status in the "in progress" category
 VAL=$'\033[38;5;252m'      # line-1 values
 C_TIME=$'\033[38;5;79m'; C_MODEL=$'\033[38;5;141m'; C_USE=$'\033[38;5;179m'   # line-1 group hues
 # Claude Code drops whitespace-only rows, so a separator is a visible dim rule, RULE_MARGIN short of the edge.
@@ -150,6 +153,8 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "ISTL-7524" "Jira key, clickable (cyan).  PERIWINKLE key + title (+ bold link) = this session's"
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
+  _r "Test on dev" "right after the key: its column on the Jira board, read once at session start (jira-status.sh);"
+  _c "blue = in progress, grey = not started, dim = done; no cell when Jira did not answer."
   _r "Review 4/6" "the step state.md reported LAST (a loop-back shows Implement again) + its place on the"
   _c "6-step board (/dev-research … /dev-merge; /dev-close after)."
   _r "     ↳ amber bold" "a 🔒 GATE IS WAITING ON YOU; the one colour on this line that means \"act now\""
@@ -262,7 +267,7 @@ fi
 GH_REPO=""; [[ -s "$GHCACHE" ]] && IFS= read -r GH_REPO < "$GHCACHE"
 [[ "$GH_REPO" =~ ^(https?://)[^@/]*@(.*)$ ]] && GH_REPO="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"   # a cache another writer filled
 while [[ "$GH_REPO" == */ ]]; do GH_REPO=${GH_REPO%/}; done; GH_REPO=${GH_REPO%.git}
-JBCACHE="$SLCACHE/jira-base"; _jcred="$WS/.claude/.jira-creds"; JIRA_BASE=""
+JBCACHE="$SLCACHE/jira-base"; _jcred="$WS/.claude/.env"; JIRA_BASE=""
 if [[ -f "$_jcred" ]]; then
   if [[ ! -f "$JBCACHE" || "$_jcred" -nt "$JBCACHE" ]]; then
     sed -nE 's/^[[:space:]]*JIRA_BASE=([^[:space:]#]+).*/\1/p' "$_jcred" 2>/dev/null | head -1 > "$JBCACHE.tmp.$$" \
@@ -805,6 +810,15 @@ if (( SESSION_TICKET )) && [[ -n "$STKEY" ]]; then
 else STKEY=""
 fi
 
+# ── Jira board column per ticket: scripts/jira/jira-status.sh fills the cache once per session (SessionStart);
+# the status line only reads it, never asks Jira. No line for a key → no cell.
+declare -A J_ST=() J_CAT=(); MAXJ=0
+if (( JIRA_STATUS )) && [[ -f "$SLCACHE/jira-status" ]]; then
+  while IFS=$'\t' read -r _k _s _c; do [[ -n "$_k" && -n "$_s" ]] && { J_ST[$_k]=$_s; J_CAT[$_k]=$_c; }; done < "$SLCACHE/jira-status"
+  for _k in "${KEYS[@]}"; do _s=${J_ST[$_k]:-}; (( ${#_s} > JIRA_STATUS_MAX )) && { _s="${_s:0:JIRA_STATUS_MAX-1}…"; J_ST[$_k]=$_s; }
+    (( ${#_s} > MAXJ )) && MAXJ=${#_s}; done
+fi
+
 # ── Exact-fit clamp: the title gets what the divider leaves after every other cell's real or worst-case
 # width (the PR cell is charged its widest badge string), so a row can under-fill but never overflow.
 _fit_k=0; for _k in "${ALLKEYS[@]}"; do (( ${#_k} > _fit_k )) && _fit_k=${#_k}; done
@@ -820,7 +834,7 @@ if (( BRANCH_MAX > 0 )) && [[ -f "$GITCACHE" ]]; then
 fi
 # key+gap · age(3)+sep · phase+" k/6"(13 = "implement 3/6")+sep · serve+sep · ref · PR cell(27 = the
 # widest "#123 open ✓ conflict → main")+sep · next action(19 = "→ /dev-close" + room)
-_fit_fixed=$(( _fit_k + 2 + 3 + 3 + 16 + 3 + $(( PORT_SHORT ? 5 : 14 )) + 3 + _fit_ref + 27 + 3 + 19 ))
+_fit_fixed=$(( _fit_k + 2 + 3 + 3 + (MAXJ > 0 ? MAXJ + 2 : 0) + 16 + 3 + $(( PORT_SHORT ? 5 : 14 )) + 3 + _fit_ref + 27 + 3 + 19 ))
 _fit_room=$(( RULE_W - 2 - _fit_fixed )); (( _fit_room < 0 )) && _fit_room=0
 (( TITLE_MAX > _fit_room )) && TITLE_MAX=$_fit_room
 # Surplus room on a wide terminal goes to the branch, up to the longest real ref.
@@ -931,6 +945,11 @@ for ROW in "${ROWS[@]}"; do
     *)    _pc="$GREY";;
   esac
   LINE="${KEYTEXT}${KPAD}"
+  if (( MAXJ > 0 )); then   # the Jira board column, right after the key: grey not started · blue in progress · dim done
+    _js=${J_ST[$K]:-}; printf -v _jp '%*s' "$(( MAXJ - ${#_js} ))" ''
+    case "${J_CAT[$K]:-}" in done) _jc="${DIM}${GREY}";; indeterminate) _jc="$C_JIRA";; *) _jc="$GREY";; esac
+    LINE="${LINE}  ${_jc}${_js}${RESET}${_jp}"
+  fi
   if (( MAXT > 0 )); then
     printf -v TPAD '%*s' "$(( MAXT - ${#TITLE} ))" ''
     LINE="${LINE}  ${_tc}${TITLE}${RESET}${TPAD}"

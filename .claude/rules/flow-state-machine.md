@@ -16,7 +16,7 @@ refuses every other writer). `statusline.sh`, `phase-times.sh` and the session-h
 ## Lines
 
 ```
-run start: <ISO>                                     # state-log.sh <KEY> start — first phase command of a session for the KEY
+run start: <ISO>                                     # older tickets only (before 2026-11-04); nothing writes it now
 <token> started: <ISO>                               # state-log.sh <KEY> begin <token> — every phase's first action
 <token> done: <ISO> · agents:<n>                     # state-log.sh <KEY> line "…" — before the selector
 <token> gate: approved <ISO>                         # state-log.sh <KEY> approve <token> — only on the person's answer

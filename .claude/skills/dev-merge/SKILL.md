@@ -1,7 +1,7 @@
 ---
 name: dev-merge
 description: "Step 6 of 6 (Merge) — land the ticket's approved PR into dev. Merges a FEATURE branch INTO dev (never the reverse). Pre-checks with real git (not GitHub's stale cache), handles dev-side renames, STOPS on any real conflict instead of auto-resolving, and VERIFIES the merged tree (tsc + eslint on the changed files + dev's full unit suite + ng build) before anything is pushed — a red merged tree is fixed IN the merge commit, never by a fix commit on the branch. Invoke explicitly as /dev-merge <KEY|branch>; launch only from the user's selector pick (phase-launch-guard.sh)."
-argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push | --pr-state] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
+argument-hint: "<посилання | ISTL-XXXX | istl-xxxx | feature-branch> [що врахувати — додатковий контекст] [--verify | --push | --pr-state] [--continue | --abandon] [--take-feature|--take-dev|--rm <path>] [--resolve|--apply <path>=<file>]"
 ---
 
 # /dev-merge — step 6 of 6 (Merge)  🔒 GATE
@@ -9,14 +9,13 @@ argument-hint: "<TICKET-KEY | feature-branch> [--verify | --push | --pr-state] [
 A launcher over `.claude/scripts/ship/merge-to-dev.sh`, which does the work; this file keeps the gates. The
 contract of every step — the strong rule, the exit codes, the fix-in-the-merge loop, the resolution flags — is in
 `skills/dev-merge/procedure.md` (read the section a step names). `rules/flow-phase-report.md` binds in the ticket
-flow; standalone (a bare branch, no work dir) skips state.md. Runs in MAIN context.
+flow; standalone (a bare branch, no work dir) skips state.md. Runs in MAIN context. Input: `rules/flow-phase-report.md` § 6.
 
 **The strong rule** (procedure.md § The strong rule): ONLY feature INTO dev — never dev into a feature, never a
 rebase onto dev; real git decides conflicts; only the root `package-lock.json` is auto-resolved; a red merged tree
 is fixed IN the merge commit (`--continue`), never by a commit on the branch.
 
-**State check** (procedure.md § First action): `bash .claude/scripts/ticket/state-log.sh <KEY> start` (first phase
-command of the session) · `state-log.sh <KEY> status report-back` — `approved` / `skipped` go on; `pending`, or
+**State check** (procedure.md § First action): `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — `approved` / `skipped` go on; `pending`, or
 `none` / `closed` after a `ship done` → STOP with `AskUserQuestion` `header: "FE-Impact"`: `FE-Impact → /dev-push
 <KEY>` · `Мержити без нього` (`line "report-back skipped (merge without it): <ISO>"`) · `Поки що зупинитися` ·
 then `state-log.sh <KEY> begin merge`.

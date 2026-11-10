@@ -38,14 +38,18 @@ or replace; a new check needs the person's word.
 
 ## Hooks (`.claude/hooks/`, wired in `settings.local.json`)
 
-Seven hooks: the four guards below, `scout-bash-guard.sh` (wired in `agents/scout.md` frontmatter `hooks:`, not in
-settings) and the session pair `session-handoff-end.sh` / `session-resume-start.sh` (write and inject the resume
-handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason).
+Eight hooks: the four guards below, `scout-bash-guard.sh` (wired in `agents/scout.md` frontmatter `hooks:`, not in
+settings), the session pair `session-handoff-end.sh` / `session-resume-start.sh` (write and inject the resume
+handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; SessionEnd on every reason) and
+`notification-ring.sh` (Notification: a permission prompt / the idle reminder → `notify.sh`; a settings hook because
+the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
 
-- **secrets-read-blocker** (Bash, Read, Grep, WebStorm MCP readers) covers the repo's secret files (`.env*` but
+- **secrets-read-blocker** (Bash, Read, Edit/Write, Grep, WebStorm MCP readers; a text judge — best effort, not a
+  sandbox) covers the repo's secret files (`.env*` but
   `.example`, `.jira-creds`, keys, credential stores) and the home credential files (its header lists them).
   Text-judged after the command's own assignments are substituted; a glob counts as a read of every protected name
-  it can match; prose is not a read. Fail-open. A jq path like `.env` still trips it; rephrase.
+  it can match; prose is not a read; a jq filter is not a path. It also decodes base64 / hex / escapes / rev,
+  reads a script the command runs and expands `find … -exec`. Fail-open.
 - **phase-launch-guard** accepts only the user's pick of an offered label naming `/dev-<phase> <KEY>` (last
   question, this turn); free text launches only when it is a bare command. Fail-closed, one pick one launch —
   except the chain link implement → review (`implement done (clean)` is the KEY's last phase line, across turns)
@@ -55,8 +59,8 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
 - **dangerous-actions-blocker** refuses the destructive and the bypassing: force rm of root / `$HOME`,
   force-push, a branch cut from an integration branch, dev flowing into a feature, `--no-verify` and its
   cousins, `curl | sh`, dropDatabase, a bare `env` / `printenv`, a push that deletes a shared branch, every
-  discard form (`checkout -- .` / `-f` / `<path>`, `restore` without `--staged`, `stash drop|clear`, `reset
-  --keep`; a SUBAGENT's bare `git stash` too), `--remote-dev` without the user's word, an UNTRACKED script
+  discard form (`checkout -- .` / `-f` / `<path>`, `restore` without `--staged`, `stash clear`, `stash drop`
+  unless the one named entry is already back in the tree, `reset --keep`; a SUBAGENT's bare `git stash` too), an UNTRACKED script
   under `.claude/scripts/`, a `pgrep -f` loop, a fixed-name write under `/tmp` outside `/tmp/claude-<uid>/`.
   Every rule runs on the command as written and on what the shell will run; fail-open on parse errors. The full
   list is the hook's header + `hooks-contract-test.sh`'s fixtures.
@@ -75,7 +79,7 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
 ## Script contracts (`.claude/scripts/`) — the last line is the verdict
 
 - **`worktree-setup.sh <KEY> [slug]`** — `READY:` · `NEEDS-DECISION (…)` · `REFUSED:` (forbidden base) ·
-  `ERROR:`. Its «Свіжість» block fast-forwards the main FE checkout and prints `freshness.sh`'s rows.
+  `ERROR:`. It fast-forwards the main FE checkout; `freshness.sh` is the caller's (research C8, implement, push).
 - **`freshness.sh <KEY> [--fetch] [hot] | --all peers`** — read-only, < 10 s: branch vs origin/main, conflicts vs
   origin/dev and other open tickets, Jira since research, checkouts. `NEEDS-DECISION
   (stale-branch|dev-conflicts|ticket-changed)` · `READY:`.
@@ -88,16 +92,17 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
   demand, the monorepo only as a selection (`--for <KEY>` / `--svc`); `be-sync.sh` is ff-only; the port's owner is
   read by `be-lib.sh port_owner`, never a one-shot probe. `.env` files are the person's and hook-blocked.
 - **`scripts/jira/`** — Jira READS through scripts: `jira-fetch.sh` the ONLY parser, `jira-key.sh` normalises a
-  link, `jira-get.sh </rest/…>` the ad-hoc GET, `jira-slice.sh` one `## ` slice, `research-write.sh` /
-  `jira-verdict.sh` the writers of `research.md`. The only Jira WRITE is `jira-upload.sh`.
+  link, `jira-get.sh </rest/…>` the ad-hoc GET, `jira-slice.sh` one `## ` slice, `research-collect.sh` all of
+  Pass A, `research-write.sh` the one writer of `research.md`, `research-report.sh` the report. The only Jira WRITE is `jira-upload.sh`.
 - **`state-log.sh <KEY> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto review|review-fix
-  "<why>" | start | begin <token> | line "<text>" | status [token] | show [n]`** — the ONLY writer of
+  "<why>" | begin <token> | line "<text>" | status [token] | show [n]`** — the ONLY writer of
   `work/<KEY>/state.md`; token-validated, idempotent; `approve review` refuses a FAIL round. Once the person
   answered a gate, recording it is the agent's work.
 - **`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]] [suite] [build] [gate] [warm] [cold]`** — the ONLY way
   agents run tsc / lint / unit specs / the build: one foreground call, 540 s (a heavy-lock wait is outside it),
   last line `RESULT: PASS | FAIL | TIMEOUT` · `NEEDS-DECISION (lock: <holder>)` (call again; passed steps cached
-  per tree). `gate` (tsc ∥ lint ∥ suite → build) is `check.md`'s only writer and Implement's verdict. The warm
+  per tree). `lint` also runs `lib/rule_scan.py` on the ADDED lines (deep-relative · effect-writes · inline-styles ·
+  defer-error). `gate` (tsc ∥ lint ∥ suite → build) is `check.md`'s only writer and Implement's verdict. The warm
   runner (`warm` / `cold`, `lib/fe-warm.*`, ~5 s vs ~55 s cold) restarts on a new / deleted spec.
 - **`fix-list.sh <KEY> round --from review|check|push [--person] | close | open | plan`** (+ `lib/fix_list.py`) —
   the ONE writer of `fix-list.md`. An item is refused unless it is a red fe-check step, a QA case FAILED (код) or
@@ -122,19 +127,49 @@ handoff — SessionStart fires on `startup`, `resume`, `clear` AND `compact`; Se
   `lib/board-rows.awk` (the statusline's). Read-only.
 - **`file-revert.sh <KEY> <path>…`** — the sanctioned «this file leaves the diff»: files back to origin/main,
   REFUSED over any uncommitted edit; never `checkout <ref> -- <f>` / `git show … > <f>`.
+- **`design/design-shots.sh <KEY> before|after|marks [--only ids] [--force]`** (+ `design-shots.py`) — shots of the
+  ticket's screens by the frozen manifest `work/<KEY>/design/shots.json`: saved logins, `page.route` mocks per
+  state, a quiet-page wait, frozen animations, mask boxes in a sidecar; own sessions `-s=<KEY>-design-<n>` (≤ 3
+  parallel); `after` is `SKIP:` on an unchanged tree. `READY:` · `SKIP:` · `ERROR:`. **`design/design-img.py
+  diff|plan-marks|plan|annotate`** — the pixel diff (zones, masks ignored), the plan's elements drawn on «before»,
+  labelled copies. Callers: `/dev-design`, `/dev-plan` (gate images), the `design-check` agent.
+- **`plan/plan-cases-diff.sh <KEY> [--plan f] [--cases f]`** — the FORM of `plan.md` and `qa-cases.md` and the
+  coverage of the criteria (a criterion without a step / a `★` in `## Тести` / a P1 case, a step without `Стани`,
+  «не перевірено», no `## Тексти з тікета`, a case without its lines, a `Запис:` with no cleanup); what the two MEAN
+  is the critic's (`mismatch`), not compared here since 2026-11-10; `▲ plan↔cases:` lines then `DIFF: <n>` · `REFUSED:`.
+  Read-only; `/dev-plan` § 2 fixes its lines before the gate, `/dev-implement` § 1 runs it again before any code.
+- **`check/impl-ledger.sh <KEY>`** — the implementer's report (`implement.md`, the last round) against the plan and
+  the disk: a criterion with no line, a `not-done`, a planned file the diff does not touch, a `screen:` proof with no
+  file, a hazard «не перевірялось»; `▲ implement:` lines then `GAPS: <n>` · `REFUSED:`. A hint for one more pass of
+  the same implementer (`/dev-implement` § 3), never a verdict.
+- **`check/db-ledger.sh <KEY> add … | close W<n> "<read-back>" | status`** — the one writer of
+  `work/<KEY>/db-writes.md`: every write a QA case makes on dev THROUGH THE APP as an `ilya-*` account, opened before
+  the action, closed after the cleanup was read back; refuses a non-test account, no cleanup, money / message /
+  shared-setting paths. `WROTE:` · `CLOSED:` · `LEDGER: <n> open` · `REFUSED:`. Callers: the verify agent,
+  `/dev-review` § 1 and § 3, `/dev-push`, `/dev-close` (`rules/flow-dev-db.md` § Writes).
 - **`perf/perf.sh` · `perf/cdt-prep.sh` · `design-tokens.sh` · `claude-db.sh` · `gb.sh` · `dev-impact.sh` ·
   `session-trace.sh` · `phase-times.sh` · `lib/deps-store.sh`** — see their headers.
 
 ## The workflows (`.claude/workflows/`)
 
-- **`plan-panel.js`** (step 2) — `planner` (the plan with `## Розуміння` and the FE↔BE contract table) ∥
-  `qa-cases` (blind to the plan, writes `qa-cases.md`); on L one `plan-critic` in `premises` mode and one planner
-  revise over the refuted premises. Returns the plan, the lane, open questions and contradictions; the main loop
-  writes `plan.md` and holds the gate (always shown).
-- **`implement-flow.js`** (step 3, lanes M / L) — one `implementer`: the code, then the tests the plan names, then
-  `fe-check gate`; one more implementer pass on a red gate; returns `IMPLEMENT: PASS | GATE-RED | STOPPED`.
+- **`plan-panel.js`** (step 2) — `planner` (the plan with `## Розуміння`, the FE↔BE contract by example, the readers
+  table, a `Стани` line per step and the ticket's texts verbatim) ∥ `qa-cases` (blind to the plan, writes
+  `qa-cases.md`, tries its P1 cases on the serve up to the action and looks the accounts up on dev); on M and L two
+  `plan-critic` readers in parallel — `premises-plan` (the contract, the readers, every «не міняємо» claim, the
+  source each changed screen reads) and `premises-cases` (each case against the code, and plan ↔ cases by meaning →
+  `mismatch`) — then one point revise by each author over its own refuted items (the planner's kept only when it
+  loses no criterion, question or contradiction; the cases' author never sees the plan) and ONE `recheck` of what
+  changed; no loop — what is still wrong is a question. Returns the plan, the lane, open questions, contradictions,
+  `refuted` / `refutedCases` (still refuted) / `fixedCases` / `mismatches` / `premortem`; the main loop writes
+  `plan.md` (+ `## Критик`), appends the `❓` lines, fixes what `plan/plan-cases-diff.sh` finds in the form and holds
+  the gate (always shown).
+- **Step 3 has no workflow** (removed 2026-11-10): `/dev-implement` spawns ONE `implementer` with the Agent tool
+  and keeps it for the ticket — a red gate, an `impl-ledger.sh` gap and a fix round in the same session go back to it
+  by `SendMessage` (it wrote the code); the main loop runs `ship-preflight --scan-only` and `fe-check gate` itself and
+  writes the implementer's report to `work/<KEY>/implement.md`, the reviewer's first reading.
 - **`review-flow.js`** (step 4) — `reviewer` (two lenses on L) ∥ `verify` running the QA cases (screen · request
-  · DB read-only) on the serve (verify appends `verify.md`); counts the verdict from code defects only and returns
+  · DB; a case's own save for real through the app, ledgered) on the serve (verify appends `verify.md`) ∥ `design-check` when the ticket has a design manifest
+  («after» shots, diff, mockup vs after → `D<n> · код` items); counts the verdict from code defects only and returns
   `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix items and the review markdown. The main loop writes `review.md` and
   the fix round (`fix-list.sh`; its `REFUSED: cap` makes the round CAP) from files (`skills/dev-review` § 2.5).
 

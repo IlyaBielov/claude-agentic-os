@@ -22,14 +22,19 @@ One thing a user does and three things it must lead to:
   split into two requests).
 - **БД** — the stored document after the action, read back read-only (`rules/flow-dev-db.md`); «—» when nothing
   is written.
-Plus `Хто` (role and account state) and `Кроки` with concrete values. Expected values come from the ticket or
-`rules/code-domain-knowledge.md`, never invented.
+Plus `Хто` (role and account state — the real account on dev, or «на dev нема: …»), `Кроки` with concrete values,
+`Джерело` (where the expected result comes from: the AC, a comment, the mockup, a BE line — a failure is judged
+against it) and `Запис` (what running the case leaves on the shared dev and how it is removed —
+`rules/flow-dev-db.md` § Writes). Expected values come from the ticket or `rules/code-domain-knowledge.md`, never
+invented. The author tries the P1 cases on the serve up to the action before returning them (a step that cannot be
+done is rewritten, not discovered at Review), and writes no case for a criterion that is not the FE's.
 
 ## P1 / P2
 - **P1** — each AC's main path, and every case where the request or the DB is the point. Every AC has at least
   one P1. A case in scope that was not run at all (`NOT-RUN`) makes the round PARTIAL; a BLOCKED case never does.
-- **P2** — an edge the ticket or a comment names (an empty field, a toggle off, a BE error). No case for
-  behavior the ticket never mentions.
+- **P2** — an edge the ticket, a comment, the mockup or the BE names (an empty field, a toggle off, a BE
+  error, a screen state — empty, loading, mobile, role — whose result a source fixes). No case for behavior no
+  source mentions: a state nobody answers is a `❓ стан:` question for the plan gate, never an invented case.
 
 ## Size per lane
 - **S** (≤ 5 files, a QA return) — 3–5 cases; a return's case reproduces what QA saw.
@@ -41,7 +46,8 @@ A fix round re-runs only the failed cases and those whose steps touch the fixed 
 - **код** — the app does something other than the case says, and it can be shown: action → what was seen
   (screen / request / DB) → what was expected. Only this becomes a fix item (`fix-list.sh`).
 - **дані** — dev lacks the data the case needs (an account state, a valid profile value), or the case would need
-  a write to the dev DB. `BLOCKED`, a note at push; mock with `page.route` when the mock still reaches the check.
+  a write its `Запис:` line does not allow (a direct Mongo write, money, a message, a shared setting). `BLOCKED`, a
+  note at push; mock with `page.route` when the mock still reaches the check.
 - **середовище** — a flag off (`gb.sh`), the BE down, Cloudflare Access, dev 5xx on every call. `BLOCKED`, a note.
 A case the verifier is not sure about is not FAILED — it says what it saw.
 

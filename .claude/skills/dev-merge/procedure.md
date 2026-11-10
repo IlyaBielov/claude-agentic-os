@@ -18,14 +18,13 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
 
 
 **First action** (`rules/flow-phase-report.md § 2`, `rules/flow-state-machine.md § Lines`):
-1. `bash .claude/scripts/ticket/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
+1. `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
    so it is never approved here on a typed command: `approved` or `skipped` → go on · `pending` (the doc was
    written, the upload gate got no answer) or `none` / `closed` after a `ship done` (it never ran) → STOP
    with a launch call `header: "FE-Impact"`: `FE-Impact → /dev-push <KEY>` (its step 8 runs alone when
    nothing else is left) · `Мержити без нього` (then `state-log.sh <KEY> line "report-back skipped
-   (merge without it): <ISO>"` and go on to 3) · `Поки що зупинитися`;
-3. `bash .claude/scripts/ticket/state-log.sh <KEY> begin merge`.
+   (merge without it): <ISO>"` and go on to 2) · `Поки що зупинитися`;
+2. `bash .claude/scripts/ticket/state-log.sh <KEY> begin merge`.
 
 Ticket flow only.
 
@@ -175,7 +174,7 @@ Ticket flow only.
    refuses `--push --continue` on a red tree with unfolded fixes); the person's `Скасувати`/`Стоп` pick →
    `… line "note: merge gate: abandoned — <why>"` (it withdraws the held gate). The rebuild after dev advanced
    (`--abandon`, then `--push` with the same flags) writes no note: the approval stands.
-   - `--skip-tests` exists as the documented escape hatch (say why in the report); `--verify` (step 1) runs the
+   - `--verify` (step 1) runs the
      checks with no push (the green worktree is kept and `--push --continue` ships it without re-testing).
    - Parallel sessions: a per-KEY lock makes a second run on the same ticket wait (≤ 15 min); different
      tickets merge concurrently (the deps cache has its own lock), and the slower push is rejected by origin
@@ -195,7 +194,7 @@ Ticket flow only.
    implementer fixed the merged tree; `PR #?` — gh could not tell — is replaced by the PR number from
    `state.md`'s `ship done` line.) A PR still `OPEN` after the push goes in the question as `🔵`, it is
    not a failure: the push to dev is the merge.
-   Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
+   Say whether fixes
    were folded into the merge commit (list the files — they are part of what landed on dev).
    ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (step 6). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several

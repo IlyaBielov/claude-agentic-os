@@ -1,7 +1,7 @@
 ---
 name: dev-close
 description: After the merge (Close, the one step after the six) — checks the PR is merged, archives the round into .claude/history/<KEY>/r<N>/ and tears the ticket's caches down (work dir, worktree, port, local branch). No retro agent, no spec. A gate (keep or clean) only when the ticket goes on; otherwise the pick that launched it is the consent. Idempotent: a re-run finishes only what is left. Invoke explicitly as /dev-close <KEY>; launch only from the user's selector pick (phase-launch-guard.sh).
-argument-hint: "<TICKET-KEY> [--force]"
+argument-hint: "<посилання | ISTL-XXXX | istl-xxxx> [що врахувати — додатковий контекст] [--force]"
 ---
 
 # /dev-close — after the merge: archive · teardown
@@ -12,8 +12,8 @@ analyzed from that snapshot) and frees what the ticket no longer needs. Runs in 
 learns from the weekly review (`/dev-retro --stats`), not from a per-ticket session retro.
 
 ## 0 — First action and what is left
-`bash .claude/scripts/ticket/state-log.sh <KEY> start` (first phase command for this KEY in the session) ·
-`state-log.sh <KEY> approve merge --if-pending`.
+Input: `rules/flow-phase-report.md` § 6.
+`bash .claude/scripts/ticket/state-log.sh <KEY> approve merge --if-pending`.
 - No work dir and no worktree → «тікет уже закрито», STOP. No work dir but a worktree → only § 3 (b)–(c).
 - A `note: close: cache kept by user` after the last `merge done` → the person kept it once; this run is the
   teardown they now ask for.
@@ -38,11 +38,14 @@ ONE `AskUserQuestion`, `header: "Закриття"`: `<KEY> · Тікет іде
 `Що робимо з кешем?` Options: `Лишити кеш → /dev-research <KEY>` (`/dev-plan` when a `research done` already follows
 this round's `merge done`; `Рекомендую: повернення — це delta refetch на тому ж порту`) · `Закрити` (restart the
 ticket from zero) · `Поки що зупинитися` (records nothing; a re-run asks again).
-`Лишити кеш` → `bash .claude/scripts/close/history.sh archive <KEY> --rotate`, then `state-log.sh <KEY> line "note:
+`Лишити кеш` → `bash .claude/scripts/check/db-ledger.sh <KEY> status` first (open rows named in the report — the
+ledger stays in the work dir, the next round still sees them), then `bash .claude/scripts/close/history.sh archive <KEY> --rotate`, then `state-log.sh <KEY> line "note:
 close: cache kept — ticket goes on"`, then the launch. `Закрити` → § 3.
 The ticket does not go on → no gate, § 3 directly.
 
 ## 3 — Teardown, in this order
+- **(0) leftovers on dev:** `bash .claude/scripts/check/db-ledger.sh <KEY> status` — open rows are named in the
+  closing report (`🟠 лишилось на dev: …`); the ledger is archived with the round, the teardown goes on.
 - **(a) archive, then the work dir:** `bash .claude/scripts/close/history.sh archive <KEY>` — plan, QA cases,
   review / verify evidence and every gate decision go to `.claude/history/<KEY>/r<N>/`. Its last line must be
   `ARCHIVED:`, `SKIP:` (a run that never shipped) or `SKIP: … frozen — a return names it`; anything else → STOP

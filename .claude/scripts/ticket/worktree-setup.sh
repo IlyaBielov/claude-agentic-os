@@ -26,6 +26,7 @@ PULL_STATUS="ok"   # ok | skipped-dirty | ff-failed | critical-diverged — refl
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../lib/ws.sh"
 . "$SDIR/../lib/git-branch.sh"
+key_ok "$KEY" || gate 2 "ERROR: not a ticket key: '$KEY' (e.g. ISTL-1234)"
 ROOT="$(ws_root)"
 # no slug passed → the ticket's title, the same ticket_slug git-context.sh names branches with
 [ -n "$SLUG" ] || SLUG="$(ticket_slug "$ROOT/.claude/work/$KEY/ticket.md" "$KEY")"
@@ -47,21 +48,15 @@ echo "worktree: $WT"
 # testing, and the same feature is merged into main separately at release —
 # that is exactly why dev must NEVER be merged into a feature branch.
 # Override: WORKTREE_BASE_BRANCH env var.
-if [ -n "${WORKTREE_BASE_BRANCH:-}" ]; then
-  DEF="$WORKTREE_BASE_BRANCH"
-else
-  # `|| true`: with origin/HEAD unset the failed pipeline would trip set -e/ERR before the fallback
-  DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
-  DEF="${DEF:-main}"
-fi
-DEF_BARE="$(printf '%s' "$DEF" | sed 's|^origin/||')"
+base_refs "$REPO"   # lib/git-branch.sh: BR_DEF (origin/HEAD, else main) · BR_DEV (WORKTREE_DEV_BRANCH, else dev)
+DEF="${WORKTREE_BASE_BRANCH:-$BR_DEF}"
+DEF_BARE="${DEF#origin/}"
 DEF="$DEF_BARE"   # an override spelled origin/main must not become origin/origin/main below
 
 # Integration branch — used ONLY to detect "this branch was already merged into dev" (so we
 # continue it instead of rebasing/recreating). NEVER a base for a worktree. Override for a repo
 # that calls it something else; the git-flow guard above still refuses it as a BASE.
-DEV_BRANCH="${WORKTREE_DEV_BRANCH:-dev}"
-DEV_BRANCH="${DEV_BRANCH#origin/}"
+DEV_BRANCH="$BR_DEV"
 
 # GUARD (base-checkout-on-main — user rule 2026-07-15): the main checkout MUST sit on the
 # default branch ($DEF_BARE / main). Worktrees are cut from the REMOTE origin/$DEF ref, so a
@@ -231,18 +226,14 @@ fi
 # Only that refusal is skipped-dirty, naming the overlapping files.
 CUR="$(git -C "$WT" branch --show-current 2>/dev/null || echo '?')"
 BEHIND="$(git -C "$WT" rev-list --count "HEAD..origin/$DEF")"
-AHEAD="$(git -C "$WT" rev-list --count "origin/$DEF..HEAD")"
 
 # SHIPPED = some of this branch's commits are ALREADY merged into dev. Then "diverged from main" is
 # NOT a problem to resolve: the branch is mid-life, dev holds its commits, and rebasing it onto main
 # would rewrite SHAs dev already has (duplicate commits + a re-conflict on every later re-merge —
 # the pain that used to push us into cutting a second branch). One branch per ticket: keep it as is,
-# commit the fix on top, re-merge with /dev-merge.
-SHIPPED=0; NOT_IN_DEV="$AHEAD"
-if [ "$AHEAD" != "0" ] && git -C "$WT" rev-parse --verify --quiet "origin/$DEV_BRANCH" >/dev/null; then
-  NOT_IN_DEV="$(git -C "$WT" rev-list --count "origin/$DEF..HEAD" --not "origin/$DEV_BRANCH")"
-  [ "$NOT_IN_DEV" -lt "$AHEAD" ] && SHIPPED=1
-fi
+# commit the fix on top, re-merge with /dev-merge. The rule lives in lib/git-branch.sh shipped_counts.
+shipped_counts "$WT" "$DEF" "$DEV_BRANCH"
+AHEAD="$SC_AHEAD"; NOT_IN_DEV="$SC_NOT_IN_DEV"; SHIPPED="$SC_SHIPPED"
 
 if [ "$SHIPPED" = "1" ]; then
   PENDING=""; [ "$NOT_IN_DEV" != "0" ] && PENDING=" ($NOT_IN_DEV not merged yet)"
@@ -276,29 +267,18 @@ fi
 # ANOTHER ticket's [KEY] ride along into this ticket's PR and its dev merge. Sometimes on purpose (a
 # ticket stacked on its prerequisite branch), so it is only said out loud — never a surprise at ship.
 OTHER="$(git -C "$WT" log --format=%s "origin/$DEF..HEAD" 2>/dev/null \
-  | sed -nE 's/^\[([A-Z][A-Z0-9]*-[0-9]+)\].*/\1/p' | grep -vxF "$KEY" || true)"
+  | sed -nE "s/^\[($KEY_PAT)\].*/\1/p" | grep -vxF "$KEY" || true)"
 if [ -n "$OTHER" ]; then
   echo "⚠ branch carries $(grep -c . <<<"$OTHER") commit(s) of $(sort -u <<<"$OTHER" | paste -sd, - | sed 's/,/, /g') — they ship with this ticket's PR/merge (informational, not a gate)"
 fi
 
-# «Свіжість» — the trees the agents READ must be as fresh as the one they write. The main checkout sat
-# 588 commits / 7 weeks behind origin/main (2026-10-15) while WebStorm MCP and the agents read reference
-# code from it. Fast-forward it only when clean with no commits of its own (never a stash, merge or rebase
-# of someone's checkout); anything else is a 🟠 row. Then freshness.sh's rows (refs as fetched above —
-# no second fetch). Advisory here: the gate below keeps its own semantics.
-echo "Свіжість:"
-MC_BEHIND="$(git -C "$REPO" rev-list --count "HEAD..origin/$DEF" 2>/dev/null || echo 0)"
-if [ "$MC_BEHIND" != "0" ] && [ "$(git -C "$REPO" branch --show-current 2>/dev/null)" = "$DEF_BARE" ]; then
-  if [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ] \
-     && [ "$(git -C "$REPO" rev-list --count "origin/$DEF..HEAD" 2>/dev/null || echo 1)" = "0" ] \
-     && git -C "$REPO" merge --ff-only --quiet "origin/$DEF" >/dev/null 2>&1; then
-    echo "  → main checkout підтягнуто на $MC_BEHIND коміт(ів) до origin/$DEF"
-  else
-    echo "  🟠 main checkout — $MC_BEHIND позаду origin/$DEF, але має свої зміни чи коміти: не чіпаю"
-  fi
-fi
-FR="$(bash "$SDIR/freshness.sh" "$KEY" 2>/dev/null)" || FR=""
-printf '%s\n' "$FR" | sed -e '/^$/d' -e '/^\(READY\|NEEDS-DECISION\|ERROR\)/d' -e 's/^/  /'
+# The main checkout follows origin/main — the trees the agents READ must be as fresh as the one they write
+# (it sat 588 commits / 7 weeks behind on 2026-10-15 while WebStorm MCP and the agents read reference code
+# from it). lib/ff-refs.sh: fast-forward only, only when clean with no commits of its own; else a 🟠 line.
+# The other freshness rows (conflicts vs dev, neighbours, Jira, BE checkouts) are freshness.sh's, run by the
+# caller — /dev-research C8, /dev-implement, /dev-push — once, with its verdict kept (until 2026-11-05 this
+# script ran it too, cut its verdict off, and /dev-push ran it again).
+FF_REFS_CHECKOUT=1 FF_REFS_VERBOSE=1 ff_local_refs "$REPO" "$DEF_BARE" | sed 's/^/  /'
 
 # Node version sanity (engines is advisory — warn, don't fail)
 WANT="$(python3 -c "import json;print(json.load(open('$WT/package.json')).get('engines',{}).get('node',''))" 2>/dev/null || true)"
@@ -326,11 +306,12 @@ fi
 
 # a warm unit-test runner (fe-check.sh <KEY> warm) holds the old node_modules open — stop it before a
 # re-link replaces them under it; the next `fe-check.sh <KEY> test` starts a fresh one
-if ! deps_current "$WT" && wpid="$(serve_pid_alive "$KEY" warm 2>/dev/null)"; then
+DEPS_OK=0; deps_current "$WT" && DEPS_OK=1   # hashes the lock once (it was called twice)
+if [ "$DEPS_OK" = "0" ] && wpid="$(serve_pid_alive "$KEY" warm 2>/dev/null)"; then
   kill -- "-$wpid" 2>/dev/null && echo "→ stopped the warm test runner ($wpid) before re-linking deps"
   rm -f "$ROOT/.worktrees/.serves/$KEY.warm.pid"
 fi
-if deps_current "$WT"; then
+if [ "$DEPS_OK" = "1" ]; then
   echo "✓ node_modules current for this lock + patches + node — skipping install"
   deps_adopt "$WT" || true   # a tree installed before the store existed joins it (no reinstall)
 else
@@ -360,8 +341,9 @@ fi
 # shows up in the IDE's git widget alongside the 3 main repos. Idempotent.
 VCSXML="$ROOT/.idea/vcs.xml"
 if [ -f "$VCSXML" ]; then
-  # advisory: a broken/locked vcs.xml must not fail a READY worktree (the `if !` keeps it off the ERR trap)
-  if ! python3 - "$VCSXML" ".worktrees/$KEY" <<'PY'
+  # advisory: a broken/locked vcs.xml must not fail a READY worktree (the `if !` keeps it off the ERR trap).
+  # Read-modify-write of a shared file: two sessions set up two KEYs at once — one flock, or a mapping is lost.
+  if ! flock -w 10 "$(lock_path vcs-xml)" python3 - "$VCSXML" ".worktrees/$KEY" <<'PY'
 import sys, xml.etree.ElementTree as ET
 path, rel = sys.argv[1], sys.argv[2]
 want = '$PROJECT_DIR$/' + rel

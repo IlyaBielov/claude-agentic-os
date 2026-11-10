@@ -100,9 +100,8 @@ Read back only its summary — the file is the artifact.
    rejected`. `Обговорити` / free text → answer, re-present the gate.
 2. **Returns.** `history.sh mark <KEY> <R…> retro-<n>` (verdict `not-ours` → `not-ours`).
 3. **The fix round inherits it.** When `work/<KEY>/` exists: `state-log.sh <KEY> line "note: retro gate: retro-<n> ·
-   <ours|not-ours> · уроки <L-… | немає>"` and append the missed QA case to `user-context` (`printf '%s\n' "### <ISO> —
-   retro-<n>" "<the case>" | bash .claude/scripts/jira/research-write.sh <KEY> user-context --append`), so `/dev-plan`'s
-   qa-cases agent writes it.
+   <ours|not-ours> · уроки <L-… | немає>"`. The missed QA case stays in `retro-<n>.md`: `/dev-plan`'s qa-cases agent
+   reads it from there.
 4. A system file edited → `bash .claude/scripts/health/system-doctor.sh` once; a 🔴 or 🟠 it reports is fixed before
    the launch. A hook or `settings.local.json` edited → also `bash .claude/scripts/health/hooks-contract-test.sh`.
 5. Launch per the pick, or STOP with one line.

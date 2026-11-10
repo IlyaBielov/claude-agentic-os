@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jira-fetch.sh <ISSUE-KEY> [--probe|--if-changed]
+# jira-fetch.sh <ISSUE-KEY> [--probe]
 # DETERMINISTIC fetch → the MACHINE ticket cache .claude/work/<KEY>/ticket.md. Pagination, changelog,
 # mention scan and the completeness self-check are code, not a model guessing; judgment comes later
 # (research.md § analysis).
@@ -11,13 +11,14 @@
 #
 # Side outputs (all machine, all regenerated every run):
 #   attachments/INDEX.md      context map + PRESERVED human caption: lines
-#   attachments/manifest.tsv  the ONE parse of attachment metadata (jira-attachments.sh reads it)
+#   attachments/manifest.tsv  the ONE parse of attachment metadata (download_attachments below reads it)
+#   attachments/<id>_<name>   the binaries (+ <id>_frames/ for a video), downloaded at the end
 #   .ticket-state.json        fetch fingerprint — the baseline for the next run's delta
 #
-# Probe (one line on stdout, exit 0 so a `set -e` caller can branch on the word — except no .jira-creds: exit 3,
+# Probe (one line on stdout, exit 0 so a `set -e` caller can branch on the word — except no Jira creds in .claude/.env: exit 3,
 # the person creates it first):
 #   ABSENT · FRESH <iso> · STALE <old> → <new> · STALE (layer <n>→<m>) · UNKNOWN (probe failed — …)
-# --if-changed: FRESH → `CACHED — unchanged since <iso>`, anything else → a real fetch.
+# Default: probe first — FRESH → `CACHED — unchanged since <iso>`, anything else → a real fetch.
 # JIRA_OUTDIR=<dir> redirects every write (regression runs into a scratch dir).
 set -euo pipefail
 
@@ -28,13 +29,13 @@ set -euo pipefail
 #   4 = those prefixes include every project key on the site (an unlinked PRDT-360 in a comment survives)
 #   5 = <ol> numbering continues across headings (ADF attrs.order) · nested bullets stay bullets ·
 #       description headings rendered as ####+ (the criteria list ends at the next one)
-# ⚠ /dev-research's fast path greps `"layer": 5` — bump both together.
+# A stale layer makes the probe STALE, so /dev-research's fast path (which needs CACHED) never trusts an old parse.
 LAYER=5
 
-usage() { echo "usage: jira-fetch.sh <ISSUE-KEY> [--probe|--if-changed]" >&2; exit 2; }
+usage() { echo "usage: jira-fetch.sh <ISSUE-KEY> [--probe]" >&2; exit 2; }
 [[ -n "${1:-}" ]] || usage
 MODE="${2:-}"
-case "$MODE" in ""|--probe|--if-changed) ;; *) usage ;; esac
+case "$MODE" in ""|--probe) ;; *) usage ;; esac
 
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=_jira-lib.sh
@@ -68,13 +69,95 @@ else: print(f"STALE {stored} → {live}")
 ' "$state" 2>/dev/null || echo "UNKNOWN (probe failed — parser)"
 }
 
+# Attachments — downloaded on EVERY default run (CACHED included: a download that failed last time is
+# retried, existing files are skipped — Jira attachments are immutable, an edit uploads a NEW id). Folded in
+# from jira-attachments.sh 2026-11-04: it never ran on its own, and read only this script's manifest.tsv.
+# A JIRA_OUTDIR run (freshness.sh's scratch fetch) downloads nothing.
+download_attachments() {
+  [[ -z "${JIRA_OUTDIR:-}" ]] || return 0
+  local OUT="$OUTDIR/attachments"
+  local MANIFEST="$OUT/manifest.tsv" ROWS NEED_FFMPEG=""
+  [[ -f "$MANIFEST" ]] || { echo "▲ attachments: no manifest.tsv — nothing to download" >&2; return 0; }
+
+  echo "(metadata: $(basename "$MANIFEST"))"
+  mapfile -t ROWS < <(grep -v '^[[:space:]]*\(#\|$\)' "$MANIFEST" || true)
+
+  if [[ ${#ROWS[@]} -eq 0 ]]; then
+    echo "Ticket $KEY: no attachments."
+    return 0
+  fi
+
+  echo "Ticket $KEY: found ${#ROWS[@]} attachment(s)."
+
+  # Downloads run in PARALLEL (up to $MAXP curls) — QA video sets are tens of MB. Each job is a
+  # subshell, so per-file state can't leak; the one cross-job flag (ffmpeg missing) is a marker file.
+  # Jira attachments are immutable (an edit uploads a NEW id), so an existing non-empty file is
+  # safely skipped — re-runs after a delta only pull what's new.
+  local MAXP=4 FFMPEG_MARK="$OUT/.need-ffmpeg" TAB=$'\t' row id fname mime size content
+  rm -f "$FFMPEG_MARK"
+  for row in "${ROWS[@]}"; do
+    # Split on single tabs by hand: `IFS=$'\t' read` collapses an empty column and shifts the rest.
+    id="${row%%"$TAB"*}";    row="${row#*"$TAB"}"
+    fname="${row%%"$TAB"*}"; row="${row#*"$TAB"}"
+    mime="${row%%"$TAB"*}";  row="${row#*"$TAB"}"
+    size="${row%%"$TAB"*}";  content="${row#*"$TAB"}"
+    fname="${fname//\//_}"; fname="${fname:-file}"   # a '/' in a Jira filename must not leave the dir
+    [[ "$id" =~ ^[0-9]+$ && "$content" == https://* ]] || { echo "  ✗ malformed manifest row skipped: ${id:0:20}" >&2; continue; }
+    printf '  - %s  (%s, %s B)\n' "$fname" "$mime" "$size"
+    (
+      dest="$OUT/${id}_${fname}"        # id-prefix so same-named files don't clobber
+      if [[ -s "$dest" ]]; then
+        echo "      = already downloaded"
+      # --fail-with-body: an HTTP error must not land in the .png — it is removed below.
+      elif JIRA_MAX_TIME=300 jira_curl -L -o "$dest" "$content"; then
+        echo "      → $dest"
+      else
+        rm -f "$dest"
+        echo "      ✗ download failed (expired/forbidden content URL) — skipped: $fname" >&2
+        exit 0
+      fi
+      # QA attaches screen recordings; a caption cannot be written from an opaque blob,
+      # so pull a few frames the model CAN Read. Dormant (one hint, no failure) without ffmpeg.
+      if [[ "$mime" == video/* ]]; then
+        fdir="$OUT/${id}_frames"
+        if [[ -d "$fdir" ]]; then
+          echo "      (frames already extracted: $fdir)"
+        elif command -v ffmpeg >/dev/null 2>&1; then
+          mkdir -p "$fdir"
+          if ffmpeg -y -loglevel error -i "$dest" -vf fps=1/3 -frames:v 4 \
+                    "$fdir/frame_%02d.png" >/dev/null 2>&1 \
+             && [[ -n "$(ls -A "$fdir" 2>/dev/null)" ]]; then
+            echo "      → $(find "$fdir" -name 'frame_*.png' | wc -l) frame(s) in $fdir"
+          else
+            rm -rf "$fdir"
+            echo "      ▲ ffmpeg could not decode this video — no frames" >&2
+          fi
+        else
+          touch "$FFMPEG_MARK"
+        fi
+      fi
+    ) &
+    while (( $(jobs -rp | wc -l) >= MAXP )); do wait -n || true; done
+  done
+  wait || true
+  if [[ -f "$FFMPEG_MARK" ]]; then NEED_FFMPEG=1; rm -f "$FFMPEG_MARK"; fi
+
+  echo "Done. Path: $OUT"
+  if [[ -n "${NEED_FFMPEG:-}" ]]; then
+    echo "▲ video attachment(s) downloaded but ffmpeg is not installed — no frames to Read." >&2
+    echo "  install once: sudo apt install ffmpeg   (then re-run /dev-research)" >&2
+  fi
+  if [[ -f "$OUT/INDEX.md" ]]; then echo "Context map: $OUT/INDEX.md (fill caption: lines after viewing)"; fi
+}
+
 case "$MODE" in
   --probe)
     probe; exit 0 ;;
-  --if-changed)
+  *)
     R="$(probe)"
     if [[ "$R" == FRESH* ]]; then
       echo "CACHED — unchanged since ${R#FRESH }"
+      download_attachments
       exit 0
     fi
     echo "→ $R — refetching" >&2 ;;   # ABSENT / STALE / UNKNOWN: never assume freshness
@@ -139,7 +222,7 @@ def write_atomic(path, text):
 
 def _anchor(m):
     # Keep the href: a pasted link renders as a smart-link CARD whose visible text is a title, so a
-    # stripped <a> loses the URL — and with it the figma node-id / Confluence spec /dev-figma needs.
+    # stripped <a> loses the URL — and with it the figma node-id / Confluence spec /dev-design needs.
     # Anchors wrapping an <img> are kept too: Jira wraps smart-link cards around a favicon.
     href, raw = html.unescape(m.group(1)).strip(), m.group(2)
     inner = html.unescape(re.sub(r'<[^>]+>', '', raw)).strip()
@@ -663,9 +746,9 @@ note("Changelog scanned", True,
      f"{len(histories)} events, {len(edits)} content edit(s), {len(assignee_moves)} assignee move(s), "
      f"{len(reopens)} reopen(s), {status_transitions} status toggles")
 
-# --- 6. attachments (list only; download = jira-attachments.sh) --------------
+# --- 6. attachments (list only; download = download_attachments, after the parse) --------------
 attachments = F.get("attachment") or []
-note("Attachments listed", True, f"{len(attachments)} (download via jira-attachments.sh)")
+note("Attachments listed", True, f"{len(attachments)} (downloaded after the parse)")
 
 # --- 6b. attachment context map -----------------------------------------------
 # Rendered HTML embeds attachments as .../attachment/content/<id> in document order, so WHERE each file
@@ -725,8 +808,15 @@ atts_ordered = sorted(attachments,
                       key=lambda a: order.index(str(a.get("id"))) if str(a.get("id")) in order else 10_000)
 
 # --- 6c. attachments/INDEX.md (machine columns; captions = judgment, preserved) ---
-if attachments:
-    idx_path = os.path.join(OUTDIR, "attachments", "INDEX.md")
+# Our own FE-impact doc (/dev-push uploads `<KEY>-FE-IMPACT.md`) is OUR output, not the ticket's context: listed,
+# it showed as a pending caption and spawned jira-captions to «caption» a Markdown file (2026-11-04, ISTL-7918).
+# It stays in manifest.tsv; with nothing else attached there is no INDEX.md at all.
+OWN_DOC = re.compile(r'-FE-IMPACT\.md$', re.I)
+idx_atts = [a for a in atts_ordered if not OWN_DOC.search(a.get("filename") or "")]
+idx_path = os.path.join(OUTDIR, "attachments", "INDEX.md")
+if not idx_atts and os.path.isfile(idx_path):
+    os.remove(idx_path)
+if idx_atts:
     captions = {}
     try:
         cur = None
@@ -741,7 +831,7 @@ if attachments:
     L = [f"# Attachments index — {KEY}", "",
          "> `referenced:` lines are MACHINE (regenerated by jira-fetch.sh; numbering = reading order of the ticket).",
          "> `caption:` is JUDGMENT — filled in by Claude after viewing the file; PRESERVED on refetch."]
-    for n, a in enumerate(atts_ordered, 1):
+    for n, a in enumerate(idx_atts, 1):
         aid = str(a.get("id", ""))
         L += ["", f"## {n}. `{aid}_{safe_name(a)}`"]
         for s, q, snip in ctx.get(aid) or []:
@@ -755,9 +845,9 @@ if attachments:
         L.append(f"- caption: {captions.get(aid, '_(not yet viewed)_')}")
     write_atomic(idx_path, "\n".join(L) + "\n")
     note("attachments/INDEX.md written", True,
-         f"{len(atts_ordered)} entries, {len(captions)} caption(s) preserved")
+         f"{len(idx_atts)} entries, {len(captions)} caption(s) preserved")
 
-# --- 6d. attachments/manifest.tsv — the ONE parse of attachment metadata (jira-attachments.sh reads it) ---
+# --- 6d. attachments/manifest.tsv — the ONE parse of attachment metadata (download_attachments reads it) ---
 rows = ["# id\tfilename\tmime\tsize\tcontent-url  ·  generated "
         + datetime.now(timezone.utc).isoformat(timespec="seconds") + " by jira-fetch.sh"]
 for a in atts_ordered:
@@ -789,7 +879,7 @@ note("Informal mention scan", True, f"{len(mentions)} candidate(s)"
      + ("" if site_keys else " · site project keys unavailable — only this KEY's + linked prefixes"))
 
 # --- 8b. design links (Figma) ------------------------------------------------
-# /dev-figma branches on "is there a figma link WITH a node-id" — a FACT here, not a regex over prose.
+# /dev-design branches on "is there a figma link WITH a node-id" — a FACT here, not a regex over prose.
 # hrefs come from the raw HTML too, so a smart-link card (no visible URL) is still found.
 URL_RE = re.compile(r'https?://[^\s"\'<>)\]]+')
 def urls_in(html_s):
@@ -994,7 +1084,7 @@ if prs or branches:
         P(f"- branch `{b.get('name','')}` — {fld(b,'repository','name')}")
 
 if attachments:
-    P("\n## Attachments (download: `scripts/jira/jira-attachments.sh " + KEY + "`; context+captions: `attachments/INDEX.md`)\n")
+    P("\n## Attachments (downloaded into `attachments/`; context+captions: `attachments/INDEX.md`)\n")
     for a in atts_ordered:
         aid = str(a.get("id", ""))
         refs = ctx.get(aid)
@@ -1047,3 +1137,4 @@ mv "$TMP" "$OUT"
 # would compute its delta against a fetch the user never saw.
 [[ -s "$STATE_TMP" ]] && mv "$STATE_TMP" "$OUTDIR/.ticket-state.json"
 echo "→ wrote $OUT" >&2
+download_attachments

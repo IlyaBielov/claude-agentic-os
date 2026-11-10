@@ -5,6 +5,7 @@ A fix item exists only for a real defect, and the item says which kind it is by 
   - fe-check · <step>: <error> — <file:line>              a red tsc / lint / suite / build
   - TC<n> · код — <що зробили> → <що побачили> (очікувалось: <що>)   a QA case that failed because of the code
   - R<n> · код — `<file:line>` — <що ламається> — відтворення: <кроки або вхід> — fix: <як>
+  - D<n> · код — <екран> <ширина> — <що не так> (очікувалось: <макет | як до>)   design-check: a mismatch a picture shows
                                                            a reviewer's blocking finding with a concrete repro
 Anything else (data on dev, the environment, a non-blocking note, a style remark) is refused: it goes into
 review.md / verify.md as a note, never into a fix round.
@@ -24,8 +25,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-ITEM = re.compile(r"^- (fe-check|TC\d+|R\d+) · ")
-CODE_TAG = re.compile(r"^- (TC\d+|R\d+) · код — ")
+ITEM = re.compile(r"^- (fe-check|TC\d+|R\d+|D\d+) · ")
+CODE_TAG = re.compile(r"^- (TC\d+|R\d+|D\d+) · код — ")
 CAP = 2
 
 
@@ -75,7 +76,7 @@ def parse_items(lines):
         if not line.startswith("- "):
             line = "- " + line.lstrip("- ").strip()
         if not ITEM.match(line):
-            bad.append(f"{line[:90]} — no tag: an item starts `- fe-check · `, `- TC<n> · код — ` or `- R<n> · код — `")
+            bad.append(f"{line[:90]} — no tag: an item starts `- fe-check · `, `- TC<n> · код — `, `- R<n> · код — ` or `- D<n> · код — `")
             continue
         if not line.startswith("- fe-check · ") and not CODE_TAG.match(line):
             bad.append(f"{line[:90]} — only a code defect is a fix item (`· код — `); data / environment / notes go to the report")

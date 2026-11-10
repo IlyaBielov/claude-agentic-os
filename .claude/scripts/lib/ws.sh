@@ -12,8 +12,14 @@
 #   tree_id <dir>      → the git tree id of the worktree AS IT IS ON DISK (tracked edits + untracked files,
 #                        .gitignore respected) via a throwaway index — nothing is committed before Push (/dev-push),
 #                        so HEAD cannot tell two rounds apart; the same code = the same id
+#   KEY_PAT / key_ok <KEY> → THE ticket-key shape (a Jira project key: a letter, then letters, digits or `_`;
+#                        a dash; digits) — every script that takes a KEY checks it here before building a path
+#                        from it (2026-11-05: three different patterns, and four scripts that checked none)
 #
 # Discovery stays runtime-only on purpose: the OS never hardcodes the FE repo's path (CLAUDE.md § Constraint).
+
+KEY_PAT='[A-Z][A-Z0-9_]+-[0-9]+'
+key_ok() { [[ "${1:-}" =~ ^${KEY_PAT}$ ]]; }
 
 ws_root() {
   local d="${BASH_SOURCE[0]%/*}"

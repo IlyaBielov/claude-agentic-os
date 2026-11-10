@@ -10,7 +10,6 @@
 #   state-log.sh <KEY|…/.claude/work/<KEY>/state.md> approve <token> [--at <ISO>] [--if-pending] [--next-round]
 #                                                                       → "<token> gate: approved <ISO>"
 #   state-log.sh <KEY|path> auto review|review-fix "<why>"               → an AUTO gate (below; `auto plan` is refused)
-#   state-log.sh <KEY|path> start                                       → "run start: <ISO>"
 #   state-log.sh <KEY|path> begin <token>                               → "<token> started: <ISO>"
 #   state-log.sh <KEY|path> line "<one line of state grammar>"          → verbatim, grammar-checked
 #   state-log.sh <KEY|path> status [token]                              → "<token> <status>" per token
@@ -46,7 +45,7 @@
 #     loop-back, it approves nothing; REFUSED after 2 in a row with no answer of the person's in between
 #     (a `… gate: approved` line without `· auto`, or a `note: … gate:` line): the third goes to the selector.
 # begin — the phase command's first action: the board (the status line) shows <token> as the
-#   step in flight until its done/skipped. No round effect (lib/state-machine.awk ignores it). A repeat
+#   step in flight until its done/skipped; phase-times.sh counts work from it. No round effect (lib/state-machine.awk ignores it). A repeat
 #   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):
 #   note: <free text> · run start: <ISO> · spec-sync done: <ISO> · <token> done[ (<verdict>)]: <ISO>[ · …]
@@ -60,14 +59,15 @@
 set -uo pipefail
 
 _here=${BASH_SOURCE[0]%/*}; [[ "$_here" == "${BASH_SOURCE[0]}" ]] && _here=.
-WS="$(cd "$_here/../../.." && pwd)"
 . "$_here/../lib/ws.sh"
+WS="$(ws_root)"
 SM_LIB="$_here/../lib/state-machine.awk"
 ARG=${1:-}; CMD=${2:-}
-[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '9,17p' "${BASH_SOURCE[0]}"; exit 1; }
+# the Usage block of the header, found by its heading (a fixed line range broke on every header edit)
+[ -n "$ARG" ] && [ -n "$CMD" ] || { sed -n '/^# Usage:/,/^#$/p' "${BASH_SOURCE[0]}"; exit 1; }
 shift 2
 
-KEY_RE='^[A-Z][A-Z0-9]+-[0-9]+$'
+KEY_RE="^${KEY_PAT}\$"   # lib/ws.sh — the one ticket-key shape
 if [[ "$ARG" == */* ]]; then
   [[ "$ARG" == */.claude/work/*/state.md ]] || { echo "REFUSED: a path argument must be …/.claude/work/<KEY>/state.md"; exit 2; }
   KEY=${ARG%/state.md}; KEY=${KEY##*/}
@@ -138,7 +138,6 @@ case "$CMD" in
       (( IFP )) && { echo "SKIP: review FAIL — a FAIL round is never approved, nothing appended"; exit 0; }
       echo "REFUSED: the last review round is FAIL — it is never approved (Виправити → /dev-implement)"; exit 2
     fi
-    SUF=""
     pre=0; [[ "$TOKEN" == ship || "$TOKEN" == merge ]] && pre=1
     case "$st" in
       pending) ;;
@@ -156,7 +155,7 @@ case "$CMD" in
       none) (( pre )) || { echo "REFUSED: no '${TOKEN} done:' line in $STATE — the phase has not reported, so there is no gate to clear"; exit 2; };;
       closed) (( pre )) || { echo "REFUSED: the last '${TOKEN} done' was closed by a loop-back (an earlier phase reported again, or a review auto-fix) — run that phase again, then approve"; exit 2; };;
     esac
-    append "${TOKEN} gate: approved ${AT:-$(now)}${SUF}"
+    append "${TOKEN} gate: approved ${AT:-$(now)}"
     ;;
   auto)
     TOKEN=${1:-}; WHY=${2:-}
@@ -165,9 +164,6 @@ case "$CMD" in
     [ -n "$WHY" ] || { echo "REFUSED: an auto gate says why nothing was asked (e.g. \"0 disputes · lint clean\")"; exit 2; }
     case "$WHY" in *$'\n'*) echo "REFUSED: one line"; exit 2;; esac
     [ -f "$STATE" ] || { echo "REFUSED: no state.md at $STATE"; exit 2; }
-    # an auto line the installed guard cannot read would launch nothing and leave an approval nobody gave
-    grep -q 'THE auto links' "$WS/.claude/hooks/phase-launch-guard.sh" 2>/dev/null \
-      || { echo "REFUSED: the installed phase-launch-guard.sh has no auto links yet — present the selector"; exit 2; }
     lock
     T=${TOKEN%-fix}
     TOKEN=$T; read -r st ln < <(sm 'END { print sm_status("", t), sm_line("", t) }')
@@ -202,9 +198,6 @@ case "$CMD" in
     else
       TOKEN=""; sm "END { n = split(\"$GATED\", g, \" \"); for (i = 1; i <= n; i++) print g[i], sm_status(\"\", g[i]) }"
     fi
-    ;;
-  start)
-    lock; append "run start: $(now)"
     ;;
   begin)
     TOKEN=${1:-}
@@ -253,5 +246,5 @@ case "$CMD" in
     tail -n "${1:-5}" "$STATE"
     ;;
   *)
-    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto review|review-fix \"<why>\" | start | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
+    echo "usage: state-log.sh <KEY|path> approve <token> [--at <ISO>] [--if-pending] [--next-round] | auto review|review-fix \"<why>\" | begin <token> | line \"<text>\" | status [token] | show [n]"; exit 1;;
 esac

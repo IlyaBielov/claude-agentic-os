@@ -15,7 +15,7 @@ related-ticket judge next to the body judge, Pass C writes the main loop's verdi
 
 ## Why verdicts are cached like facts (2026-08-31)
 A verdict is an opinion ABOUT facts, so when `git.md` / the slack-sweep / the digest are unchanged bar
-their timestamps, the opinion stands and is not regenerated. `jira-ctx-changed.sh` is that
+their timestamps, the opinion stands and is not regenerated. `research-report.sh --changed` (until 2026-11-04 `jira-ctx-changed.sh`) is that
 comparison — it is what made a cached resume cost seconds instead of the three Opus generations
 (~9 min, measured) it used to.
 
@@ -25,7 +25,7 @@ pipeline since added (deep related tickets, per-section verdicts, the 2-query Sl
 
 ## Why the verdict form is a contract (2026-09-01, the user's requirement)
 Measured 2026-09-01: the median verdict was 943 characters, 167 of them in the cache — the user did
-not read them, and was right. Hence the `→ one sentence, ≤160 chars` first line that `jira-verdict.sh`
+not read them, and was right. Hence the `→ one sentence, ≤160 chars` first line that `research-write.sh`
 enforces, and details only when they change a decision: three strong `→` lines beat seven paragraphs.
 
 ## Why there is no rendered page (removed 2026-09-03)
@@ -33,7 +33,7 @@ The old Artifact page cost 286 publishes over 31 tickets and was not read: the u
 the terminal, so `research-report.sh`'s stdout became the review surface.
 
 ## Why `research.md` is written only through the scripts (verified 2026-10-02)
-Five writers share the file in one run with no other lock. `research-write.sh` / `jira-verdict.sh` take
+Five writers share the file in one run with no other lock. `research-write.sh` takes
 an flock on `${XDG_RUNTIME_DIR:-/tmp}/istl-locks/research-<KEY>.lock`; verified with 9 concurrent
 writes, 9 sections kept. A hand edit bypasses the lock and loses the co-writers' blocks.
 

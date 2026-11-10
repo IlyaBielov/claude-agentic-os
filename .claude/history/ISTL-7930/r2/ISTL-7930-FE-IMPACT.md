@@ -1,0 +1,90 @@
+# ISTL-7930 — [Support request] [MyCRM] Add lead type filter to orders table
+
+> **FE report for the team** (QA · BE). Written for someone who has NOT seen this work:
+> what changed, why it was decided that way, and what is still owed by other teams.
+> Last updated **2026-11-05** · PR [#988](https://github.com/iSpeedToLead/ispeedtolead-fe/pull/988) → `dev` (follow-up to [#987](https://github.com/iSpeedToLead/ispeedtolead-fe/pull/987)) · branch `feature/ISTL-7930-add-lead-type-filter-orders` · commit `721db4c31`
+>
+> **This document is LIVING.** When the ticket is reopened, fixed, or followed up, UPDATE this
+> file in place — never leave a stale version and never start a second one. Say what changed and
+> when, so a reader can trust the date above.
+
+## What changed
+MyCRM users asked to filter their orders by lead type. The Lead type column header in the MyCRM orders table (/my-leads, list view) now has a funnel button that opens a single-choice menu: All lead types (default), Exclusive, Sale. Picking a type reloads the table with only matching orders across all pages (filtered on the server), shows a chip (Lead type: Exclusive or Sale) in the toolbar, and highlights the funnel. The same page serves the admin Orders list, so the filter appears there too.
+
+**Update 2026-11-05 (PR #988):** visual follow-up. The funnel now looks like the sort icons next to Date and Source (small, gray, no background, inline with the label); the chip moved from its own row into the toolbar, left of Customize Columns, and is blue. Filtering behaviour is unchanged.
+
+## Why it was built this way
+- **Server-side filter via `lead_status`** on `GET /api/orders/all` (BE PR #978): the filter must cover all orders, not the loaded page. The parameter is sent only when a type is picked; for All it is omitted, which the BE treats as all types.
+- **The same type is passed to the New counter and to the Show N results probe** in More filters, so every number on the page describes the same set.
+- **Ephemeral state, not URL or column preferences**: the ticket says the choice resets on reload. The old unused `lead_status` key was removed from the page filters object, because URL hydration would otherwise reset or persist it.
+- **Hidden column or Board view resets the filter to All**: no column means no filter, so a hidden filter never keeps narrowing results invisibly. The kanban request never carries `lead_status`.
+- **Funnel styled like the sort icons**: the column header reads as one row of small gray icons; the pale-blue square of the first version stood out from the Date and Source sort arrows. The button keeps one 20px box in every state so the header does not shift when it gets a background.
+- **Chip in the toolbar, not a row of its own**: a separate row above the table pushed the table down only while a filter was active. The chip uses the colors of the active funnel so the two read as one control. The shared chip component is untouched; the colors are scoped to this page.
+- **Card layout gets a Lead type button**: below 768px of table width the table renders cards without a header row. The button above the cards opens the same menu. It is tied to the table card mode, not to the window width, so tablets around 768 to 815px wide are covered.
+
+## ⚠ Needs from Backend
+<!-- BE-ITEMS — machine-readable block. One `- [ ] BE-<n> — <what is needed>` line per item,
+     each naming the endpoint/field/service concretely. If nothing is needed write exactly `None.`
+     Keep the marker comment: downstream parsing keys on it. -->
+None.
+
+## Behaviour for the user
+- Default is All lead types: no chip, every order shown, including legacy Raw leads and leads without a type.
+- Exclusive or Sale: menu closes, table and pagination show only that type (refunded orders included, shown as before), page resets to 1, chip in the toolbar and highlighted funnel appear.
+- Chip × or All lead types: back to all orders.
+- No matches: the table shows No leads match this filter. with a Clear filter button (clears only the lead type; search and other filters stay).
+- Reload, hiding the Lead type column in Customize Columns, or switching to Board: filter resets to All.
+- If the filtered request fails, the empty state with No leads match this filter. is shown (the unfiltered table shows its usual empty state in the same case).
+
+## Visual changes
+- Lead type column header: label plus an 11px gray funnel inline, like the sort icons, no background. While the menu is open: gray funnel on a pale-blue 20px square. Type active: blue funnel on the pale-blue square with a small blue dot in the top-right corner.
+- Menu: white card with the title Filter by lead type, three rows; the selected row is pale blue with a blue check.
+- Chip in the toolbar, left of Customize Columns, while a type is active: pale-blue background, blue text and ×. Empty state with Clear filter.
+- Card layout: a Lead type button in the toolbar, same colors. Mockup: the screenshot attached to the ticket (no Figma frame).
+
+## Risk & regressions
+Confined to the MyCRM orders page (MyLeadsModule), which also renders the admin Orders list. `src/theme/stl-material-menu.scss` gets a new block scoped to `.lead-type-filter__panel`; other menus are untouched. Old bookmarks with `?lead_status=` in the URL are now ignored. No feature flag. Merging into dev conflicts in `my-leads.module.ts` (imports), resolved at merge.
+
+## How to verify
+On dev, log in as a buyer with Exclusive and Sale orders, open MyCRM in list view.
+1. Click the funnel next to Lead type: menu with All lead types (checked), Exclusive, Sale; no request on open.
+2. Pick Exclusive: `GET /api/orders/all?...&lead_status=exclusive`, every row is Exclusive Lead, refunded rows included, chip Lead type: Exclusive.
+3. Pick Sale, go to page 2: `page=2&lead_status=sale`, only Sale Lead rows.
+4. Chip × or All lead types: request without `lead_status`, all orders, Raw leads visible again.
+5. Reload with a type active: back to All, no `lead_status` in the URL.
+6. Hide Lead type in Customize Columns: funnel and chip gone, request without `lead_status`.
+7. Switch to Board with a type active: board shows all leads, `/api/orders/kanban` without `lead_status`.
+8. Window 390px wide: Lead type button above the cards opens the same menu.
+9. Look at the header: idle funnel gray and inline like the Date and Source sort icons; menu open: pale-blue square; type active: blue funnel, pale-blue square, blue dot; chip blue, in the toolbar row.
+Unit suite green (component spec for the filter, 5 tests); tsc, lint and build pass.
+
+## Context for whoever picks this up next
+- `lead_status` must never return to the `filters` object of `MyLeadsComponent`: that object is hydrated from and written to the URL, and the ticket forbids persisting the choice. The value lives in the `leadTypeFilter` signal and is merged into the request by `withLeadType()`.
+- Card mode is decided by `IstlTableComponent.isCardMode` (container width under 768px), not by a media query; anything that must appear only in card mode should read that signal.
+- The menu panel renders in the CDK overlay, so its styles live globally in `src/theme/stl-material-menu.scss`, next to the table sort menu.
+- Orders with legacy `lead_status` values (`raw`, `active`) or none match only All lead types, by BE design.
+
+## Entry points
+- `src/app/pages/my-leads/my-leads.component.ts:161` — `MyLeadsComponent` (`app-my-leads`) · shown on `/my-leads`
+- `src/app/pages/my-leads/lead-type-filter/lead-type-filter.component.ts:32` — `LeadTypeFilterComponent` (`app-lead-type-filter`)
+- `src/app/pages/my-leads/my-leads.module.ts:113` — `MyLeadsModule`
+
+## Files changed
+- **Added (4):** `lead-type-filter.component.html`, `lead-type-filter.component.scss`, `lead-type-filter.component.spec.ts`, `lead-type-filter.component.ts`
+- **Modified (5):** `my-leads.component.html`, `my-leads.component.scss`, `my-leads.component.ts`, `my-leads.module.ts`, `stl-material-menu.scss`
+
+<details><summary>diffstat</summary>
+
+```
+ .../lead-type-filter.component.html                | 52 +++++++++++++++
+ .../lead-type-filter.component.scss                | 78 ++++++++++++++++++++++
+ .../lead-type-filter.component.spec.ts             | 65 ++++++++++++++++++
+ .../lead-type-filter/lead-type-filter.component.ts | 39 +++++++++++
+ src/app/pages/my-leads/my-leads.component.html     | 38 ++++++++++-
+ src/app/pages/my-leads/my-leads.component.scss     | 23 +++++++
+ src/app/pages/my-leads/my-leads.component.ts       | 43 +++++++++++-
+ src/app/pages/my-leads/my-leads.module.ts          |  4 ++
+ src/theme/stl-material-menu.scss                   | 41 ++++++++++++
+ 9 files changed, 379 insertions(+), 4 deletions(-)
+```
+</details>

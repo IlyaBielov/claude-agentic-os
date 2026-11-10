@@ -13,7 +13,7 @@
 #   --local        → LOCAL backend: `npm start` (environment.local.ts: v1 :3000 / v2 :3001), for a ticket that
 #                    needs it (a BE change not deployed on dev, BE logs, a BE debug session). Warns when that
 #                    backend is down; `/dev-be-serve --for <KEY>` starts only the services the ticket needs.
-#   --remote       → back to the remote dev API (`--remote-dev`, the old opt-in spelling, still works).
+#   --remote       → back to the remote dev API.
 #   The choice is STICKY per ticket: written to .worktrees/.serves/<KEY>.backend and reused by the next
 #   serve without a flag (a restart keeps a ticket on local); the status line and verify read it
 #   (be-lib serve_backend). WORKTREE_SERVE_BACKEND=local|remote sets it from the env.
@@ -39,7 +39,7 @@ shift || true
 BACKEND="${WORKTREE_SERVE_BACKEND:-}"
 FOREGROUND=0
 ARGS=()
-for a in "$@"; do case "$a" in --local) BACKEND=local ;; --remote|--remote-dev) BACKEND=remote ;; --foreground) FOREGROUND=1 ;; *) ARGS+=("$a") ;; esac; done
+for a in "$@"; do case "$a" in --local) BACKEND=local ;; --remote) BACKEND=remote ;; --foreground) FOREGROUND=1 ;; *) ARGS+=("$a") ;; esac; done
 set -- ${ARGS[@]+"${ARGS[@]}"}
 ASKED="$BACKEND"   # non-empty only when a flag / the env named a backend
 
@@ -48,6 +48,8 @@ ASKED="$BACKEND"   # non-empty only when a flag / the env named a backend
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../env/be-lib.sh" || { echo "FAILED: cannot load be-lib.sh"; exit 1; }
 . "$SDIR/../lib/heavy.sh" || { echo "FAILED: cannot load lib/heavy.sh"; exit 1; }
+# the KEY names a dir, a port line and a pidfile below — never from an unchecked string
+key_ok "$KEY" || { echo "ERROR: not a ticket key: '$KEY' (e.g. ISTL-1234)"; exit 2; }
 WT="$ROOT/.worktrees/$KEY"
 REG="$ROOT/.worktrees/.ports"
 

@@ -1,4 +1,4 @@
-# Worktree + serve — `/dev-research` step D8 (formerly its own step)
+# Worktree + serve — `/dev-research` step C8 (formerly its own step)
 
 Runs after research's gate (or right away when research had none). The decision `git.md` recorded
 (`setup:` line, plus `WORKTREE_BRANCH=<name>` / `WORKTREE_NEW_BRANCH=1` from the gate's branch answer) is what
@@ -21,14 +21,14 @@ in-place edit under `node_modules/` fails with EACCES instead of leaking into ot
 `run_in_background`); a first install takes a few minutes, so give the Bash call a 600 s timeout. Every later step operates INSIDE
 the worktree path.
 
-Before its gate the script prints a **«Свіжість»** block: it fast-forwards the main FE checkout when that
-is clean with no commits of its own (agents and the WebStorm MCP read reference code from it — on
-2026-10-15 it was 588 commits behind), else a 🟠 row; then `freshness.sh <KEY>`'s rows — the ticket branch
-vs origin/main, the conflict forecast vs origin/dev (throwaway index, nothing in the tree moves), the BE
-checkouts vs origin/dev, `project.db`. Advisory here — carry its 🟠 / 🔴 rows into D9's
-`Далі` question. `freshness.sh <KEY> hot` lists the dev-only files (changed on dev, not
-in main) for the planner. `/dev-implement` and `/dev-push` run `freshness.sh` again and stop on its
-`NEEDS-DECISION`.
+The script fast-forwards the main FE checkout when that is clean with no commits of its own (agents and the
+WebStorm MCP read reference code from it — on 2026-10-15 it was 588 commits behind), else a 🟠 line. The other
+freshness rows are `freshness.sh <KEY>`'s, run by C8 right after the setup (the setup no longer runs it — until
+2026-11-05 it did, cut its verdict off, and `/dev-push` ran it a second time): the ticket branch vs origin/main,
+the conflict forecast vs origin/dev (throwaway index, nothing in the tree moves), the neighbours, Jira since
+research, the BE checkouts, `project.db`. Advisory at research — carry its 🟠 / 🔴 rows into C9's `Далі`
+question. `freshness.sh <KEY> hot` lists the dev-only files (changed on dev, not in main) for the planner.
+`/dev-implement` and `/dev-push` run `freshness.sh` themselves and stop on its `NEEDS-DECISION`.
 
 Gate on the script's FINAL line: `READY:` → proceed · `NEEDS-DECISION (...)` / `REFUSED` → STOP and
 ask · `ERROR:` → STOP and report (e.g. `ERROR: npm ci --force failed (log …)`: the worktree is checked
@@ -101,23 +101,22 @@ agent: its code is read in the local checkouts (grep, the WebStorm MCP). A BE ha
 unmerged branch, or merged but not deployed) → a `🔵` line in the digest: the plan mocks that response with
 `page.route`. `--local` + `/dev-be-serve` only on the person's word.
 
-## The branch question at the gate (research step D7)
+## The branch question at the gate (research step C7)
 
-Research asks it when `git.md` says `decision: NEEDS-DECISION`; the answer becomes the `WORKTREE_*` env that `worktree-setup.sh` applies above. Both scripts call the same `classify_branches`, so the report and the worktree agree by construction (`WORKTREE_DRY_RUN=1 worktree-setup.sh <KEY> <slug>` prints the same decision); an existing `.worktrees/<KEY>` is reported as `CONTINUE` on its branch. Verbatim from `SKILL.md` D7:
+Research asks it when `git.md` says `decision: NEEDS-DECISION`; the answer becomes the `WORKTREE_*` env that `worktree-setup.sh` applies above. Both scripts call the same `classify_branches`, so the report and the worktree agree by construction (`WORKTREE_DRY_RUN=1 worktree-setup.sh <KEY> <slug>` prints the same decision); an existing `.worktrees/<KEY>` is reported as `CONTINUE` on its branch. Verbatim from `SKILL.md` C7:
 
    - The git question: one option per unreleased branch, the ≤ 3 most recent (description: in `dev`? ·
      commits · last commit; more → named in the question, picked via `Other`) + `Нова гілка від
      origin/main`; it asks which ONE the ticket continues; the answer becomes
-     `WORKTREE_BRANCH=<exact-name>` for D8's setup, and `Нова гілка від origin/main` becomes
+     `WORKTREE_BRANCH=<exact-name>` for C8's setup, and `Нова гілка від origin/main` becomes
      `WORKTREE_NEW_BRANCH=1` (a fresh `feature/<KEY>-<slug>[-N]` from `origin/main`, never dev).
      A partly-released branch (`in_main: partial`) is the same question with one branch. ⛔ Never auto-pick,
      never invent a second branch to dodge it.
    - `dev-history` (a branch carries commits from `dev`'s own line — dev was merged into it): that branch
      is NEVER an option — offer only the clean branches (if any) and `Нова гілка від origin/main`; say
      in the question that the work is ported by hand onto the fresh branch.
-   - `decision: ERROR` is never turned into a branch decision. `offline` (origin unreachable — normal
-     under `--cached` / VPN down) → `🟠 гілка: рішення немає (offline)` in the report; the Jira part of
-     research still completes, and D8 / `/dev-implement` re-derive the decision once origin is reachable
+   - `decision: ERROR` is never turned into a branch decision. `offline` (origin unreachable) → `🟠 гілка: рішення немає (offline)` in the report; the Jira part of
+     research still completes, and C8 / `/dev-implement` re-derive the decision once origin is reachable
      (its own `worktree-setup.sh` stops with the same ERROR until then). Any other ERROR (contradictory
      `WORKTREE_*`, a pick of a dev-tainted branch) → STOP and report it; `Далі` offers only `Поки що зупинитися`.
    - A `CONTINUE` / `RESURRECT` / `NEW` decision is NOT a gate on its own — it is reported, the user

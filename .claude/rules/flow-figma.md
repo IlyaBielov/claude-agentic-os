@@ -10,7 +10,7 @@ paths:
 When a ticket carries a Figma node link and you implement UI from it, the Figma MCP is the source of
 design truth — but **this project's rules win on HOW the code is written**. The rules below bind the
 MCP's output to our stack.
-This rule is read by the **implementer** and **verify** agents (and the `/dev-figma` skill).
+This rule is read by the **implementer** and **design-check** agents (and the `/dev-design` skill).
 
 ## MCP wiring
 - The design-to-code tools live on the local **`figma`** MCP server (local scope in `~/.claude.json`, remote
@@ -18,8 +18,8 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
   `mcp__claude_ai_Figma__*` connector is the same backend but does NOT propagate into subagents).
   Who can call it: the main loop and agents WITHOUT a `tools:` allow-list (the implementer inherits
   every tool). The planner, reviewer and **verify** agents have allow-lists without `mcp__figma__*`, so
-  they read the cache `/dev-figma` writes (`work/<KEY>/design.md` + `design/*.png`), never Figma.
-- **Fetch once.** One `/dev-figma` pass per node, cached; every later step reads the cache (the
+  they read the cache `/dev-design` writes (`work/<KEY>/design.md` + `design/*.png`), never Figma.
+- **Fetch once.** One `/dev-design` pass per node, cached; every later step reads the cache (the
   verify agent cannot call Figma at all, and repeat calls only spend the plan's limit).
 - A Figma URL **must** carry a `node-id` (a node/selection link, not a file-only link). No `node-id`
   → STOP and ask the user for a node-specific link; never guess or pass an empty node.
@@ -59,13 +59,13 @@ This rule is read by the **implementer** and **verify** agents (and the `/dev-fi
 
 ## Visual fidelity is checked in the browser
 A unit spec cannot certify a Figma match (jsdom doesn't evaluate CSS). A QA case whose `Екран:` is a design
-(`rules/flow-verify-design.md`) is checked at Review: the verify agent sets the viewport to the frame's width
-from `work/<KEY>/design.md`, screenshots the running app and compares with the cached frame — layout, spacing,
-color, type. A breakpoint with no frame is judged against `design.md`'s `mobile:` answer, never against an
+(`rules/flow-verify-design.md`) is checked at Review by the **design-check** agent: «after» shots by the frozen
+manifest (`design-shots.sh`), the pixel diff against «before» (`design-img.py`), then the mockup vs «after» —
+layout, spacing, color, type (`skills/dev-design/SKILL.md` § Mode 2). A breakpoint with no frame is judged against `design.md`'s `mobile:` answer, never against an
 invented reference.
 
 ## Responsive frames
 A desktop-only design for components whose SCSS already has `@media` rules (or a ticket that asks for
-mobile) needs a mobile frame or an explicit answer — `/dev-figma` asks before Plan (`breakpoints:`
+mobile) needs a mobile frame or an explicit answer — `/dev-design` asks before Plan (`breakpoints:`
 line in `design.md`); otherwise it records that it did not ask. The FE's ladder: `≤ 767` mobile · `768–991`
 tablet · `992–1199` laptop · `≥ 1200` desktop.
