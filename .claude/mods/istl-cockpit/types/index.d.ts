@@ -23,6 +23,13 @@ export type Ticket = {
   cmd: string
   touched: number
   jira: string
+  // the ticket's column on the Jira board and its category (new · indeterminate · done); '' when Jira did not answer
+  status?: string
+  statusCat?: string
+  // the worktree's git ref ('' when unknown)
+  branch?: string
+  // a Codex run in flight for this ticket (scripts/codex/codex-run.sh): its role and the epoch it started
+  codex?: { role: string; since: number } | null
 }
 
 // This session's ticket: claimed by the first /dev-<cmd> <KEY> it runs (or an edit into that ticket's

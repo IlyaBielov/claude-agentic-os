@@ -2,16 +2,21 @@
 # statusline.sh — Agentic OS cockpit for the Claude Code status line.
 #
 # Wired via .claude/settings.local.json → statusLine (refreshInterval 1). Claude Code pipes session JSON on
-# stdin (schema: https://code.claude.com/docs/en/statusline) and renders whatever we print. Rows:
+# stdin (schema: https://code.claude.com/docs/en/statusline) and renders whatever we print. The status line is
+# about the SESSION; the tickets are the cockpit's. Rows:
 #   line 1      — 🕐 clock · model · effort · gradient context bar · tokens · plan usage (5h/7d %, time to
-#                 reset) · session time · lines±. Context %/limits are threshold-coloured. ($ cost: COST_SEG=1.)
+#                 reset) · `cx` Codex limits + the Codex run in flight · session time · lines±. Context %/limits
+#                 are threshold-coloured. ($ cost: COST_SEG=1.)
 #   backend row — remote dev (the default backend: up · VPN off · down); the shared local BE — v1/v2/rabbit
 #                 (+ swagger only while up) + the monorepo tally of its SELECTED services — only while it runs.
-#   worktrees   — ONE ROW PER .worktrees/<KEY>: key · title · last-touch age · phase k/6 (amber bold = a 🔒
-#                 gate waits on you) · localhost link (green = serving) · branch · PR + state + CI/review/
-#                 conflict/base badges · the next action (uncommitted → unpushed → behind → close).
-#   attention   — ▲ only what the rows cannot say: hidden merged/synced tickets, BE down while serving,
-#                 stale worktrees.
+#   ticket      — THIS session's ticket, one row: key · step k/6 · 🔒 (a gate waits on you) · localhost link
+#                 (green = serving). Every other ticket lives in the cockpit pane (mods/istl-cockpit, drawn from
+#                 env/board.sh — the same row program), so nothing is shown twice (2026-11-10).
+#   worktrees   — the FALLBACK board, ONE ROW PER .worktrees/<KEY> as before (key · Jira column · title · age ·
+#                 phase k/6 · localhost link · branch · PR + badges · the next action): drawn only while the
+#                 cockpit is not alive — no fresh istl-cache/claims/<session>.json (the mod's 15 s heartbeat) for
+#                 90 s — so a disabled or crashed mod never leaves the person without a board.
+#                 WORKTREE_ROWS=auto (that rule) | 1 (always the rows) | 0 (never).
 #   MCP row     — every MCP server this session has (config + the transcript's tool-availability
 #                 attachments): green = used, dim = idle, 🔴 failed or its last call timed out, 🟠 connecting,
 #                 ↻ configured but not loaded in this session (added mid-session), ▶ srv·tool in flight.
@@ -38,7 +43,11 @@
 #   - Widths: a narrow-terminal ladder drops the most redundant cells first, then an exact-fit clamp
 #     gives the title what the divider leaves; under LC_ALL=C every padded column is pure ASCII.
 #
-# Test:  echo '{"model":{"display_name":"Opus"},"workspace":{"project_dir":"/home/ilya/WebstormProjects/ispeedtolead"},"context_window":{"used_percentage":28,"context_window_size":1000000},"cost":{"total_cost_usd":1.23},"effort":{"level":"high"}}' | .claude/scripts/env/statusline.sh
+# Test (three states — the header's line has no transcript, so it is «the mod is not alive»: the fallback rows):
+#   echo '<json>' | .claude/scripts/env/statusline.sh                     the fallback rows (as before 2026-11-10)
+#   echo '<json>' | WORKTREE_ROWS=0 .claude/scripts/env/statusline.sh     no ticket of this session → no ticket row
+#   echo '<json + "transcript_path":"/x/<live session id>.jsonl">' | …    the mod alive → this session's one row
+# <json>:  echo '{"model":{"display_name":"Opus"},"workspace":{"project_dir":"/home/ilya/WebstormProjects/ispeedtolead"},"context_window":{"used_percentage":28,"context_window_size":1000000},"cost":{"total_cost_usd":1.23},"effort":{"level":"high"}}' | .claude/scripts/env/statusline.sh
 
 # --ctx [<session>] — the context size the last render saw (os-rebuild 3.4): every render leaves
 #   ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ctx/<session>  (`tokens|pct|window|epoch`, session = the transcript's name);
@@ -58,6 +67,11 @@ fi
 input=""; [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]] || IFS= read -r -d '' input || :
 export LC_ALL=C   # stable number parsing + byte==char widths for the ASCII columns
 
+WORKTREE_ROWS="${WORKTREE_ROWS:-1}"   # auto = the rows only while the cockpit mod is not alive · 1 = always · 0 = never
+MOD_STALE=90      # seconds without the mod's heartbeat (istl-cache/claims/<session>.json) = the mod is not alive
+CODEX_SEG=1       # 1 = the `cx` cell on line 1 (Codex limits + the run in flight); 0 = off
+CODEX_TTL=120     # seconds between background `codex-limits.sh --refresh` (900 when Codex was not run for a day)
+# The knobs below shape the FALLBACK rows only (the board the status line draws while the cockpit is not alive).
 MAX_WORKTREES=6   # cap rows; overflow noted as "+N more"
 TITLE_MAX=40      # ticket title width; 0 = hide (tightened on narrow terminals)
 BRANCH_MAX=44     # branch cell width; 0 = hide (tightened on narrow terminals)
@@ -68,8 +82,7 @@ PR_TTL=300        # seconds between background `gh` refreshes
 PR_CHECKS=1       # 1 = also CI/review/conflict/base badges; 0 = state only (the PR cache needs gh+python3)
 GIT_STATE=1       # 1 = per-worktree git state (uncommitted/unpushed/behind) via a throttled cache; 0 = off
 GIT_TTL=45        # seconds between background git refreshes
-ATTENTION=0       # 1 = the ▲ attention band; 0 = off (off 2026-10-19: the rows above already say it)
-STALE_DAYS=14     # age ≥ this = stale (red, counted on the ▲ band); amber from half of it
+STALE_DAYS=14     # age ≥ this = stale (red); amber from half of it
 BE_SVC=1          # 1 = monorepo per-service container tally via a throttled docker cache; 0 = off
 BE_SVC_TTL=30     # seconds between background docker refreshes (plain docker ps, active context)
 PROBE_TTL=10      # seconds between background port/HTTP probes (BE ports + every worktree serve)
@@ -133,7 +146,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "dim grey"     "FINISHED, and therefore quiet: Push · Merge · merged · CI ✓ · a stopped serve link."
   _r "amber"        "ACT NOW, and nothing else: a 🔒 gate · N uncommitted / N unpushed · an"
   _c "off-pattern git ref · a PR aimed at the wrong base · a degraded backend ·"
-  _c "the ▲ band · an ageing worktree."
+  _c "an ageing worktree."
   _r "red"          "DANGER: CI failed · PR closed · conflict · N behind · ≥${STALE_DAYS}d stale · MCP down."
   _r "dim grey"     "CONTEXT: separators · a correct PR base · k/6 · a fresh age · idle MCP · uptime."
   _h "Session row"
@@ -141,6 +154,14 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "Opus 5 · high" "model · reasoning effort"
   _r "▓▓▓▓░░ 60% (600k/1M)" "context used; the bar and the % go green → amber → red as it fills"
   _r "73% (2h 21m) · 7d 41% (4d 7h)" "plan usage: 5-hour window first, then 7-day, each with time to reset"
+  _r "cx 5h 62% ↻3h40 · 7d 10%" "Codex limits (one limit for every model), refreshed in the background (codex-limits.sh)"
+  _r "     ↳ ▶ critic-plan sol·high 1m12" "a Codex run in flight: role · model·effort · how long (codex-run.sh's marker)"
+  _r "     ↳ critic-plan sol·high 4m05 ✓" "dim, 10 minutes: the last run, how long it took, ✓ answered / ✗ failed"
+  _r "     ↳ cx ЛІМІТ ↻0h48 · cx ✗ вхід · cx ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache is older than 10 min"
+  _h "This session's ticket — one row (every other ticket is in the cockpit pane)"
+  _r "ISTL-7524 · Review 4/6 🔒 · localhost:4202" "key (Jira link) · the step state.md reported last + its place on the 6-step board ·"
+  _c "🔒 amber = a gate waits on you · the serve link (green serving, amber starting, dim stopped)."
+  _c "No row = this session has not taken a ticket (the first /dev-<cmd> <KEY> or an edit into it does)."
   _h "Backend row — remote dev by default; the SHARED local backend only while it runs"
   _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"VPN off\" = it needs the VPN"
   _r "local  v1 ✓  v2 ✓  rabbit ✓" "the shared local BE (v1 legacy :3000 · v2 monorepo :3001 · rabbit its bus), always shown; v1/v2 link while up"
@@ -149,7 +170,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "green / amber / dim" "up / degraded / down — the NAME or LINK carries its own state, no dots"
   _r "3/4 svc (auth down)" "the monorepo SERVICES be-serve.sh selected, up; shown ONLY when one is down"
   _r "up 2h" "how long the stack has been up"
-  _h "Worktree rows — one per .worktrees/<KEY>, newest-touched first"
+  _h "Fallback rows — one per .worktrees/<KEY>, ONLY while the cockpit mod is not alive (WORKTREE_ROWS=auto|1|0)"
   _r "ISTL-7524" "Jira key, clickable (cyan).  PERIWINKLE key + title (+ bold link) = this session's"
   _r "Make Sale leads balance…" "the ticket title, straight after the key"
   _r "8m · 21h · 3d" "last touch (state.md mtime); amber from $(( STALE_DAYS / 2 )) days, red from ${STALE_DAYS}"
@@ -181,8 +202,6 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ → main (plum)" "…the same on a MERGED PR: settled history, nothing to act on"
   _r "     ↳ nothing at all" "no PR for this ticket yet"
   _h "Bands"
-  _r "▲ 2 hidden → /dev-close" "ONLY what the rows cannot say: tickets the MAX_WORKTREES cap hid, a"
-  _c "backend down while something serves, stale worktrees."
   _r "🔌 mongodb · docker 🔴" "MCP servers this session has.  green = used this session · dim = idle"
   _r "     ↳ 🔴 / 🟠" "failed to connect or its last call timed out / still connecting  (healthy: no dot)"
   _r "     ↳ devtools ↻" "configured, but this session started before it — loads after a restart"
@@ -256,17 +275,11 @@ _here=${BASH_SOURCE[0]%/*}; [[ "$_here" == "${BASH_SOURCE[0]}" ]] && _here=.
 
 # ── Link targets. gh-repo is cached by worktree-setup.sh; after a reboot (tmpfs) it is re-derived once
 # from the FE checkout's origin (runtime discovery, never hardcoded). JIRA_BASE is cached from the creds file.
-GHCACHE="$SLCACHE/gh-repo"
-if [[ ! -s "$GHCACHE" && -n "$WS" ]]; then
-  _fe=$(find "$WS" -maxdepth 3 -name angular.json -not -path '*/.worktrees/*' -not -path '*/node_modules/*' 2>/dev/null | head -1)
-  [[ -n "$_fe" ]] && git -C "${_fe%/angular.json}" remote get-url origin 2>/dev/null \
-    | sed -E 's#^git@([^:]+):#https://\1/#; s#//[^@/]*@#//#; s#\.git$##; s#/+$##' > "$GHCACHE.tmp.$$" \
-    && [[ -s "$GHCACHE.tmp.$$" ]] && mv "$GHCACHE.tmp.$$" "$GHCACHE" 2>/dev/null   # userinfo (a token) never cached
-  rm -f "$GHCACHE.tmp.$$" 2>/dev/null
-fi
-GH_REPO=""; [[ -s "$GHCACHE" ]] && IFS= read -r GH_REPO < "$GHCACHE"
-[[ "$GH_REPO" =~ ^(https?://)[^@/]*@(.*)$ ]] && GH_REPO="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"   # a cache another writer filled
-while [[ "$GH_REPO" == */ ]]; do GH_REPO=${GH_REPO%/}; done; GH_REPO=${GH_REPO%.git}
+# The board's caches and their refreshers (`_due` · `_bg` · `_r_pr` · `_r_git` · `_r_probe` · `bc_gh_repo`) live in
+# lib/board-cache.sh, shared with the cockpit's board.sh: whoever draws a cache refreshes it, one flock per cache.
+BC_ENV=$_here; BC_MT_COMPLETE=1
+. "$_here/../lib/board-cache.sh"
+bc_gh_repo
 JBCACHE="$SLCACHE/jira-base"; _jcred="$WS/.claude/.env"; JIRA_BASE=""
 if [[ -f "$_jcred" ]]; then
   if [[ ! -f "$JBCACHE" || "$_jcred" -nt "$JBCACHE" ]]; then
@@ -297,68 +310,13 @@ BESVCCACHE="$SLCACHE/be-svc"; PROBECACHE="$SLCACHE/probes"
 # ── ONE stat for every mtime/size this render needs: cache stamps, the transcript, each state.md.
 declare -A MT=() SZ=()
 _statf=("$PRCACHE.stamp" "$MCPCACHE.stamp" "$GITCACHE.stamp" "$BESVCCACHE.stamp" "$PROBECACHE.stamp")
-[[ -n "$TRANSCRIPT" ]] && _statf+=("$TRANSCRIPT")
+CXCACHE="$SLCACHE/codex/limits"; CXLAST="$SLCACHE/codex/last"; _statf+=("$CXCACHE.stamp" "$CXLAST")
+SESSION=""; CLAIMF=""
+if [[ -n "$TRANSCRIPT" ]]; then _statf+=("$TRANSCRIPT"); SESSION=${TRANSCRIPT##*/}; SESSION=${SESSION%.jsonl}
+  CLAIMF="$SLCACHE/claims/$SESSION.json"; _statf+=("$CLAIMF"); fi
 for _k in "${WTKEYS[@]}"; do _statf+=("$WS/.claude/work/$_k/state.md"); done
 while read -r _m _s _n; do MT[$_n]=$_m; SZ[$_n]=$_s; done < <(stat -c '%Y %s %n' -- "${_statf[@]}" 2>/dev/null)
 
-# _due <cache> <ttl> — its .stamp is older than ttl (or missing). _bg <cache> <fn> — stamp now, then run fn
-# in the background under a non-blocking flock, so parallel sessions never run two refreshers at once.
-# A cache that is still missing is due again after 30 s: a refresher killed with its render (the session's
-# first one) left a fresh stamp and no file, and the PR badges stayed blank for a whole PR_TTL.
-_due() { local ttl=$2; [[ ! -f $1 ]] && (( ttl > 30 )) && ttl=30
-  (( NOW - ${MT[$1.stamp]:-0} >= ttl )); }
-_bg() { local c=$1; shift; : > "$c.stamp" 2>/dev/null
-  ( exec 9>"$c.lock" && flock -n 9 || exit 0; "$@" ) >/dev/null 2>&1 & }
-
-# PR states: "NUM STATE CI REVIEW MERGE BASE HEAD" via gh + python3 (always the full form; PR_CHECKS only
-# gates what is DRAWN, so narrow and wide sessions share one cache). No python3 → no PR cache.
-_r_pr() { local slug tmp="$PRCACHE.tmp.$BASHPID"; slug=$(printf '%s' "$GH_REPO" | sed -E 's#^https?://[^/]+/##')
-  command -v python3 >/dev/null 2>&1 || return 0
-  # The program comes in as a process-substitution FILE so stdin stays the gh JSON pipe. A gh failure
-  # (offline, auth, timeout) or an unparseable answer keeps the OLD cache: python exits 1 on bad JSON and
-  # only a non-empty result replaces it — a blank cache would wipe every PR badge for PR_TTL.
-  # Housekeeping rides this 5-minute refresher: transcript-scan memos untouched for 7 days are pruned.
-  find "$SLCACHE" -maxdepth 1 -name 'tscan.*' -mtime +7 -delete 2>/dev/null
-  # and the half-written files of refreshers killed with their render
-  find "$SLCACHE" -maxdepth 1 -name '*.tmp.*' -mmin +5 -delete 2>/dev/null
-  timeout 20 gh pr list --repo "$slug" --state all -L 100 \
-      --json number,state,isDraft,reviewDecision,mergeable,statusCheckRollup,baseRefName,headRefName 2>/dev/null \
-    | python3 <(cat <<'PY'
-import json, sys
-try: prs = json.load(sys.stdin)
-except Exception: sys.exit(1)
-def ci(rollup):
-    if not rollup: return 'none'
-    fail = pend = ok = 0
-    for c in rollup:
-        # a review bot's status is not CI: a conflicting PR runs no CI, yet CodeRabbit still posts SUCCESS
-        if 'coderabbit' in (c.get('name') or c.get('context') or '').lower(): continue
-        t = c.get('__typename')
-        if t == 'CheckRun':
-            if c.get('status') != 'COMPLETED': pend += 1
-            elif (c.get('conclusion') or '') in ('SUCCESS','NEUTRAL','SKIPPED'): ok += 1
-            else: fail += 1
-        elif t == 'StatusContext':
-            s = c.get('state') or ''
-            if s == 'SUCCESS': ok += 1
-            elif s in ('PENDING','EXPECTED'): pend += 1
-            else: fail += 1
-    if fail: return 'fail'
-    if pend: return 'pending'
-    if ok: return 'pass'
-    return 'none'
-REV = {'APPROVED':'approved','CHANGES_REQUESTED':'changes','REVIEW_REQUIRED':'required'}
-MG  = {'CONFLICTING':'conflict','MERGEABLE':'mergeable','UNKNOWN':'unknown'}
-for p in prs:
-    state = 'DRAFT' if p.get('isDraft') else (p.get('state') or '')
-    print(p.get('number'), state, ci(p.get('statusCheckRollup')),
-          REV.get(p.get('reviewDecision') or '', 'none'),
-          MG.get(p.get('mergeable') or '', 'unknown'),
-          p.get('baseRefName') or '?',
-          p.get('headRefName') or '?')
-PY
-) > "$tmp" && [[ -s "$tmp" ]] && mv "$tmp" "$PRCACHE"
-  rm -f "$tmp"; }
 # Configured MCP servers (~/.claude.json: user scope + this workspace's local scope) — an ordering hint only;
 # a failed parse keeps the previous cache.
 _r_mcp() { local tmp="$MCPCACHE.tmp.$BASHPID"
@@ -377,27 +335,6 @@ if not names: sys.exit(1)
 print(" ".join(names))
 PY
   then mv "$tmp" "$MCPCACHE"; else rm -f "$tmp"; fi; }
-# Git state per worktree: "KEY DIRTY AHEAD BEHIND BRANCH". --no-optional-locks: never take index.lock
-# under a worktree someone is committing in. "behind" counts only the branch's OWN upstream (an upstream
-# left on origin/main would just count main's progress); "ahead" excludes what origin/main already has.
-_r_git() { local tmp="$GITCACHE.tmp.$BASHPID" d k dirty br up ahead behind
-  : > "$tmp"
-  for d in "$WS"/.worktrees/*/; do
-    [[ -d "$d" ]] || continue; k=${d%/}; k=${k##*/}; [[ "$k" == .* ]] && continue
-    git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || continue
-    dirty=$(git --no-optional-locks -C "$d" status --porcelain 2>/dev/null | grep -c .)
-    br=$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null)
-    up=$(git -C "$d" rev-parse --abbrev-ref '@{u}' 2>/dev/null)
-    if [[ -n "$up" && -n "$br" && "$up" == */"$br" ]]; then
-      ahead=$(git -C "$d" rev-list --count HEAD '^@{u}' ^origin/main 2>/dev/null \
-              || git -C "$d" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
-      behind=$(git -C "$d" rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)
-    else
-      ahead=$(git -C "$d" rev-list --count 'origin/main..HEAD' 2>/dev/null || echo 0); behind=0
-    fi
-    printf '%s %s %s %s %s\n' "$k" "${dirty:-0}" "${ahead:-0}" "${behind:-0}" "${br:-?}" >> "$tmp"   # branch last: no spaces
-  done
-  mv "$tmp" "$GITCACHE"; }
 # Monorepo service tally: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" for the compose project with the most
 # containers (plain docker ps = the ACTIVE context; pinning one breaks it).
 # Only the services be-serve.sh selected count (.worktrees/.be/mono-services); none running → an empty cache:
@@ -422,58 +359,28 @@ _r_besvc() { local out proj sel="" tmp="$BESVCCACHE.tmp.$BASHPID"
       if (r > 0) printf "%d %d %d %s %s\n", r+0, t+0, u+0, up, (down?down:"-")
     }' > "$tmp" && mv "$tmp" "$BESVCCACHE"
   rm -f "$tmp"; }
-# Port/HTTP probes → "BE <state> <dot>" · "MO <state> <dot> <boot phase>" · "RB <dot>" · "SW up|down" ·
-# "SV <KEY> <dot>". App ports are HTTP-aware: any HTTP answer = up, bound but silent = boot, else down;
-# a fresh (≤180 s) boot log turns down into 🟠 coming up. Serve: listening 🟢 · our serve pid alive 🟠 · 🟤.
-_fresh() { local mt; mt=$(stat -c %Y "$1" 2>/dev/null) || return 1; (( NOW - mt <= 180 )); }
-_appstate() {  # <port> <path> → up|boot|down
-  local code
-  if command -v curl >/dev/null 2>&1; then
-    code=$(curl -s -o /dev/null -m 1 -w '%{http_code}' "http://127.0.0.1:$1$2" 2>/dev/null)
-    if [[ -n "$code" && "$code" != "000" ]]; then echo up; elif port_listening "$1"; then echo boot; else echo down; fi
-  elif port_listening "$1"; then echo up; else echo down; fi; }
-_svcdot() { case "$1" in up) echo 🟢;; boot) echo 🟠;; *) (( ${2:-0} )) && echo 🟠 || echo 🟤;; esac; }
-_mono_phase() {  # boot phase from a fresh mono.log: pull ~N% → starting → warming → booting
-  local log="$WS/.worktrees/.be/mono.log" t d n
-  _fresh "$log" || { echo -; return; }
-  t=$(tail -n 80 "$log" 2>/dev/null)
-  if grep -qE 'Downloading|Extracting|Pull complete|Pulling fs layer' <<<"$t"; then
-    d=$(grep -cE 'Pull complete|Already exists' "$log"); n=$(grep -cE 'Pulling fs layer|Already exists' "$log")
-    if (( n > 0 )); then echo "pull ~$(( d*100/n ))%"; else echo pull; fi
-  elif grep -qE 'Creating|Created|Starting' <<<"$t"; then echo starting
-  elif grep -qE ' Started| Running| Healthy' <<<"$t"; then echo warming
-  else echo booting; fi; }
-_r_probe() { local tmp="$PROBECACHE.tmp.$BASHPID" bs ms bb=0 mb=0 k
-  {
-    if (( BE_ROW )); then
-      _fresh "$WS/.worktrees/.be/be.log" && bb=1; _fresh "$WS/.worktrees/.be/mono.log" && mb=1
-      bs=$(_appstate "${ISTL_BE_PORT:-3000}" /api); ms=$(_appstate "${ISTL_MONO_PORT:-3001}" /api/v2)
-      echo "BE $bs $(_svcdot "$bs" "$bb")"
-      echo "MO $ms $(_svcdot "$ms" "$mb") $([[ "$ms" == up ]] && echo - || _mono_phase)"
-      if port_listening "${ISTL_RABBIT_PORT:-5672}"; then echo "RB 🟢"; else echo "RB $(_svcdot down "$mb")"; fi
-      if port_listening "${ISTL_SWAGGER_PORT:-8080}"; then echo "SW up"; else echo "SW down"; fi
-      ( . "$_here/be-lib.sh" >/dev/null 2>&1 && echo "RM $(remote_state)" )   # remote dev: up · vpn · down
-    fi
-    for k in "${WTKEYS[@]}"; do
-      [[ -n "${PORT_OF[$k]:-}" ]] || continue
-      _bk=local; [[ -f "$WS/.worktrees/.serves/$k.backend" ]] && _bk=$(<"$WS/.worktrees/.serves/$k.backend")   # none = a pre-2026-10-19 local serve
-      if port_listening "${PORT_OF[$k]}"; then echo "SV $k 🟢 $_bk"
-      elif serve_pid_alive "$k" >/dev/null; then echo "SV $k 🟠 $_bk"
-      else echo "SV $k 🟤 $_bk"; fi
-      # the warm unit-test runner (fe-check.sh warm). An `if`, not `&&`: as the block's last command a
-      # false `&&` made the whole group fail, so `&& mv` never ran and the probe cache froze.
-      if serve_pid_alive "$k" warm >/dev/null; then echo "WR $k 1"; fi
-    done
-  } > "$tmp" && mv "$tmp" "$PROBECACHE"
-  rm -f "$tmp"; }
 
-if (( PR_STATUS )) && [[ -n "$GH_REPO" ]] && _due "$PRCACHE" "$PR_TTL" && command -v gh >/dev/null 2>&1; then _bg "$PRCACHE" _r_pr; fi
+# ── The ticket rows are the cockpit's now. ROWS_ON = this render draws the fallback board itself: always
+# (WORKTREE_ROWS=1), never (0), or — auto — only while the mod's heartbeat is older than MOD_STALE (or there is none).
+case "$WORKTREE_ROWS" in
+  1) ROWS_ON=1 ;; 0) ROWS_ON=0 ;;
+  *) ROWS_ON=1; [[ -n "$CLAIMF" ]] && (( NOW - ${MT[$CLAIMF]:-0} <= MOD_STALE )) && ROWS_ON=0 ;;
+esac
+# Whoever draws a cache refreshes it: PR and git states only while the rows are drawn here (board.sh refreshes
+# them for the cockpit); the probes always (the BE row, this session's serve link).
+if (( ROWS_ON && PR_STATUS )) && [[ -n "$GH_REPO" ]] && _due "$PRCACHE" "$PR_TTL" && command -v gh >/dev/null 2>&1; then _bg "$PRCACHE" _r_pr; fi
 if (( MCP_SEG )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$MCPCACHE" "$MCP_CFG_TTL"; then _bg "$MCPCACHE" _r_mcp; fi
-if (( GIT_STATE )) && [[ -n "$WS" && -d "$WS/.worktrees" ]] && _due "$GITCACHE" "$GIT_TTL" && command -v git >/dev/null 2>&1; then _bg "$GITCACHE" _r_git; fi
+if (( ROWS_ON && GIT_STATE )) && [[ -n "$WS" && -d "$WS/.worktrees" ]] && _due "$GITCACHE" "$GIT_TTL" && command -v git >/dev/null 2>&1; then _bg "$GITCACHE" _r_git; fi
 if (( BE_SVC )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$BESVCCACHE" "$BE_SVC_TTL" && command -v docker >/dev/null 2>&1; then _bg "$BESVCCACHE" _r_besvc; fi
 if [[ -n "$WS" && -d "$WS/.claude/work" ]] && (( BE_ROW || ${#PORT_OF[@]} > 0 )); then
   if [[ ! -f "$PROBECACHE" ]]; then : > "$PROBECACHE.stamp" 2>/dev/null; _r_probe 2>/dev/null   # first render: fill it now
   elif _due "$PROBECACHE" "$PROBE_TTL"; then _bg "$PROBECACHE" _r_probe; fi
+fi
+# Codex limits: the render only reads the cache; the refresh is the script's, in the background (no model call).
+if (( CODEX_SEG )) && [[ -n "$WS" && -f "$_here/../codex/codex-limits.sh" ]] && command -v codex >/dev/null 2>&1; then
+  _cxttl=$CODEX_TTL; (( NOW - ${MT[$CXLAST]:-0} > 86400 )) && _cxttl=900
+  if _due "$CXCACHE" "$_cxttl"; then [[ -d "$SLCACHE/codex" ]] || mkdir -p "$SLCACHE/codex" 2>/dev/null
+    _bg "$CXCACHE" bash "$_here/../codex/codex-limits.sh" --refresh; fi
 fi
 _bs="" _ms="" _bd="" _md="" _rd="" _mph="-" _sw="" _rm=""; declare -A SVC_OF=() WARM_OF=() BK_OF=()
 if [[ -f "$PROBECACHE" ]]; then
@@ -679,6 +586,40 @@ if [[ -n "$WEEK" ]]; then
   G_USE_S="${G_USE_S:+${G_USE_S}${DOT}}${DIM}7d${RESET} ${REPLY}${WEEK}%${RESET}"
   [[ -n "$WEEK_R" ]] && (( WEEK_R > NOW && NOW > 0 )) && { hdur $(( (WEEK_R-NOW)*1000 )); G_USE="${G_USE} ${DIM}(${REPLY})${RESET}"; }
 fi
+# `cx` — Codex: limits (5h · 7d), over the threshold, not logged in; the run in flight (codex-run.sh's marker
+# run-<KEY>-<role> = model|effort|epoch) or, dim for 10 minutes, the last one. Builtins only: one read per file.
+G_CX="" G_CX_M="" G_CX_S=""
+if (( CODEX_SEG )) && [[ -s "$CXCACHE" ]]; then
+  IFS='|' read -r _c5 _cr5 _c7 _cr7 _creach _cauth _cat < "$CXCACHE" 2>/dev/null
+  if [[ "$_c5" =~ ^[0-9]+$ && "$_cat" =~ ^[0-9]+$ ]]; then
+    (( _cr5 > 0 && _cr5 <= NOW )) && _c5=0; (( _cr7 > 0 && _cr7 <= NOW )) && _c7=0   # a window that rolled over
+    _cxleft() { local s=$(( $1 - NOW )); (( s < 0 )) && s=0; printf -v REPLY '%dh%02d' $(( s / 3600 )) $(( s % 3600 / 60 )); }
+    _cxl="${DIM}cx${RESET} "
+    if [[ "$_cauth" == no ]]; then G_CX_S="${_cxl}${RED}✗ вхід${RESET}"; G_CX_M=$G_CX_S
+    elif (( NOW - _cat > 600 )); then G_CX_S="${_cxl}${DIM}${GREY}?${RESET}"; G_CX_M=$G_CX_S
+    elif (( _c5 > 90 || _c7 > 95 )) || [[ -n "$_creach" ]]; then
+      _cxleft "$(( _c5 > 90 || _c7 <= 95 ? _cr5 : _cr7 ))"; G_CX_S="${_cxl}${AMBER}ЛІМІТ ↻${REPLY}${RESET}"; G_CX_M=$G_CX_S
+    else
+      _limcol "$_c5"; _cc5=$REPLY; _cxleft "$_cr5"
+      G_CX_S="${_cxl}${DIM}5h${RESET} ${_cc5}${_c5}%${RESET} ${DIM}↻${REPLY}${RESET}"
+      _limcol "$_c7"; G_CX_M="${G_CX_S}${DOT}${DIM}7d${RESET} ${REPLY}${_c7}%${RESET}"
+    fi
+    G_CX=$G_CX_M
+    _cxrun=""
+    for _f in "$SLCACHE"/codex/run-*; do
+      [[ -f "$_f" ]] || continue
+      IFS='|' read -r _m _e _t0 < "$_f" 2>/dev/null; [[ "$_t0" =~ ^[0-9]+$ ]] || continue
+      (( NOW - _t0 > 900 )) && continue                          # a marker a killed run left behind
+      _r=${_f##*/run-}; _r=${_r#*-*-}; _d=$(( NOW - _t0 ))
+      printf -v _cxrun '%s▶%s %s%s %s·%s %dm%02d%s' "${BOLD}${C_LIVE}" "$RESET" "$C_LIVE" "$_r" "${_m##*-}" "$_e" $(( _d / 60 )) $(( _d % 60 )) "$RESET"
+    done
+    if [[ -z "$_cxrun" && -s "$CXLAST" ]] && (( NOW - ${MT[$CXLAST]:-0} <= 600 )); then
+      IFS='|' read -r _ _r _m _e _d _rc _ < "$CXLAST" 2>/dev/null
+      [[ "$_d" =~ ^[0-9]+$ ]] && printf -v _cxrun '%s%s %s·%s %dm%02d %s%s' "${DIM}${GREY}" "$_r" "${_m##*-}" "$_e" $(( _d / 60 )) $(( _d % 60 )) "$([[ "$_rc" == 0 ]] && echo ✓ || echo ✗)" "$RESET"
+    fi
+    [[ -n "$_cxrun" ]] && G_CX="${G_CX_M}  ${_cxrun}"
+  fi
+fi
 G_TAIL=""
 if (( COST_SEG )); then   # opt-in; amber past COST_WARN, red past 2×
   COSTCOL=$AMBER
@@ -693,10 +634,15 @@ fi
 # session totals, the reset times, the token counts, the effort. Width = the text without its escapes
 # (counted in UTF-8 characters, +1 for the two-cell 🕐).
 shopt -s extglob
-_vw() { local LC_ALL=C.UTF-8 t=${1//$'\033'\[*([0-9;])m/}; REPLY=$(( ${#t} + 1 )); }
-for _fit in 0 1 2 3 4 5; do
-  case $_fit in 1) G_TAIL="";; 2) G_SUM="";; 3) G_USE=$G_USE_S;; 4) G_CTX=$G_CTX_S;; 5) G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}";; esac
-  _G=(); _gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_USE"; _gadd "$G_SUM"; _gadd "$G_TAIL"
+# (split on ESC and drop each piece up to its `m` — an extglob substitution over this string cost ~100 ms a call
+# once the `cx` cell made it longer, and the fit loop calls it up to nine times)
+_vw() { local LC_ALL=C.UTF-8 IFS=$'\033' p t="" i=0; local -a a; read -ra a <<< "$1"
+  for p in "${a[@]}"; do if (( i++ )); then t+=${p#*m}; else t+=$p; fi; done; REPLY=$(( ${#t} + 1 )); }
+# The `cx` cell sheds its run first, then its 7d figure, and goes last of all.
+for _fit in 0 1 2 3 4 5 6 7 8; do
+  case $_fit in 1) G_TAIL="";; 2) G_CX=$G_CX_M;; 3) G_SUM="";; 4) G_CX=$G_CX_S;; 5) G_USE=$G_USE_S;; 6) G_CTX=$G_CTX_S;;
+    7) G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}";; 8) G_CX="";; esac
+  _G=(); _gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_USE"; _gadd "$G_CX"; _gadd "$G_SUM"; _gadd "$G_TAIL"
   LINE1=""; for _g in "${_G[@]}"; do LINE1="${LINE1:+$LINE1$GSEP}$_g"; done
   _vw "$LINE1"; (( REPLY <= RULE_W )) && break
 done
@@ -779,6 +725,29 @@ if (( BE_ROW )); then
   printf '%s\n' "$RULE"
 fi
 
+# ── THIS session's ticket, one row — the cockpit pane has every ticket, the status line only the session's own
+# state: key · step k/6 · 🔒 · the serve link. The step and the 🔒 come from the same two awk programs as the
+# board (lib/state-machine.awk + lib/board-rows.awk) over this one state.md, so they cannot disagree with it.
+if (( ! ROWS_ON )); then
+  if (( SESSION_TICKET )) && [[ -n "$STKEY" && -d "$WS/.worktrees/$STKEY" && -f "$WS/.claude/work/$STKEY/state.md" ]]; then
+    SM_AWK=""; IFS= read -r -d '' SM_AWK < "$_here/../lib/state-machine.awk" || :
+    BOARD_AWK=""; IFS= read -r -d '' BOARD_AWK < "$_here/../lib/board-rows.awk" || :
+    IFS=$'\037' read -r _k _ _ _ _be _gd _ < <(awk -v keys="$STKEY" -v gs=0 "$SM_AWK$BOARD_AWK" "$WS/.claude/work/$STKEY/state.md" /dev/null 2>/dev/null)
+    case "${_be:-0}" in 8) _pl="Synced";; 7) _pl="Retro";; 6) _pl="Merge";; 5) _pl="Push";; 4) _pl="Review";; 3) _pl="Implement";; 2) _pl="Plan";; 1) _pl="Research";; *) _pl="Active";; esac
+    hlink "${JIRA_BASE}/browse/${STKEY}" "${UL}${C_MINE}${BOLD}${STKEY}${RESET}"; LINE=$REPLY
+    if [[ "$_gd" == gate ]]; then LINE="${LINE}${DOT}${AMBER}${BOLD}${_pl}${RESET}"; else LINE="${LINE}${DOT}${GREY}${_pl}${RESET}"; fi
+    (( ${_be:-0} >= 1 && ${_be:-0} <= 6 )) && LINE="${LINE} ${DIM}${GREY}${_be}/6${RESET}"
+    [[ "$_gd" == gate ]] && LINE="${LINE} ${AMBER}🔒${RESET}"
+    _port=${PORT_OF[$STKEY]:-}
+    if [[ -n "$_port" ]]; then
+      case "${SVC_OF[$STKEY]:-}" in 🟢) _sl="${BOLD}${UL}${C_LIVE}localhost:${_port}${RESET}";; 🟠) _sl="${BOLD}${UL}${AMBER}localhost:${_port}${RESET}";; *) _sl="${DIM}${UL}${GREY}localhost:${_port}${RESET}";; esac
+      hlink "http://localhost:${_port}" "$_sl"; LINE="${LINE}${DOT}${REPLY}"
+    fi
+    printf '%s\n' "$LINE"
+    printf '%s\n' "$RULE"
+  fi
+else
+# ── The fallback board (the cockpit is not alive, or WORKTREE_ROWS=1): one row per worktree, as before.
 # Keys newest-touched first (state.md mtime desc; ties by key desc), sorted in bash — no sort fork.
 KEYS=()
 for _k in "${WTKEYS[@]}"; do
@@ -922,7 +891,7 @@ for ROW in "${ROWS[@]}"; do
 done
 
 # Pass 2: render. Only ASCII columns are padded; emoji never are. Each row is held until MAXPRW is known.
-ATT_STALE=0; R_HEAD=(); R_PRW=(); R_PR=(); R_NEXT=()
+R_HEAD=(); R_PRW=(); R_PR=(); R_NEXT=()
 for ROW in "${ROWS[@]}"; do
   IFS=$'\037' read -r K PLABEL GST PORT SVC PRNUM TITLE AGE DIRTY AHEAD BEHIND HASGIT PN BRANCH <<< "$ROW"
   printf -v KPAD '%*s' "$(( MAXK - ${#K} ))" ''
@@ -932,7 +901,7 @@ for ROW in "${ROWS[@]}"; do
   AGEC=$GREY
   if [[ "$AGE" == *d ]]; then
     n=${AGE%d}
-    if (( n >= STALE_DAYS )); then AGEC=$RED; ATT_STALE=$((ATT_STALE+1)); elif (( n >= STALE_DAYS / 2 )); then AGEC=$AMBER; fi
+    if (( n >= STALE_DAYS )); then AGEC=$RED; elif (( n >= STALE_DAYS / 2 )); then AGEC=$AMBER; fi
   fi
   _kc="$C_LINK"; _tc="$GREY"; _lb=""                   # this session's row: periwinkle key/title + bold link
   [[ -n "$STKEY" && "$K" == "$STKEY" ]] && { _kc="$C_MINE"; _tc="$C_MINE2"; _lb="$BOLD"; }
@@ -1019,46 +988,8 @@ for _i in "${!R_HEAD[@]}"; do
 done
 (( TOTAL > MAX_WORKTREES )) && printf '%b\n' "${GREY}… +$(( TOTAL - MAX_WORKTREES )) more worktree(s)${RESET}"
 
-# ── Attention band — only what no row can say: hidden (capped) tickets due a /dev-close or teardown,
-# a backend down while something serves, stale worktrees.
-if (( ATTENTION )); then
-  _att=(); _rendered=" ${KEYS[*]} "; ATT_SYNC=(); ATT_CLOSE=()
-  for _ck in "${ALLKEYS[@]}"; do
-    [[ "$_rendered" == *" $_ck "* ]] && continue
-    [[ -d "$WS/.worktrees/$_ck" ]] || continue
-    _ts=${MT[$WS/.claude/work/$_ck/state.md]:-0}
-    (( _ts > 0 && (NOW - _ts) / 86400 >= STALE_DAYS )) && ATT_STALE=$((ATT_STALE+1))
-    if   [[ "${WF_SYNCED[$_ck]:-0}" == 1 ]]; then ATT_CLOSE+=("$_ck")
-    elif [[ "${WF_ST[$_ck]:-}" == MERGED ]]; then ATT_SYNC+=("$_ck")
-    fi
-  done
-  if (( ${#ATT_SYNC[@]} > 0 )); then
-    printf -v _keys '%s, ' "${ATT_SYNC[@]}"; _keys=${_keys%, }
-    _att+=("${AMBER}${#ATT_SYNC[@]} hidden → /dev-close${RESET} ${DIM}(${_keys})${RESET}")
-  fi
-  if (( ${#ATT_CLOSE[@]} > 0 )); then   # no size estimate: du over gigabytes would stall the tick
-    printf -v _keys '%s, ' "${ATT_CLOSE[@]}"; _keys=${_keys%, }
-    _att+=("${GREY}${#ATT_CLOSE[@]} hidden → /dev-close${RESET} ${DIM}(${_keys})${RESET}")
-  fi
-  _locup=0 _remup=0
-  for _k in "${!SVC_OF[@]}"; do
-    [[ "${SVC_OF[$_k]}" == "🟢" ]] || continue
-    if [[ "${BK_OF[$_k]:-local}" == local ]]; then _locup=1; else _remup=1; fi
-  done
-  (( _remup )) && [[ -n "$_rm" && "$_rm" != up ]] && _att+=("${RED}remote dev ${_rm/vpn/VPN off} while serving${RESET}")
-  if (( _locup )) && [[ -n "${_bs:-}" ]] && { [[ "$_bs" != up ]] || [[ "$_ms" != up ]]; }; then
-    _down=""; [[ "$_bs" != up ]] && _down="v1"; [[ "$_ms" != up ]] && _down="${_down:+$_down+}v2"
-    _att+=("${RED}local BE ${_down} down while serving${RESET}")
-  fi
-  (( ATT_STALE > 0 )) && _att+=("${GREY}${ATT_STALE} stale worktree(s) ≥${STALE_DAYS}d${RESET}")
-  if (( ${#_att[@]} > 0 )); then
-    printf '%s\n' "$RULE"
-    _line="${AMBER}▲${RESET} "; for _i in "${!_att[@]}"; do (( _i > 0 )) && _line+=" ${DIM}·${RESET} "; _line+="${_att[$_i]}"; done
-    printf '%s\n' "$_line"
-  fi
-fi
-
 printf '%s\n' "$RULE"
+fi   # ROWS_ON
 
 # ── MCP row — display order: configured servers, then other live local ones, then authenticated
 # connectors, then anything used/broken no source knew. Activity = text colour (green used, dim idle);

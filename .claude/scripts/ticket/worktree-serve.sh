@@ -107,7 +107,7 @@ if [ "$BACKEND" = remote ]; then
   echo "→ backend: REMOTE dev API ($(remote_api)) via npm run start-local-dev"
   case "$(remote_state)" in
     up)  ;;
-    vpn) echo "🟠 remote dev answers with the Cloudflare Access login — WARP off? Every API call fails until \`warp-cli connect\`." ;;
+    vpn) echo "🟠 remote dev answers with the Cloudflare Access login — every API call fails: $(remote_hint "$(DEV_ACCESS_STATE=vpn remote_access)")" ;;
     *)   echo "🟠 remote dev API is not answering — the FE will serve but its API calls will fail." ;;
   esac
   SERVE=(npm run start-local-dev --)

@@ -248,3 +248,60 @@ test('an approved PR leaves «Чекає інших» for the person\'s own lane
     boardJson = BOARD
   }
 })
+
+test('a card carries what the status-line row did: the Jira column, the branch, both git counts, the PR badges, the serve link', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  const t = b.tickets.find((x: { key: string }) => x.key === 'ISTL-7711')
+  t.pr = { ...t.pr, num: 1004, state: 'OPEN', ci: 'pending', review: 'changes', merge: 'mergeable', base: 'main' }
+  t.serving = true
+  t.branch = 'feature/ISTL-7711-checkout-cart-remove-the-48-hour-hold-and-everything-else-2'
+  boardJson = JSON.stringify(b)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    // the Jira board column beside the key
+    expect(await ui.find({ type: 'Text', text: /FE In progress/ })).toBeDefined()
+    // a ticket Jira did not answer for has no column, and nothing breaks
+    expect(await ui.find({ key: 'run-ISTL-7709' })).toBeDefined()
+    // uncommitted and unpushed, each in its own words
+    expect(await ui.find({ type: 'Text', text: /^5 файлів не закомічено$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^2 коміти не запушено$/ })).toBeDefined()
+    // the PR as #num with its CI / review / base badges
+    expect(await ui.find({ type: 'Text', text: /#1004 open/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /CI •/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /зміни/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /→ main/ })).toBeDefined()
+    // the serve by its full host:port (the Link's href is http://localhost:<port>; `find` matches text only)
+    expect(await ui.find({ type: 'Text', text: /^▶ localhost:4207$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^localhost:4203$/ })).toBeDefined() // not serving: the link stays, dim
+    // the long branch is cut from the middle: the key and the tail stay
+    expect(await ui.find({ type: 'Text', text: /^feature\/ISTL-7711-….*-2$/ })).toBeDefined()
+    // a merged PR says nothing about a base that is dev
+    expect(await ui.find({ type: 'Text', text: /→ dev/ })).toBeDefined() // ISTL-7708: open, base dev (dim)
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})
+
+test('a Codex run in flight is said on its ticket: in the card, and on the one-line row of a ticket that is not this session\'s', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  b.tickets.find((x: { key: string }) => x.key === 'ISTL-7709').codex = { role: 'critic-plan', since: NOW() - 130 }
+  boardJson = JSON.stringify(b)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /codex ▶ critic-plan 2 хв/ })).toBeDefined()
+    await ui.unmount()
+    // this session takes another ticket: ISTL-7709 shrinks to one line and still says it
+    await submit($, 'dev-push', 'ISTL-7711')
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ key: 'run-ISTL-7709' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /codex ▶ critic-plan 2 хв/ })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})

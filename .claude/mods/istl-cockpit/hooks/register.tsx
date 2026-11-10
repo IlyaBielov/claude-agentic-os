@@ -362,6 +362,20 @@ const failOpen = <E, R>($: EngineInterface, e: E, next: (e: E) => R): R => {
 
 const fit = (text: string, room: number) => (text.length <= room ? text : `${text.slice(0, Math.max(1, room - 1))}…`)
 
+// A branch cut from the MIDDLE: `feature/ISTL-7911-checkout-cart-remove-48-hour-2` keeps its key and its tail
+// (`feature/ISTL-7911-…-48-hour-2`) — the two ends are what tells one branch of a ticket from another.
+export const fitMid = (text: string, room: number) => {
+  if (text.length <= room) return text
+  const keyed = /^.*?[A-Z][A-Z0-9]+-\d+-?/.exec(text)?.[0] ?? ''
+  const head = keyed && keyed.length <= room - 4 ? keyed : text.slice(0, Math.max(1, Math.floor((room - 1) / 2)))
+  const tail = text.slice(text.length - Math.max(1, room - head.length - 1))
+
+  return `${head}…${tail}`
+}
+
+// The Jira board column's colour by its category: in progress stands out, done recedes.
+const jiraColor = (t: Ticket) => (t.statusCat === 'indeterminate' ? 'suggestion' : undefined)
+
 // The session's refresh loop, module-wide so the boot below can start it (register resets all three).
 let ctx: Ctx | undefined
 let timer: Timer | undefined
@@ -577,9 +591,21 @@ export const register: Register = on => {
       const parts: JSX.Element[] = []
       const sep = (k: string) => <Text key={k} dimColor> · </Text>
       const g = glyph(t)
-      if (g.why && !quiet) parts.push(<Text key="why" color={g.color}>{g.why}</Text>)
+      const add = (k: string, el: JSX.Element) => {
+        if (parts.length) parts.push(sep(`s-${k}`))
+        parts.push(el)
+      }
+      // uncommitted and unpushed are two different next steps (a commit · a push): each gets its own words
+      const { dirty, ahead, behind } = t.git
+      if (t.gate === 'gate' && !quiet) add('gate', <Text key="why" color={g.color}>{g.why}</Text>)
+      if (dirty > 0) add('dirty', <Text key="dirty" color="warning">{dirty} {plural(dirty, ['файл', 'файли', 'файлів'])} не закомічено</Text>)
+      if (ahead > 0) add('ahead', <Text key="ahead" color="warning">{ahead} {plural(ahead, ['коміт', 'коміти', 'комітів'])} не запушено</Text>)
+      if (behind > 0) add('behind', <Text key="behind" color="error">{behind} позаду origin</Text>)
+      if (t.gate !== 'gate' && dirty === 0 && ahead === 0 && g.why && !quiet) add('why', <Text key="why" color={g.color}>{g.why}</Text>)
+      if (t.codex) add('codex', <Text key="codex" color="suggestion">codex ▶ {t.codex.role} {ago(t.codex.since)}</Text>)
       if (t.pr) {
-        const conflict = t.pr.state === 'OPEN' && t.pr.merge === 'conflict'
+        const live = t.pr.state === 'OPEN' || t.pr.state === 'DRAFT'
+        const conflict = live && t.pr.merge === 'conflict'
         if (parts.length) parts.push(sep('s1'))
         parts.push(
           <Link key="pr" href={t.pr.url}>
@@ -588,18 +614,20 @@ export const register: Register = on => {
         )
         if (conflict) parts.push(<Text key="cf" color="error"> конфлікт</Text>)
         if (t.pr.ci === 'fail') parts.push(<Text key="ci" color="error"> CI ✗</Text>)
+        if (live && t.pr.ci === 'pass') parts.push(<Text key="ci" dimColor> CI ✓</Text>)
+        if (live && t.pr.ci === 'pending') parts.push(<Text key="ci" color="warning"> CI •</Text>)
         if (t.pr.review === 'approved') parts.push(<Text key="ap" color="success"> ✓ appr</Text>)
+        if (live && t.pr.review === 'changes') parts.push(<Text key="ch" color="warning"> зміни</Text>)
+        // the branch it merges INTO: dev is the flow's target (quiet); anything else on a live PR is to be retargeted
+        if (t.pr.base && t.pr.base !== '?' && (live || t.pr.base !== 'dev'))
+          parts.push(<Text key="base" dimColor={t.pr.base === 'dev' || !live} color={t.pr.base !== 'dev' && live ? 'warning' : undefined}> → {t.pr.base}</Text>)
       }
       if (t.port) {
         if (parts.length) parts.push(sep('s2'))
         parts.push(
-          t.serving ? (
-            <Link key="port" href={`http://localhost:${t.port}`}>
-              <Text color="success">▶ :{t.port}</Text>
-            </Link>
-          ) : (
-            <Text key="port" dimColor>:{t.port}</Text>
-          ),
+          <Link key="port" href={`http://localhost:${t.port}`}>
+            {t.serving ? <Text color="success">▶ localhost:{t.port}</Text> : <Text dimColor>localhost:{t.port}</Text>}
+          </Link>,
         )
       }
 
@@ -632,6 +660,7 @@ export const register: Register = on => {
       const room = width - 3
       const other = busy.get(t.key)
       const waits = waitFor(t, t.pr ? revs[String(t.pr.num)] : undefined)
+      const moved = t.touched ? `крок ${ago(t.touched)}${ago(t.touched) === 'щойно' ? '' : ' тому'}` : ''
       // waits on someone outside: whom and for what in one sentence; PR and serve under it
       const isWaiting = !opts.withAction && !other
 
@@ -643,16 +672,25 @@ export const register: Register = on => {
               <Link href={t.jira}>
                 <Text bold>{t.key}</Text>
               </Link>
+              {/* its column on the Jira board, beside the key */}
+              {t.status ? <Text key="jira" color={jiraColor(t)} dimColor={t.statusCat === 'done'}> {fit(t.status, 16)}</Text> : null}
               <Text> </Text>
               {bar(t)}
               <Text dimColor> {stepName(t)}</Text>
             </Box>
-            {/* when the ticket's flow last moved (state.md's last line), not when the code changed */}
-            <Text dimColor>{t.touched ? `крок ${ago(t.touched)}${ago(t.touched) === 'щойно' ? '' : ' тому'}` : ''}</Text>
+            {/* when the ticket's flow last moved (state.md's last line), not when the code changed — beside the
+                branch when there is one, so the header keeps room for the Jira column */}
+            {!t.branch && <Text dimColor>{moved}</Text>}
           </Box>
           {t.title && (
             <Box paddingLeft={2}>
               <Text>{fit(t.title, room)}</Text>
+            </Box>
+          )}
+          {t.branch && (
+            <Box paddingLeft={2} justifyContent="space-between">
+              <Text key="branch" dimColor>{fitMid(t.branch, Math.max(12, room - moved.length - 2))}</Text>
+              <Text dimColor>{moved}</Text>
             </Box>
           )}
           {isWaiting ? (
@@ -747,7 +785,9 @@ export const register: Register = on => {
             {bar(t)}
             <Text dimColor> {stepName(t)}</Text>
           </Box>
-          {other ? (
+          {t.codex ? (
+            <Text color="suggestion">codex ▶ {t.codex.role} {ago(t.codex.since)}{other ? ' · ⚇ інша сесія' : ''}</Text>
+          ) : other ? (
             <Text dimColor>⚇ веде інша сесія · {ago(other.at)}</Text>
           ) : closable(t) ? (
             <Text color="success">можна закрити · {closeCmd(t).split(' ')[0]}</Text>

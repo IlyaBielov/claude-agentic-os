@@ -136,6 +136,32 @@ remote_state() {  # → up | vpn (Cloudflare Access wants a login: VPN off) | do
     *) echo down ;;
   esac
 }
+# remote_access → up | warp-off | access-login | down — WHY dev is closed, so the hint names the fix that works
+# (2026-11-10, ISTL-0796 run 2: «WARP увімкнено» was answered twice while dev still sent the Access login — the
+# client was connected and the Access SESSION had expired; `warp-cli connect` does nothing for that).
+#   vpn + WARP not connected (or its daemon fresh: «accept the Terms of Service») → warp-off
+#   vpn + WARP connected                                                         → access-login
+# DEV_ACCESS_STATE / DEV_ACCESS_WARP replace the probe / `warp-cli status` (the selftest; nobody turns WARP off for it).
+remote_access() {
+  local st warp
+  st="${DEV_ACCESS_STATE:-$(remote_state)}"
+  [ "$st" = vpn ] || { echo "$st"; return; }
+  if [ -n "${DEV_ACCESS_WARP+x}" ]; then warp="$DEV_ACCESS_WARP"
+  else warp="$(timeout 3 warp-cli status 2>&1 </dev/null || true)"; fi
+  case "$warp" in
+    *Disconnected*|*Connecting*|*"Terms of Service"*|*"not found"*|"") echo warp-off ;;
+    *Connected*) echo access-login ;;
+    *) echo warp-off ;;
+  esac
+}
+# remote_hint <warp-off|access-login|down> → what the person does about it, one line
+remote_hint() {
+  case "$1" in
+    warp-off)     echo "WARP вимкнений → \`warp-cli connect\` (на свіжому демоні перша команда — \`warp-cli --accept-tos connect\`)" ;;
+    access-login) echo "WARP увімкнений, але сесія Cloudflare Access прострочена → \`warp-cli debug access-reauth\` і вхід Google у браузері, що відкриється" ;;
+    down)         echo "dev API не відповідає (не WARP: сервер лежить або нема мережі)" ;;
+  esac
+}
 # The backend a ticket's serve talks to: worktree-serve.sh writes .worktrees/.serves/<KEY>.backend.
 # No file = a serve started before the switch, when local was the only default.
 serve_backend() {  # <KEY> → remote | local

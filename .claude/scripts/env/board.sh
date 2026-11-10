@@ -2,13 +2,19 @@
 # board.sh — the ticket board as JSON, for the cockpit mod (.claude/mods/istl-cockpit).
 #
 #   board.sh            → one JSON object: { "tickets": [ … ], "repo": "<gh url>", "remote": "up|vpn|down", "at": <epoch> }
-#                         (each ticket carries its own "jira" link)
+#                         (each ticket carries its own "jira" link; `status` + `statusCat` = its column on the Jira
+#                         board from istl-cache/jira-status — "" when Jira did not answer; `branch` = the worktree's
+#                         git ref; `codex` = { role, since } while codex-run.sh runs for it, else null)
 #
 # One ticket per .worktrees/<KEY>, newest state.md first — the same set and order as the status line's
 # worktree rows. Phase, 🔒 and PR come from lib/board-rows.awk (+ lib/state-machine.awk), the very program
-# statusline.sh runs, so the board and the cockpit agree by construction. It only READS: the status line's
-# caches (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes — refreshed by its 1 Hz render) and
-# work/<KEY>/{state,ticket,research}.md. No network, no git: a call costs one awk and one python.
+# statusline.sh runs, so the board and the cockpit agree by construction. It reads the caches
+# (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes, jira-status, codex/run-*) and
+# work/<KEY>/{state,ticket,research}.md; a call costs one awk and one python.
+# It also KEEPS the caches fresh (2026-11-10, lib/board-cache.sh): the ticket rows left the status line, so the
+# board starts the due PR (300 s) / git (45 s) / probe (10 s) refreshers itself — in the background, throttled, one
+# flock per cache shared with the status line, so nothing is refreshed twice and this call never waits for the
+# network (only the very first probe of a boot runs in the foreground). BOARD_NO_REFRESH=1 → read-only (tests).
 #
 # `cmd` — the command a person would type next, by the resume rule (CLAUDE.md § Entry points, the
 # SessionStart "Resume state" block): a 🔒 gate → the SAME step's command (it shows the gate again);
@@ -25,6 +31,22 @@ KEYS=()
 for d in "$WS"/.worktrees/*/; do
   [[ -d "$d" ]] || continue; k=${d%/}; k=${k##*/}; [[ "$k" == .* ]] && continue; KEYS+=("$k")
 done
+
+# ── keep the caches fresh: whoever draws them refreshes them (lib/board-cache.sh)
+if [[ "${BOARD_NO_REFRESH:-0}" != 1 ]]; then
+  . "$_here/../lib/ws.sh"; . "$_here/../lib/board-cache.sh"
+  SLCACHE=$C; [[ -d "$C" ]] || mkdir -p "$C" 2>/dev/null
+  printf -v NOW '%(%s)T' -1; BC_ENV=$_here; BE_ROW=1; declare -A MT=() PORT_OF=(); WTKEYS=("${KEYS[@]}")
+  PRCACHE="$C/pr-status"; GITCACHE="$C/git-state"; PROBECACHE="$C/probes"
+  if [[ -f "$WS/.worktrees/.ports" ]]; then
+    while IFS= read -r _l; do
+      _k=${_l%%=*}; [[ "$_l" == *=* && -z "${PORT_OF[$_k]+x}" ]] || continue
+      _p=${_l#*=}; PORT_OF[$_k]=${_p%%[^0-9]*}
+    done < "$WS/.worktrees/.ports"
+  fi
+  bc_gh_repo
+  bc_refresh pr git probe
+fi
 
 files=()
 [[ -f "$C/pr-status" ]] && files+=("$C/pr-status")
@@ -73,6 +95,27 @@ for line in read(os.path.join(c, "probes")).splitlines():
         backend[f[1]] = f[3] if len(f) > 3 else "local"
     elif len(f) >= 2 and f[0] == "RM":
         remote = f[1]
+
+# the Jira board column per ticket (jira/jira-status.sh fills the cache once per session): KEY \t status \t category
+jstatus = {}
+for line in read(os.path.join(c, "jira-status")).splitlines():
+    f = line.split("\t")
+    if len(f) >= 2 and f[0] and f[1]:
+        jstatus[f[0]] = (f[1], f[2] if len(f) > 2 else "")
+
+# a Codex run in flight (codex/codex-run.sh's marker run-<KEY>-<role> = model|effort|epoch; one older than 15 min
+# is a killed run's leftover)
+codex = {}
+try:
+    for name in os.listdir(os.path.join(c, "codex")):
+        m = re.fullmatch(r"run-([A-Z][A-Z0-9_]+-\d+)-([a-z-]+)", name)
+        if not m:
+            continue
+        f = read(os.path.join(c, "codex", name)).strip().split("|")
+        if len(f) >= 3 and f[2].isdigit() and time.time() - int(f[2]) <= 900:
+            codex[m.group(1)] = {"role": m.group(2), "since": int(f[2])}
+except OSError:
+    pass
 
 STEP = {1: "Research", 2: "Plan", 3: "Implement", 4: "Review", 5: "Push", 6: "Merge", 7: "Close", 8: "Close"}
 SAME = {1: "/dev-research", 2: "/dev-plan", 3: "/dev-implement", 4: "/dev-review", 5: "/dev-push", 6: "/dev-merge",
@@ -138,6 +181,10 @@ for row in os.environ.get("ROWS", "").splitlines():
         "cmd": cmd,
         "touched": touched,
         "jira": f"{jira}/browse/{key}",
+        "status": jstatus.get(key, ("", ""))[0],
+        "statusCat": jstatus.get(key, ("", ""))[1],
+        "branch": "" if ref in ("", "?") else ref,
+        "codex": codex.get(key),
     })
 
 tickets.sort(key=lambda t: (t["touched"], t["key"]), reverse=True)
