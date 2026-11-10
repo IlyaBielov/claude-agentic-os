@@ -1,10 +1,10 @@
 export const meta = {
   name: 'plan-panel',
-  description: 'Plan a ticket: the planner and the blind QA-case author (who tries its cases on the serve) in parallel; on M and L two narrow premise readers in parallel (the plan against the code; the cases against the code and against the plan), one point revise by each author and one recheck of what they changed - returns the plan markdown, the cases summary, what is still refuted, the unsettled plan-vs-case mismatches and the open questions for the Plan gate',
+  description: 'Plan a ticket: the planner and the blind QA-case author (who tries its cases on the serve) in parallel; on M and L two narrow premise readers in parallel (the plan against the code; the cases against the code and against the plan) plus Codex as a second reader of the plan, one point revise by each author and one recheck of what they changed - returns the plan markdown, the cases summary, what is still refuted, the unsettled plan-vs-case mismatches and the open questions for the Plan gate',
   whenToUse: 'Step 2 (Plan) of the /dev-* flow, launched by /dev-plan. The main loop writes plan.md, runs plan-cases-diff.sh (form and coverage) and holds the gate (always shown: it is the understanding check).',
   phases: [
     { title: 'Plan', detail: 'planner (plan + FE↔BE contract by example + readers + states) ∥ qa-cases (test cases from the ticket alone → work/<KEY>/qa-cases.md)' },
-    { title: 'Check', detail: 'M and L: critic:plan (contract, readers, every «не міняємо» claim, the source each changed screen reads) ∥ critic:cases (each case against the code + plan ↔ cases by meaning)' },
+    { title: 'Check', detail: 'M and L: critic:plan (contract, readers, every «не міняємо» claim, the source each changed screen reads) ∥ critic:cases (each case against the code + plan ↔ cases by meaning) ∥ critic:plan (codex) — a second model reads the plan through codex-run.sh; its refutations join the planner’s revise, no answer from it is not a gap' },
     { title: 'Revise', detail: 'planner:revise ∥ qa-cases:revise — each author fixes only what its critic refuted; skipped when nothing was refuted' },
     { title: 'Recheck', detail: 'one critic:recheck over what the authors changed — never a loop' },
   ],
@@ -15,7 +15,11 @@ export const meta = {
 //         the planner has no git, so the main loop tells it what the worktree already carries,
 //         note: optional free text from the person (a re-plan's answer),
 //         serve / session / logins: the ticket's serve, a browser session for qa-cases (`<KEY>-qa`) and the
-//         logins per role — qa-cases rehearses its P1 cases up to the action; absent → no rehearsal }
+//         logins per role — qa-cases rehearses its P1 cases up to the action; absent → no rehearsal,
+//         precedents: optional — `claude-db.sh precedent --zone <KEY>` lines (≤ 5): what already broke in this zone,
+//         for the planner; returnCases: optional — `… --zone <KEY> --returns --k 3` lines: what QA already returned
+//         in this zone, for the QA-case author (lines of the archive, never the plan — it stays blind),
+//         codex: false → no Codex reader (the default on M / L is to try; codex-run.sh itself answers SKIP / limit) }
 // WHY this shape (2026-11-01): the old panel ran ~16 agents (blind questions → scenarios, scouts, critics) and its
 // 58 Gherkin rows only confirmed our own reading. Bugs QA returns come from understanding and the FE↔BE contract;
 // the planner writes the contract, the QA cases are written blind to the plan, and the person compares both at
@@ -28,6 +32,16 @@ export const meta = {
 // a question the person could not judge. Now each document has its reader, each author fixes only its own refuted
 // items (the cases' author still never sees the plan), and one recheck looks at the changed items only. No loop: what
 // is still wrong after it is a question at the gate.
+// WHY precedents (2026-11-10, step 21): 4 tickets came back from QA in one zone (search-filters) and nobody looked at
+// the earlier returns before the next ticket. `claude-db.sh precedent` finds them by the zone; a lesson is not added to
+// an instruction — it is fetched when a ticket touches the same place.
+// WHY Codex beside the Claude critic (2026-11-10, os-codex-2026-11-10.md § 3): on 3 archived plans the two models found
+// almost disjoint real refutations (Codex 5 the Claude critic did not give, 0 invented among 7 checked), so it is a
+// THIRD reader, not a replacement: its items join `refutedPlan` marked `[codex]`, go through the same single revise
+// and the same recheck (which is the check of Codex's items against the code). It reads the plan from a file the
+// forwarding agent writes (the plan lives only in this workflow's memory), `--expect-bytes` proves it arrived whole.
+// A dead Codex (limit, not logged in, timeout, not JSON, input cut) is NOT a gap — `criticRan` and `dead` count only
+// the Claude readers; the verdict says `codex: <status>`.
 // WHY the revise may not lose anything: `final = revised` dropped questions silently; a revise that loses a
 // criterion, a question or a contradiction is not an improvement, so the old plan stays and the refuted premises
 // become its open questions.
@@ -79,6 +93,14 @@ const CRITIC_CASES_SCHEMA = {
   },
   required: ['refutedCases', 'mismatch'],
 }
+// Codex's answer as the forwarding agent returns it: the JSON codex-run.sh printed + its last line as `status`
+const CX_CRITIC_SCHEMA = {
+  type: 'object',
+  properties: { refutedPlan: REFUTED, premortem: { type: 'string' }, status: { type: 'string', description: 'the LAST line codex-run.sh printed, verbatim' } },
+  required: ['refutedPlan', 'status'],
+}
+// the byte size of the plan as the Write tool will put it on disk (UTF-8) — codex-run.sh compares it with the file
+const utf8 = s => { let n = 0; for (const c of s) { const p = c.codePointAt(0); n += p < 0x80 ? 1 : p < 0x800 ? 2 : p < 0x10000 ? 3 : 4 } return n }
 const RECHECK_SCHEMA = { type: 'object', properties: { refutedPlan: REFUTED, refutedCases: REFUTED }, required: ['refutedPlan', 'refutedCases'] }
 
 const plannerPrompt = (extra) =>
@@ -88,6 +110,7 @@ const plannerPrompt = (extra) =>
   (A.existing ? `The branch ALREADY carries these commits (the worktree is not the code before the change — plan the delta, say what is done):\n${A.existing}\n` : '') +
   `A re-plan: when ${A.work}/plan.md already exists, its \`## Критик\` (premises a checker refuted last time), its \`## Open questions\` and the \`gate:\` notes of ${A.work}/state.md are facts for you — never rest a decision on a premise refuted there.\n` +
   (A.note ? `The person said (binding): ${A.note}\n` : '') +
+  (A.precedents ? `In this zone this already broke (found by a search over the archive of past tickets — not rules). Use a line only when it is about a screen or a file your plan touches: name it in that step's \`Стани\` line or let it shape the step; ignore the rest:\n${A.precedents}\n` : '') +
   (extra || '') +
   'Return the schema: `markdown` = the plan in your Output format; `openQuestions` and `contradictions` = the same lines as in the plan.'
 
@@ -102,6 +125,7 @@ const [plan, cases] = await parallel([
   () => agent(
     `Write the QA cases for ticket ${KEY} into ${A.work}/qa-cases.md (overwrite it). Work dir: ${A.work}. Lane: ${A.lane || 'M'}. ` +
     (A.note ? `The person said (binding, newer than research): ${A.note}\n` : '') + QA_ENV +
+    (A.returnCases ? `QA already returned these in this zone (the archive of past tickets; «готовий кейс» names a file whose section holds a proven case — Read it). Your § Regression cases from returns says what to do with them — at most 3, P2, only for a screen this ticket changes:\n${A.returnCases}\n` : '') +
     `When ${A.work}/verify.md exists (a re-plan), read its last \`## round\` first: a case FAILED (код) there is a bug we are fixing — keep it; a case BLOCKED (дані) or (середовище) needs different data or a mock — say so in its \`Хто:\`.\n` +
     'You do not see any plan — test the ticket. Return `lines` = your return lines, `written` = the file is written.',
     { label: 'qa-cases', phase: 'Plan', agentType: 'qa-cases', schema: CASES_SCHEMA },
@@ -133,6 +157,8 @@ let refutedPlan = []      // everything the plan reader refuted (facts for `## �
 let refutedCases = []     // case expectations STILL refuted after the cases' revise — the gate asks them
 let mismatches = []       // plan ↔ case disagreements nobody could settle — the gate asks them
 let premortem = ''
+let codex = 'off'         // what Codex answered: `<n> refuted` | codex-run.sh's last line | `no answer` | `off`
+let codexItems = null     // how many items its answer carried as it reached this workflow (codex-run.sh `check` compares)
 let casesLines = cases ? cases.lines : null
 let fixedCases = 0
 const lane = plan.lane || A.lane || 'M'
@@ -145,7 +171,8 @@ if (lane !== 'S') {
   const planBlock = `The plan:\n----- PLAN -----\n${plan.markdown}\n----- END -----\n`
   const haveCases = !!(cases && cases.written)
   // ── two narrow readers in parallel (2026-11-10): one over the plan, one over the cases and plan ↔ cases ──
-  const [cp, cc] = await parallel([
+  const useCodex = A.codex !== false
+  const [cp, cc, cx] = await parallel([
     () => agent(
       'Mode: premises-plan. ' + base + planBlock +
       'Prove or refute against the code (FE worktree, BE on origin/dev): every row of the plan\'s § Контракт FE↔BE (the example request, the example response, the error and the empty case, what the BE does with each field), ' +
@@ -163,13 +190,28 @@ if (lane !== 'S') {
       'Return `refutedCases` (`where` = the TC id) and `mismatch`; empty lists are a valid answer.',
       { label: 'critic:cases', phase: 'Check', agentType: 'plan-critic', schema: CRITIC_CASES_SCHEMA },
     ) : Promise.resolve(null),
+    // ── Codex, the second reader of the plan: a forwarding agent writes the plan to a file and runs codex-run.sh once ──
+    () => useCodex ? agent(
+      `Role critic-plan, ticket ${KEY}. Write the INPUT block verbatim to ${A.work}/.round/codex-in/plan.md, then run once:\n` +
+      `bash ${A.ws}/.claude/scripts/codex/codex-run.sh ${KEY} critic-plan --input ${A.work}/.round/codex-in/plan.md --expect-bytes ${utf8(plan.markdown)}\n` +
+      `----- INPUT -----\n${plan.markdown}\n----- END -----`,
+      { label: 'critic:plan (codex)', phase: 'Check', agentType: 'codex-reader', schema: CX_CRITIC_SCHEMA },
+    ) : Promise.resolve(null),
   ])
+  // a dead Codex is not a gap: the Claude readers alone decide `criticRan` and `dead`
   criticRan = !!(cp || cc)
+  const cxOk = !!(cx && /^READY/.test(String(cx.status || '').trim().split('\n').pop()))
+  // a refutation with no file:line is not one — it never reaches the revise
+  const cxRefuted = cxOk ? (cx.refutedPlan || []).filter(r => /\S+:\d+/.test(r.evidence || '')) : []
+  if (useCodex) {
+    codex = cxOk ? `${cxRefuted.length} refuted` : cx ? (String(cx.status || '').trim().split('\n').pop() || 'no status').slice(0, 120) : 'no answer'
+    if (cxOk) codexItems = (cx.refutedPlan || []).length
+  }
   // a dead reader is a gap the gate must see, never «0 refuted»
   const dead = [!cp && 'критик плану не відпрацював — план не звірено з кодом', haveCases && !cc && 'критик кейсів не відпрацював — кейси не звірено з кодом і з планом'].filter(Boolean)
   if (dead.length) reviseNote = dead.join(' · ')
-  refutedPlan = cp ? cp.refutedPlan : []
-  premortem = cp && cp.premortem ? cp.premortem : ''
+  refutedPlan = [...(cp ? cp.refutedPlan : []), ...cxRefuted.map(r => ({ ...r, where: `[codex] ${r.where || ''}`.trim() }))]
+  premortem = [cp && cp.premortem, cxOk && cx.premortem && `[codex] ${cx.premortem}`].filter(Boolean).join('\n')
   const allMis = cc ? cc.mismatch : []
   const planFix = [...refutedPlan.map(refLine), ...allMis.filter(m => m.side === 'plan').map(m => `- ${m.ac}: the plan says «${m.plan}» — wrong: ${m.evidence}`)]
   const caseRefuted = cc ? cc.refutedCases : []
@@ -234,7 +276,7 @@ if (lane !== 'S') {
 
 return {
   verdict: `PLAN: lane ${final.lane} · ${final.openQuestions.length} open question(s) · ${final.contradictions.length} contradiction(s)` +
-    (lane !== 'S' ? ` · critic: ${refutedPlan.length} plan refuted · ${fixedCases} case(s) fixed · ${refutedCases.length} case(s) still refuted · ${mismatches.length} unsettled${criticRan ? '' : ' · NO critic returned'}` : ' · no critic (lane S)'),
+    (lane !== 'S' ? ` · critic: ${refutedPlan.length} plan refuted · ${fixedCases} case(s) fixed · ${refutedCases.length} case(s) still refuted · ${mismatches.length} unsettled${criticRan ? '' : ' · NO critic returned'} · codex: ${codex}` : ' · no critic (lane S)'),
   lane: final.lane,
   markdown: final.markdown,
   openQuestions: final.openQuestions,
@@ -246,6 +288,8 @@ return {
   mismatches,
   fixedCases,
   premortem,
+  codex,
+  codexItems,
   criticRan,
   reviseNote,
 }

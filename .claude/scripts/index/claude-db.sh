@@ -23,6 +23,12 @@
 #                                     #   its file; A / B = a class, a selector or a route URL ('/leads/42')
 #   claude-db.sh precedent "<text>" [--k 5]  # past tickets / lessons like this text
 #   claude-db.sh precedent --key <KEY>        #   … like that ticket's title + description + AC (itself excluded)
+#   claude-db.sh precedent --files <KEY> [--k 5]            # what broke before in the files plan.md § Кроки names
+#                                             #   (fix items, blocking findings, FAILED cases, returns from QA) —
+#                                             #   /dev-implement and /dev-review hand it to the implementer / reviewer
+#   claude-db.sh precedent --zone <KEY> [--returns] [--k 5] # … in the ticket's zone before there is a plan (the
+#                                             #   nearest past tickets) — /dev-plan hands it to the planner, and with
+#                                             #   --returns (only QA's returns, ≤ 3) to the QA-case author
 #   claude-db.sh precedent-index              # rebuild .claude/precedent.db (FTS5; a query rebuilds it by itself
 #                                             #   when history/ moved) — lib/precedent.py has the WHY
 #   claude-db.sh sql "<SELECT ...>"   # raw read-only SQL; tables: components services pipes directives guards
@@ -37,6 +43,7 @@ case "${1:-}" in
   precedent)
     shift
     if [ "${1:-}" = "--key" ]; then shift; exec python3 -I "$SCRIPT_DIR/../lib/precedent.py" key "$@"; fi
+    case "${1:-}" in --files|--zone) exec python3 -I "$SCRIPT_DIR/../lib/precedent.py" defects "$@" ;; esac
     exec python3 -I "$SCRIPT_DIR/../lib/precedent.py" query "$@" ;;
   precedent-index) exec python3 -I "$SCRIPT_DIR/../lib/precedent.py" index ;;
 esac

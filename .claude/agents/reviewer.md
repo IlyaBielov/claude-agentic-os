@@ -19,6 +19,7 @@ the delta `git -C <wt> diff <prev tree> <tree>` — review the delta, and FIRST 
 Read `work/<KEY>/plan.md` (`## Розуміння`, `## Контракт FE↔BE`) and `work/<KEY>/ticket.md` for what it must do.
 `work/<KEY>/implement.md` (when it exists) is the implementer's claims — its `### Пастки` (a guard against a
 second submit, a cleanup, focus) and every «НЕ ЗРОБЛЕНО» are where you look first; a claim is not a fact.
+The prompt may list what already broke in these files on earlier tickets: look at those places in the diff too.
 Rules: the files in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` whose `paths:` match the diff.
 
 ## Hunt for

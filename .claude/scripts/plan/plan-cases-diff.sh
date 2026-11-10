@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# plan-cases-diff.sh <KEY> [--plan <file>] [--cases <file>] — the FORM of the plan and the QA cases and the coverage
+# plan-cases-diff.sh <KEY> [--plan <file>] [--cases <file>] [--research <file>] — the FORM of the plan and the QA cases and the coverage
 # of the criteria, computed: is the pair complete enough to hand to the implementer.
 #
 # WHY form only (2026-11-10, os-implement-2026-11-10.md step 14): the 2026-11-06 version also compared requests,
@@ -13,8 +13,9 @@
 # question) and by /dev-implement as its first step (the plan may have changed with a gate answer) — not `DIFF: 0`
 # there → no code is written.
 #
-# Reads (never writes): work/<KEY>/plan.md (agents/planner.md's Output format) and work/<KEY>/qa-cases.md
-# (agents/qa-cases.md's format). Deterministic, no network, 0 tokens.
+# Reads (never writes): work/<KEY>/plan.md (agents/planner.md's Output format), work/<KEY>/qa-cases.md
+# (agents/qa-cases.md's format) and, for check 5, the digest of work/<KEY>/research.md. Deterministic, no network,
+# 0 tokens.
 #
 # stdout — one `▲ plan↔cases: …` line per gap (Ukrainian, ≤ 20 lines, the rest counted), then the verdict:
 #   DIFF: <n> розбіжностей        (exit 0)
@@ -30,6 +31,15 @@
 #   3. case form — a case without `Хто` / `Кроки` / `Екран` / `Запит` / `БД`; when the file uses the 2026-11-10 lines
 #      (`Джерело:` / `Запис:` anywhere), a case without them; a `Запис:` that creates or changes with no cleanup
 #   4. carried questions — a cases' `❓ суперечність` that is not in the plan's § Open questions
+#   5. source coverage (2026-11-10, step 23 — ISTL-7858 came back because a comment «Remove tooltip entirely» became
+#      neither a step nor a case): every criterion of the digest's `Критерії приймання` row (`1) … · 2) …`) and every
+#      comment-requirement of its `Коментарі` row (`C1`, `C2`…) is the source of a case (its heading or its
+#      `Джерело:` line), or is named in the plan's «Чого не робимо» / the cases' `Поза скоупом FE:` line. A digest
+#      without the criteria row (a bug) or without `C<n>` ids (a ticket researched before 2026-11-10) asks for
+#      nothing there — no line, no failure; no research.md → the check is skipped.
+#   6. the base (step 16 — ISTL-0796 TC1 was true on dev before any code): a case the rehearsal saw passing on the
+#      OLD code carries `- База: вже так`; a criterion whose every P1 case has that line needs a `★ unit` in § Тести
+#      or one more P1 case that does not pass on the base. No rehearsal → no `База:` lines → nothing is asked.
 set -euo pipefail
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=../jira/_jira-lib.sh
@@ -38,24 +48,36 @@ source "$SDIR/../jira/_jira-lib.sh"
 KEY="$(jira_key "${1:?usage: plan-cases-diff.sh <KEY> [--plan <file>] [--cases <file>]}")" || exit 2
 shift
 WORK="$(jira_work_dir "$KEY")"
-PLAN="$WORK/plan.md"; CASES="$WORK/qa-cases.md"
+PLAN="$WORK/plan.md"; CASES="$WORK/qa-cases.md"; RESEARCH="$WORK/research.md"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --plan)  PLAN="${2:?--plan needs a file}"; shift 2 ;;
     --cases) CASES="${2:?--cases needs a file}"; shift 2 ;;
+    --research) RESEARCH="${2:?--research needs a file}"; shift 2 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
 [[ -f "$PLAN" ]]  || { echo "REFUSED: no $PLAN — run /dev-plan first"; exit 2; }
 [[ -f "$CASES" ]] || { echo "REFUSED: no $CASES — the qa-cases agent wrote nothing"; exit 2; }
 
-PLAN="$PLAN" CASES="$CASES" python3 -I - <<'PYEOF'
+PLAN="$PLAN" CASES="$CASES" RESEARCH="$RESEARCH" python3 -I - <<'PYEOF'
 import os, re, sys
 
 plan = open(os.environ["PLAN"], encoding="utf-8", errors="replace").read()
 cases = open(os.environ["CASES"], encoding="utf-8", errors="replace").read()
 
 AC = re.compile(r'\bAC\s?(\d+)\b')
+def ac_set(text):
+    """every criterion a text names: `AC3`, a list `AC2, 5, 6, 8`, a range `AC1–AC4` / `AC1-4`"""
+    out = set()
+    for m in re.finditer(r'\bAC\s?(\d+)((?:\s*(?:,|і|та|and|[–—-])\s*(?:AC\s?)?\d+\b(?!\s*[%.:)]\S))*)', text):
+        prev = int(m.group(1)); out.add(str(prev))
+        for sep, num in re.findall(r'(,|і|та|and|[–—-])\s*(?:AC\s?)?(\d+)', m.group(2)):
+            num = int(num)
+            if sep in '–—-' and prev < num <= prev + 40: out.update(str(i) for i in range(prev, num + 1))
+            else: out.add(str(num))
+            prev = num
+    return out
 # ── plan ──────────────────────────────────────────────────────────────────────────────────────
 def section(md, title):
     m = re.search(r'^## ' + re.escape(title) + r'[^\n]*\n(.*?)(?=^## |\Z)', md, re.S | re.M)
@@ -77,7 +99,8 @@ no_requests = bool(re.search(r'запитів нема', contract, re.I))
 
 not_doing = section(plan, "Розуміння") or ""
 nd = re.search(r'^\s*-\s*Чого не робимо:\s*(.*?)(?=^\s*-\s|\Z)', not_doing, re.S | re.M)
-not_doing_acs = set(AC.findall(nd.group(1))) if nd else set()
+not_doing_text = nd.group(1) if nd else ""
+not_doing_acs = ac_set(not_doing_text)
 open_q = section(plan, "Open questions") or ""
 
 # ── cases ─────────────────────────────────────────────────────────────────────────────────────
@@ -87,6 +110,9 @@ if not case_heads:
 case_acs = {}      # AC n → [TC ids]
 case_p1 = set()    # AC n with at least one P1 case
 case_bodies = []   # (TC id, body)
+case_p1_ids = {}   # AC n → its P1 TC ids
+base_tcs = set()   # TC ids the rehearsal saw passing on the old code (`- База: вже так`)
+src_acs, src_cs = set(), set()   # what the cases name as a source: heading + `Джерело:`
 for i, h in enumerate(case_heads):
     tc = h.group(1)
     end = case_heads[i + 1].start() if i + 1 < len(case_heads) else len(cases)
@@ -94,7 +120,12 @@ for i, h in enumerate(case_heads):
     case_bodies.append((tc, body))
     for n in AC.findall(h.group(3)):
         case_acs.setdefault(n, []).append(tc)
-        if h.group(2) == "1": case_p1.add(n)
+        if h.group(2) == "1":
+            case_p1.add(n); case_p1_ids.setdefault(n, []).append(tc)
+    if re.search(r'^\s*-\s*База:\s*вже так', body, re.M): base_tcs.add(tc)
+    src = h.group(3) + " " + " ".join(re.findall(r'^\s*-\s*Джерело:\s*(.*)$', body, re.M))
+    src_acs |= ac_set(src); src_cs |= set(re.findall(r'\bC(\d+)\b', src))
+out_scope = " ".join(re.findall(r'^Поза скоупом FE:\s*(.*)$', cases, re.M))
 q_contra = [re.sub(r'^.*?❓\s*', '', l).strip() for l in re.findall(r'^.*❓\s*суперечн[^\n]*$', cases, re.M | re.I)]
 
 # ── compare ───────────────────────────────────────────────────────────────────────────────────
@@ -152,6 +183,35 @@ for q in q_contra:
     key = re.sub(r'\W+', ' ', q[:30]).strip().lower()
     if key and key not in re.sub(r'\W+', ' ', open_q).lower():
         line(f"суперечність кейсів («{q[:60]}») не винесена в § Open questions плану")
+
+# 5. source coverage — the criteria and the comment-requirements of the research digest
+research = ""
+try: research = open(os.environ.get("RESEARCH", ""), encoding="utf-8", errors="replace").read()
+except OSError: pass
+dm = re.search(r'^## section: digest[^\n]*\n(.*?)(?=^## section: |\Z)', research, re.S | re.M)
+digest = dm.group(1) if dm else ""
+row = lambda label: " ".join(re.findall(r'^\s*-\s*' + label + r':\s*(.*)$', digest, re.M))
+crit = row("Критерії приймання")
+dig_acs = sorted({m for m in re.findall(r'(?:^|·\s*)(\d{1,2})\)\s', crit)}, key=int)
+dig_cs = sorted(set(re.findall(r'\bC(\d+)\b', row("Коментарі"))), key=int)
+skipped = ac_set(not_doing_text) | ac_set(out_scope)
+skipped_cs = set(re.findall(r'\bC(\d+)\b', not_doing_text + " " + out_scope))
+for n in dig_acs:
+    # a criterion the plan has a step for but no case is line 1's already
+    if n in src_acs or n in skipped or n in plan_acs: continue
+    line(f"AC{n} з тікета не є джерелом жодного кейса і не названий у «Чого не робимо» / «Поза скоупом FE»")
+for n in dig_cs:
+    if n in src_cs or n in skipped_cs: continue
+    line(f"C{n} (коментар-вимога з дайджесту) не є джерелом жодного кейса і не названий у «Чого не робимо» / «Поза скоупом FE»")
+
+# 6. the base — a criterion whose every P1 case already passes on the old code is proven by nothing
+star_unit = set()
+for l in (tests or "").split("\n"):
+    if "★" in l and re.search(r'\bunit\b', l, re.I): star_unit |= ac_set(l.split(":", 1)[0])
+for n in sorted(plan_acs & set(case_p1_ids), key=int):
+    ids = case_p1_ids[n]
+    if all(t in base_tcs for t in ids) and n not in star_unit:
+        line(f"AC{n}: усі P1-кейси ({', '.join(ids[:3])}) проходять і на старому коді («База: вже так») — потрібен P1-кейс, що на базі не проходить, або ★ unit у «Тестах»")
 
 shown = out[:20]
 for l in shown: print(l)

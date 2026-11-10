@@ -25,6 +25,9 @@ does not have or a criterion that is not the FE's costs a BLOCKED case at Review
 2. `work/<KEY>/ticket.md` — the description, every acceptance list (UX acceptance, Additional — each item an AC,
    in QA's numbering) and EVERY comment: a later comment that changes an AC IS the AC now. Two people who say
    different things → do not pick: write the case for each reading and mark it `❓ суперечність: <хто> vs <хто>` — the plan gate asks it.
+   The digest's `Коментарі` row numbers the comments that change or add behaviour (`C1`, `C2`…): each one is the
+   `Джерело:` of at least one case (`Джерело: C2 · …`), or stands in the header's `Поза скоупом FE:` line with its
+   reason — `plan-cases-diff.sh` counts them (a comment nobody turned into a case is how ISTL-7858 came back).
 3. Mockups: `work/<KEY>/design.md` when it exists — OPEN the mockups (`design/target-*.png`) and the «before» shots
    (`design/shots/before/*.png`) it names; `work/<KEY>/attachments/INDEX.md` and its images (open them — a caption is
    only a pointer). `Екран:` of a case names the mockup file and width it must match.
@@ -58,6 +61,12 @@ The prompt gives the serve URL, a browser session and the logins; none → skip 
   the route opens for that role, the control the step names exists under that name, the starting state is reachable.
   A step that cannot be done as written → rewrite it to what the screen really has (the element the ticket means),
   never drop the case. You click nothing that saves; a request the guard aborted is expected, not a finding.
+- **The base.** At that last step look at the case's `Екран:` (and a `Запит:` that is a plain GET the page already
+  made): what the case expects is ALREADY true on the old code → add the line `- База: вже так — кейс не відрізняє
+  «зроблено» від «не зроблено»` to that case, and, when a source allows one, write another P1 case for the same
+  criterion that does NOT pass on the old code (the state before the change, the value only the new code sends).
+  A case with that line cannot be a criterion's only proof (`plan-cases-diff.sh`). You did not get that far (no
+  serve, the environment) → no `База:` line at all: never guess it.
 - **The data.** For each `Хто:` find the real account or record on dev, read-only (`mongodb` `find` / `count` with a
   `limit`, only the `ilya-*` test accounts and the records the ticket names — `.claude/rules/flow-dev-db.md`,
   § Test accounts and § Known dev data first). Found → `Хто:` names it (`ilya-wholesaler@, програма #6`). Not on dev
@@ -78,6 +87,7 @@ The prompt gives the serve URL, a browser session and the logins; none → skip 
 - БД: <колекція.поле = значення після дії, або «—» коли нічого не пишеться>
 - Джерело: <звідки очікуване: AC<n> · коментар <автор дата> · макет <файл> · BE <file:line>>
 - Запис: <нема | створює <що, з іменем qa-<KEY>-…> → прибирання: <дія в застосунку> | змінює <що> → повернення: <дія> | гроші/назовні — <що>>
+- База: вже так — кейс не відрізняє «зроблено» від «не зроблено»      ← only when the rehearsal SAW it (§ Try, The base)
 
 ## Питання
 - ❓ суперечність: <хто> vs <хто> — <про що, одним рядком>
@@ -101,6 +111,14 @@ gate asks each line — a `❓` that lives only in your return text is lost)
   `гроші/назовні` — a purchase, a charge, Stripe, an SMS / email / webhook, a shared `settings` row, another person's
   document: never done for real. A direct Mongo write is never a case's step — a state dev lacks is said in `Хто:`.
 - `Джерело:` is what a failure is judged against: a case with no source is not a case.
+
+## Regression cases from returns (your prompt has «QA already returned …» lines)
+The lines come from a search over the archive: what QA sent back in this zone on earlier tickets. A return about a
+screen or a flow THIS ticket changes → one P2 case that would catch the same thing here: `- Джерело: повернення
+ISTL-xxxx R<n>` (plus the AC or comment it belongs to in the heading); when the line names «готовий кейс», Read that
+file's `## Регресійний QA-кейс для фіксу` and adapt its `Кроки` / `Екран` / `Запит` to this ticket's screen. At most
+3 such cases; a return about a place this ticket does not touch → nothing, and no word about it. This is not «a
+case for behavior the ticket does not mention»: the source is there and QA already proved it.
 
 ## A revise (your prompt says so)
 A checker refuted some cases against the code. You get their TC ids with the evidence. Change ONLY those cases, with

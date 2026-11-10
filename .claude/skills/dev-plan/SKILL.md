@@ -1,6 +1,6 @@
 ---
 name: dev-plan
-description: Step 2 of 6 — the understanding check. Runs workflows/plan-panel.js (the planner writes the plan with the FE↔BE contract table ∥ qa-cases writes the QA test cases blind to the plan and tries them on the serve; M and L add two premise readers, one point revise by each author and one recheck), writes plan.md and holds the plan gate — ALWAYS shown, because a wrong understanding is the costliest bug. Read-only for code. Invoke explicitly as /dev-plan <jira-link|KEY> [note]; launch only from the user's selector pick (phase-launch-guard.sh).
+description: Step 2 of 6 — the understanding check. Runs workflows/plan-panel.js (the planner writes the plan with the FE↔BE contract table ∥ qa-cases writes the QA test cases blind to the plan and tries them on the serve; M and L add two premise readers and Codex as a second reader of the plan, one point revise by each author and one recheck), writes plan.md and holds the plan gate — ALWAYS shown, because a wrong understanding is the costliest bug. Read-only for code. Invoke explicitly as /dev-plan <jira-link|KEY> [note]; launch only from the user's selector pick (phase-launch-guard.sh).
 argument-hint: "<посилання | ISTL-XXXX | istl-xxxx> [що врахувати — додатковий контекст]"
 ---
 
@@ -32,34 +32,46 @@ One parallel Bash message first (all read-only or ff-only, ~10–20 s):
 - `bash .claude/scripts/ticket/worktree-serve.sh <KEY>` (plain; a no-op when it is up) and the logins per role, as
   `/dev-review` § 1 gathers them — `qa-cases` walks its P1 cases up to the action on the OLD code and looks the
   accounts up on dev (`agents/qa-cases.md` § Try the cases). Not `READY:` → the panel runs without `serve` (no
-  rehearsal — a `Зверни увагу` line), never a stop.
+  rehearsal — a `Зверни увагу` line), never a stop;
+- `bash .claude/scripts/index/claude-db.sh precedent --zone <KEY>` and `… precedent --zone <KEY> --returns --k 3` —
+  what already broke, and what QA already returned, in this ticket's zone (the nearest past tickets). The lines
+  between the heading and `READY:` are the panel's `precedents` (the planner) and `returnCases` (the QA-case author:
+  ≤ 3 regression P2 cases with `Джерело: повернення ISTL-xxxx R<n>`); `(0 збігів)` or an `ERROR:` → `null`.
 ```
 Workflow({ scriptPath: '<ws>/.claude/workflows/plan-panel.js', args: {
   key, ws: <abs workspace>, work: <abs .claude/work/<KEY>>, worktree: <abs .worktrees/<KEY>>,
   lane: <a guess: S for a QA return / a fix ≤ 5 files, L for a new screen or > 15 files, else M>,
   existing: <the commit and diff-stat lines of a continued branch, or null>,
   note: <a re-plan: the person's answer verbatim>,
-  serve: 'http://localhost:<port>' | null, session: '<KEY>-qa', logins: <per role> } })
+  serve: 'http://localhost:<port>' | null, session: '<KEY>-qa', logins: <per role>,
+  precedents: <the --zone lines | null>, returnCases: <the --zone --returns lines | null> } })
 ```
 It runs in the background; wait for its notification. It returns `markdown` (the plan), `lane`, `openQuestions`,
 `contradictions`, `cases` (one line per QA case; the file `work/<KEY>/qa-cases.md` is written by the agent),
 `refuted` (plan premises the plan reader refuted — M and L; the revised plan already answers them, the ones still
 wrong after the recheck are in `openQuestions`), `refutedCases` (case expectations STILL refuted after the cases'
 own revise and the recheck), `fixedCases` (how many the author fixed), `mismatches` (the plan and a case expect
-different things and no source says which is right), `premortem` (one line or empty) and `reviseNote` (a revise
-rejected, a recheck that did not run). The planner returned nothing → the workflow throws:
+different things and no source says which is right), `premortem` (one line per reader, or empty), `reviseNote` (a
+revise rejected, a recheck that did not run), and `codex` / `codexItems` — the second reader of the plan on M / L
+(Codex through `scripts/codex/codex-run.sh`, never called by hand): `<n> refuted` (its items are already in `refuted`,
+marked `[codex]`, and went through the same revise and recheck), or why it gave nothing (`SKIP: off`, `NEEDS-DECISION
+(limit: …)`, `ERROR: …`, `no answer`) — never a gap and never a question to the person: the Plan is whole without it. The planner returned nothing → the workflow throws:
 say so, offer `Повторити`.
 
 ## 2 — Write
 - `work/<KEY>/plan.md` = `markdown` verbatim (Write), then, when `refuted` or `premortem` is non-empty, a last section
-  `## Критик` appended: one `- <where>: <claim> — <evidence>` per refuted premise, `- pre-mortem: <line>`. A re-plan
-  overwrites it all.
+  `## Критик` appended: one `- <where>: <claim> — <evidence>` per refuted premise (Codex's keep their `[codex]`
+  mark — the pilot counts them), `- pre-mortem: <line>` per line. A re-plan overwrites it all.
+- `codexItems` is a number → `bash .claude/scripts/codex/codex-run.sh <KEY> check critic-plan <codexItems>`:
+  `MISMATCH: …` → a `🟠 відповідь другого читача (Codex) дійшла неповною` line at the gate; `OK` → nothing.
 - `refutedCases` non-empty → append to `work/<KEY>/qa-cases.md` (Edit; under its `## Питання`, created when absent)
   one line each: `- ❓ критик: <TC id> — <claim> спростовано — <evidence>` (the author already had its one revise —
   what is left the gate asks); `mismatches` → one line each under the plan's `## Open questions` AND the cases'
   `## Питання`: `- ❓ план vs кейс: <the line>`.
 - `bash .claude/scripts/plan/plan-cases-diff.sh <KEY>` — form and coverage only (a section missing, a criterion
-  without a step / a `★` / a P1 case, a case without its lines, a write with no cleanup). What two documents MEAN is
+  without a step / a `★` / a P1 case, a case without its lines, a write with no cleanup; a criterion or a
+  comment-requirement `C<n>` of the digest that no case names as its `Джерело` and nobody set aside; a criterion whose
+  every P1 case already passes on the old code — `База: вже так` — with no `★ unit`). What two documents MEAN is
   the critic's (`mismatches`), never this script's. Its `▲ plan↔cases:` lines are FIXED here, not shown: a missing
   line or section whose content the sources give → a point `Edit` of `plan.md` / `qa-cases.md` by you (a case on a
   criterion the plan's «Чого не робимо» names → the case's header line `Поза скоупом FE:` and the case removed; a
@@ -90,8 +102,9 @@ statement of another person is a contradiction, not a settlement. Settled → ed
   користувача» in ≤ 3 lines · Зверни увагу: `🔵 на dev буде записано: <what the cases' `Запис:` lines create or
   change, in the person's words — «збережений фільтр qa-…, видаляється після перевірки»; none → the line is left
   out>` — approving the plan allows exactly these writes through the app (`rules/flow-dev-db.md` § Writes); a form
-  line the edits could not close, `🟠 pre-mortem — <line>` when the critic wrote one, `reviseNote`
-  when it is set, `🔵 репетиція кейсів: <the cases' header line>` when a step was rewritten or dev lacks data, a contract row the BE does not support, `measure: needed`, `🟠 QA-кейсів нема` · the
+  line the edits could not close, `🟠 pre-mortem — <line>` when a reader wrote one, `reviseNote`
+  when it is set, `🔵 другий читач плану (Codex) цього разу не читав — <ліміт до <час> | вимкнений | помилка>` when
+  `codex` is not `<n> refuted` on M / L (one line, no question), `🔵 репетиція кейсів: <the cases' header line>` when a step was rewritten or dev lacks data, a contract row the BE does not support, `measure: needed`, `🟠 QA-кейсів нема` · the
   plan-on-screen images as bare `file://` URLs (one line each, «де зміниться екран») · `Затверджуємо розуміння і план?`
 - **Options:** `Затвердити → /dev-implement` (Рекомендую …) · `Змінити план` · `Поки що зупинитися`.
 Answers (`rules/flow-phase-report.md` § 2): `Затвердити` → FIRST apply what the answers settled to the files (a

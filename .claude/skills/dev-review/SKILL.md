@@ -1,6 +1,6 @@
 ---
 name: dev-review
-description: Step 4 of 6 (Review) — one reviewer (two lenses on an L ticket) in parallel with the verify agent running the QA cases (screen · request · DB) on the ticket's serve. FAIL only on a code defect (a blocking finding with a repro, or a QA case failed because of the code); data and environment are notes. A FAIL writes a fix round (at most 2 per plan) and goes back to /dev-implement by itself; a PASS goes on to /dev-push. Standalone (`--staged`, `--range`) it only reports. Invoke explicitly as /dev-review; launch from the user's pick or /dev-implement's hand-off (phase-launch-guard.sh).
+description: Step 4 of 6 (Review) — one reviewer (two lenses on an L ticket, the logic lens read by Codex) in parallel with the verify agent running the QA cases (screen · request · DB) on the ticket's serve. FAIL only on a code defect (a blocking finding with a repro, or a QA case failed because of the code); data and environment are notes. A FAIL writes a fix round (at most 2 per plan) and goes back to /dev-implement by itself; a PASS goes on to /dev-push. Standalone (`--staged`, `--range`) it only reports. Invoke explicitly as /dev-review; launch from the user's pick or /dev-implement's hand-off (phase-launch-guard.sh).
 argument-hint: "[посилання | ISTL-XXXX | istl-xxxx] [що врахувати — додатковий контекст] [--staged | --range <a..b>]"
 ---
 
@@ -39,6 +39,8 @@ one parallel message:
 - `bash .claude/scripts/check/db-ledger.sh <KEY> status` and `… <KEY> others` — rows left open by an earlier round
   («прибери спершу: W<k> …») and the accounts another ticket is writing with («цим акаунтом зараз пише інша сесія —
   мок: <account>») go to the workflow as `ledger` (verify's prompt);
+- a full round: `bash .claude/scripts/index/claude-db.sh precedent --files <KEY>` — what already broke in the plan's
+  files on earlier tickets; its lines (none on `(0 збігів)`) are the workflow's `precedents` (the reviewer's prompt);
 - `plan.md` says `measure: needed` → `perf.sh <KEY> after --only <modules>` + `perf.sh <KEY> compare` before § 2.
 
 ## 2 — The round
@@ -46,13 +48,20 @@ one parallel message:
 Workflow({ scriptPath: '<ws>/.claude/workflows/review-flow.js', args: {
   key, ws, tree, serve: 'http://localhost:<port>', session: '<KEY>', logins, round: N, lane,
   fix: <bool>, prevTree, cases: 'all' | '<TC ids>', design: <work/<KEY>/design/shots.json exists>,
-  note: <the person's context, § Input>, ledger: <the two ledger lines of § 1, or null> } })
+  note: <the person's context, § Input>, ledger: <the two ledger lines of § 1, or null>,
+  precedents: <the --files lines | null> } })
 ```
 It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix `items`, `reviewMd` and ≤ 10 lines; the verify agent has
-already appended its round to `verify.md`.
+already appended its round to `verify.md`. On a full round of an L ticket the logic lens is read by Codex
+(`scripts/codex/codex-run.sh <KEY> review-logic`, through the workflow — never by hand), with the Claude reviewer on
+that same lens when Codex gives no answer; `reviewMd`'s heading says which (`logic — codex` | `logic — claude (codex:
+<why>)`), `codex` / `codexItems` come back too. No answer from Codex is never a question to the person.
 
 **2.5 — Write the round (the main loop, never a transport agent; files, never a heredoc of agent text):**
 - Write `reviewMd` verbatim to `work/<KEY>/.round/review-r<N>.md`, then `cat <that file> >> <abs work/<KEY>/review.md>`.
+- `codexItems` is a number → `bash .claude/scripts/codex/codex-run.sh <KEY> check review-logic <codexItems>`:
+  `MISMATCH: …` → a `🟠 відповідь Codex дійшла неповною — пункти у work/<KEY>/.round/codex-review-logic-r<N>.json` line
+  in the launch question (read the findings from that file before writing the round); `OK` → nothing.
 - FAIL → Write the `items` (one per line, verbatim) to `work/<KEY>/.round/items-r<N>.txt`, then
   `bash .claude/scripts/check/fix-list.sh <KEY> round --from review < <that file>`. Its last line decides:
   `WROTE:` → FAIL · `REFUSED: cap …` → **CAP** (a third round — the person's) · any other `REFUSED:` / `ERROR:` →

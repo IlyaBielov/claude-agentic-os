@@ -248,7 +248,9 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       one item per settled question — `**<автор питання>: питання, як воно стояло в коментарях** →
       <автор рішення>: ухвалене рішення[ — виконує <хто>]` (question bold, decision after the arrow).
       `Коментарі`: each comment after the description by a PM/BA/QA (`.claude/team/team.json`) or the
-      author → `<who> <dd.mm>: підтверджує AC<n> | змінює AC<n>: <what> | не про AC`[ — суперечить опису].
+      author → `<who> <dd.mm>: підтверджує AC<n> | C<k> змінює AC<n>: <what> | C<k> вимога: <what> | не про AC`[ —
+      суперечить опису]. `C1`, `C2`… — the comments that change or add behaviour, oldest first; a QA case
+      names each as its source.
       Two people who disagree on what the user gets is NEVER a `Рішення`, even when one calls it «the
       decision»: a ❓ naming both, for the plan's Open questions.
       The «виконує …» tail appears ONLY when the ticket itself names the executor (a tagged person,
@@ -258,9 +260,8 @@ body: <lead: 1–2 lines, українською — що зробити, the as
       ticket's передісторія when one exists — the related ticket the feature came from, the PR that
       introduced the bug, «фікс поверх ISTL-xxxx»: a linked key in the digest is often the implementer's
       fastest orientation. The lead + rows MUST absorb every substantive custom field (Acceptance
-      criteria, Bug Description, Notes for DEV, real Requirements text) — write them out properly: full
-      literate sentences, each criterion carrying its own detail, not clipped keyword runs — the report
-      prints ONLY the digest, so substance left out of the body is NOT visible at all. Carry FULL URLs —
+      criteria, Bug Description, Notes for DEV, real Requirements text) in full sentences, each
+      criterion with its detail — the report prints ONLY the digest; what the body leaves out is not seen. Carry FULL URLs —
       the figma node, each PR — as [текст](url) markdown links, and name related tickets by bare key
       (ISTL-xxxx). Total body ≤10 lines.>
 context: <n note(s) honored — one clause each on what you did> | none
@@ -268,7 +269,7 @@ context: <n note(s) honored — one clause each on what you did> | none
 ❓ uncertainties: <n>
    1. <question> (default: <recommendation>)
    2. …                              ← ONE per line; never crammed into one paragraph
-design: <n node-scoped figma-лінк(и) → варто /dev-design> | <мокапа немає, n QA-скріншот(и)> | <n вкладень — що на них, у підписах звіту>   ← українською; never «підписи ще пишуться»: the digest outlives the captioning
+design: <n node-scoped figma-лінк(и) → варто /dev-design> | <мокапа немає, n QA-скріншот(и)> | <n вкладень — що на них, у підписах звіту>   ← українською; never «підписи ще пишуться»
 PR: <#n state → dest branch, newest first> | none — not started
 completeness: all green | ▲ <unchecked item>
 gate: NEEDED (<why>) | not needed

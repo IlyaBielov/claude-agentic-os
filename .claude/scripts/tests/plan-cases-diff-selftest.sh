@@ -7,6 +7,11 @@
 #      a step without «Стани» · «не перевірено» · no «Тексти з тікета» · a case without its lines · a write with no
 #      cleanup · a cases' ❓ not in Open questions; requests and states are NOT compared (the critic's job)
 #   3. a missing file / a wrong format → REFUSED (exit 2)
+#   4. source coverage: a criterion / a comment-requirement of the research digest that no case names and nobody set
+#      aside fires once; a list «AC2, 5, 6, 8» and a range «AC1–AC3» are read whole; a digest without `C<n>` ids (an
+#      old ticket) or without the criteria row asks for nothing; no research.md → skipped
+#   5. the base: a criterion whose every P1 case carries «База: вже так» needs a ★ unit or another P1 case; one P1
+#      case that fails on the base, a ★ unit, or no «База» line at all (no rehearsal) → no line
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; S="$(cd "$HERE/.." && pwd -P)"
 pass=0 fail=0
@@ -151,6 +156,102 @@ printf '\n## Тести\n- AC1 ★ QA: TC1\n' >> "$T/plan.md"
 out="$(D)"
 has "criterion missing from Тести" "AC2: секція «Тести» його не називає" "$out"
 hasnt "criterion named in Тести"   "AC1: секція «Тести»" "$out"
+
+# 4 ── source coverage (the digest of research.md)
+DR() { bash "$S/plan/plan-cases-diff.sh" ISTL-1 --plan "$T/p4.md" --cases "$T/c4.md" --research "$T/research.md" 2>&1; }
+cat > "$T/p4.md" <<'MD'
+## Розуміння
+- Що змінюється для користувача: x
+- Чого не робимо:
+  - BE-критерії AC2, 5 і 6; C3 — мобільний клієнт (Yevhen)
+- Суперечності: нема
+
+## Контракт FE↔BE
+запитів нема
+
+## Кроки
+### AC1 — перший
+- `a.ts` — x
+- Стани: порожньо — не стосується
+### AC7 — сьомий
+- `b.ts` — y
+- Стани: порожньо — не стосується
+
+## Тексти з тікета
+текстів нема
+
+## Тести
+- AC1 ★ QA: TC1
+- AC7 ★ unit: `b.spec.ts`
+MD
+cat > "$T/c4.md" <<'MD'
+# QA-кейси — ISTL-1
+Поза скоупом FE: AC8 — BE (research analysis 3.4)
+
+## TC1 · P1 · AC1 — перший
+- Хто: покупець
+- Кроки: 1. відкрити
+- Екран: є
+- Запит: —
+- БД: —
+- Джерело: AC1 · C1 · повернення ISTL-7787 R2
+- Запис: нема
+## TC2 · P1 · AC7 — сьомий
+- Хто: покупець
+- Кроки: 1. відкрити
+- Екран: є
+- Запит: —
+- БД: —
+- Джерело: AC7 · AC3–AC4
+- Запис: нема
+MD
+digest() { printf '# research\n\n## section: digest\nISTL-1 · Task\nbody: x\n%s\n❓ uncertainties: 0\n\n## section: analysis\n- Критерії приймання: 99) не дайджест\n- Коментарі: C9 не дайджест\n' "$1" > "$T/research.md"; }
+digest '   - Критерії приймання: 1) перший · 2) другий · 3) третій · 4) четвертий · 5) п'"'"'ятий · 6) шостий · 7) сьомий · 8) восьмий · 9) дев'"'"'ятий · 10) десятий
+   - Коментарі: Anna 01.11: підтверджує AC1 · Sergey 02.11: C1 змінює AC1: без тултіпа · Anna 03.11: C2 вимога: прибрати кнопку · Yevhen 03.11: C3 вимога: мобілка'
+out="$(DR)"
+has "a criterion nobody names"       "AC9 з тікета не є джерелом жодного кейса" "$out"
+has "…and the next one"              "AC10 з тікета не є джерелом жодного кейса" "$out"
+has "a comment-requirement nobody names" "C2 (коментар-вимога з дайджесту) не є джерелом жодного кейса" "$out"
+hasnt "a criterion in a case heading"     "AC1 з тікета" "$out"
+hasnt "a list «AC2, 5 і 6» in Чого не робимо" "AC5 з тікета" "$out"
+hasnt "…its last item"                    "AC6 з тікета" "$out"
+hasnt "a range AC3–AC4 in Джерело"        "AC3 з тікета" "$out"
+hasnt "…its end"                          "AC4 з тікета" "$out"
+hasnt "Поза скоупом FE in the cases"      "AC8 з тікета" "$out"
+hasnt "a comment a case names"            "C1 (коментар" "$out"
+hasnt "a comment set aside in the plan"   "C3 (коментар" "$out"
+hasnt "another section's rows are not the digest" "AC99" "$out"
+[ "$(tail -1 <<<"$out")" = "DIFF: 3 розбіжностей" ] && ok "exactly the three gaps" || bad "source coverage verdict: $(tail -1 <<<"$out") :: $(tr '\n' '|' <<<"$out")"
+# an old ticket: the criteria row is there, no C<n> ids → only the criteria are asked
+digest '   - Критерії приймання: 1) перший · 7) сьомий
+   - Коментарі: Anna 01.11: змінює AC1: без тултіпа · Sergey 02.11: не про AC'
+out="$(DR)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tail -1 <<<"$out")" = "DIFF: 0 розбіжностей" ] && ok "no C<n> ids in the digest → only the criteria, DIFF: 0" || bad "old ticket: rc=$rc $out"
+# a bug: no criteria row at all
+digest '   - Проблема: кнопка не працює'
+out="$(DR)"; [ "$(tail -1 <<<"$out")" = "DIFF: 0 розбіжностей" ] && ok "no criteria row → nothing asked" || bad "no criteria row: $out"
+rm "$T/research.md"; out="$(DR)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tail -1 <<<"$out")" = "DIFF: 0 розбіжностей" ] && ok "no research.md → the check is skipped" || bad "no research: rc=$rc $out"
+
+# 5 ── the base
+base() { sed -i "/^## TC$1 /,/^- Запис:/ s/^- Запис: нема\$/- Запис: нема\n- База: вже так — кейс не відрізняє «зроблено» від «не зроблено»/" "$T/c4.md"; }
+out="$(DR)"; hasnt "no «База» line (no rehearsal) → nothing asked" "База" "$out"
+base 1; out="$(DR)"
+has "every P1 case of a criterion passes on the base" "AC1: усі P1-кейси (TC1) проходять і на старому коді («База: вже так»)" "$out"
+base 2; out="$(DR)"
+hasnt "a ★ unit proves the criterion instead" "AC7: усі P1-кейси" "$out"
+cat >> "$T/c4.md" <<'MD'
+## TC3 · P1 · AC1 — перший, стан до зміни
+- Хто: покупець
+- Кроки: 1. відкрити
+- Екран: нема
+- Запит: —
+- БД: —
+- Джерело: AC1
+- Запис: нема
+MD
+out="$(DR)"; hasnt "one P1 case that does not pass on the base is enough" "AC1: усі P1-кейси" "$out"
+[ "$(tail -1 <<<"$out")" = "DIFF: 0 розбіжностей" ] && ok "…and the pair is clean again" || bad "base verdict: $(tr '\n' '|' <<<"$out")"
 
 # 3 ── refusals
 rm "$T/cases.md"; out="$(D)"; rc=$?

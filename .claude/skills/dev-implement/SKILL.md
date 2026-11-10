@@ -27,6 +27,9 @@ none (a plan from before 2026-11-01) → S for a fix round whose items cite ≤ 
 - the logins the QA cases need, as `/dev-review` § 1 gathers them (`rules/flow-dev-db.md` § How verify/testing uses
   the DB — agents never read a credentials file) — the implementer looks at each criterion once on the serve
   (`agents/implementer.md` § On the screen). A checkout ticket: that look counts as verify for the two-sessions rule.
+- a first round: `bash .claude/scripts/index/claude-db.sh precedent --files <KEY>` — what already broke in the files
+  the plan's § Кроки names (fix items, blocking findings, FAILED cases, returns from QA on earlier tickets); its
+  lines (none on `(0 збігів)`) go into the implementer's prompt (lane S: you read them) before the hazards table;
 - `plan.md` says `measure: needed`, first round, no `before` yet → `perf.sh <KEY> before --only <modules>` once the
   serve is `READY:`.
 
@@ -44,7 +47,9 @@ who wrote the code fixes it; the main loop runs the scripts.
   than the plan): …`) · `For your look at the screen: serve http://localhost:<port>, browser session -s=<KEY>,
   logins: <per role>` (none → `No serve passed: skip the screen step and say so in each proof`) · `Read the cases and
   mockups first, build the plan (plan.md § Кроки), then the tests of § Тести, the checks, the hazards table and the
-  screen step your instructions name. Return your report in the format of your § Output.` It runs in the background;
+  screen step your instructions name. Return your report in the format of your § Output.` · when § 1 found
+  precedents: `У цих файлах уже ламалось (пошук по архіву минулих тікетів — перевір кожен рядок, що стосується
+  файла, який ти чіпаєш, і назви його в hazards):` + the lines. It runs in the background;
   wait for its notification.
 - **A fix round** — the items are the scope (`This is a FIX round. The items are the scope, in order:` + each item
   of the open round WITH its indented lines). The implementer of this ticket is still listed (`ListAgents` —
@@ -63,7 +68,10 @@ who wrote the code fixes it; the main loop runs the scripts.
    still there stays in the report for the reviewer and goes into the `implement done` note (`прогалини: <n>`) — a
    hint, never a stop.
 2. `bash .claude/scripts/ship/ship-preflight.sh <KEY> --scan-only` — a hit (debug, focus, key-comment, a secret)
-   is fixed now, in the main loop, so it never moves the tree after Review.
+   is fixed now, in the main loop, so it never moves the tree after Review. Then `bash
+   .claude/scripts/check/fe-check.sh <KEY> fix` — by the main loop, every round, BEFORE the gate (ISTL-0796: push ran
+   `fix`, prettier rewrote a spec, and the tree that shipped was not the tree Review and verify had judged): the gate,
+   the review and verify then all judge the formatted tree, and nothing after Review has a reason to move it.
 3. `bash .claude/scripts/check/fe-check.sh <KEY> gate` (plain, `timeout: 600000`; `NEEDS-DECISION (lock: …)` or
    `RESULT: TIMEOUT` → once more) — it must end `RESULT: PASS`. Red → ONE `SendMessage` to the implementer (lane S:
    you fix): «fe-check gate is red on the tree you built. Fix the real errors in the ticket's code (never weaken or

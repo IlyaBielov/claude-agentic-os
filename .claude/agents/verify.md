@@ -64,6 +64,8 @@ Before you return: `bash $LEDGER <KEY> status`. Open rows → try their cleanup 
 
 ## Verdict per case — and its cause
 - `PASS` — every page, role and action the case names was done
+- `PASS (було й до змін)` — the case passed AND carries `- База: вже так` (its author saw the same on the old code):
+  it shows nothing broke, it does not prove the criterion — say it that way, `cause: було й до змін` in the return
 - `FAILED (код)` — the app does something other than the case says and you can show it: what you did → what you
   saw (screen / request / DB) → what was expected. Only this ever becomes a fix item.
 - `BLOCKED (дані: …)` — dev lacks the data the case needs (no such account state, a profile value that is not
@@ -80,11 +82,13 @@ A case you are not sure about is not FAILED: say what you saw in the note.
   shot: screens/r<N>/tc1.png
 - TC3 — FAILED (код): вимкнув warm transfer, змінив телефон, Save → у PATCH /subscriptions/:id нема `phone`, у БД старий номер (очікувалось: phone = +1…)
 - TC5 — BLOCKED (дані: у профілі власника номер не US)
-### Вердикт: PASS | FAIL (<n> код) | PARTIAL (<n> не перевірено)
+### Вердикт: PASS | FAIL (<n> код) | PARTIAL (<n> не перевірено) | не запускалось (середовище: <що>)
 Записи на dev: <n> зроблено · <n> прибрано · лишилось: <W<k> — що і де | нема>
 ```
 FAIL only when a case FAILED (код). BLOCKED cases (data, environment) are recorded and never make a FAIL or a
-PARTIAL. PARTIAL only when a case the prompt put in scope was not run in full (`NOT-RUN` — the turn cap, the serve
+PARTIAL. **Not one case was actually run** (every one BLOCKED by the environment, or nothing could start) → the line
+is `### Вердикт: не запускалось (середовище: <що>)`, never `PASS`: nothing was checked (ISTL-0796 round 2 read
+«PASS» over 0 of 15 cases). PARTIAL only when a case the prompt put in scope was not run in full (`NOT-RUN` — the turn cap, the serve
 died, a page / role / action of it left out: name it), or a write of yours is still on dev (an open ledger row).
 
 ## Return

@@ -69,11 +69,14 @@ check of a pushed branch can only report a divergence nobody may rebase now — 
    a PR is outward-facing), then step 7 · `READY: …` → step 3 · `NEEDS-DECISION (…)` → each reason becomes a § 3
    dispute at the step-4 gate (a `secret` hit → STOP, show the line, ask before anything else; a `focus` /
    `debug` / `fa-icon` / `key-comment` hit → `Прибрати` first, `Лишити` only for an intended line; foreign dev
-   commits or a PR whose base is not dev → STOP and ask: git-flow rule 3; `review: n runtime file(s) changed
-   after the code review` → a dispute `header: "Рев'ю"`: `Комітити як є` · `Спершу рев'ю` (then a separate
-   launch call `Рев'ю → /dev-review` · `Поки що зупинитися` — a dispute label never launches)).
-   `check: …` (no check round, its last round not PASS, or the tree moved since — the files listed) → run
-   the check here, once, on the tree to ship: `bash .claude/scripts/check/fe-check.sh <KEY> fix gate`
+   commits or a PR whose base is not dev → STOP and ask: git-flow rule 3).
+   `review: n file(s) changed after the review round` (any file of the ticket, a spec too — an edit after Review, a
+   formatter, a scan fix) → what ships must be exactly the tree Review and verify judged: never a dispute, never «run
+   the check again», nothing is committed — a launch call `header: "Рев'ю"`: `Рев'ю → /dev-review` (the fix delta
+   round; it runs the gate on the new tree itself) · `Поки що зупинитися`. It wins over a `check: …` reason.
+   `check: …` alone (no check round, its last round not PASS, or only main's fast-forward moved the tree) → run
+   the check here, once, on the tree to ship: `bash .claude/scripts/check/fe-check.sh <KEY> gate` — without `fix`
+   (`/dev-implement` § 3 formatted the tree before Review; a formatter here would move it again)
    (`timeout: 600000`, plain call). PASS → go on; FAIL → commit nothing, a launch call `header: "Лінт і тести"`
    with the failing steps: `Виправити → /dev-implement` (a fix round first: `fix-list.sh <KEY> round --from check`,
    one `- fe-check · <step>: <error> — <file:line>` item per failing line on stdin) · `Поки що зупинитися`.

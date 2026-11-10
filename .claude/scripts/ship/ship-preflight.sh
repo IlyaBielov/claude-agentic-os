@@ -25,9 +25,12 @@
 #   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at the end of /dev-implement): PASS on the very tree
 #            being shipped, or a reason — never ran · last round not PASS · the tree moved since (files named). /dev-push
 #            runs no tsc / lint / suite / build of its own (user, 2026-10-16: «запускатися повинно один раз»);
-#            a moved tree is checked again by /dev-push (fe-check gate). Skipped when nothing is uncommitted or
-#            unpushed. Then the review round: state.md's review status, review.md's last round FAIL, verify.md's
-#            last `### Вердикт:` not PASS, runtime files moved since review.md's last round's tree
+#            a tree moved only by main's fast-forward is checked again by /dev-push (fe-check gate). Skipped when
+#            nothing is uncommitted or unpushed. Then the review round: state.md's review status, review.md's last
+#            round FAIL, verify.md's last `### Вердикт:` not PASS, and ANY file of the ticket (specs included) that
+#            moved since review.md's last round's tree — what ships is exactly what Review and verify judged, so a
+#            moved file goes back to /dev-review (the fix delta), never «run the check again» (2026-11-10, ISTL-0796:
+#            push ran `fix`, prettier rewrote a spec, tree 377cd098 shipped while 38f4345b was judged)
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
 #            assignees, url (--pr-only prints just this section — the step-7 re-check after the push) · a 🔴 line
 #            and a reason for every human review / comment (not ours, not a bot) newer than state.md's last
@@ -452,22 +455,23 @@ if [ "$NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
   if review_failed "$WD"; then
     echo "  🔴 the last review round is FAIL"; REASONS+=("review FAIL — the last review round never ships")
   fi
-  # the code review judged one tree (review.md's last `## round … · tree <sha>`): a runtime file that moved since
-  # was never reviewed — an edit asked for at the gate, a scan fix here. Specs and notes do not count.
+  # Review and verify judged one tree (review.md's last `## round … · tree <sha>`): a file of the ticket that moved
+  # since was never judged — an edit asked for at the gate, a scan fix, a formatter. Specs count too (2026-11-10):
+  # nobody can tell «only formatting» apart; notes (*.md) do not.
   RH="$(grep '^## round ' "$WD/review.md" 2>/dev/null | tail -n 1)"
   RT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$RH" | tail -n 1 | cut -c6-)"
   NOWR="$(tree_id "$WT" 2>/dev/null || true)"
   if [ -n "$RT" ] && [ -n "$NOWR" ] && [ "$RT" != "$NOWR" ]; then
-    UNREV="$(g diff-tree -r --name-only "$RT" "$NOWR" 2>/dev/null | grep -vE '\.spec\.ts$|\.md$' || true)"
+    UNREV="$(g diff-tree -r --name-only "$RT" "$NOWR" 2>/dev/null | grep -vE '\.md$' || true)"
     # not the review's concern: main's own hunks (a fast-forward at step 0(a) — lib/ticket-files.ts). A file the
     # check's `fix` step reformatted stays in: a whole-file exemption would also hide an edit made before it
     if [ -n "$UNREV" ]; then
       UNREV="$(NODE_NO_WARNINGS=1 node "$WS/.claude/scripts/lib/ticket-files.ts" "$WT" "$RT" "$NOWR" $UNREV 2>/dev/null || printf '%s\n' "$UNREV")"
     fi
     if [ -n "$UNREV" ]; then
-      echo "  🟠 $(grep -c . <<<"$UNREV") runtime file(s) moved since the review round (${RH#\#\# }):"
+      echo "  🟠 $(grep -c . <<<"$UNREV") file(s) of the ticket moved since the review round (${RH#\#\# }):"
       head -6 <<<"$UNREV" | sed 's/^/     /'
-      REASONS+=("review: $(grep -c . <<<"$UNREV") runtime file(s) changed after the code review — /dev-review again or accept at the gate")
+      REASONS+=("review: $(grep -c . <<<"$UNREV") file(s) changed after the review round — back to /dev-review (the fix delta)")
     fi
   fi
 fi

@@ -15,7 +15,16 @@ Documents (one FTS row each; kind · key · capability · path · text):
       before 2026-11-01 also carry scenarios.md, read as one more kind
   history/<KEY>/retro-<n>.md → retro · history/<KEY>/returns.md → returns
   history/lessons.md         → one `lesson` per `## L-<nnn>` (key = its «з: <KEY>» ticket)
+  `defect` — ONE row per thing that actually broke (2026-11-10: a finding drowned in a 30 KB plan document):
+      a fix-list item (with its sub-lines) · a reviewer's blocking finding · a verify line FAILED · a return from QA
+      (returns.md `## R<n>`, not `not-ours` / `dup`; when it has a retro, that retro's «Регресійний QA-кейс для
+      фіксу» rides along — a ready, already proven case). path = `<file>#<r<N> · round / R<n>>`.
+      `query` / `key` / `eval` never rank them (their tickets are already there); `defects` searches only them.
   capability: round.md `capabilities:` (else an old round's scenarios.md `**Capability: x**`); a lesson → its scope.
+
+Identifiers: `leads-filters-save`, `search-filters.store`, `lot_size_range`, `/my-leads` are split by the tokenizer
+into everyday words («leads», «filters», «save») that the df filter then drops — 0 matches. `query` and `defects`
+therefore also search every such token as a PHRASE (`"leads filters save"`), which is as specific as the name.
 
 Auto-rebuild: a signature (count + newest mtime of every source) is kept in meta; a query whose sources moved
 rebuilds first (~1 s), into a .tmp swapped in atomically — the same shape as claude-reseed.
@@ -23,9 +32,20 @@ rebuilds first (~1 s), into a .tmp swapped in atomically — the same shape as c
 CLI (wrapped by claude-db.sh):
   precedent.py query "<text>" [--k 5] [--exclude KEY]   # top-k tickets + top lessons
   precedent.py key <KEY> [--k 5]                        # the query = that ticket's title + description + AC
+  precedent.py defects --files <KEY> [--k 5]            # what broke before in the files of work/<KEY>/plan.md § Кроки
+                                                        #   (the implementer, the reviewer — after the plan)
+  precedent.py defects --zone <KEY> [--k 5] [--returns] # … in the ticket's zone, BEFORE there is a plan (the planner,
+                                                        #   the QA-case author): the 3 past tickets most like this one
+                                                        #   (its title + description + AC and the files, routes and
+                                                        #   capabilities work/<KEY>/research.md names), and of THEIR
+                                                        #   defects those that share words with it; --returns = only
+                                                        #   returns from QA
+  precedent.py defects "<text>" [--k 5] [--exclude KEY] # … by the identifiers of a free text
   precedent.py index                                     # full rebuild
   precedent.py eval [--k 5]                              # leave-one-out hit@k (the plan's threshold check)
-Last line: `READY: precedent — <n>` · `READY: precedent-index — <n> docs` · `ERROR: <why>` (exit 1).
+Last line: `READY: precedent — <n>` · `READY: precedent-defects — <n>` · `READY: precedent-index — <n> docs` ·
+`ERROR: <why>` (exit 1). `defects` matches identifiers only (never prose words): no identifier in common with the past
+→ `(0 збігів)`, not five loosely similar lines.
 """
 import os
 import re
@@ -105,7 +125,7 @@ def sources():
             for n in sorted(os.listdir(kd)):
                 p = os.path.join(kd, n)
                 if re.fullmatch(r"r\d+", n) and os.path.isdir(p):
-                    out += [os.path.join(p, f"{k}.md") for k in ROUND_KINDS + ("round",)
+                    out += [os.path.join(p, f"{k}.md") for k in ROUND_KINDS + ("round", "verify")
                             if os.path.isfile(os.path.join(p, f"{k}.md"))]
                 elif re.fullmatch(r"retro-\d+\.md|returns\.md", n):
                     out.append(p)
@@ -144,6 +164,7 @@ def documents():
                     if kind == "ticket":
                         t = sections(t, TICKET_SECTIONS)
                     yield (kind, key, cap_s, p, t)
+            yield from defect_docs(key, cap_s, kd, rounds)
             for n in sorted(os.listdir(kd)):
                 if re.fullmatch(r"retro-\d+\.md", n):
                     yield ("retro", key, cap_s, os.path.join(kd, n), strip_front(read(os.path.join(kd, n))))
@@ -156,6 +177,66 @@ def documents():
             src = re.search(r"^- з: ([A-Z][A-Z0-9]+-\d+)", block, re.M)
             yield ("lesson", src.group(1) if src else "", m.group(2).strip() if m else "",
                    f"{lp}#{m.group(1) if m else head[3:12]}", block.strip())
+
+
+NOT_A_FINDING = re.compile(r"^-\s*\(?\s*(none|нема\w*|немає|нічого|—|-|n/a)\b", re.I)
+
+
+def retro_case(kd, mark):
+    """the «Регресійний QA-кейс для фіксу» section of the retro a return points at"""
+    m = re.fullmatch(r"retro-(\d+)", mark)
+    if not m:
+        return "", ""
+    p = os.path.join(kd, f"retro-{m.group(1)}.md")
+    c = re.search(r"^## Регресійний QA-кейс[^\n]*\n(.*?)(?=^## |\Z)", read(p), re.S | re.M)
+    return (c.group(1).strip(), p) if c else ("", "")
+
+
+def defect_docs(key, cap_s, kd, rounds):
+    """yield one (kind='defect', …) row per fix-list item, blocking finding, FAILED verify line and return"""
+    for r in rounds:
+        rd = os.path.join(kd, r)
+        p = os.path.join(rd, "fix-list.md")
+        rnd, item, n = "", None, 0
+        for line in read(p).splitlines() + ["## end"]:
+            if item is not None and not line.startswith(("  ", "\t")):
+                n += 1
+                yield ("defect", key, cap_s, f"{p}#{r} · fix-list round {rnd} · {n}", "\n".join(item))
+                item = None
+            m = re.match(r"## round (\d+)", line)
+            if m:
+                rnd = m.group(1)
+            elif rnd and line.startswith("- "):
+                item = [line[2:]]
+            elif item is not None:
+                item.append(line.strip())
+        p = os.path.join(rd, "review.md")
+        blocking, n = False, 0
+        for line in read(p).splitlines():
+            if line.startswith("#"):
+                blocking = bool(re.match(r"###\s*(Blocking|Блокуюч)", line))
+            elif blocking and line.startswith("- ") and len(line) > 40 and not NOT_A_FINDING.match(line):
+                n += 1
+                yield ("defect", key, cap_s, f"{p}#{r} · рев'ю · {n}", line[2:])
+        p = os.path.join(rd, "verify.md")
+        n = 0
+        for line in read(p).splitlines():
+            if re.match(r"\s*- ", line) and "FAILED" in line and not re.search(r"\b0 FAILED|carried from|^\s*- pending", line):
+                n += 1
+                yield ("defect", key, cap_s, f"{p}#{r} · verify · {n}", line.strip()[2:])
+    p = os.path.join(kd, "returns.md")
+    for block in re.split(r"(?m)^(?=## R\d+ )", read(p))[1:]:
+        head = block.splitlines()[0]
+        mark = head.split("·")[-1].strip()
+        if mark == "not-ours" or mark.startswith("dup"):
+            continue
+        t = re.search(r"^- text:\s*(.+)$", block, re.M)
+        if not t:
+            continue
+        case, cp = retro_case(kd, mark)
+        rn = re.match(r"## (R\d+)", head).group(1)
+        yield ("defect", key, cap_s, f"{p}#{rn}" + (f" · кейс: {rel(cp)}" if cp else ""),
+               "повернення від QA: " + t.group(1).strip() + ("\n" + case if case else ""))
 
 
 def build():
@@ -229,17 +310,61 @@ def terms(con, text, limit=40):
     return [s for _, s in out[:limit]]
 
 
-def search(text, k=5, exclude=None):
+# an identifier: words joined by `-` `.` `_` `/` — a file, a component, a store, a route, a field
+IDENT = re.compile(r"[^\W_]+(?:[-._/][^\W_]+)+")
+EXT = {"ts", "html", "scss", "css", "js", "json", "md", "spec"}
+# words a file name shares with every other one: a phrase made only of them («main routes», «filters component»)
+# names no place in particular
+GENERIC = set("app main index routing routes route module component components service services store utils util "
+              "shared core src pages page feature features filters filter list item model models dev".split())
+
+
+def phrases(text, limit=30):
+    """the identifiers of `text` as FTS phrases, the way the tokenizer cuts them: `leads-filters-save` →
+    "leads filters save". A path gives its file name (`…/leads-filters-save/leads-filters-save.component.ts` →
+    "leads filters save"; a one-word name keeps its folder: `shared/classes/sources.ts` → "classes sources"); a
+    one-word identifier is no phrase (the plain terms cover it)."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    text = re.sub(r"https?://\S+", " ", text)
+    seen, out = set(), []
+    for tok in IDENT.findall(text):
+        if re.fullmatch(r"[\d.,/-]+", tok):
+            continue
+        segs = [x for x in tok.split("/") if x]
+        name = segs[-1]
+        words = [w for w in re.split(r"[-._]", name) if w]
+        while len(words) > 1 and words[-1] in EXT:
+            words.pop()
+        stem = [w for w in re.split(r"[-_]", name.split(".")[0]) if w]   # the name up to its first dot
+        cand = stem if len(stem) > 1 else words
+        if len(cand) < 2 and len(segs) > 1:
+            cand = [w for w in re.split(r"[-._]", segs[-2]) if w][-2:] + cand[:1]
+        cand = [w for w in cand if not w.isdigit() or len(cand) > 2]
+        if len(cand) < 2 or all(w in STOP or w in GENERIC or len(w) < 3 for w in cand):
+            continue
+        ph = " ".join(cand)
+        if ph not in seen:
+            seen.add(ph)
+            out.append(ph)
+    return out[:limit]
+
+
+def fts_or(ts, phs):
+    return " OR ".join(['"' + t.replace('"', '""') + '"*' for t in ts] + ['"' + p.replace('"', '""') + '"' for p in phs])
+
+
+def search(text, k=5, exclude=None, with_phrases=False):
     """→ (tickets, lessons); tickets = [(key, caps, best doc row, score)], best first"""
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
         ts = terms(con, text)
-        if not ts:
+        phs = phrases(text) if with_phrases else []
+        if not ts and not phs:
             return [], []
-        match = " OR ".join('"' + t.replace('"', '""') + '"*' for t in ts)
+        match = fts_or(ts, phs)
         rows = con.execute("""SELECT kind, key, capability, path, bm25(docs) AS s,
                                      snippet(docs, 4, '«', '»', '…', 14)
-                                FROM docs WHERE docs MATCH ? ORDER BY s LIMIT 400""", (match,)).fetchall()
+                                FROM docs WHERE docs MATCH ? AND kind != 'defect' ORDER BY s LIMIT 400""", (match,)).fetchall()
     finally:
         con.close()
     ex = {exclude} if exclude else set()
@@ -272,9 +397,9 @@ def oneline(s, n=150):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
-def show(text, k, exclude):
+def show(text, k, exclude, with_phrases=False):
     ensure()
-    tickets, lessons = search(text, k, exclude)
+    tickets, lessons = search(text, k, exclude, with_phrases)
     if tickets:
         print("## Схожі тікети")
         for key, caps, best, _ in tickets:
@@ -290,6 +415,94 @@ def show(text, k, exclude):
         print("(0 збігів)")
     print()
     print(f"READY: precedent — {len(tickets)} тікетів · {len(lessons)} уроків")
+
+
+def plan_files(key):
+    """the files work/<KEY>/plan.md § Кроки names in backticks"""
+    t = read(os.path.join(WORK, key, "plan.md"))
+    m = re.search(r"^## Кроки[^\n]*\n(.*?)(?=^## |\Z)", t, re.S | re.M)
+    if not m:
+        return None
+    return sorted(set(re.findall(r"`([\w./@-]+\.(?:ts|html|scss))(?::[\d-]+)?`", m.group(1))))
+
+
+def zone_text(key):
+    """WHERE the ticket lives, before there is a plan: the ticket's title + description + AC, and from
+    work/<KEY>/research.md every backticked identifier, every route and capability (its prose is the person's and
+    Slack's words about the ticket, not about the place). None when there is no research.md."""
+    t = read(os.path.join(WORK, key, "research.md"))
+    if not t.strip():
+        return None
+    out = [ticket_query(key)]
+    out += [x for x in re.findall(r"`([^`\n]{3,120})`", t) if not re.match(r"/?dev-[a-z-]+\b", x)]
+    out += [x for x in re.findall(r"(?<![\w.:/])(/[a-z][a-z0-9]*(?:[-/][a-z0-9]+)+)", t) if not x.startswith("/dev-")]
+    out += re.findall(r"^capabilit(?:y|ies):\s*(.+)$", t, re.M | re.I)
+    out += re.findall(r"^title:\s*(.+)$", t, re.M)
+    return "\n".join(out)
+
+
+def defects(text, k, exclude, returns_only=False, label="", zone=False):
+    """the past defects, best first, one line each. By identifiers only (files, a free text): a defect must share
+    one with `text`. `zone`: first the 3 past tickets most like `text` (the same ranking `key` / `eval` use), then
+    their defects that share a word or an identifier with it."""
+    ensure()
+    phs = phrases(text, 60)
+    rows = []
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        if zone:
+            near = [t[0] for t in search(text, 3, exclude, with_phrases=True)[0]]
+            ts = terms(con, text)
+            marks = ','.join('?' * len(near))
+            if near and (ts or phs):
+                rows = con.execute(f"""SELECT key, path, bm25(docs) AS s, text FROM docs
+                                        WHERE docs MATCH ? AND kind = 'defect' AND key IN ({marks})
+                                        ORDER BY s LIMIT 200""", (fts_or(ts, phs), *near)).fetchall()
+            if near and returns_only:
+                # a return is two lines of QA's words — it rarely shares a term with the new ticket; in the zone of
+                # the nearest tickets every return counts, those that matched first, then by how near the ticket is
+                rest = con.execute(f"""SELECT key, path, 0, text FROM docs WHERE kind = 'defect' AND key IN ({marks})
+                                        AND path LIKE '%/returns.md#%'""", near).fetchall()
+                got = {r[1] for r in rows}
+                rows += sorted((r for r in rest if r[1] not in got), key=lambda r: near.index(r[0]))
+        elif phs:
+            rows = con.execute("""SELECT key, path, bm25(docs) AS s, text FROM docs
+                                   WHERE docs MATCH ? AND kind = 'defect' ORDER BY s LIMIT 200""",
+                               (fts_or([], phs),)).fetchall()
+    finally:
+        con.close()
+    out, seen = [], set()
+    for key, path, _, body in rows:
+        is_return = "/returns.md#" in path
+        if key == exclude or (returns_only and not is_return):
+            continue
+        sig = (key, re.sub(r"\W+", "", body)[:80])
+        if sig in seen:
+            continue
+        seen.add(sig)
+        low = "".join(c for c in unicodedata.normalize("NFKD", body) if not unicodedata.combining(c)).lower()
+        low = re.sub(r"[-._/]+", " ", low)
+        hit = next((p for p in phs if p in low), "")
+        where = path.split("#", 1)[1]
+        case = ""
+        if " · кейс: " in where:
+            where, case = where.split(" · кейс: ", 1)
+        if is_return:
+            line = f"- повернення {key} {where} — {oneline(body.split(chr(10))[0].replace('повернення від QA: ', ''), 260)}"
+            if case:
+                line += f" · готовий кейс: {case} § «Регресійний QA-кейс для фіксу»"
+        else:
+            line = f"- {key} {where} — {oneline(body, 260)}"
+        out.append(line + (f"  [збіг: {hit}]" if hit else ""))
+        if len(out) >= k:
+            break
+    if out:
+        print(f"## У цій зоні вже ламалось{label}")
+        print("\n".join(out))
+    else:
+        print("(0 збігів)")
+    print()
+    print(f"READY: precedent-defects — {len(out)}")
 
 
 def ticket_query(key):
@@ -362,7 +575,33 @@ def main(argv):
         if not text:
             print("ERROR: empty query")
             return 1
-        show(text, k, exclude)
+        show(text, k, exclude, with_phrases=True)
+    elif cmd == "defects":
+        returns_only = "--returns" in rest
+        rest = [a for a in rest if a != "--returns"]
+        if rest and rest[0] in ("--files", "--zone"):
+            if len(rest) < 2 or not KEY_RE.fullmatch(rest[1]):
+                print(f"ERROR: usage: precedent.py defects {rest[0]} <KEY>")
+                return 1
+            key = rest[1]
+            if rest[0] == "--files":
+                files = plan_files(key)
+                if files is None:
+                    print(f"ERROR: no work/{key}/plan.md with `## Кроки`")
+                    return 1
+                defects("\n".join(files), k, key, returns_only, f" (файли плану {key}: {len(files)})")
+            else:
+                text = zone_text(key)
+                if text is None:
+                    print(f"ERROR: no work/{key}/research.md")
+                    return 1
+                defects(text, k, key, returns_only, f" (зона {key}: найближчі минулі тікети)", zone=True)
+        else:
+            text = " ".join(rest).strip()
+            if not text:
+                print("ERROR: usage: precedent.py defects --files <KEY> | --zone <KEY> [--returns] | \"<text>\"")
+                return 1
+            defects(text, k, exclude, returns_only)
     elif cmd == "key":
         if not rest:
             print("ERROR: usage: precedent.py key <KEY>")

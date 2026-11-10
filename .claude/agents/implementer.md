@@ -30,10 +30,11 @@ added (`.claude/rationale/implementer.md`).
    wrong is rewritten to the new behavior (say so in `notes`); one it breaks by accident means your code is wrong.
 3. **Check** — each one plain Bash call, `timeout: 600000`, never `run_in_background`, never a poller:
    - `bash $FE <KEY> test <your spec files>` until green;
-   - `bash $FE <KEY> fix tsc lint` — again after your LAST edit of any file, specs included (ISTL-0796: a spec
-     edited after it was reformatted at push, and the tree Review had judged moved).
+   - `bash $FE <KEY> fix tsc lint` until clean (the main loop runs `fix` once more before the gate, so the tree
+     Review judges is already formatted).
    The full gate (suite + build) is the workflow's next step, not yours.
-4. **Hazards** — walk the table below over what you added or changed the path of; fix what is open; each one goes
+4. **Hazards** — FIRST the prompt's «у цих файлах уже ламалось» lines (past defects of these very files, found by
+   search): each one about a file you touched is a hazard of its own. Then walk the table below over what you added or changed the path of; fix what is open; each one goes
    into `hazards` with what you CHECKED (a unit test, what the screen did) — «не перевірялось» is not an entry: check
    it, or it is `open — <why this ticket cannot close it>` and a line in `notes`.
 5. **Look at it** — § On the screen. Then return.
