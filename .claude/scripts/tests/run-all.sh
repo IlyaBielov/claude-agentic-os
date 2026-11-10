@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 V=0; [ "${1:-}" = "-v" ] && V=1
 PASS=0; FAIL=0
 for t in limits-selftest.sh fix-list-selftest.sh perf-compare-selftest.sh rule_scan-selftest.sh plan-cases-diff-selftest.sh db-ledger-selftest.sh impl-ledger-selftest.sh \
-         notify-selftest.sh fe-warm-selftest.py; do
+         notify-selftest.sh codex-profile.test.sh codex-run-selftest.sh fe-warm-selftest.py; do
   case "$t" in
     *.py) out="$(timeout 600 python3 -I "$HERE/$t" 2>&1)"; rc=$? ;;
     *)    out="$(timeout 600 bash "$HERE/$t" 2>&1 </dev/null)"; rc=$? ;;
