@@ -20,7 +20,15 @@ Needs `work/<KEY>/research.md` and the worktree (`.worktrees/<KEY>`; missing →
 `timeout: 600000`, `skills/dev-research/worktree.md`; its last line not `READY:` → STOP and ask).
 
 ## 1 — The panel
-One parallel Bash message first (all read-only or ff-only, ~10–20 s):
+**Dev access first** (alone, before anything is spawned): `bash .claude/scripts/env/dev-access.sh`. `READY:` → go on.
+`NEEDS-DECISION (…)` → ONE `AskUserQuestion` (`header: "Доступ"`) with the line in plain
+  words — what is closed and the one command that opens it — `Увімкнув — перевір ще раз` · `Продовжити без браузера` ·
+  `Поки що зупинитися`. «Увімкнув» → the script again: still `NEEDS-DECISION` → the same question with the new line
+  (it may now name the expired login instead of WARP), and NO agent that needs the browser starts meanwhile.
+`Продовжити без браузера` → the panel runs without `serve` (the cases' header says `Репетиція: не було` and no case
+gets a `База:` line) and the gate carries `🟠 кейси не репетирувались — dev закритий`; record `note: plan gate: Доступ
+— без браузера`. (Codex over its limit is NOT asked here or anywhere: the Plan goes on without it, one `🔵` line.)
+One parallel Bash message then (all read-only or ff-only, ~10–20 s):
 - `bash .claude/scripts/index/claude-reseed.sh` (a no-op when current);
 - `bash .claude/scripts/ticket/freshness.sh <KEY> --fetch` — FE main/dev and BOTH BE repos' `dev` fetched, so the
   critic's `origin/dev` is today's; then `bash .claude/scripts/env/be-sync.sh` — the BE checkouts fast-forwarded to

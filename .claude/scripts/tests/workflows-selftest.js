@@ -118,6 +118,11 @@ async function review(name, args, stub, expect) {
   await review('a case that passed on the old code too is counted apart', {}, { 'review:reviewer': rev(), verify: { cases: [{ id: 'TC1', verdict: 'PASS', cause: 'було й до змін', note: '' }, { id: 'TC2', verdict: 'PASS', note: '' }], fixItems: [] } },
     o => o.verdict === 'REVIEW-ROUND: PASS' && /verify: 2 PASS \(1 — було й до змін\)/.test(o.lines[1]) || 'unexpected')
 
+  await review('browser: false (dev closed, the person chose «без браузера») → no verify, PARTIAL', { browser: false, design: true }, { 'review:reviewer': rev() },
+    (o, c) => c.join() === 'review:reviewer' && o.verdict === 'REVIEW-ROUND: PARTIAL' && /не запускався — dev закритий/.test(o.lines[1]) || 'unexpected')
+  await review('browser: false and a blocking finding → still FAIL', { browser: false }, { 'review:reviewer': rev([{ file: 'a.ts', line: 1, what: 'w', repro: 'r', fix: 'f' }]) },
+    o => o.verdict === 'REVIEW-ROUND: FAIL' && o.items.length === 1 || 'unexpected')
+
   // ── review-flow: the logic lens on L ──
   const cxRev = { blocking: [{ file: 'src/a.ts', line: 7, what: 'подвійний submit', repro: 'Enter двічі → два POST', fix: 'exhaustMap' }, { file: '', line: 0, what: 'без файла', repro: '', fix: '' }], notes: ['нотатка'], status: 'READY: /w/.claude/work/ISTL-1/.round/codex-review-logic-r1.json' }
   await review('L: Codex reads logic, Claude reads ui — the Claude logic reviewer is not called', { lane: 'L' }, { 'review:logic (codex)': cxRev, 'review:ui': rev([], 'ui review') },

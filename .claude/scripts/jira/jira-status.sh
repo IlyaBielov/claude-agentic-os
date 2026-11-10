@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# jira-status.sh — each local ticket's column on the Jira board, for the status line.
+# jira-status.sh — each local ticket's column on the Jira board, for the cockpit (env/board.sh `status`) and the
+# status line's fallback rows.
 # Run ONCE per session, detached, by hooks/session-resume-start.sh (startup only); never on a timer,
 # never mid-session (the person's call, 2026-11-09: a status seen at the start is enough).
 # Keys: every .worktrees/<KEY>/ and .claude/work/<KEY>/ — ONE search request for all of them.
 # Writes ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/jira-status, one line per key:
 #   KEY<TAB>status name<TAB>status category key (new | indeterminate | done)
-# statusline.sh only READS that file. A failed or empty answer keeps the old file (tmp + mv).
+# board.sh and statusline.sh only READ that file. A failed or empty answer keeps the old file (tmp + mv).
 # Read-only by construction: goes through jira-get.sh (GET only, creds never printed).
 set -uo pipefail
 

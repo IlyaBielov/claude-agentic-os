@@ -15,7 +15,7 @@
 #   state-log.sh <KEY|path> status [token]                              → "<token> <status>" per token
 #   state-log.sh <KEY|path> show [n]                                    → tail -n (default 5)
 #
-# Round semantics live in lib/state-machine.awk — the SAME program statusline.sh runs for its 🔒, so the
+# Round semantics live in lib/state-machine.awk — the SAME program board.sh and statusline.sh run for the 🔒, so the
 # board and a resume cannot disagree. status ∈ none · pending · approved · held · skipped · ungated · closed.
 #
 # approve:
@@ -44,7 +44,7 @@
 #   - `auto review-fix "<why>"` → "review gate: auto-fix <ISO> — <why>" (review pending, its last done FAIL) — a
 #     loop-back, it approves nothing; REFUSED after 2 in a row with no answer of the person's in between
 #     (a `… gate: approved` line without `· auto`, or a `note: … gate:` line): the third goes to the selector.
-# begin — the phase command's first action: the board (the status line) shows <token> as the
+# begin — the phase command's first action: the board (the cockpit; the status line's ticket row) shows <token> as the
 #   step in flight until its done/skipped; phase-times.sh counts work from it. No round effect (lib/state-machine.awk ignores it). A repeat
 #   while the last phase line is already "<token> started" appends nothing.
 # line — accepts ONLY these forms (anything else → REFUSED, listing them):

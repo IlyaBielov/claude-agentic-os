@@ -15,6 +15,13 @@ are the scope; nothing → a **first round**, the plan is the scope. Lane = the 
 none (a plan from before 2026-11-01) → S for a fix round whose items cite ≤ 5 files, else M.
 
 ## 1 — Prepare (one parallel message)
+**Dev access first**, alone, when the round has a screen step (lane M / L, or a template / SCSS / request change):
+`bash .claude/scripts/env/dev-access.sh`; `NEEDS-DECISION (…)` → ONE `AskUserQuestion` (`header: "Доступ"`) with the line in plain
+  words — what is closed and the one command that opens it — `Увімкнув — перевір ще раз` · `Продовжити без браузера` ·
+  `Поки що зупинитися`. «Увімкнув» → the script again: still `NEEDS-DECISION` → the same question with the new line
+  (it may now name the expired login instead of WARP), and NO agent that needs the browser starts meanwhile.
+`Продовжити без браузера` → the implementer's prompt says `No serve passed: skip the screen step and say so in each
+proof`, and the `implement done` note carries `без екрана — dev закритий`.
 - a first round: `bash .claude/scripts/plan/plan-cases-diff.sh <KEY>` — the plan may have changed with a gate answer.
   Not `DIFF: 0` → fix the form by a point `Edit` of `plan.md` / `qa-cases.md` as `/dev-plan` § 2 says and run it
   again; still not 0 (a criterion without a step or a case — a scope question) → no code: ONE `AskUserQuestion`

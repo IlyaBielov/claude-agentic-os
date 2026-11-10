@@ -123,8 +123,15 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
 - **`res-guard.sh heavy <label> -- <cmd> · check warm|serve [<KEY>] · status`** (+ `lib/heavy.sh`) — ONE heavy
   job at a time machine-wide (the cold suite, `ng build`), the holder named while others wait. Caps for a NEW warm
   runner (2) / serve (3) and ≥ 6 GB free → `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
-- **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, next command), phase and 🔒 from
-  `lib/board-rows.awk` (the statusline's). Read-only.
+- **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, Jira column, branch, a Codex run, next
+  command), phase and 🔒 from `lib/board-rows.awk`. The tickets are the cockpit's, the status line is the session's
+  (one row for its ticket; the old rows only while the mod is not alive — `WORKTREE_ROWS`); `lib/board-cache.sh`
+  holds the PR / git / probe refreshers both start, one flock each.
+- **`env/dev-access.sh`** — is remote dev reachable NOW: `READY:` · `NEEDS-DECISION (warp-off | access-login |
+  dev-down)`; `/dev-plan`, `/dev-implement`, `/dev-review` run it before any agent.
+- **`codex/codex-run.sh <KEY> <role>`** — the ONLY way Codex runs (allowlist profile, roles `critic-plan` /
+  `review-logic`): `READY:` · `SKIP: off` · `NEEDS-DECISION (limit: …)` · `ERROR:`; never a question to the person.
+  `codex/codex-limits.sh` — its limits, no model call. Contracts in their headers, why in `rationale/codex.md`.
 - **`file-revert.sh <KEY> <path>…`** — the sanctioned «this file leaves the diff»: files back to origin/main,
   REFUSED over any uncommitted edit; never `checkout <ref> -- <f>` / `git show … > <f>`.
 - **`design/design-shots.sh <KEY> before|after|marks [--only ids] [--force]`** (+ `design-shots.py`) — shots of the
@@ -135,7 +142,8 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
   labelled copies. Callers: `/dev-design`, `/dev-plan` (gate images), the `design-check` agent.
 - **`plan/plan-cases-diff.sh <KEY> [--plan f] [--cases f]`** — the FORM of `plan.md` and `qa-cases.md` and the
   coverage of the criteria (a criterion without a step / a `★` in `## Тести` / a P1 case, a step without `Стани`,
-  «не перевірено», no `## Тексти з тікета`, a case without its lines, a `Запис:` with no cleanup); what the two MEAN
+  «не перевірено», no `## Тексти з тікета`, a case without its lines, a `Запис:` with no cleanup, a criterion or a
+  comment `C<n>` of the digest no case names, a criterion whose every P1 case is `База: вже так`); what the two MEAN
   is the critic's (`mismatch`), not compared here since 2026-11-10; `▲ plan↔cases:` lines then `DIFF: <n>` · `REFUSED:`.
   Read-only; `/dev-plan` § 2 fixes its lines before the gate, `/dev-implement` § 1 runs it again before any code.
 - **`check/impl-ledger.sh <KEY>`** — the implementer's report (`implement.md`, the last round) against the plan and
@@ -162,12 +170,15 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
   changed; no loop — what is still wrong is a question. Returns the plan, the lane, open questions, contradictions,
   `refuted` / `refutedCases` (still refuted) / `fixedCases` / `mismatches` / `premortem`; the main loop writes
   `plan.md` (+ `## Критик`), appends the `❓` lines, fixes what `plan/plan-cases-diff.sh` finds in the form and holds
-  the gate (always shown).
+  the gate (always shown). On M / L Codex reads the plan too (`codex-reader` → `codex-run.sh`): its refutations join
+  the same revise marked `[codex]`; no answer from it is not a gap. `precedents` / `returnCases` (`claude-db.sh
+  precedent --zone`) carry what already broke in the zone to the planner and the cases' author.
 - **Step 3 has no workflow** (removed 2026-11-10): `/dev-implement` spawns ONE `implementer` with the Agent tool
   and keeps it for the ticket — a red gate, an `impl-ledger.sh` gap and a fix round in the same session go back to it
   by `SendMessage` (it wrote the code); the main loop runs `ship-preflight --scan-only` and `fe-check gate` itself and
   writes the implementer's report to `work/<KEY>/implement.md`, the reviewer's first reading.
-- **`review-flow.js`** (step 4) — `reviewer` (two lenses on L) ∥ `verify` running the QA cases (screen · request
+- **`review-flow.js`** (step 4) — `reviewer` (two lenses on L: logic by Codex, the Claude reviewer when it gives no
+  answer) ∥ `verify` running the QA cases (screen · request
   · DB; a case's own save for real through the app, ledgered) on the serve (verify appends `verify.md`) ∥ `design-check` when the ticket has a design manifest
   («after» shots, diff, mockup vs after → `D<n> · код` items); counts the verdict from code defects only and returns
   `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix items and the review markdown. The main loop writes `review.md` and

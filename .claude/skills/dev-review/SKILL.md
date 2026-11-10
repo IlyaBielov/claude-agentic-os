@@ -21,7 +21,15 @@ the person's re-check → a new round (go on below).
 **First action:** `state-log.sh <KEY> begin review`.
 
 ## 1 — Facts
-First, alone: no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent (its prompt: the
+**Dev access first**, alone, before the serve restart and any agent: `bash .claude/scripts/env/dev-access.sh`;
+`NEEDS-DECISION (…)` → ONE `AskUserQuestion` (`header: "Доступ"`) with the line in plain
+  words — what is closed and the one command that opens it — `Увімкнув — перевір ще раз` · `Продовжити без браузера` ·
+  `Поки що зупинитися`. «Увімкнув» → the script again: still `NEEDS-DECISION` → the same question with the new line
+  (it may now name the expired login instead of WARP), and NO agent that needs the browser starts meanwhile.
+`Продовжити без браузера` → the workflow gets `browser: false`: the reviewer only, verify and design-check are not
+spawned, the round is **PARTIAL**
+(«код переглянуто, у браузері не перевірено — dev закритий») and goes to § 3's selector; never a round of BLOCKED cases.
+Then, alone: no `work/<KEY>/qa-cases.md` (a ticket planned before 2026-11-01) → ONE `qa-cases` agent (its prompt: the
 KEY, the work dir, the lane, «write the cases»; on a fix round also «a fix round: only the behavior these items
 change, 1–4 cases» + the items of `fix-list.md`'s last round verbatim; and always «every `Запис:` line is `нема` —
 these cases never passed the plan gate, so verify mocks every save») — verify has nothing to run without it. Then
@@ -49,7 +57,7 @@ Workflow({ scriptPath: '<ws>/.claude/workflows/review-flow.js', args: {
   key, ws, tree, serve: 'http://localhost:<port>', session: '<KEY>', logins, round: N, lane,
   fix: <bool>, prevTree, cases: 'all' | '<TC ids>', design: <work/<KEY>/design/shots.json exists>,
   note: <the person's context, § Input>, ledger: <the two ledger lines of § 1, or null>,
-  precedents: <the --files lines | null> } })
+  precedents: <the --files lines | null>, browser: <false only after «Продовжити без браузера»> } })
 ```
 It returns `REVIEW-ROUND: PASS | FAIL | PARTIAL`, the fix `items`, `reviewMd` and ≤ 10 lines; the verify agent has
 already appended its round to `verify.md`. On a full round of an L ticket the logic lens is read by Codex

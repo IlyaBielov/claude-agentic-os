@@ -11,7 +11,8 @@ paths:
 
 `work/<KEY>/state.md` is an append-only phase log, one line per event, local ISO-8601 with seconds,
 written only by `bash .claude/scripts/ticket/state-log.sh` (it refuses any other form; `hooks/path-guard.sh`
-refuses every other writer). `statusline.sh`, `phase-times.sh` and the session-handoff hook read it.
+refuses every other writer). `board.sh` (the cockpit), `statusline.sh` (this session's ticket row), `phase-times.sh`
+and the session-handoff hook read it.
 
 ## Lines
 
@@ -44,15 +45,16 @@ step writes them any more.
 
 ## The state machine — `scripts/lib/state-machine.awk`
 
-One program, run by `state-log.sh` (`approve` / `status`) and `statusline.sh` (the 🔒), so the board
+One program, run by `state-log.sh` (`approve` / `status`), `board.sh` (the cockpit's 🔒) and `statusline.sh` (the 🔒
+of this session's ticket row), so the board
 and a resume never disagree:
 - `<t> done…` opens a round; `<t> gate: approved` pairs with the open round; `skipped` ends it with no gate;
   `review gate: auto-fix` closes the review round (a FAIL looped back unasked — the next step is `/dev-implement`).
 - ship / merge: the person approves BEFORE the outward action, so the gate is *held* and pairs with the
   next `done` (`approve <t> --next-round`).
 - A `done` of a board phase closes every later token's round — a loop-back voids what came after it.
-- `status` per token: `none · pending · approved · held · skipped · ungated · closed`; 🔒 on the status
-  line = the last token line is a gated `done` whose round is `pending`.
+- `status` per token: `none · pending · approved · held · skipped · ungated · closed`; 🔒 in the cockpit and on
+  the status line = the last token line is a gated `done` whose round is `pending`.
 
 **Resuming:** run the step's command. A gated step whose `gate: approved` is missing presents its gate
 again; an artifact on disk is not a cleared gate.

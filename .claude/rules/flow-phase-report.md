@@ -6,7 +6,8 @@ and how a 🔒 gate is held. Each phase's own options live in its `SKILL.md`.
 ## 1 — One selector, then STOP
 
 A phase ends with ONE `AskUserQuestion` call made in the main loop (or an auto gate, § 2), and nothing after it: no report
-text in the chat (the status line is the board, the result goes into the selector). The turn then ends,
+text in the chat (the cockpit pane is the board — the status line carries only this session's ticket — and the
+result goes into the selector). The turn then ends,
 or the picked command starts. A question in prose, a chain of calls, or an agent holding the gate is
 never a gate.
 
