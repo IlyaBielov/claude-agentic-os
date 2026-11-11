@@ -153,7 +153,7 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
   after `perf/cdt-prep.sh` (`rules/flow-measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/env/gb.sh`; a flag that is off is `🟤 SKIPPED` (a QA case behind it is `BLOCKED (середовище)`).
 - The board of tickets is the cockpit pane (`mods/istl-cockpit`, `env/board.sh`); the status line is the session's
-  (its one ticket row, limits, BE, MCP).
+  (limits, BE, MCP — no ticket row).
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. Unfamiliar Angular APIs are resolved from the codebase.
 
 ## Output style

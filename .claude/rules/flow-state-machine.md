@@ -11,7 +11,7 @@ paths:
 
 `work/<KEY>/state.md` is an append-only phase log, one line per event, local ISO-8601 with seconds,
 written only by `bash .claude/scripts/ticket/state-log.sh` (it refuses any other form; `hooks/path-guard.sh`
-refuses every other writer). `board.sh` (the cockpit), `statusline.sh` (this session's ticket row), `phase-times.sh`
+refuses every other writer). `board.sh` (the cockpit), `statusline.sh` (its fallback board), `phase-times.sh`
 and the session-handoff hook read it.
 
 ## Lines
@@ -46,7 +46,7 @@ step writes them any more.
 ## The state machine — `scripts/lib/state-machine.awk`
 
 One program, run by `state-log.sh` (`approve` / `status`), `board.sh` (the cockpit's 🔒) and `statusline.sh` (the 🔒
-of this session's ticket row), so the board
+of its fallback board), so the board
 and a resume never disagree:
 - `<t> done…` opens a round; `<t> gate: approved` pairs with the open round; `skipped` ends it with no gate;
   `review gate: auto-fix` closes the review round (a FAIL looped back unasked — the next step is `/dev-implement`).

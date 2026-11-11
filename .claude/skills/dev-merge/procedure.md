@@ -196,7 +196,7 @@ Ticket flow only.
    not a failure: the push to dev is the merge.
    Say whether fixes
    were folded into the merge commit (list the files — they are part of what landed on dev).
-   ⚠ `merge done` / `merge gate` are the exact tokens the board ranks on (`lib/board-rows.awk`, step 6 — the cockpit and the status line's ticket row). Prose like
+   ⚠ `merge done` / `merge gate` are the exact tokens the board ranks on (`lib/board-rows.awk`, step 6 — the cockpit and the status line's fallback board). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
    The `Далі` selector: `Закрити → /dev-close` (the round archived, the worktree and its port freed) ·

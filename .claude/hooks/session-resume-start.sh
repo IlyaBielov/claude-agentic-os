@@ -110,7 +110,7 @@ if [ "$(age handoff)" -lt 21 ]; then
   if [ -n "$open" ]; then
     echo "▸ Resume state from your last session:"
     printf '%s\n' "$open"
-    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the cockpit card and the status line's ticket row carry it, k/6) — except a gated step's done with no gate answer (plan / review done, the 🔒 on its card): run that SAME step's command, which shows its gate again, never the next one (its first action would approve what the person never saw); /dev-close after a merge (retro, spec, teardown), /dev-sweep to sweep the cache."
+    echo "Each row ends with its ticket's last state.md phase line — or /dev-exit's 'note: … NEXT: …' when that is newer. Continue with the NEXT it names, else the phase command after that line (the cockpit card carries it, k/6) — except a gated step's done with no gate answer (plan / review done, the 🔒 on its card): run that SAME step's command, which shows its gate again, never the next one (its first action would approve what the person never saw); /dev-close after a merge (retro, spec, teardown), /dev-sweep to sweep the cache."
   fi
 fi
 exit 0

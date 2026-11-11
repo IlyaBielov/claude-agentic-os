@@ -9,9 +9,8 @@
 #                 are threshold-coloured. ($ cost: COST_SEG=1.)
 #   backend row — remote dev (the default backend: up · VPN off · down); the shared local BE — v1/v2/rabbit
 #                 (+ swagger only while up) + the monorepo tally of its SELECTED services — only while it runs.
-#   ticket      — THIS session's ticket, one row: key · step k/6 · 🔒 (a gate waits on you) · localhost link
-#                 (green = serving). Every other ticket lives in the cockpit pane (mods/istl-cockpit, drawn from
-#                 env/board.sh — the same row program), so nothing is shown twice (2026-11-10).
+#   tickets     — none while the cockpit is alive: every ticket, this session's included, lives in the cockpit
+#                 pane (mods/istl-cockpit, drawn from env/board.sh), so nothing is shown twice (2026-11-11).
 #   worktrees   — the FALLBACK board, ONE ROW PER .worktrees/<KEY> as before (key · Jira column · title · age ·
 #                 phase k/6 · localhost link · branch · PR + badges · the next action): drawn only while the
 #                 cockpit is not alive — no fresh istl-cache/claims/<session>.json (the mod's 15 s heartbeat) for
@@ -45,8 +44,8 @@
 #
 # Test (three states — the header's line has no transcript, so it is «the mod is not alive»: the fallback rows):
 #   echo '<json>' | .claude/scripts/env/statusline.sh                     the fallback rows (as before 2026-11-10)
-#   echo '<json>' | WORKTREE_ROWS=0 .claude/scripts/env/statusline.sh     no ticket of this session → no ticket row
-#   echo '<json + "transcript_path":"/x/<live session id>.jsonl">' | …    the mod alive → this session's one row
+#   echo '<json>' | WORKTREE_ROWS=0 .claude/scripts/env/statusline.sh     no ticket rows at all
+#   echo '<json + "transcript_path":"/x/<live session id>.jsonl">' | …    the mod alive → no ticket rows
 # <json>:  echo '{"model":{"display_name":"Opus"},"workspace":{"project_dir":"/home/ilya/WebstormProjects/ispeedtolead"},"context_window":{"used_percentage":28,"context_window_size":1000000},"cost":{"total_cost_usd":1.23},"effort":{"level":"high"}}' | .claude/scripts/env/statusline.sh
 
 # --ctx [<session>] — the context size the last render saw (os-rebuild 3.4): every render leaves
@@ -158,10 +157,6 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "     ↳ ▶ critic-plan sol·high 1m12" "a Codex run in flight: role · model·effort · how long (codex-run.sh's marker)"
   _r "     ↳ critic-plan sol·high 4m05 ✓" "dim, 10 minutes: the last run, how long it took, ✓ answered / ✗ failed"
   _r "     ↳ cx ЛІМІТ ↻0h48 · cx ✗ вхід · cx ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache is older than 10 min"
-  _h "This session's ticket — one row (every other ticket is in the cockpit pane)"
-  _r "ISTL-7524 · Review 4/6 🔒 · localhost:4202" "key (Jira link) · the step state.md reported last + its place on the 6-step board ·"
-  _c "🔒 amber = a gate waits on you · the serve link (green serving, amber starting, dim stopped)."
-  _c "No row = this session has not taken a ticket (the first /dev-<cmd> <KEY> or an edit into it does)."
   _h "Backend row — remote dev by default; the SHARED local backend only while it runs"
   _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"VPN off\" = it needs the VPN"
   _r "local  v1 ✓  v2 ✓  rabbit ✓" "the shared local BE (v1 legacy :3000 · v2 monorepo :3001 · rabbit its bus), always shown; v1/v2 link while up"
@@ -367,7 +362,7 @@ case "$WORKTREE_ROWS" in
   *) ROWS_ON=1; [[ -n "$CLAIMF" ]] && (( NOW - ${MT[$CLAIMF]:-0} <= MOD_STALE )) && ROWS_ON=0 ;;
 esac
 # Whoever draws a cache refreshes it: PR and git states only while the rows are drawn here (board.sh refreshes
-# them for the cockpit); the probes always (the BE row, this session's serve link).
+# them for the cockpit); the probes always (the BE row).
 if (( ROWS_ON && PR_STATUS )) && [[ -n "$GH_REPO" ]] && _due "$PRCACHE" "$PR_TTL" && command -v gh >/dev/null 2>&1; then _bg "$PRCACHE" _r_pr; fi
 if (( MCP_SEG )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$MCPCACHE" "$MCP_CFG_TTL"; then _bg "$MCPCACHE" _r_mcp; fi
 if (( ROWS_ON && GIT_STATE )) && [[ -n "$WS" && -d "$WS/.worktrees" ]] && _due "$GITCACHE" "$GIT_TTL" && command -v git >/dev/null 2>&1; then _bg "$GITCACHE" _r_git; fi
@@ -725,28 +720,8 @@ if (( BE_ROW )); then
   printf '%s\n' "$RULE"
 fi
 
-# ── THIS session's ticket, one row — the cockpit pane has every ticket, the status line only the session's own
-# state: key · step k/6 · 🔒 · the serve link. The step and the 🔒 come from the same two awk programs as the
-# board (lib/state-machine.awk + lib/board-rows.awk) over this one state.md, so they cannot disagree with it.
-if (( ! ROWS_ON )); then
-  if (( SESSION_TICKET )) && [[ -n "$STKEY" && -d "$WS/.worktrees/$STKEY" && -f "$WS/.claude/work/$STKEY/state.md" ]]; then
-    SM_AWK=""; IFS= read -r -d '' SM_AWK < "$_here/../lib/state-machine.awk" || :
-    BOARD_AWK=""; IFS= read -r -d '' BOARD_AWK < "$_here/../lib/board-rows.awk" || :
-    IFS=$'\037' read -r _k _ _ _ _be _gd _ < <(awk -v keys="$STKEY" -v gs=0 "$SM_AWK$BOARD_AWK" "$WS/.claude/work/$STKEY/state.md" /dev/null 2>/dev/null)
-    case "${_be:-0}" in 8) _pl="Synced";; 7) _pl="Retro";; 6) _pl="Merge";; 5) _pl="Push";; 4) _pl="Review";; 3) _pl="Implement";; 2) _pl="Plan";; 1) _pl="Research";; *) _pl="Active";; esac
-    hlink "${JIRA_BASE}/browse/${STKEY}" "${UL}${C_MINE}${BOLD}${STKEY}${RESET}"; LINE=$REPLY
-    if [[ "$_gd" == gate ]]; then LINE="${LINE}${DOT}${AMBER}${BOLD}${_pl}${RESET}"; else LINE="${LINE}${DOT}${GREY}${_pl}${RESET}"; fi
-    (( ${_be:-0} >= 1 && ${_be:-0} <= 6 )) && LINE="${LINE} ${DIM}${GREY}${_be}/6${RESET}"
-    [[ "$_gd" == gate ]] && LINE="${LINE} ${AMBER}🔒${RESET}"
-    _port=${PORT_OF[$STKEY]:-}
-    if [[ -n "$_port" ]]; then
-      case "${SVC_OF[$STKEY]:-}" in 🟢) _sl="${BOLD}${UL}${C_LIVE}localhost:${_port}${RESET}";; 🟠) _sl="${BOLD}${UL}${AMBER}localhost:${_port}${RESET}";; *) _sl="${DIM}${UL}${GREY}localhost:${_port}${RESET}";; esac
-      hlink "http://localhost:${_port}" "$_sl"; LINE="${LINE}${DOT}${REPLY}"
-    fi
-    printf '%s\n' "$LINE"
-    printf '%s\n' "$RULE"
-  fi
-else
+# ── No ticket row while the cockpit is alive: the pane has every ticket, this session's included (2026-11-11).
+if (( ROWS_ON )); then
 # ── The fallback board (the cockpit is not alive, or WORKTREE_ROWS=1): one row per worktree, as before.
 # Keys newest-touched first (state.md mtime desc; ties by key desc), sorted in bash — no sort fork.
 KEYS=()

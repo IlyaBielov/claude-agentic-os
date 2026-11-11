@@ -125,7 +125,7 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
   runner (2) / serve (3) and ≥ 6 GB free → `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
 - **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, Jira column, branch, a Codex run, next
   command), phase and 🔒 from `lib/board-rows.awk`. The tickets are the cockpit's, the status line is the session's
-  (one row for its ticket; the old rows only while the mod is not alive — `WORKTREE_ROWS`); `lib/board-cache.sh`
+  (no ticket row; the old rows only while the mod is not alive — `WORKTREE_ROWS`); `lib/board-cache.sh`
   holds the PR / git / probe refreshers both start, one flock each.
 - **`env/dev-access.sh`** — is remote dev reachable NOW: `READY:` · `NEEDS-DECISION (warp-off | access-login |
   dev-down)`; `/dev-plan`, `/dev-implement`, `/dev-review` run it before any agent.
