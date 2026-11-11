@@ -2,6 +2,13 @@
 # codex-run.sh — the ONLY way Codex runs in the flow.
 #   codex-run.sh <KEY> <role> [--round N] [--input <file> --expect-bytes <n>]
 #   codex-run.sh <KEY> check <role> <n>      did the answer reach the workflow whole? `OK` · `MISMATCH: file <m>`
+#   codex-run.sh <KEY> wait <role> [--round N]   the stdout of a run that is still going or just ended: blocks ≤ 165 s
+#                                            while the run's marker stands, then prints what the run printed (its
+#                                            `.out` file) — or, still running, the last line `RUNNING: <s>s` (call
+#                                            again); no run and no output → `ERROR: no run`.
+#     WHY (2026-11-11, the first live run through the forwarding agent): the harness moves a subagent's Bash call to
+#     the background after 180 s, a Codex run takes 200–350 s, and the agent then polled until its turns ran out.
+#     `wait` is the one thing it calls instead — never the run a second time.
 #
 # Never `codex exec` by hand, never `-s`, `--write`, `--enable-review-gate`: our hooks do not bind Codex, so what it
 # can read is decided here — the allowlist of lib/codex-profile.sh (no network, no MCP, no write), and only the roles
@@ -18,7 +25,8 @@
 # ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/codex/run-<KEY>-<role> = `model|effort|epoch` while it runs, `last` after it —
 # the status line and the cockpit read both) → a row in work/<KEY>/.round/codex-usage.tsv
 # (ISO role model effort secs in_tok out_tok items verdict p5_before p5_after) → codex-limits.sh --refresh.
-# Output files: work/<KEY>/.round/codex-<role>-r<N>.json (the answer by schemas/<role>.json), .events.jsonl, .prompt.md.
+# Output files: work/<KEY>/.round/codex-<role>-r<N>.json (the answer by schemas/<role>.json), .events.jsonl, .prompt.md,
+# .out (everything this run printed to stdout — what `wait` returns).
 #
 # stdout: the answer as ONE line of JSON (≤ 12 KB), then `ITEMS: <n>`, then the verdict — the LAST line:
 #   READY: <file> · SKIP: off · NEEDS-DECISION (limit: 5h <p>% ↻<time>) · ERROR: <reason>
@@ -45,6 +53,22 @@ if [ "$ROLE" = check ]; then
   exit 0
 fi
 
+if [ "$ROLE" = wait ]; then
+  role="${3:-}"; rnd=1
+  [ "${4:-}" = --round ] && rnd="${5:-}"
+  [[ "$rnd" =~ ^[0-9]+$ ]] && codex_roles | grep -qx -- "$role" || { echo "ERROR: usage: codex-run.sh <KEY> wait <role> [--round N]"; exit 2; }
+  mark="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/codex/run-$KEY-$role"; outf="$RD/codex-$role-r$rnd.out"; t0=$(date +%s)
+  while [ -e "$mark" ] && (( $(date +%s) - t0 < ${CODEX_WAIT_S:-165} )); do sleep 2; done
+  if [ -e "$mark" ]; then
+    IFS='|' read -r _ _ st < "$mark" 2>/dev/null || st=$t0
+    echo "RUNNING: $(( $(date +%s) - ${st:-$t0} ))s"; exit 0
+  fi
+  # the marker goes a moment before the verdict is written: give the run 10 s to finish its last lines
+  for _ in 1 2 3 4 5; do grep -qE '^(READY|SKIP|NEEDS-DECISION|ERROR)' "$outf" 2>/dev/null && break; sleep 2; done
+  if [ -s "$outf" ]; then cat "$outf"; else echo "ERROR: no run (no output of $role round $rnd)"; fi
+  exit 0
+fi
+
 read -r MODEL EFFORT TMO < <(awk -F'\t' -v r="$ROLE" '!/^#/ && $1 == r { print $2, $3, $4 }' "$HERE/roles.tsv")
 [ -n "${MODEL:-}" ] || { echo "ERROR: unknown role '$ROLE' (roles.tsv: $(codex_roles | tr '\n' ' '))"; exit 2; }
 ROUND=1; INPUT=""; EXPECT=""
@@ -59,6 +83,9 @@ while [ $# -gt 0 ]; do
 done
 [[ "$ROUND" =~ ^[0-9]+$ ]] || { echo "ERROR: --round wants a number"; exit 2; }
 [ -d "$WORK" ] || { echo "ERROR: no work dir for $KEY"; exit 0; }
+# everything below prints through this file too: `wait` returns it to a caller whose call was moved to the background
+mkdir -p "$RD"; RESF="$RD/codex-$ROLE-r$ROUND.out"; : > "$RESF"
+exec > >(tee -a "$RESF")
 
 # 1 — the off switch
 if [ "${CODEX_OFF:-0}" = 1 ] || [ -e "$RD/CODEX_OFF" ]; then echo "SKIP: off"; exit 0; fi

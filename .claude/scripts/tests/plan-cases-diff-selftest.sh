@@ -158,7 +158,7 @@ has "criterion missing from Тести" "AC2: секція «Тести» йог
 hasnt "criterion named in Тести"   "AC1: секція «Тести»" "$out"
 
 # 4 ── source coverage (the digest of research.md)
-DR() { bash "$S/plan/plan-cases-diff.sh" ISTL-1 --plan "$T/p4.md" --cases "$T/c4.md" --research "$T/research.md" 2>&1; }
+DR() { PCD_HISTORY="${HISTDIR:-$T/nohist}" bash "$S/plan/plan-cases-diff.sh" ISTL-1 --plan "$T/p4.md" --cases "$T/c4.md" --research "$T/research.md" 2>&1; }
 cat > "$T/p4.md" <<'MD'
 ## Розуміння
 - Що змінюється для користувача: x
@@ -222,6 +222,12 @@ hasnt "a comment a case names"            "C1 (коментар" "$out"
 hasnt "a comment set aside in the plan"   "C3 (коментар" "$out"
 hasnt "another section's rows are not the digest" "AC99" "$out"
 [ "$(tail -1 <<<"$out")" = "DIFF: 3 розбіжностей" ] && ok "exactly the three gaps" || bad "source coverage verdict: $(tail -1 <<<"$out") :: $(tr '\n' '|' <<<"$out")"
+# a reason that starts with a number is not a list or a range: AC9 stays uncovered, AC10 too
+sed -i 's|^Поза скоупом FE: AC8 — BE (research analysis 3.4)$|Поза скоупом FE: AC8 — 30 днів чекаємо BE, 2 кейси зняті|' "$T/c4.md"
+out="$(DR)"; has "«AC8 — 30 днів» is not a range to AC30" "AC9 з тікета" "$out"; has "…nor «, 2 кейси» a list" "AC10 з тікета" "$out"
+# a return from QA: the ticket has an archived round → its plan is a delta, the digest's whole list is not asked
+mkdir -p "$T/hist/r1"; out="$(HISTDIR="$T/hist" DR)"
+[ "$(tail -1 <<<"$out")" = "DIFF: 0 розбіжностей" ] && ok "a ticket with an archived round (a return) → source coverage skipped" || bad "return: $(tr '\n' '|' <<<"$out")"
 # an old ticket: the criteria row is there, no C<n> ids → only the criteria are asked
 digest '   - Критерії приймання: 1) перший · 7) сьомий
    - Коментарі: Anna 01.11: змінює AC1: без тултіпа · Sergey 02.11: не про AC'

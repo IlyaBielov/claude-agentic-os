@@ -9,6 +9,7 @@
 #   4. failures: a timeout, a non-zero exit, a non-JSON answer, an answer over 12 KB; the second ERROR switches
 #      Codex off for the ticket
 #   5. refusals: a bad key, an unknown role, research.md never copied
+#   6. `wait`: the output of a finished run, RUNNING while the marker stands, blocking until it goes, no run
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; S="$(cd "$HERE/.." && pwd -P)"
 pass=0 fail=0
@@ -109,6 +110,20 @@ FAKE_RC=3 R $K critic-plan >/dev/null
 [ -e "$RD/CODEX_OFF" ] && ok "the second ERROR switches Codex off" || bad "no CODEX_OFF after two errors"
 has "…and the next run is skipped" "SKIP: off" "$(FAKE_OUT="$CRIT" R $K critic-plan)"
 rm -f "$RD/CODEX_OFF" "$RD/codex-usage.tsv"
+
+echo "6. wait — a run moved to the background"
+rm -f "$RD/CODEX_OFF" "$RD/codex-usage.tsv"; lim 10 5
+o=$(FAKE_OUT="$CRIT" R $K critic-plan --round 4)
+has "a finished run: wait prints what the run printed" "$o" "$(R $K wait critic-plan --round 4)"
+has "…its verdict last" "READY: $RD/codex-critic-plan-r4.json" "$(R $K wait critic-plan --round 4 | tail -1)"
+has "an ERROR run is returned too" "ERROR: codex exit 3" "$(FAKE_RC=3 R $K critic-plan --round 5 >/dev/null; R $K wait critic-plan --round 5 | tail -1)"
+rm -f "$RD/codex-usage.tsv"
+mkdir -p "$T/run/istl-cache/codex"; printf 'm|high|%s\n' "$(( $(date +%s) - 40 ))" > "$T/run/istl-cache/codex/run-$K-review-logic"
+o=$(CODEX_WAIT_S=1 R $K wait review-logic --round 7); [[ "$o" =~ ^RUNNING:\ 4[0-9]s$ ]] && ok "still running → RUNNING with the run's age" || bad "running: $o"
+( sleep 1; printf '{"blocking":[],"notes":[]}\nITEMS: 0\nREADY: f\n' > "$RD/codex-review-logic-r7.out"; rm -f "$T/run/istl-cache/codex/run-$K-review-logic" ) &
+has "it blocks until the marker goes, then returns the output" "READY: f" "$(CODEX_WAIT_S=20 R $K wait review-logic --round 7 | tail -1)"; wait
+has "no run at all" "ERROR: no run" "$(R $K wait review-logic --round 9)"
+has "a bad role" "ERROR: usage" "$(R $K wait skeleton)"
 
 echo "5. refusals"
 has "a bad key" "ERROR: usage" "$(R 'x;y' critic-plan)"

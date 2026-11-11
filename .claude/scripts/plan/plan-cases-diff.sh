@@ -36,7 +36,9 @@
 #      comment-requirement of its `Коментарі` row (`C1`, `C2`…) is the source of a case (its heading or its
 #      `Джерело:` line), or is named in the plan's «Чого не робимо» / the cases' `Поза скоупом FE:` line. A digest
 #      without the criteria row (a bug) or without `C<n>` ids (a ticket researched before 2026-11-10) asks for
-#      nothing there — no line, no failure; no research.md → the check is skipped.
+#      nothing there — no line, no failure; no research.md → the check is skipped. A DELTA plan is not held to it
+#      either: a ticket with an archived round (.claude/history/<KEY>/r<N>/ — a return from QA; its digest still lists
+#      every criterion already shipped) or a plan none of whose steps is a criterion (`### AC…`).
 #   6. the base (step 16 — ISTL-0796 TC1 was true on dev before any code): a case the rehearsal saw passing on the
 #      OLD code carries `- База: вже так`; a criterion whose every P1 case has that line needs a `★ unit` in § Тести
 #      or one more P1 case that does not pass on the base. No rehearsal → no `База:` lines → nothing is asked.
@@ -60,7 +62,10 @@ done
 [[ -f "$PLAN" ]]  || { echo "REFUSED: no $PLAN — run /dev-plan first"; exit 2; }
 [[ -f "$CASES" ]] || { echo "REFUSED: no $CASES — the qa-cases agent wrote nothing"; exit 2; }
 
-PLAN="$PLAN" CASES="$CASES" RESEARCH="$RESEARCH" python3 -I - <<'PYEOF'
+# a ticket that already shipped a round: its plan is a delta (check 5 is skipped)
+HIST="${PCD_HISTORY:-${WORK%/work/*}/history/$KEY}"; SHIPPED=0
+compgen -G "$HIST/r[0-9]*" >/dev/null 2>&1 && SHIPPED=1
+PLAN="$PLAN" CASES="$CASES" RESEARCH="$RESEARCH" SHIPPED="$SHIPPED" python3 -I - <<'PYEOF'
 import os, re, sys
 
 plan = open(os.environ["PLAN"], encoding="utf-8", errors="replace").read()
@@ -70,11 +75,15 @@ AC = re.compile(r'\bAC\s?(\d+)\b')
 def ac_set(text):
     """every criterion a text names: `AC3`, a list `AC2, 5, 6, 8`, a range `AC1–AC4` / `AC1-4`"""
     out = set()
-    for m in re.finditer(r'\bAC\s?(\d+)((?:\s*(?:,|і|та|and|[–—-])\s*(?:AC\s?)?\d+\b(?!\s*[%.:)]\S))*)', text):
+    # a range is `AC1–AC4` / `AC1-4` with NO spaces (a spaced dash opens the reason: «AC6 — 30 днів»); a bare number
+    # in a list counts only when the list goes on or ends there («AC2, 5 і 6;» yes — «AC3, 2 кейси» no)
+    END = r'(?=\s*(?:[,;.)(]|$|[—–]|(?:і|та|and)\s+(?:AC\s?)?\d))'
+    ITEM = r'(?:[–-](?:AC\s?)?\d+\b|\s*(?:,|і|та|and)\s*(?:AC\s?\d+\b|\d+\b' + END + r'))'
+    for m in re.finditer(r'\bAC\s?(\d+)\b((?:' + ITEM + r')*)', text):
         prev = int(m.group(1)); out.add(str(prev))
-        for sep, num in re.findall(r'(,|і|та|and|[–—-])\s*(?:AC\s?)?(\d+)', m.group(2)):
+        for sep, num in re.findall(r'([–-]|,|і|та|and)\s*(?:AC\s?)?(\d+)', m.group(2)):
             num = int(num)
-            if sep in '–—-' and prev < num <= prev + 40: out.update(str(i) for i in range(prev, num + 1))
+            if sep in '–-' and prev < num <= prev + 40: out.update(str(i) for i in range(prev, num + 1))
             else: out.add(str(num))
             prev = num
     return out
@@ -194,6 +203,8 @@ row = lambda label: " ".join(re.findall(r'^\s*-\s*' + label + r':\s*(.*)$', dige
 crit = row("Критерії приймання")
 dig_acs = sorted({m for m in re.findall(r'(?:^|·\s*)(\d{1,2})\)\s', crit)}, key=int)
 dig_cs = sorted(set(re.findall(r'\bC(\d+)\b', row("Коментарі"))), key=int)
+if os.environ.get("SHIPPED") == "1" or not plan_acs:
+    dig_acs, dig_cs = [], []   # a delta plan (a return, a fix): the digest's list is the whole ticket's, not this round's
 skipped = ac_set(not_doing_text) | ac_set(out_scope)
 skipped_cs = set(re.findall(r'\bC(\d+)\b', not_doing_text + " " + out_scope))
 for n in dig_acs:

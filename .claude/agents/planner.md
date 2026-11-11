@@ -41,6 +41,8 @@ its words there, and stays short everywhere else.
    The digest's `Коментарі` row numbers the comments that change or add behaviour (`C1`…): each becomes a step, or
    a line of «Чого не робимо» with its reason. The prompt's «In this zone this already broke» lines are past
    defects of this place: one that is about a screen or file you touch goes into that step's `Стани`.
+   A criterion that says something STAYS as it is («лишається», «як сьогодні») gets a `★ unit` in § Тести: its QA
+   cases pass on the old code too, so they cannot be its proof.
    A re-plan (a `plan.md` already there): its `## Критик` lists the premises a checker refuted last time — none may
    carry a decision again. `work/<KEY>/git.md` says `decision: CONTINUE` / `RESURRECT` with `commits:` > 0, or the
    prompt lists existing commits → the worktree is NOT the code before the change: those commits are already done,

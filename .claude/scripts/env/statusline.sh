@@ -67,7 +67,7 @@ fi
 input=""; [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]] || IFS= read -r -d '' input || :
 export LC_ALL=C   # stable number parsing + byte==char widths for the ASCII columns
 
-WORKTREE_ROWS="${WORKTREE_ROWS:-1}"   # auto = the rows only while the cockpit mod is not alive · 1 = always · 0 = never
+WORKTREE_ROWS="${WORKTREE_ROWS:-auto}"   # auto = the rows only while the cockpit mod is not alive · 1 = always · 0 = never
 MOD_STALE=90      # seconds without the mod's heartbeat (istl-cache/claims/<session>.json) = the mod is not alive
 CODEX_SEG=1       # 1 = the `cx` cell on line 1 (Codex limits + the run in flight); 0 = off
 CODEX_TTL=120     # seconds between background `codex-limits.sh --refresh` (900 when Codex was not run for a day)

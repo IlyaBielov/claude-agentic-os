@@ -162,7 +162,7 @@ const tcItems = failedCode.map(c => {
 const baseOnly = verify ? verify.cases.filter(c => c.verdict === 'PASS' && /було й до змін/i.test(`${c.cause || ''} ${c.note || ''}`)).length : 0
 const notRun = verify ? verify.cases.filter(c => c.verdict === 'NOT-RUN').length : 0
 // not one case was actually run (every one BLOCKED): nothing was checked in the browser — never a PASS
-const nothingRan = !!verify && verify.cases.length > 0 && !verify.cases.some(c => c.verdict === 'PASS' || c.verdict === 'FAILED')
+const nothingRan = !!verify && !verify.cases.some(c => c.verdict === 'PASS' || c.verdict === 'FAILED')
 // a write verify made through the app and could not clean up (db-ledger.sh): never a PASS — the person sees it
 const leftovers = verify ? (verify.leftovers || []).map(flat).filter(Boolean) : []
 // The 2026-11-06 test run returned `D1 · bad — …` (the annotate kind leaked into the tag): normalise the tag, never drop

@@ -35,12 +35,15 @@ change, 1–4 cases» + the items of `fix-list.md`'s last round verbatim; and al
 these cases never passed the plan gate, so verify mocks every save») — verify has nothing to run without it. Then
 one parallel message:
 - the tree: `bash -c '. .claude/scripts/lib/ws.sh && tree_id <abs .worktrees/<KEY>>'`; the round number N = the
-  count of `## round` in `verify.md` + 1;
+  count of `## round` in `review.md` + 1 (not `verify.md`: a round without the browser writes nothing there);
 - the round type: a **fix round** when the last `## ` section of `fix-list.md` is a `## round` closed `implement
   done` (a `## plan` after it means a new plan — a full round), `review.md` has a round, and that round's tree is
   not the current tree — then `prevTree` = that tree, and `cases` = the round's `- TC<n>` ids + the last verify round's NOT-RUN when
   every item is one, else `all`. A re-check after PARTIAL (`note: review gate: Перевірити ще раз`) or a
-  `prevTree` equal to the current tree → a **full round** (`fix: false`, `cases: all`);
+  `prevTree` equal to the current tree → a **full round** (`fix: false`, `cases: all`). `/dev-push` sent the ticket
+  back because a file moved after a round with no fix round open (`review.md`'s last round's tree ≠ the current tree,
+  `fix-list.sh <KEY> open` prints nothing) → the reviewer reads only that delta (`fix: true`, `prevTree` = that
+  tree), verify runs `cases: all` again — what ships is what was verified;
 - a fresh serve: `worktree-stop.sh <KEY> --keep-warm && worktree-serve.sh <KEY>`; `be-status.sh`;
 - the logins the cases need (`rules/flow-dev-db.md` § How verify/testing uses the DB — the agents never read a
   credentials file);

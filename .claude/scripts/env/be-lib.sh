@@ -139,19 +139,23 @@ remote_state() {  # → up | vpn (Cloudflare Access wants a login: VPN off) | do
 # remote_access → up | warp-off | access-login | down — WHY dev is closed, so the hint names the fix that works
 # (2026-11-10, ISTL-0796 run 2: «WARP увімкнено» was answered twice while dev still sent the Access login — the
 # client was connected and the Access SESSION had expired; `warp-cli connect` does nothing for that).
-#   vpn + WARP not connected (or its daemon fresh: «accept the Terms of Service») → warp-off
-#   vpn + WARP connected                                                         → access-login
-# DEV_ACCESS_STATE / DEV_ACCESS_WARP replace the probe / `warp-cli status` (the selftest; nobody turns WARP off for it).
+#   vpn + WARP not connected → warp-off          vpn + WARP connected → access-login
+# Whether WARP is connected: `warp-cli status` when it answers; from an agent's shell (no TTY) it only prints «accept
+# the Terms of Service…» even while connected, and passing --accept-tos for the person is not ours to do — then the
+# tunnel interface decides (CloudflareWARP exists = connected).
+# DEV_ACCESS_STATE / DEV_ACCESS_WARP / DEV_ACCESS_IFACE (up|down) replace the probe, `warp-cli status` and the
+# interface check (the selftest; nobody turns WARP off for it).
 remote_access() {
-  local st warp
+  local st warp iface
   st="${DEV_ACCESS_STATE:-$(remote_state)}"
   [ "$st" = vpn ] || { echo "$st"; return; }
   if [ -n "${DEV_ACCESS_WARP+x}" ]; then warp="$DEV_ACCESS_WARP"
   else warp="$(timeout 3 warp-cli status 2>&1 </dev/null || true)"; fi
+  iface="${DEV_ACCESS_IFACE:-$([ -e /sys/class/net/CloudflareWARP ] && echo up || echo down)}"
   case "$warp" in
-    *Disconnected*|*Connecting*|*"Terms of Service"*|*"not found"*|"") echo warp-off ;;
+    *Disconnected*|*Connecting*) echo warp-off ;;
     *Connected*) echo access-login ;;
-    *) echo warp-off ;;
+    *) if [ "$iface" = up ]; then echo access-login; else echo warp-off; fi ;;
   esac
 }
 # remote_hint <warp-off|access-login|down> → what the person does about it, one line

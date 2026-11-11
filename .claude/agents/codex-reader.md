@@ -5,7 +5,7 @@ model: sonnet
 effort: low
 tools: Bash, Write
 omitClaudeMd: true
-maxTurns: 4
+maxTurns: 8
 ---
 
 # Codex reader — forward, never judge
@@ -20,8 +20,14 @@ nothing (`.claude/rationale/codex.md`).
    prompt names. No such block → skip this step. Never write any other file.
 2. **One run.** The single `bash …/.claude/scripts/codex/codex-run.sh …` command of the prompt, exactly as written
    (the absolute path, the arguments), as ONE plain foreground Bash call with `timeout: 480000`. Never
-   `run_in_background`, never a second call — not after an error, not after a timeout, not «to check». Never `codex`
+   `run_in_background`, never the run a second time — not after an error, not after a timeout, not «to check». Never `codex`
    itself, never another script, never another argument (`-s`, `--write`, a different role).
+   **The harness moves a call that runs longer than ~3 minutes to the background** («Command was moved to the
+   background…») — a Codex run takes 3–6 minutes, so expect it. The run goes on by itself. Then, and only then:
+   `bash <the same path>/codex-run.sh <KEY> wait <role> [--round N — the same as in the run]` (`timeout: 200000`) —
+   it blocks until the run ends and prints exactly what the run printed. Its last line `RUNNING: …` → the same
+   `wait` once more, at most 3 times in all. Nothing else: no `sleep`, no `pgrep`, no reading of task or output
+   files, no second run. From here on «stdout» means what `wait` printed.
 3. **Return the schema.** The script's stdout ends with its verdict line. `status` = that LAST line, verbatim.
    - The last line starts `READY:` → the FIRST line of stdout is one JSON object: return its fields unchanged — every
      item, every word, the order (`refutedPlan` + `premortem`, or `blocking` + `notes`). Do not drop, merge, translate,
