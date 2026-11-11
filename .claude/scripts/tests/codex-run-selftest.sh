@@ -90,7 +90,7 @@ has "an input already in place" "READY:" "$(FAKE_OUT="$CRIT" R $K critic-plan --
 
 echo "4. failures"
 rm -f "$RD/codex-usage.tsv" "$RD/CODEX_OFF"
-has "a timeout" "ERROR: timeout 420s" "$(FAKE_RC=124 R $K critic-plan | tail -1)"
+has "a timeout" "ERROR: timeout 560s" "$(FAKE_RC=124 R $K critic-plan | tail -1)"
 rm -f "$RD/codex-usage.tsv"
 has "a non-zero exit" "ERROR: codex exit 3" "$(FAKE_RC=3 R $K critic-plan | tail -1)"
 rm -f "$RD/codex-usage.tsv"

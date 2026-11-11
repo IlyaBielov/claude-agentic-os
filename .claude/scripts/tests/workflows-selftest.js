@@ -54,6 +54,8 @@ async function review(name, args, stub, expect) {
     o => o.openQuestions.length === 2 && /після правки — c2/.test(o.markdown) || 'unexpected')
   await panel('revise loses an AC → old plan + questions, no recheck', { ...clean, 'critic:plan': { refutedPlan: [{ claim: 'c', evidence: 'e' }] }, 'planner:revise': { ...plan(), markdown: '## Кроки\n### AC1 — a\n' } },
     (o, c) => !c.includes('critic:recheck') && /відхилено/.test(o.reviseNote) && o.openQuestions.length === 2 || 'unexpected')
+  await panel('a refuted claim that quotes `flow$` (the `$`-backtick replacement pattern) → the plan text is not repeated', { ...clean, 'critic:plan': { refutedPlan: [{ claim: 'тоді `newAccountFlow$` → `activateProgram$`', evidence: "e $' $& $1" }] }, 'planner:revise': null },
+    o => o.markdown.split('## Кроки').length === 2 && o.markdown.includes('`newAccountFlow$` → `activateProgram$`') && o.markdown.includes("$' $& $1") || 'the plan text repeats')
   await panel('cases refuted + mismatch(cases) → qa revise → recheck leaves one', {
     ...clean, 'critic:cases': { refutedCases: [{ claim: 'x', evidence: 'e', where: 'TC1' }], mismatch: [{ ac: 'AC2', plan: 'p', case: 'TC2 «k»', side: 'cases', evidence: 'f:1' }, { ac: 'AC1', plan: 'p', case: 'TC1 «z»', side: 'unknown', evidence: 'ticket' }] },
     'qa-cases:revise': p => (/----- PLAN/.test(p) ? null : { lines: ['TC1 · P1 · AC1 — a2', 'TC2 · P1 · AC2 — b2'], written: true }), 'critic:recheck': { refutedPlan: [], refutedCases: [{ claim: 'x', evidence: 'e', where: 'TC1' }] } },

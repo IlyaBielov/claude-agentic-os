@@ -145,7 +145,7 @@ const lost = (before, after) => {
 const withQuestions = (p, lines) => {
   const add = lines.map(l => `- ${l}`).join('\n')
   const md = /^## Open questions/m.test(p.markdown)
-    ? p.markdown.replace(/(^## Open questions[^\n]*\n)/m, `$1${add}\n`)
+    ? p.markdown.replace(/(^## Open questions[^\n]*\n)/m, h => `${h}${add}\n`)   // a function: `$\`` / `$'` in a critic's quote (rxjs `flow$`) are replacement patterns in a string — the plan came back tripled (ISTL-7962)
     : p.markdown.trimEnd() + `\n\n## Open questions\n${add}\n`
   return { ...p, markdown: md, openQuestions: [...p.openQuestions, ...lines] }
 }

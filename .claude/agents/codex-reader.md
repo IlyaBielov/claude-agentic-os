@@ -19,11 +19,11 @@ nothing (`.claude/rationale/codex.md`).
    `Write` its text VERBATIM (every character, no trimming, no reformatting, no «fixing» of markdown) to the file the
    prompt names. No such block → skip this step. Never write any other file.
 2. **One run.** The single `bash …/.claude/scripts/codex/codex-run.sh …` command of the prompt, exactly as written
-   (the absolute path, the arguments), as ONE plain foreground Bash call with `timeout: 480000`. Never
+   (the absolute path, the arguments), as ONE plain foreground Bash call with `timeout: 600000`. Never
    `run_in_background`, never the run a second time — not after an error, not after a timeout, not «to check». Never `codex`
    itself, never another script, never another argument (`-s`, `--write`, a different role).
    **The harness moves a call that runs longer than ~3 minutes to the background** («Command was moved to the
-   background…») — a Codex run takes 3–6 minutes, so expect it. The run goes on by itself. Then, and only then:
+   background…») — a Codex run takes 3–9 minutes, so expect it. The run goes on by itself. Then, and only then:
    `bash <the same path>/codex-run.sh <KEY> wait <role> [--round N — the same as in the run]` (`timeout: 200000`) —
    it blocks until the run ends and prints exactly what the run printed. Its last line `RUNNING: …` → the same
    `wait` once more, at most 3 times in all. Nothing else: no `sleep`, no `pgrep`, no reading of task or output
