@@ -52,7 +52,7 @@ MONO_LOG="$BE_STATE/mono.log"
 #   v2  GET /health/ready         — the gateway's terminus readiness (outside the /api/v2 prefix).
 #   search GET /health/ready      — terminus with the searchClient indicator: 503 when its backend is down.
 # BE_ALIVE_PATH (/api/version, a static 200, no DB) separates "process up, Mongo not" from "down".
-# Callers pass the path, so e2e.sh / worktree-serve.sh use these same constants. Degrades to a bare TCP
+# Callers pass the path, so worktree-serve.sh uses these same constants. Degrades to a bare TCP
 # probe only when curl is absent, so it never hard-fails.
 BE_HEALTH_PATH="/api/settings/version"
 BE_ALIVE_PATH="/api/version"
@@ -134,6 +134,36 @@ remote_state() {  # → up | vpn (Cloudflare Access wants a login: VPN off) | do
     2??|401) echo up ;;
     3??) case "$loc" in *cloudflareaccess*) echo vpn ;; *) echo down ;; esac ;;
     *) echo down ;;
+  esac
+}
+# remote_access → up | warp-off | access-login | down — WHY dev is closed, so the hint names the fix that works
+# (2026-11-10, ISTL-0796 run 2: «WARP увімкнено» was answered twice while dev still sent the Access login — the
+# client was connected and the Access SESSION had expired; `warp-cli connect` does nothing for that).
+#   vpn + WARP not connected → warp-off          vpn + WARP connected → access-login
+# Whether WARP is connected: `warp-cli status` when it answers; from an agent's shell (no TTY) it only prints «accept
+# the Terms of Service…» even while connected, and passing --accept-tos for the person is not ours to do — then the
+# tunnel interface decides (CloudflareWARP exists = connected).
+# DEV_ACCESS_STATE / DEV_ACCESS_WARP / DEV_ACCESS_IFACE (up|down) replace the probe, `warp-cli status` and the
+# interface check (the selftest; nobody turns WARP off for it).
+remote_access() {
+  local st warp iface
+  st="${DEV_ACCESS_STATE:-$(remote_state)}"
+  [ "$st" = vpn ] || { echo "$st"; return; }
+  if [ -n "${DEV_ACCESS_WARP+x}" ]; then warp="$DEV_ACCESS_WARP"
+  else warp="$(timeout 3 warp-cli status 2>&1 </dev/null || true)"; fi
+  iface="${DEV_ACCESS_IFACE:-$([ -e /sys/class/net/CloudflareWARP ] && echo up || echo down)}"
+  case "$warp" in
+    *Disconnected*|*Connecting*) echo warp-off ;;
+    *Connected*) echo access-login ;;
+    *) if [ "$iface" = up ]; then echo access-login; else echo warp-off; fi ;;
+  esac
+}
+# remote_hint <warp-off|access-login|down> → what the person does about it, one line
+remote_hint() {
+  case "$1" in
+    warp-off)     echo "WARP вимкнений → \`warp-cli connect\` (на свіжому демоні перша команда — \`warp-cli --accept-tos connect\`)" ;;
+    access-login) echo "WARP увімкнений, але сесія Cloudflare Access прострочена → \`warp-cli debug access-reauth\` і вхід Google у браузері, що відкриється" ;;
+    down)         echo "dev API не відповідає (не WARP: сервер лежить або нема мережі)" ;;
   esac
 }
 # The backend a ticket's serve talks to: worktree-serve.sh writes .worktrees/.serves/<KEY>.backend.

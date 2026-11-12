@@ -3,8 +3,8 @@
 #
 # state.md is an append-only log of ISO-timestamped lines (grammar: .claude/rules/flow-state-machine.md § Lines).
 # The gap between consecutive timestamps IS the phase duration; a "<phase> gate: approved" line's gap is
-# USER WAIT (the 🔒 gate), not work. A "run start:" line resets the anchor so idle time between sessions
-# is never counted; any gap above IDLE_CAP is flagged "idle?" and not summed. `note:` lines are skipped.
+# USER WAIT (the 🔒 gate), not work. A "<token> started:" line (and an older ticket's "run start:") resets the
+# anchor, so idle time between phases and sessions is never counted; any gap above IDLE_CAP is flagged "idle?" and not summed. `note:` lines are skipped.
 # Every gated phase writes its done BEFORE the selector (rules/flow-state-machine.md § The state machine), so
 # done→gate is the human's wait for every token; ship/merge record the gate first, so their gate line's gap
 # also holds the pre-flight work — the ▲ caveat is printed only when such a pre-gate actually occurs.
@@ -59,6 +59,11 @@ for i in "${!LINES[@]}"; do
     echo "   ▸ run $run — $iso"
     continue
   fi
+  if [[ "$line" =~ ^[a-z-]+\ started: ]]; then
+    prev=$ts
+    echo "   ▸ ${line%% *} — $iso"
+    continue
+  fi
 
   label="${line%%:*}"                       # "plan done" / "plan gate" / "certify skipped (…)"
   d=""
@@ -93,7 +98,7 @@ done
 echo "   ──"
 echo "   work $(fmt "$work") · gate-wait $(fmt "$wait") · total $(fmt $(( work + wait )))"
 (( pregate )) && echo "   ▲ ship/merge: the gate line precedes its done (answered before the push/merge), so its 🔒 wait includes the pre-flight work before the selector (suite, lint, dry-run); the push/merge after it counts as work"
-# the loop metrics of this ticket (review rounds and FAIL share, scenarios per AC, real gate runs, …): history.py
+# the loop metrics of this ticket (review rounds and FAIL share, QA cases per AC, real gate runs, …): history.py
 echo
 bash "$_here/../close/history.sh" stats --key "$KEY" --work 2>/dev/null | sed 's/^/   /' || :
 exit 0

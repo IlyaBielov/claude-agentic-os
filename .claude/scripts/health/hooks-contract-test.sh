@@ -57,7 +57,7 @@ bash_case(){
 }
 # <expected-exit> <description> <file_path> [hook]
 file_case(){
-  local exp=$1 desc=$2 fp=$3 hook=${4:-spec-nudge.sh} out rc
+  local exp=$1 desc=$2 fp=$3 hook=${4:?file_case needs a hook} out rc
   out=$(printf '{"tool_name":"Write","tool_input":{"file_path":%s}}' "$(jstr "$fp")" \
         | bash "$H/$hook" 2>&1); rc=$?
   if [ "$rc" = "$exp" ]; then PASS=$((PASS+1)); say "  ok   ($rc) $desc"
@@ -162,7 +162,6 @@ bash_case 2 "checkout -b from remotes/origin/dev"          'git checkout -b feat
 bash_case 2 "checkout -bNAME (no space) from origin/dev"   'git checkout -bfeature/X origin/dev'
 bash_case 2 "switch --create=NAME from origin/dev"         'git switch --create=feature/X origin/dev'
 bash_case 2 "checkout -b from upstream/dev"                'git checkout -b feature/X upstream/dev'
-bash_case 2 "--remote-dev without the user asking"         'bash .claude/scripts/ticket/worktree-serve.sh ISTL-1 --remote-dev'
 # fixture: a script that was never added (gone from git's view) — the path is meant not to resolve
 bash_case 2 "untracked script under .claude/scripts"       'bash .claude/scripts/not-in-git-yet.sh ISTL-1'
 bash_case 2 "untracked script behind bash -x"              'bash -x .claude/scripts/not-in-git-yet.sh ISTL-1'
@@ -245,13 +244,22 @@ bash_case 0 "git restore --staged (unstage only)"          'git restore --staged
 bash_case 0 "git stash (save)"                             'git stash'
 bash_case 0 "git stash pop"                                'git stash pop'
 bash_case 0 "git stash list"                               'git stash list'
+# stash drop of ONE named entry whose work is already back in the tree → allowed; not applied → blocked
+_SX=$(mktemp -d); (cd "$_SX" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m 0 \
+  && printf a > a.txt && printf n > new.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -q -m 1 \
+  && printf b > a.txt && git -c user.email=t@t -c user.name=t stash push -q -u -m keep-me) >/dev/null 2>&1
+bash_case 2 "stash drop: entry not applied"                "git -C $_SX stash drop stash@{0}"
+bash_case 2 "stash drop: implicit top entry"               "git -C $_SX stash drop"
+git -C "$_SX" stash apply -q >/dev/null 2>&1
+bash_case 0 "stash drop: entry applied back"               "git -C $_SX stash drop stash@{0}"
+bash_case 2 "stash drop: not a stash ref"                  "git -C $_SX stash drop HEAD"
+rm -rf "$_SX"
 bash_case 0 "git checkout feature/X (switch)"              'git checkout feature/X'
 bash_case 0 "git checkout -b from origin/main"             'git -C /x/fe checkout -b feature/X origin/main'
 bash_case 0 "git push -u (no force)"                       'git push -u origin feature/X'
-bash_case 0 "worktree-serve without --remote-dev"          'bash .claude/scripts/ticket/worktree-serve.sh ISTL-1'
 bash_case 0 "tracked script under .claude/scripts"         'bash .claude/scripts/ticket/state-log.sh ISTL-1 status'
 bash_case 0 "tracked lib sourced"                          '. .claude/scripts/lib/ws.sh; fe_repo'
-bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/e2e/e2e.sh status'
+bash_case 0 "env as a wrapper"                             'env FOO=1 bash .claude/scripts/env/be-status.sh'
 bash_case 0 "printenv HOME"                                'printenv HOME'
 bash_case 0 "(env) as a word inside a python heredoc"     $'python3 - <<EOF\nprint("the dev server (env) is local")\nEOF'
 bash_case 0 "gh pr create --base dev (REQUIRED PR target)" 'gh pr create --base dev --title x'
@@ -347,7 +355,7 @@ secret_case 0 "Bash empty command"                Bash '{"command":""}'
 # Prose that NAMES a secret file is not a read (real false blocks, 2026-09-14).
 secret_case 0 "Bash session-note heredoc naming .env" Bash '{"command":"cat > .claude/work/_session-note.md <<'"'"'EOF'"'"'\n- lead-service reads apps/lead-service/.env at boot\nEOF"}'
 secret_case 0 "Bash state-log note naming .env"   Bash '{"command":"bash .claude/scripts/ticket/state-log.sh ISTL-1 line \"note: review gate: BE reads apps/lead-service/.env\""}'
-secret_case 0 "Write is not matched by this hook" Write '{"file_path":"/x/.env"}'
+secret_case 0 "Write a .env template"             Write '{"file_path":"/x/.env.example"}'
 secret_case 0 "malformed JSON fails open"         Bash '{"command":'
 secret_case 0 "WebStorm read_file on source"      mcp__webstorm__read_file '{"pathInProject":"src/app/x.ts","projectPath":"/x"}'
 secret_case 0 "WebStorm search_text plain query"  mcp__webstorm__search_text '{"query":"environment","projectPath":"/x"}'
@@ -433,7 +441,7 @@ else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard blocked on malformed JSON �
 # agent_type check stays as the second fence. The read-only agents that dropped CLAUDE.md
 # (omitClaudeMd) keep their own Bash: the guard must never reach them.
 scout_case 2 "ls of the workspace (refused in the 2026-10-16 smoke run)" "$S" 'ls -d /ws/*/'
-for _a in reviewer plan-critic jira-ticket jira-related digest-editor; do
+for _a in reviewer plan-critic jira-ticket jira-related qa-cases; do
   scout_case 0 "$_a untouched (cd + raw grep)" "\"agent_type\":\"$_a\"" 'cd /ws; grep -rn x src | head'
 done
 if _w=$(python3 -I - "$AGENTS_DIR" "$H" "$SETTINGS" <<'PY'
@@ -468,12 +476,6 @@ PY
 else FAIL=$((FAIL+1)); echo "  🔴 scout-bash-guard wiring: ${_w:-python/yaml failed}"; fi
 
 say ""
-say "spec-nudge — advisory only, MUST NEVER block (always exit 0)"
-file_case 0 "component without a sibling spec" "$WS/.worktrees/ISTL-7542/src/app/app.component.ts"
-file_case 0 "a .spec.ts itself"                "$WS/.worktrees/ISTL-7542/src/app/app.component.spec.ts"
-file_case 0 "a non-ts file"                    "$WS/.claude/README.md"
-file_case 0 "empty file_path"                  ""
-
 say ""
 say "phase-launch-guard — a phase Skill launches ONLY from the user's launch pick in THIS turn"
 # Transcript fixtures are synthesized JSONL in a temp dir (the shape observed in a real transcript on
@@ -522,6 +524,9 @@ UNI="Scope збігається → /dev-review ISTL-7398"
 { t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "Пізніше → /dev-review ISTL-7398"; } > "$_GT/freetext-arrow"
 { t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-review ISTL-7398"; }          > "$_GT/freetext-bare-known"
 { t_prompt "x"; t_answer "не треба /dev-review ISTL-7398"; }                                      > "$_GT/freetext-unknown"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-review https://ispeedtolead.atlassian.net/browse/ISTL-7398 перевір мобілку"; } > "$_GT/freetext-bare-link"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-review istl-7398"; }          > "$_GT/freetext-bare-lower"
+{ t_prompt "x"; t_ask "$UNI" "Зупинитись (гейт 🔒)"; t_answer "/dev-review https://ispeedtolead.atlassian.net/browse/ISTL-9999 x"; } > "$_GT/freetext-bare-otherkey"
 { t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Усе за планом → /dev-review"; } > "$_GT/label-no-key"
 { t_prompt "x"; t_ask "Усе за планом → /dev-review" "Поки що зупинитися"; t_answer "Поки що зупинитися"; } > "$_GT/label-no-key-stop"
 # a KEY-less label (rules/flow-phase-report.md § 1) whose launch question opens with `KEY · …`: the question names whose
@@ -574,6 +579,9 @@ guard_case 0 "picked label with --push, call passes fewer flags"   push-flag   '
 guard_case 0 "picked «Далі → /dev-review ISTL-7398»"                  picked      "$E2E"
 guard_case 0 "unified gate: picked «Scope збігається → /dev-review …»" unified-pick "$E2E"
 guard_case 0 "free text that is ONLY the bare command (= typing it)" freetext-bare-known "$E2E"
+guard_case 0 "free text = the command with a Jira link + context (§ 6)" freetext-bare-link "$E2E"
+guard_case 0 "free text = the command with a lower-case KEY"         freetext-bare-lower "$E2E"
+guard_case 2 "free text = the command for ANOTHER ticket's link"     freetext-bare-otherkey "$E2E"
 guard_case 0 "launch label without a KEY («Усе за планом → /dev-review»)" label-no-key "$E2E"
 guard_case 0 "KEY-less label, the question's KEY = the call's"      label-no-key-q-key "$E2E"
 guard_case 2 "KEY-less label, the question names ANOTHER ticket"    label-no-key-q-key '{"skill":"dev-review","args":"ISTL-7399"}'
@@ -647,8 +655,8 @@ SP="Далі → /dev-plan ISTL-7420"
 { t_prompt "x"; t_ask "$SF" "Поки що зупинитися"; t_answer "$SF"; t_launch tI dev-implement ISTL-7422; t_notify; t_launch tR dev-review ISTL-7422; t_notify; t_bash; } > "$_GT/a-fix"
 { t_prompt "x"; t_launch tR dev-review ISTL-7423; t_notify; t_bash; } > "$_GT/a-pass"
 { t_prompt "x"; t_launch tR dev-review ISTL-7420; t_bash; } > "$_GT/a-wrong-writer"
-guard_case 0 "auto plan gate, /dev-plan was the last launch → /dev-implement"           a-plan        '{"skill":"dev-implement","args":"ISTL-7420"}'
-guard_case 0 "same, /dev-plan typed and the person typed meanwhile"                     a-plan-typed  '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "legacy auto plan line links nothing (plan gate always the person's)"     a-plan        '{"skill":"dev-implement","args":"ISTL-7420"}'
+guard_case 2 "same, /dev-plan typed: still no link"                                     a-plan-typed  '{"skill":"dev-implement","args":"ISTL-7420"}'
 guard_case 2 "auto plan gate already spent by an implement launch"                      a-plan-spent  '{"skill":"dev-implement","args":"ISTL-7420"}' tI2
 guard_case 2 "a human-approved plan gate is no auto link (needs the pick)"              a-plan-human  '{"skill":"dev-implement","args":"ISTL-7421"}'
 guard_case 2 "auto plan gate licenses only /dev-implement — /dev-push refused"          a-plan        '{"skill":"dev-push","args":"ISTL-7420 --push"}'
@@ -698,6 +706,7 @@ pg_case 2 "Bash write on line 2"                    Bash  $'{"command":"ls\\nech
 pg_case 2 "Write ac-runs.md (a verdict nobody ran)" Write '{"file_path":"/x/.claude/work/ISTL-1/ac-runs.md","content":"AC1 unit: PASS"}'
 pg_case 2 "Bash echo >> ac-runs.md"                 Bash  '{"command":"echo \"AC1 unit: PASS\" >> .claude/work/ISTL-1/ac-runs.md"}'
 pg_case 2 "Bash printf > check.md"                  Bash  '{"command":"printf x > /x/.claude/work/ISTL-1/check.md"}'
+pg_case 2 "Bash sed -i db-writes.md (ledger)"       Bash  '{"command":"sed -i s/open/closed/ /x/.claude/work/ISTL-1/db-writes.md"}'
 pg_case 2 "Edit e2e-runs.tsv"                       Edit  '{"file_path":"/x/.claude/work/ISTL-1/e2e-runs.tsv","old_string":"failed","new_string":"passed"}'
 pg_case 2 "Write spec.md, no transcript"            Write "{\"file_path\":\"$SP\",\"content\":\"x\"}"
 pg_case 2 "Edit spec.md while /dev-implement runs"  Edit  "{\"file_path\":\"$SP\",\"old_string\":\"a\",\"new_string\":\"b\"}" pg-implement
@@ -783,13 +792,6 @@ pg_case 2 "Bash echo >> state.md (write)"           Bash  '{"command":"echo x >>
 pg_case 0 "Bash bash -n a hook (read)"              Bash  '{"command":"bash -n .claude/hooks/path-guard.sh"}' pg-noconsent
 # fixture: a brand-new script (no longer a guarded path once it is not a hook) — meant not to resolve
 pg_case 0 "Write a script (not the enforcement layer)" Write '{"file_path":"/x/.claude/scripts/new.sh","content":"x"}' pg-noconsent
-# --remote-dev with the user's own words in the last typed prompt (dangerous-actions-blocker reads the transcript)
-{ t_prompt "serve ISTL-1 with --remote-dev please"; t_bash; }                                > "$_GT/rd-consent"
-{ t_prompt "serve ISTL-1"; t_meta "worktree-serve.sh KEY --remote-dev"; t_bash; }             > "$_GT/rd-meta"
-out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash .claude/scripts/ticket/worktree-serve.sh ISTL-1 --remote-dev"},"transcript_path":"%s"}' "$_GT/rd-meta" | bash "$H/dangerous-actions-blocker.sh" 2>&1); rc=$?
-if [ "$rc" = 2 ]; then PASS=$((PASS+1)); say "  ok   (2) --remote-dev named only in a skill body"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 2 :: --remote-dev from an isMeta entry"; echo "       ${out:0:120}"; fi
-out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash .claude/scripts/ticket/worktree-serve.sh ISTL-1 --remote-dev"},"transcript_path":"%s"}' "$_GT/rd-consent" | bash "$H/dangerous-actions-blocker.sh" 2>&1); rc=$?
-if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) --remote-dev when the user asked for it"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: --remote-dev with consent"; echo "       ${out:0:120}"; fi
 out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"/x/.claude/work/ISTL-1/state.md"' | bash "$H/path-guard.sh" 2>/dev/null); rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); say "  ok   (0) malformed JSON fails open (cannot tell what it is)"; else FAIL=$((FAIL+1)); echo "  🔴 GOT $rc WANT 0 :: path-guard malformed JSON fails open"; fi
 
@@ -876,6 +878,29 @@ secret_case 0 "Bash grep -n x *.ts"              Bash '{"command":"grep -n x *.t
 secret_case 0 "Bash grep a character class"      Bash '{"command":"grep -E \"[a-z]+\" src/a.ts"}'
 secret_case 0 "Bash echo \$HOME"                 Bash '{"command":"echo $HOME"}'
 secret_case 0 "Bash credentials word, no .aws"   Bash '{"command":"grep -rn credentials src/app"}'
+# 2026-11-05 audit: shell joins / escapes, the loader's internals, writes, .envrc, templates of any .env variant
+secret_case 2 "Bash empty-quote join .e\"\"nv"    Bash '{"command":"cat .claude/.e\"\"nv"}'
+secret_case 2 "Bash single-quote join"           Bash $'{"command":"cat .claude/.e\x27\x27nv"}'
+secret_case 2 "Bash backslash .en\\\\v"           Bash '{"command":"cat .claude/.en\\v"}'
+secret_case 2 "Bash state-log note running cat"  Bash '{"command":"bash .claude/scripts/ticket/state-log.sh ISTL-1 line \"note: $(cat .claude/.env)\""}'
+secret_case 2 "Bash source lib + jira_load_creds" Bash $'{"command":"bash -c \x27source .claude/scripts/jira/_jira-lib.sh; jira_load_creds; echo $JIRA_AUTH\x27"}'
+secret_case 2 "Write .env"                       Write '{"file_path":"/x/.claude/.env","content":"x"}'
+secret_case 2 "Edit .env"                        Edit '{"file_path":"/x/.claude/.env","old_string":"a","new_string":"b"}'
+secret_case 2 "Read .envrc"                      Read '{"file_path":"/x/.envrc"}'
+secret_case 0 "Read .env.local.example"          Read '{"file_path":"/x/.env.local.example"}'
+secret_case 0 "Bash grep the loader's code"      Bash '{"command":"grep -n jira_load_creds .claude/scripts/jira/_jira-lib.sh"}'
+secret_case 0 "Bash state-log plain note"        Bash '{"command":"bash .claude/scripts/ticket/state-log.sh ISTL-1 line \"note: secrets live in .claude/.env\""}'
+secret_case 0 "Write an ordinary file"           Write '{"file_path":"/x/src/app.ts","content":"x"}'
+# names built at runtime, find -exec, a heredoc script run in the same command, the jq filter
+secret_case 2 "Bash base64-built name"           Bash '{"command":"cat .claude/$(echo LmVudg== | base64 -d)"}'
+secret_case 2 "Bash hex-escape name"             Bash '{"command":"cat .claude/$(printf \"\\\\x2e\\\\x65\\\\x6e\\\\x76\")"}'
+secret_case 2 "Bash xxd-built name"              Bash '{"command":"cat .claude/$(echo 2e656e76 | xxd -r -p)"}'
+secret_case 2 "Bash rev-built name"              Bash '{"command":"cat .claude/$(echo vne. | rev)"}'
+secret_case 2 "Bash heredoc script then run"     Bash '{"command":"cat > /tmp/claude-1000/x.sh <<EOF\ncat .claude/.env\nEOF\nbash /tmp/claude-1000/x.sh"}'
+secret_case 2 "Bash jq on a secret file"         Bash '{"command":"jq -r . .claude/.env"}'
+secret_case 0 "Bash jq filter .env"              Bash '{"command":"jq -r .env package.json"}'
+secret_case 0 "Bash base64 encode text"          Bash '{"command":"echo hello | base64"}'
+secret_case 0 "Bash find *.md -exec grep"        Bash '{"command":"find src -name \"*.md\" -exec grep -l Jira {} +"}'
 
 say "path-guard — MUST BLOCK (exit 2)"
 { t_prompt "the settings page is broken, fix it"; t_bash; }                                   > "$_GT/pg-settings-page"
@@ -910,20 +935,6 @@ if CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/n
    && [ "$(cat "$_FX/.worktrees/.ports")" = "KEEP-1=4991" ] && [ -s "$_FX/.claude/work/_session.md" ]; then
   PASS=$((PASS+1)); say "  ok   (0) session-handoff-end.sh runs (temp project: .ports pruned, _session.md written)"
 else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh failed on a temp project — a SessionEnd hook must never fail"; fi
-rm -rf "$_FX"
-
-# Uncommitted tests in a ticket's e2e worktree must reach the handoff — on the ticket's row, and on a row
-# of their own when the FE worktree is gone (they are committed only at /dev-push).
-_FX=$(mktemp -d); mkdir -p "$_FX/.claude/work" "$_FX/.worktrees" "$_FX/e2e-tests/.worktrees"
-for _k in WITH-1 ONLY-2; do
-  git init -q -b main "$_FX/e2e-tests/.worktrees/$_k" && touch "$_FX/e2e-tests/.worktrees/$_k/new.spec.ts"
-done
-git init -q -b main "$_FX/.worktrees/WITH-1"
-CLAUDE_PROJECT_DIR="$_FX" bash "$H/session-handoff-end.sh" </dev/null >/dev/null 2>&1
-if grep -q '^- WITH-1 .*e2e-tests 1 uncommitted' "$_FX/.claude/work/_session.md" 2>/dev/null \
-   && grep -q '^- ONLY-2  e2e worktree only' "$_FX/.claude/work/_session.md" 2>/dev/null; then
-  PASS=$((PASS+1)); say "  ok   (0) session-handoff-end.sh lists uncommitted e2e-repo tests (ticket row + orphan row)"
-else FAIL=$((FAIL+1)); echo "  🔴 session-handoff-end.sh dropped uncommitted tests of an e2e worktree from the handoff"; fi
 rm -rf "$_FX"
 
 echo

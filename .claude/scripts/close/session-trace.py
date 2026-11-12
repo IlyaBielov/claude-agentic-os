@@ -10,13 +10,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WS = HERE.parent.parent.parent
 PROJ = Path(os.environ.get("ISTL_TRANSCRIPTS") or Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(WS)))
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]+-[0-9]+$")
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+-[0-9]+$")   # = lib/ws.sh KEY_PAT
 KEY_IN = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 VERDICT = re.compile(r"^\s*(REFUSED|NEEDS-DECISION|ERROR|FAILED|TIMEOUT|STALE)\b[:( ]|RESULT: (FAIL|TIMEOUT)")
 # A Bash command that names the ticket's own files or a ticket-scoped script anchors the session to it.
-BASH_ANCHOR = re.compile(r"(?:\.claude/work|\.worktrees|e2e-tests/\.worktrees)/([A-Z][A-Z0-9]+-\d+)\b"
+BASH_ANCHOR = re.compile(r"(?:\.claude/work|\.worktrees)/([A-Z][A-Z0-9]+-\d+)\b"
                          r"|\.claude/scripts/[\w/.-]+\.sh\s+(?:[a-z-]+\s+)?([A-Z][A-Z0-9]+-\d+)\b")
 PATH_ANCHOR = re.compile(r"(?:\.claude/work|\.worktrees)/([A-Z][A-Z0-9]+-\d+)/")
 SLOW_S = 180          # a foreground tool call longer than this is a time sink worth naming
@@ -130,7 +130,6 @@ class Trace:
         self.key, self.since, self.until, self.side = key, since, until, side
         self.events, self.sessions, self.agents, self.phases = [], [], [], {}
         self.agent_ids = {}       # toolUseId of an Agent spawn in the KEY's segment → (phase, desc)
-        self.ac_green = set()     # criteria whose `fe-check ac <n>` passed once — a later red is friction
         self.ctx, self._ctx_ids = [], set()   # main-loop context per turn: input + cache_read + cache_creation
 
     def ev(self, t, src, phase, kind, text):
@@ -157,15 +156,6 @@ class Trace:
             return True
         lines = [l for l in ANSI.sub("", text).splitlines() if l.strip()]
         hits = [l for l in lines if VERDICT.search(l)]
-        if hits and phase == "specs" and re.search(r"RESULT: FAIL \(test\)", hits[-1]):
-            return False   # Specs is the RED step: a failing unit spec there is the point, not friction
-        ac = re.search(r"fe-check\.sh\b[^\n]*\bac\s+(\d+)", inp.get("command", "")) if name == "Bash" else None
-        if ac and phase == "implement":
-            # the six-step flow runs Red inside Implement: a criterion's specs fail until its first PASS by design
-            if any(l.lstrip().startswith("RESULT: PASS") for l in lines):
-                self.ac_green.add(ac.group(1))
-            elif hits and re.search(r"RESULT: FAIL \(ac\)", hits[-1]) and ac.group(1) not in self.ac_green:
-                return False
         if hits:
             kind = "refused" if hits[-1].lstrip().startswith(("REFUSED", "NEEDS-DECISION")) else "fail"
             self.ev(t, src, phase, kind, f"{head} → {hits[-1].strip()}")

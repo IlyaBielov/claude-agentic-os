@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # git-context.sh <TICKET-KEY> [--slug <slug>] [--no-gh] — the GIT half of a ticket's context.
 #
-# Deterministic, READ-ONLY (fetch + inspect; never creates, moves or deletes a ref). Answers the
+# Deterministic and read-only for the TICKET: it never creates or deletes a branch. It does fetch, and
+# classify_branches then fast-forwards the LOCAL main / dev to origin (lib/ff-refs.sh — update-ref, never a
+# checkout moved, never a merge). Answers the
 # four questions /dev-research needs before any work starts:
 #   1. which branches already carry this KEY (remote + local, ANY prefix),
 #   2. what was already committed for it (commit subjects, not code),
@@ -37,6 +39,7 @@ done
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../lib/ws.sh"
 . "$SDIR/../lib/git-branch.sh"
+key_ok "$KEY" || { echo "ERROR: not a ticket key: '$KEY' (e.g. ISTL-1234)" >&2; exit 2; }
 ROOT="$(ws_root)"
 WORK="$ROOT/.claude/work/$KEY"
 OUT="$WORK/git.md"
@@ -56,9 +59,7 @@ if [ "$USE_GH" = "1" ] && command -v gh >/dev/null 2>&1; then
   PR_BG=$!
 fi
 
-DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
-DEF="${DEF:-main}"
-DEV_BRANCH="${WORKTREE_DEV_BRANCH:-dev}"; DEV_BRANCH="${DEV_BRANCH#origin/}"
+base_refs "$REPO"; DEF="$BR_DEF"; DEV_BRANCH="$BR_DEV"
 
 # ── slug for a proposed new branch (before the decision: a NEW / resurrect name is built from it) ──
 # /dev-research runs this IN PARALLEL with jira-fetch.sh, so on a first visit ticket.md may not exist
@@ -89,7 +90,7 @@ if [ -z "$SLUG_ARG" ] && [ "$CB_DECISION" = NEW ]; then
   else CB_BRANCH="feature/$KEY-<тема з назви тікета>"; fi
 fi
 MAIN_REF="$CB_MAIN_REF"; DEV_REF="$CB_DEV_REF"
-REMOTES=(${CB_REMOTES[@]+"${CB_REMOTES[@]}"}); CANDS=(${CB_CANDS[@]+"${CB_CANDS[@]}"})
+CANDS=(${CB_CANDS[@]+"${CB_CANDS[@]}"})
 devhist() { local d; for d in ${CB_DEVHIST[@]+"${CB_DEVHIST[@]}"}; do [ "$d" = "$1" ] && return 0; done; return 1; }
 
 is_anc() { git -C "$REPO" merge-base --is-ancestor "$1" "$2" 2>/dev/null; }

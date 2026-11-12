@@ -1,0 +1,3 @@
+# role	model	effort	timeout_s — the roles Codex has in the flow (codex-run.sh reads it; nothing else may be run)
+critic-plan	gpt-6.1-sol	high	560
+review-logic	gpt-6.1-sol	high	420

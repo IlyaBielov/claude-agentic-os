@@ -704,3 +704,71 @@
 - урок: The FE-Impact gate shows which answers of people went into the doc and which questions are still open
 - зміна: script · `.claude/scripts/dev-impact.sh` — stdout decisions: block from state.md settled / gate: / open wait: lines; impact.md § 3 puts it in the question; fe-impact.md header QA · BE · −8 B
 - причина: gap
+
+## L-122 · plan · qa-cases · applied
+- з: ISTL-7895 retro-2 · 2026-11-01
+- урок: кожен список приймання тікета (UX acceptance, Additional) — це AC у нумерації QA, кожен пункт отримує QA-кейс
+- зміна: consolidate · .claude/agents/qa-cases.md — «every AC» замінено на кожен список приймання; прибрано дужку про автора/дату і хвіст історії в рядку Запит/БД · −6 B
+
+## L-123 · system · review · rejected
+- з: ISTL-7918 retro-1 · 2026-11-04
+- урок: відхід від тікета вільним текстом на гейті — спір § 3, першою опцією Спитати <reporter>
+- зміна: consolidate · .claude/rules/flow-phase-report.md — § 3 ticket departure охоплює відповідь на гейті, дубль у § 5 прибрано · −5 B
+
+## L-124 · system · verify · applied
+- з: ISTL-7918 retro-1 · 2026-11-04
+- урок: кейс PASS лише коли пройдено кожну сторінку, роль і дію, що він називає; пропущена частина — NOT-RUN, і фікс-раунд її проганяє
+- зміна: consolidate · .claude/agents/verify.md, skills/dev-review/SKILL.md, workflows/review-flow.js — PASS визначено, NOT-RUN = не прогнано повністю, cases фікс-раунду = його пункти + останні NOT-RUN · −43 B
+
+## L-125 · system · plan · applied
+- з: ISTL-7918 retro-1 · 2026-11-04
+- урок: поведінка, яку тікет хоче на кожній сторінці, інвентаризується grep-ом кожного обробника дії, а не старих місць виклику
+- зміна: consolidate · .claude/agents/planner.md — Removal inventory + Changed shared method злито в Inventory by grep, що покриває й поведінку на кожній сторінці · −38 B
+
+## L-126 · plan · * · applied
+- з: ISTL-7958 retro-1 · 2026-11-09
+- урок: кожне посилання, яке називає тікет, відкривається в кейсі дослівно, потім з URL-параметрами з інших AC; інший маршрут до екрана його не замінює
+- зміна: consolidate · .claude/agents/qa-cases.md — історію ISTL-7895 у § Read 1 і рядок «No such file» у § Read 5 прибрано, правило про посилання з тікета в § Write · −7 B
+- причина: gap
+
+## L-127 · implement · * · applied
+- з: ISTL-7958 retro-1 · 2026-11-09
+- урок: @defer разом з @placeholder дає @error, який показує те, що блок замінює
+- зміна: consolidate · .claude/rules/code-component-patterns.md — § Control flow: (with @placeholder / @loading) замінено на @error-fallback, рядок про @empty стиснуто · −8 B
+- причина: gap
+
+## L-128 · plan · plan · applied
+- з: ISTL-7930 retro-1 · 2026-11-09
+- урок: Читачі URL-ключа — кожен компонент на маршруті, що читає queryParams, а не лише ті, де ключ названо
+- зміна: consolidate · `.claude/agents/planner.md` — § Do 5: рядок про 7708/7918 замінено правилом про читачів URL-ключа · −1 B
+- причина: gap
+
+## L-129 · system · qa-cases · applied
+- з: ISTL-7974 retro-1 · 2026-11-10
+- урок: A case that applies a value from a source (BE answer, URL) starts from a state without it and checks the screen and the request against the source, not one view against another
+- зміна: consolidate · agents/qa-cases.md — template lines Кроки and Запит replaced · −5 B
+
+## L-130 · system · reviewer · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: розбіжність із тікетом, яку можна показати кроками, блокує, навіть коли повтор чи очікування її обходить
+- зміна: consolidate · agents/reviewer.md — § Severity, визначення Blocking замінено коротшим і прив'язаним до тікета · −75 B
+
+## L-131 · system · verify · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: Екран кейсу оцінюється на скріншоті proving state: названий текст читається, введені значення на місці
+- зміна: consolidate · agents/verify.md — § Per case, кроки 2 і 5 злито; історія ISTL-0796 → rationale · −10 B
+
+## L-132 · system · qa-cases · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: кожне правило опису тікета — критерій, і кожна гілка «або» в ньому отримує свій кейс
+- зміна: consolidate · agents/qa-cases.md — § Read 2, рядок L-122 розширено на правила опису; історія ISTL-7858 → rationale · −3 B
+
+## L-133 · decision · planner · applied
+- з: ISTL-7918 retro-2 · 2026-11-11
+- урок: відповідь на гейті, що суперечить правилу людей тікета, — суперечність двох людей, а не вирішене питання
+- зміна: consolidate · .claude/agents/planner.md — Hard rules 3–4 замінено: гейт-відповідь проти правила тікета названо в правилі 3, правило 4 звужено; історія ISTL-7895 → rationale/planner.md · −124 B
+
+## L-134 · system · planner · applied
+- з: ISTL-7918 retro-3 · 2026-11-12
+- урок: файл, який план змінює і який dev теж змінив, планувальник читає як у dev; ролі й контролі звідти — у Стани
+- зміна: consolidate · .claude/agents/planner.md — § Do 3 рядок про git diff HEAD...origin/dev замість трьох прикладів-історій (перенесено в rationale) · −49 B

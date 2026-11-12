@@ -1,0 +1,27 @@
+## round 1 · tree 9eb6b7466f7e2f97ae6c769c8ef46c49e2f671cd · reviewer
+
+## Review: ISTL-7923 — список лідів і сума до сплати в подіях кошика й чекауту (повний раунд)
+
+Обсяг: `origin/main...HEAD` (3 коміти: `f913b610e`, `0092765e2`, `37f633565`, 20 файлів). У робочому дереві змін немає, неканонізованих (untracked) файлів теж. За планом (рішення гейту 03.11, варіант Nane) у цьому раунді код не змінювався, тож я переглянув увесь r1. Fix-round check не потрібен: це повний раунд, `fix-list.md` містить лише заголовок `## plan`.
+
+### Blocking
+Немає.
+
+### Notes (not blocking)
+- `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/shopping-cart/leads-cart/cart.helpers.ts:291` — тут викликається `item.applied_coupon_source.startsWith('cclub_')` без null-guard. У FE тип non-null (`CartCouponSource`), але BE-DTO локально немає, тому я цього не перевірив. Якщо cart-service віддасть `null` для рядка з `discount > 0` і `coupon_price != null`, `topCartLeads` кине TypeError і `cart_page_view` / `cart_start_checkout_click` не відправляться. Дешевий захист: `item.applied_coupon_source?.startsWith(...)`.
+- `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/shopping-cart/leads-cart/cart.helpers.ts:311` проти `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/lead-checkout/features/analytics.feature.ts:148` — `lead_location` у двох подіях зібраний у різному порядку: у `cart_leads` це «City, ST», а в `payment_popup_view` «ST, City». Тікет просить «as the lead card shows it». Варто сказати Nane, щоб шаблони Customer.io не розійшлися, або вирівняти порядок.
+- `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/lead-checkout/lead-checkout.store.ts:1304-1321` — `user_added_coupon` у main ніде не викликався (мертвий код). Тепер подія справді йде після ручного купона, коли ціна вже встановилася. Так домовились із Nane 30.10 (`research.md:103`), але для GTM і Customer.io це нова подія в потоці. `cart_id`, про який згадувала Nane, тут немає. Для кошика купони мають власні події, тож це не блокує.
+- `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/lead-checkout/features/analytics.feature.ts:144` — `amount_due = leadPrices.sale_price`, тобто ціна з поточним фільтром холду. У кошику `amount_due` рахується «before any hold option», а в попапі це фактично сума разом із вибраним холдом (для ексклюзивного ліда за замовчуванням стоїть 48h). Опис тікета тут двозначний («same meaning» і водночас «Charged to card today»). AC3 перевіряє QA за сумою в попапі, тому лише фіксую це.
+- `/home/ilya/WebstormProjects/ispeedtolead/.worktrees/ISTL-7923/src/app/shared/components/shopping-cart/leads-cart/cart.helpers.ts:294-296` — для ручного купона на рядку без buyout поділ `amount_due` / `hold_extra` пропорційний і округлений. Сума двох полів збігається з ціною рядка, але кожне окремо — оцінка, а не число з екрана.
+- AC4 для `cart_leads`: 8 ключів замість 13, як вирішили на гейті (Nane). Рішення ще треба занести в Jira на кроці Push, як записано в плані.
+
+### Verified OK
+- **Контракт:** `cart_page_view` і `cart_start_checkout_click` відправляють `cart_leads` (`topCartLeads`: лише `active`, сортування за `list_price` за спаданням, до 3 штук, рівні ціни зберігають порядок кошика) та `cart_amount_due = payableTotal()`. Це те саме значення, що й «Estimated total» у `leads-cart-summary.component.ts:103`. `cart_leads_count`, `cart_total` і `cart_membership_charge` залишились.
+- **AC1:** `cart_leads_count` береться з `summary.item_count`, `cart_leads` обрізається до 3, тож кошик із 5 лідів дає 3 і 5, а кошик з 1 ліда дає 1. Unit-тести є в `cart.helpers.spec.ts`.
+- **`payment_popup_view`:** подія тепер іде один раз (`take(1)`), коли `!isInitialLoading && !holdTimeLoading`, тобто після встановлення ціни з авто-купоном. Пройшов усі гілки `checkAndApplyCoupon`: URL-купон, Coupon Club → `getCouponById` → `getCouponByCode`, глобальний купон, без купона, неприйнятний купон, помилки, гостьовий FIRST90. Кожна з них знімає `isInitialLoading`. `getLeadPrice` синхронно ставить `holdTimeLoading = true` до того, як знімається `isInitialLoading`, тому подія не відправиться з ціною без купона. Нова гілка помилки в `getCouponById` (`coupon.feature.ts:275`) прибирає вічний `isInitialLoading`. Якщо `/leads/price` падає, подія не йде, як і в main.
+- **Потік `user_added_coupon`:** baseline — перший встановлений стан купона. Подія йде лише тоді, коли змінився `coupon._id`, ціна завантажилась, а купон не null. Зняття купона й повторне застосування дають ще одну подію. Обидва `rxMethod` створені в `onInit` в injection context, тож прибираються разом зі store. Вкладених subscribe немає.
+- **`leadCardEventFields`:** 20 полів з `provider`, `lead_details` / `premium_details` (через `transformParamText`, як на картці), `summary`, `listed`, `source`, `coupon_price`. Для null-ліда повертає безпечні значення.
+- **Перенесення `call-summary-parts`, `double-verified`, `provider-view`, `transformParamText` у `@shared/utils`:** старих імпортів не залишилось, `lead-item-presentation.feature.ts` оновлено.
+- **`holdOptionClick`:** логіку винесено в `holdSurcharge` без зміни поведінки для не-buyout рядків.
+- **Безпека:** `innerHTML`, URL і секретів у диффі немає. Шаблонів і SCSS теж немає, тож Tailwind і template-driven форм бути не може.
+- `check.md` round 1: tsc, lint, suite, build — PASS.

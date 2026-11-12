@@ -11,11 +11,11 @@
 # Cached: every be-serve --mono calls this, but the token lasts ~12 h, so a successful login stamps
 # ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ecr-login ("<epoch> <registry>"). A stamp < 11 h old for the SAME
 # registry — and that registry still present in ~/.docker/config.json (a `docker logout` invalidates it)
-# — skips both `aws sts` and the docker login. `--force` (or ISTL_ECR_FORCE=1, which passes through
+# — skips both `aws sts` and the docker login. `ISTL_ECR_FORCE=1` (passes through
 # be-serve.sh untouched) bypasses the stamp: the fix when compose still 403s / "no basic auth
 # credentials" on pull because the token was revoked early.
 #
-# Usage:  bash .claude/scripts/env/be-ecr-login.sh [--force]  # login (auto-detects registry + region)
+# Usage:  bash .claude/scripts/env/be-ecr-login.sh           # login (auto-detects registry + region)
 #         AWS_PROFILE=developer bash .claude/scripts/env/be-ecr-login.sh
 #
 # Exit codes:  0 logged in (or cached) · 1 docker login failed · 2 misconfig (no aws/docker/registry) ·
@@ -30,14 +30,13 @@ BE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 FORCE="${ISTL_ECR_FORCE:-0}"
 for _a in "$@"; do
   case "$_a" in
-    --force) FORCE=1 ;;
     -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) echo "be-ecr-login.sh: unknown argument '$_a' (only --force)" >&2; exit 2 ;;
+    *) echo "be-ecr-login.sh: unknown argument '$_a' (none; ISTL_ECR_FORCE=1 forces a fresh login)" >&2; exit 2 ;;
   esac
 done
 STAMP="${XDG_RUNTIME_DIR:-/tmp}/istl-cache/ecr-login"
 STAMP_TTL=$(( 11 * 3600 ))                    # the ECR token lasts ~12 h; keep an hour of margin
-RETRY_CMD="bash .claude/scripts/env/be-ecr-login.sh --force && bash .claude/scripts/env/be-serve.sh --mono"
+RETRY_CMD="ISTL_ECR_FORCE=1 bash .claude/scripts/env/be-serve.sh --mono"
 
 AWS_PROFILE_EFF="${AWS_PROFILE:-developer}"   # matches ~/.aws/config [profile developer] (SSO)
 CONFIG_JSON="$MONO_DIR/dev/services.config.json"

@@ -17,13 +17,6 @@ const NOTIFY = '.claude/scripts/env/notify.sh'
 const LONG_TURN_MS = 120_000
 // the verdict line of an OS script (CLAUDE.md § What binds on every call)
 const VERDICT = /^(NEEDS-DECISION\b.*|REFUSED:.*|ERROR:.*)$/
-const NOTIFICATION: Record<string, string> = {
-  permission_prompt: 'Потрібен дозвіл',
-  elicitation_dialog: 'Потрібна відповідь',
-}
-// Claude Code's ~60 s reminder after every turn: notify.sh keeps it quiet in the active window and after a
-// ring for the same ticket
-const IDLE = 'idle_prompt'
 
 type Kind = 'gate' | 'ask' | 'idle' | 'done' | 'fail' | 'warn' | 'pr' | 'test'
 // whose ticket the banner names (default: this session's), and an event every live session sees
@@ -186,12 +179,6 @@ export function notifications(on: On) {
     return done
   })
 
-  // Claude Code's own: a permission prompt, the idle reminder
-  on('classic.Notification', async ($, e, next) => {
-    if (e.notification_type === IDLE) send($, 'idle', 'Сесія чекає на тебе', line(e.message))
-    const title = NOTIFICATION[e.notification_type]
-    if (title) send($, 'ask', title, line(e.message))
-
-    return next(e)
-  })
+  // Claude Code's own permission prompt and idle reminder ring from hooks/notification-ring.sh (a settings
+  // Notification hook): cc-plugin-sec-default sends every classic.* event past a mod, so a hook here never ran.
 }

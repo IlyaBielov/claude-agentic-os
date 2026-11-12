@@ -45,18 +45,12 @@ the session review + writes the session note — that's the case the mechanical 
    - unpushed: if an upstream exists, `git -C .worktrees/<KEY> rev-list --count '@{u}..HEAD'`;
    - **serve** — port from `.worktrees/.ports`, listening? `(exec 3<>/dev/tcp/127.0.0.1/<port>)`;
    - **unapproved gate work** — `bash .claude/scripts/ticket/state-log.sh <KEY> status`: every gated token
-     (plan · review · ship · report-back · merge · retro; research only when its
+     (plan · review · ship · report-back · merge; research only when its
      conditional gate was presented) that is
      `pending` (reported, no gate) → note it, resume will re-present that gate (don't try to "approve" it
      here); a `held` ship/merge gate = the user OK'd a push/merge that has not reported `done` (failed or
      interrupted) → flag it too;
    - **pending manual verify / open review findings** noted in `state.md` (e.g. `PENDING`, `🟠`).
-
-   - **e2e-repo tests** — `bash .claude/scripts/e2e/e2e.sh status` lists every ticket's e2e worktree
-     (`e2e-tests/.worktrees/<KEY>`): uncommitted files · commits · pushed · open review PR. Tests written at
-     Verify stay uncommitted until `/dev-push` commits them with the FE code, so a non-zero count before
-     Commit & PR is normal — but say it: an e2e worktree whose FE worktree is gone is the one that gets
-     forgotten. The gateway `:3005` (`e2e-gateway.mjs`) is stateless and tiny — leave it running.
 
    - **shared local backend** — run `bash .claude/scripts/env/be-status.sh`; the BE (nodemon :3000) +
      monorepo (docker compose behind :3001) are singletons a session can leave running unnoticed
@@ -66,17 +60,14 @@ the session review + writes the session note — that's the case the mechanical 
    - **dead caches** — `work/<KEY>/` dirs with no `state.md` or no phase line (`<token> done|started`); the
      handoff carries them as a `- sweep:` row → offer `/dev-sweep` in step 3, never delete here.
 
-   - **leaked browser sessions** — `playwright-cli list` (verify-flow's drivers run sessions named
-     `<KEY>-<group>` and close their own; a crash mid-verify leaks one). A session of a KEY THIS session
+   - **leaked browser sessions** — `playwright-cli list` (the verify agent runs a session named by the KEY
+     and closes its own; a crash mid-verify leaks one). A session of a KEY THIS session
      worked on is a step-3 decision (close per name, `playwright-cli -s=<name> close`); any other KEY's may be
      a parallel session's verify mid-run — name it, never close it. Never `kill-all`.
 
 3. **Flag & decide — GATE (never auto-act).** Present a compact table (KEY · uncommitted · unpushed ·
    serve · loose ends) and for each risk ask the user; act only on their answer:
-   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents); the same for
-     uncommitted e2e-repo tests — `/dev-push` commits both repos, the handoff row carries
-     `e2e-tests N uncommitted` meanwhile; an orphaned e2e worktree → `/dev-push <KEY>` or
-     `e2e.sh teardown <KEY> --force` (drops the tests — only on the user's word);
+   - **uncommitted** → `/dev-push` (with them), stash, or leave (resume re-presents);
    - **unpushed** → push now (respect git flow: PR targets `dev`, never force) or leave;
    - **running serves** (and the ticket's warm test runner, `.worktrees/.serves/<KEY>.warm.pid`, ~5 GB) →
      `bash .claude/scripts/ticket/worktree-stop.sh <KEY>` per worktree to free RAM, or **leave warm** — default

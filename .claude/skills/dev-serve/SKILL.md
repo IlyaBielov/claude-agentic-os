@@ -24,8 +24,8 @@ Wraps `scripts/ticket/worktree-serve.sh` (which owns port assignment + the `.por
   the PERSON asks for it** — an agent never picks it: BE code is read in the local checkouts, never run (to
   save memory), and a BE change not on dev yet is mocked with `page.route`. Then the person's `/dev-be-serve
   --for <KEY>` starts only the services that ticket needs. **`--remote`** switches back. The choice is sticky per ticket
-  (`.worktrees/.serves/<KEY>.backend`): a later serve or `--restart` without a flag keeps it; e2e runs and
-  verify follow it.
+  (`.worktrees/.serves/<KEY>.backend`): a later serve or `--restart` without a flag keeps it; verify
+  follows it.
 
 ## Steps
 1. **Resolve target(s).**
@@ -52,7 +52,7 @@ Wraps `scripts/ticket/worktree-serve.sh` (which owns port assignment + the `.por
    <x> backend` line when the asked backend differs: switching needs `--restart`.)
 5. **Report:** for each target, on `STARTING:` probe `/dev/tcp/127.0.0.1/<port>` until it listens, then give the clickable
    `http://localhost:<port>`. Per `CLAUDE.md § Output style`: keys **bold**, the serve URL clickable,
-   `🟢` started / already-up · `🟤` failed-to-come-up. The status line's serve dot flips on next render.
+   `🟢` started / already-up · `🟤` failed-to-come-up. The serve link (the cockpit card) turns green within ~15 s.
 
 ## Reliability
 - Never take `:4200`; never hand-edit `.ports` (the script + `flock` own it).

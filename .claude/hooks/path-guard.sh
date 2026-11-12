@@ -35,7 +35,7 @@ set -uo pipefail
 
 INPUT=$(cat)
 # Cheap pre-filter: nothing guarded is named → not our business, no python fork.
-printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|ac-runs\.md|check\.md|e2e-runs\.tsv|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test|spec[-_]sync\.(sh|py)' || exit 0
+printf '%s' "$INPUT" | grep -Eq '(state|spec)\.md|ac-runs\.md|check\.md|db-writes\.md|e2e-runs\.tsv|\.claude/work/|\.claude/hooks/|settings\.local\.json|hooks-contract-test|spec[-_]sync\.(sh|py)' || exit 0
 if ! command -v python3 >/dev/null 2>&1; then
   printf 'path-guard: python3 is missing — refusing a call that names a guarded file (fail closed). Ask the user.\n' >&2
   exit 2
@@ -63,7 +63,7 @@ PHASES = {"dev-research","dev-workspace","dev-plan","dev-specs","dev-implement",
 STATE = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/state\.md(\b|$)")
 SPEC  = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?specs/[A-Za-z0-9_.-]+/spec\.md(\b|$)")
 # the proof ledgers: a criterion is done by the script that ran it, never by a hand-written line
-PROOF = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/(ac-runs\.md|check\.md|e2e-runs\.tsv)(\b|$)")
+PROOF = re.compile(r"(^|[\s/\"\x27=(])(\.claude/)?work/[A-Za-z0-9_.-]+/(ac-runs\.md|check\.md|db-writes\.md|e2e-runs\.tsv)(\b|$)")
 OSF   = re.compile(r"(^|[\s/\"\x27=(])\.claude/(hooks/[A-Za-z0-9_.-]+\.sh|settings\.local\.json|scripts/health/hooks-contract-test\.sh)(\b|$)")
 WORKDIR = re.compile(r"(^|[\s\"\x27=])(?:[^\s\"\x27]*/)?\.claude/work/([A-Z][A-Z0-9]+-\d+)/?(?=[\s\"\x27;&|)]|$)")
 WRITE = re.compile(r"(\bsed\s+(-[a-zA-Z]*i|--in-place)|\bpython3?\b|\bnode\b|\bperl\b|\bruby\b"
@@ -93,14 +93,14 @@ def writes(seg, res, pat, nq):
 # a call from a subagent carries agent_id / agent_type; one from the main loop does not
 SUBAGENT = bool(d.get("agent_id") or d.get("agent_type"))
 
-STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/ticket/state-log.sh <KEY> start | begin <token> | "
+STATE_WHY = ("work/<KEY>/state.md is written ONLY by `bash .claude/scripts/ticket/state-log.sh <KEY> begin <token> | "
              "line \"<text>\" | approve <token>`. A direct write is a self-approved gate. Use the script; if it refuses "
              "the line, the grammar is right — STOP and ask the user, never rephrase the write.")
-SPEC_WHY  = ("specs/<capability>/spec.md is the living spec, written ONLY by /dev-close after its diff gate. "
-             "Outside that phase it is read-only: put the change in work/<KEY>/scenarios.md as an ADDED/MODIFIED/REMOVED "
-             "delta and let the sync fold it in — or STOP and ask the user.")
-PROOF_WHY = ("work/<KEY>/ac-runs.md and check.md are written ONLY by `fe-check.sh` (ac <n> · suite · gate), and "
-             "e2e-runs.tsv ONLY by `e2e.sh run` from Playwright\x27s report: a line written by hand is a verdict nobody ran. "
+SPEC_WHY  = ("specs/<capability>/spec.md belongs to the retired living spec (removed 2026-11-01); it is not written by "
+             "hand — STOP and ask the user.")
+PROOF_WHY = ("work/<KEY>/check.md is written ONLY by `fe-check.sh <KEY> gate`, work/<KEY>/db-writes.md ONLY by "
+             "`db-ledger.sh <KEY> add|close` (ac-runs.md / e2e-runs.tsv are retired "
+             "ledgers, kept read-only): a line written by hand is a verdict nobody ran. "
              "Run the script; if it says FAIL, the code is not done — STOP and ask the user, never write the line.")
 RM_WHY    = ("a SHIPPED ticket\x27s work dir is deleted only after `bash .claude/scripts/close/history.sh archive <KEY>` answered "
              "ARCHIVED (QA tests dev after the teardown; a return is analysed from that snapshot). Run the archive first, "

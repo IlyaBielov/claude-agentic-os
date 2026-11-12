@@ -1,11 +1,11 @@
 # lib/heavy.sh — machine-wide limits on the OS's heavy processes. Source it (after lib/ws.sh); it
-# defines functions only. The CLI is res-guard.sh; fe-check.sh, e2e.sh and worktree-serve.sh source this.
+# defines functions only. The CLI is res-guard.sh; fe-check.sh and worktree-serve.sh source this.
 #
 # WHY (2026-10-15): a cold full suite, an `ng build`, a Playwright run, two ~5 GB warm runners and a few
 # `ng serve`s from parallel sessions landed on one 31 GB / 16-core machine at once: the box swapped, every
 # foreground call slowed to its timeout and the agents looked frozen. Nothing capped how many of them
 # could live, and a runner nobody used stayed up for days. So:
-#   - ONE heavy job at a time (cold suite · ng build · e2e run), machine-wide, under nice/ionice — they
+#   - ONE heavy job at a time (cold suite · ng build), machine-wide, under nice/ionice — they
 #     queue instead of fighting; the holder is named while you wait;
 #   - a NEW warm runner or serve starts only under the caps below; over them the caller gets a
 #     `NEEDS-DECISION (res-cap)` naming what could be stopped, idle first. Nothing here kills a process:
@@ -19,14 +19,11 @@
 #                                  0 held · 75 lock wait timed out
 #   heavy_leave                    release it (also released when the process exits)
 #   HEAVY_NICE=(nice -n 10 ionice -c3)   prefix for the heavy command
-#   res_check warm|serve|tree [<KEY>]   the caps for starting one more; prints the inventory and a last line
+#   res_check warm|serve [<KEY>]   the caps for starting one more; prints the inventory and a last line
 #                                  `READY: …` (0) or `NEEDS-DECISION (res-cap): …` (3). <KEY>'s own live
-#                                  process does not count (starting it again is a no-op anyway). `tree` = an
-#                                  epoch tree (lib/epoch.sh, os-rebuild 4.1: .worktrees/<KEY>/.epoch/AC<n>, each with
-#                                  its own ~5 GB warm runner) — capped like warm runners; <KEY> there is `<KEY>/AC<n>`.
-#   warm_pid_of <name>             the live warm runner of a .serves/<name>.warm.pid: <KEY> (the worktree's) or
-#                                  <KEY>.epoch-<tree> (an epoch tree's — fe-check.sh --tree); 1 when none
-#   Caps (env): ISTL_MAX_WARM (2) · ISTL_MAX_SERVE (3) · ISTL_MAX_TREES (= ISTL_MAX_WARM) · ISTL_MIN_FREE_GB (6) ·
+#                                  process does not count (starting it again is a no-op anyway).
+#   warm_pid_of <KEY>              the live warm runner of .serves/<KEY>.warm.pid; 1 when none
+#   Caps (env): ISTL_MAX_WARM (2) · ISTL_MAX_SERVE (3) · ISTL_MIN_FREE_GB (6) ·
 #   RES_GUARD_FORCE=1 skips the check (the person chose to go over it).
 
 HEAVY_NICE=(nice -n 10 ionice -c3)
@@ -41,7 +38,7 @@ heavy_enter() {
   if ! flock -n 6; then
     start=$SECONDS
     while :; do
-      echo "WAITING: heavy lock — $(cat "$lock.holder" 2>/dev/null || echo 'another heavy job') — $((SECONDS - start))s of up to ${wait}s (one heavy job at a time: cold suite · ng build · e2e)" >&"${HEAVY_MSG_FD:-1}"
+      echo "WAITING: heavy lock — $(cat "$lock.holder" 2>/dev/null || echo 'another heavy job') — $((SECONDS - start))s of up to ${wait}s (one heavy job at a time: cold suite · ng build)" >&"${HEAVY_MSG_FD:-1}"
       slice=$(( wait - (SECONDS - start) )); [ "$slice" -le "$tick" ] || slice=$tick
       [ "$slice" -gt 0 ] || { HEAVY_WAITED=$((SECONDS - start)); exec 6>&-; return 75; }
       flock -w "$slice" 6 && break
@@ -67,8 +64,8 @@ _age() { # <file> → minutes since its mtime, or "?"
   echo $(( ($(date +%s) - m) / 60 ))
 }
 
-warm_pid_of() { case "$1" in *.epoch-*) serve_pid_alive "${1%%.epoch-*}" "epoch-${1#*.epoch-}.warm" ;; *) serve_pid_alive "$1" warm ;; esac; }
-_warm_logs_of() { printf '%s/istl-check/%s' "${XDG_RUNTIME_DIR:-/tmp}" "$(printf '%s' "$1" | sed 's#\.epoch-#/epoch-#')"; }
+warm_pid_of() { serve_pid_alive "$1" warm; }
+_warm_logs_of() { printf '%s/istl-check/%s' "${XDG_RUNTIME_DIR:-/tmp}" "$1"; }
 
 res_check() {
   local kind=$1 self=${2:-} root f k idle cap live=() lines=() n=0 avail need reasons=()
@@ -85,14 +82,6 @@ res_check() {
         [ "$idle" != '?' ] || idle="$(_age "$(_warm_logs_of "$k")/warm.log")"
         lines+=("$idle $k")
       done ;;
-    tree)
-      cap=${ISTL_MAX_TREES:-${ISTL_MAX_WARM:-2}}
-      for f in "$root"/.worktrees/*/.epoch/AC*; do
-        [ -d "$f" ] || continue
-        k="${f#"$root"/.worktrees/}"; k="${k/\/.epoch\//\/}"
-        [ "$k" != "$self" ] || continue
-        lines+=("$(_age "$f") $k")
-      done ;;
     serve)
       cap=${ISTL_MAX_SERVE:-3}
       [ -f "$root/.worktrees/.ports" ] || true
@@ -102,14 +91,14 @@ res_check() {
         lines+=("$(_age "$root/.worktrees/.serves/$k.log") $k")
       done < <(cat "$root/.worktrees/.ports" 2>/dev/null)
       ;;
-    *) echo "ERROR: res_check warm|serve|tree"; return 2 ;;
+    *) echo "ERROR: res_check warm|serve"; return 2 ;;
   esac
   n=${#lines[@]}
   avail=$(( $(_mem_avail_kb) / 1024 / 1024 ))
   need=${ISTL_MIN_FREE_GB:-6}
   echo "res-guard · $kind: $n live (cap $cap) · RAM available ${avail} GB (need ≥ ${need} GB)"
   # idle first: the likeliest to stop
-  while read -r idle k; do [ -n "$k" ] && echo "  · $k — idle ${idle} min$(case "$kind" in warm) echo ' (last test request)' ;; tree) echo ' (epoch tree untouched)' ;; *) echo ' (serve log quiet)' ;; esac)"; done \
+  while read -r idle k; do [ -n "$k" ] && echo "  · $k — idle ${idle} min$(case "$kind" in warm) echo ' (last test request)' ;; *) echo ' (serve log quiet)' ;; esac)"; done \
     < <(printf '%s\n' "${lines[@]+"${lines[@]}"}" | sort -rn)
   [ "$n" -lt "$cap" ] || reasons+=("$n $kind already running (cap $cap)")
   [ "$avail" -ge "$need" ] || reasons+=("only ${avail} GB RAM available (need ≥ ${need} GB)")
@@ -119,6 +108,6 @@ res_check() {
   fi
   local stop
   stop="$(printf '%s\n' "${lines[@]+"${lines[@]}"}" | sort -rn | head -1 | awk '{print $2}')"
-  echo "NEEDS-DECISION (res-cap): $(IFS='; '; echo "${reasons[*]}") — stop one first${stop:+ (idlest: $stop — $(case "$kind" in warm) echo "fe-check.sh $stop cold" ;; tree) echo "epoch.sh ${stop%%/*} drop ${stop#*/}" ;; *) echo "worktree-stop.sh $stop" ;; esac))}, or RES_GUARD_FORCE=1 to go over"
+  echo "NEEDS-DECISION (res-cap): $(IFS='; '; echo "${reasons[*]}") — stop one first${stop:+ (idlest: $stop — $(case "$kind" in warm) echo "fe-check.sh $stop cold" ;; *) echo "worktree-stop.sh $stop" ;; esac))}, or RES_GUARD_FORCE=1 to go over"
   return 3
 }

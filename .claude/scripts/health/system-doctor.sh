@@ -55,7 +55,7 @@ for n,(step,name) in enumerate([('Research','dev-research'),('Plan','dev-plan'),
     s,w,a,sc,ar=skill_row(name)
     out.append(f'| {n} {step} | `/{name}` | {s} | {w} | {a} | {sc} | {ar} |')
 out+=['','**Поза потоком**','','| команда | SKILL.md | workflow | агенти | скрипти | артефакти work/<KEY>/ |','|---|---|---|---|---|---|']
-for name in ['dev-close','dev-serve','dev-be-serve','dev-figma','dev-retro','dev-sweep','dev-exit']:
+for name in ['dev-close','dev-serve','dev-be-serve','dev-design','dev-retro','dev-sweep','dev-exit']:
     if not os.path.exists(f'.claude/skills/{name}/SKILL.md'): continue
     s,w,a,sc,ar=skill_row(name)
     out.append(f'| `/{name}` | {s} | {w} | {a} | {sc} | {ar} |')
@@ -184,7 +184,7 @@ for a in sorted(agents):
 
 # ── 4. load-bearing invariants (CLAUDE.md calls these the four rules) ──────
 PHASES=['dev-research','dev-plan','dev-implement','dev-review','dev-push','dev-merge']   # the six steps (2026-10-17)
-PROACTIVE=['dev-serve','dev-figma']   # dev-be-serve: the person's call only (2026-10-19)
+PROACTIVE=['dev-serve','dev-design']   # dev-be-serve: the person's call only (2026-10-19)
 # Since 2026-09-08 a phase is launched from the user's pick in the ▸ Next selector (Skill tool), so the
 # flag that used to be the permission would make that pick a dead end; the permission is now
 # hooks/phase-launch-guard.sh (PreToolUse Skill) — and it must be WIRED, or every phase is model-chainable.
@@ -243,7 +243,7 @@ for f in FILES:
             add('🟠',f,i,f"`Workflow({{name:'{m}'}})` — named workflows are not registered here; use `scriptPath`")
 # ── 7. a skill that is referenced but does not exist ──────────────────────
 # Found the `figma-design-to-code` class: the Figma MCP renamed its skills, and rules/flow-figma.md,
-# agents/implementer.md and skills/dev-figma/SKILL.md all still demanded the old name as a
+# agents/implementer.md and skills/dev-design/SKILL.md all still demanded the old name as a
 # "hard prerequisite" — following it was a guaranteed dead end.
 SKILLREF=[r'the\s+`([a-z][a-z0-9-]{3,})`\s+skill', r'`skills/([a-z][a-z0-9-]+)/', r'\bskill\s+`([a-z][a-z0-9-]{3,})`', r'skill://[a-z-]+/([a-z][a-z0-9-]{3,})/']
 # skills served by an MCP server or shipped with the CLI are not in .claude/skills — allow-list them
@@ -251,7 +251,7 @@ SKILLREF=[r'the\s+`([a-z][a-z0-9-]{3,})`\s+skill', r'`skills/([a-z][a-z0-9-]+)/'
 # check exists to catch; skills living in .claude/skills are found on disk and need no entry here)
 EXTERNAL_SKILLS={'artifact-design','artifact-capabilities','artifact-diagramming','dataviz','workflow-authoring',
  'claude-api','code-review','security-review','simplify','update-config','init','run','loop','schedule',
- 'review-panel','figma-use','figma-generate-design','figma-generate-library','figma-code-connect','figma-use-figjam'}
+ 'figma-use','figma-generate-design','figma-generate-library','figma-code-connect','figma-use-figjam'}
 for f in FILES:
     if f.endswith('system-doctor.sh'): continue
     L=read(f).splitlines()

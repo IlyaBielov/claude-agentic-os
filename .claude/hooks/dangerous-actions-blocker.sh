@@ -301,13 +301,21 @@ def main():
         if has(CB + WRAP + GIT + r"restore(\s[^;&|]*)?(\s|$)", NOQ, need=("git", "restore")) \
                 and not has(CB + WRAP + GIT + r"restore(\s[^;&|]*)?\s(--staged|-S)(\s|$)", NOQ):
             block("git restore discards uncommitted work (only --staged unstages) — ask the user")
-        if has(CB + WRAP + GIT + r"(stash\s+(drop|clear)|reset\s+([^;&|]*\s)?--keep)(\s|$)", NOQ, need=("git", ("stash", "--keep"))):
-            block("git stash drop/clear or reset --keep throws saved work away — ask the user")
-
-        # --- --remote-dev is the user's opt-in (CLAUDE.md § Run without a pick): only when their last typed
-        # prompt says so. An agent never falls back to the remote backend on its own.
-        if has(r"(worktree-serve\.sh|dev-serve)[^;&|]*--remote-dev", NOQ, need=("--remote-dev",)) and "--remote-dev" not in last_prompt(d):
-            block("--remote-dev is strict user opt-in: the user's last message does not ask for it (start the LOCAL backend with be-serve.sh instead, or ask)")
+        if has(CB + WRAP + GIT + r"(stash\s+clear|reset\s+([^;&|]*\s)?--keep)(\s|$)", NOQ, need=("git", ("stash", "--keep"))):
+            block("git stash clear or reset --keep throws saved work away — ask the user")
+        # `stash drop` (2026-11-04, ISTL-7796): allowed only for ONE named entry (`stash@{n}`; git drops no SHA) whose work
+        # is already back in the tree it is dropped from — every path the entry touches is dirty there or holds the
+        # entry's version. An entry never applied (or another worktree's) leaves its paths clean → still blocked.
+        for s in segs(r"stash\s+drop", "drop"):
+            toks = [t.replace('"', "").replace("'", "") for t in s.split()]
+            k = toks.index("drop")
+            pre, refs = toks[:toks.index("stash")], [a for a in toks[k + 1:] if not a.startswith("-")]
+            base = CWD
+            if "-C" in pre and pre.index("-C") + 1 < len(pre):
+                base = os.path.join(CWD, pre[pre.index("-C") + 1])
+            why = stash_not_applied(base, refs)
+            if why:
+                block("git stash drop: %s — apply it first, or ask the user" % why)
 
         # --- An UNTRACKED script under .claude/scripts or .claude/skills/*/scripts is not the OS: `bash .claude/scripts/*`
         # is allow-listed, so a freshly written file there would run with no prompt. Tracked or staged = the OS.
@@ -411,37 +419,33 @@ def main():
             rules(run)
     return 0
 
-# The user's LAST TYPED prompt in this session (not a selector answer, not a tool result), flattened —
-# the consent signal for --remote-dev. No transcript → empty → no consent. Read ONLY when the command
-# names --remote-dev: a long session transcript is megabytes, and every other Bash call pays nothing.
-def last_prompt(d):
-    prompt = ""
-    try:
-        with open(str(d.get("transcript_path") or ""), encoding="utf-8", errors="replace") as fh:
-            for ln in fh:
-                try:
-                    e = json.loads(ln)
-                except Exception:
-                    continue
-                if not isinstance(e, dict) or e.get("isSidechain") or e.get("type") != "user":
-                    continue
-                # only what the person typed: a skill body, a subagent report or a summary is stored as an
-                # isMeta / non-human user entry, and its text would otherwise read as their consent
-                org = e.get("origin")
-                if e.get("isMeta") or e.get("isCompactSummary") or (isinstance(org, dict) and org.get("kind") not in (None, "human")):
-                    continue
-                c = (e.get("message") or {}).get("content")
-                if isinstance(c, str):
-                    txt = c
-                elif isinstance(c, list) and not any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
-                    txt = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict) and x.get("type") == "text")
-                else:
-                    continue
-                if txt.strip():
-                    prompt = txt
-    except Exception:
-        pass
-    return prompt.replace("\n", " ")[:4000]
+def stash_not_applied(base, refs):
+    """None when dropping `refs` loses nothing: one stash entry, and every path it holds is dirty in `base`'s tree
+    or holds the entry's version there. Otherwise the reason. Anything unverifiable is a reason (fail closed)."""
+    if len(refs) != 1:
+        return "name exactly one entry (stash@{n}), never the implicit top"
+    def git(*a):
+        p = subprocess.run(["git", "-C", base] + list(a), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        return p.stdout if p.returncode == 0 else None
+    sha = (git("rev-parse", "--verify", "--quiet", refs[0] + "^{commit}") or "").strip()
+    if not sha or sha not in (git("stash", "list", "--format=%H") or "").split():
+        return "%s is not a stash entry here" % refs[0]
+    top = (git("rev-parse", "--show-toplevel") or "").strip()
+    tracked = git("diff", "--name-only", "--no-renames", sha + "^1", sha)
+    if tracked is None or not top:
+        return "cannot read the entry"
+    paths = [(p, sha) for p in tracked.split("\n") if p]
+    if git("rev-parse", "--verify", "--quiet", sha + "^3") is not None:
+        paths += [(p, sha + "^3") for p in (git("ls-tree", "-r", "--name-only", sha + "^3") or "").split("\n") if p]
+    for p, src in paths:
+        if (git("status", "--porcelain", "--", ":/" + p) or "").strip():
+            continue
+        want = (git("rev-parse", "--verify", "--quiet", "%s:%s" % (src, p)) or "").strip()
+        f = os.path.join(top, p)
+        have = (git("hash-object", "--", f) or "").strip() if os.path.isfile(f) else ""
+        if want != have:
+            return "%s still holds work not in this tree (%s)" % (refs[0], p)
+    return None
 
 try:
     sys.exit(main())

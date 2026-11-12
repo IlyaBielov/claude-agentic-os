@@ -1,87 +1,61 @@
 ---
 paths:
-  - "**/scenarios.md"
+  - "**/qa-cases.md"
+  - "**/verify.md"
   - "**/plan.md"
 ---
 
-# Designing verify scenarios — test the delta, not the system
+# QA cases — test what QA will test
 
-Read by the planner on every plan (its always-read set, `agents/planner.md` § Project rules). Moved
-out of the paths-scoped `flow-tdd-bdd.md`, which owns the loop these scenarios plug into.
+The `qa-cases` agent writes `work/<KEY>/qa-cases.md` from the ticket, its comments, the mockups and the BE —
+blind to the plan (`agents/qa-cases.md` owns the format). The person reads the cases at the plan gate, the
+`verify` agent runs them at Review (`agents/verify.md`). WHY (2026-11-01, ISTL-7895): 10 of 11 bugs QA returned
+came from understanding the ticket wrong or from the FE↔BE contract — not from code a spec could catch. A case
+written from the ticket alone, compared with the plan by the person, catches the first; `Запит` + `БД` catch
+the second.
 
-The planner writes `verify` rows with a technique, not by restating each AC once. The set size follows
-the size of the CHANGE, never the number of ACs — with one fixed point per criterion, below.
+## What a case is
+One thing a user does and three things it must lead to:
+- **Екран** — what the user sees: text, a button's state, a message.
+- **Запит** — the request the FE sends: method, path, the fields and their values; «не йде запит» is an
+  expectation too. This is where QA found our bugs (a field missing, a value that never reached the BE, a save
+  split into two requests).
+- **БД** — the stored document after the action, read back read-only (`rules/flow-dev-db.md`); «—» when nothing
+  is written.
+Plus `Хто` (role and account state — the real account on dev, or «на dev нема: …»), `Кроки` with concrete values,
+`Джерело` (where the expected result comes from: the AC, a comment, the mockup, a BE line — a failure is judged
+against it) and `Запис` (what running the case leaves on the shared dev and how it is removed —
+`rules/flow-dev-db.md` § Writes). Expected values come from the ticket or `rules/code-domain-knowledge.md`, never
+invented. The author tries the P1 cases on the serve up to the action before returning them (a step that cannot be
+done is rewritten, not discovered at Review), and writes no case for a criterion that is not the FE's.
 
-## One headline test per criterion
-The person reads the criteria top to bottom, in the ticket's order, and under each one wants to see the
-test that says it holds (`agents/planner.md` § Spec map — the tree):
-- **Every criterion this round proves has exactly one `★` row** — its acceptance test as the person reads
-  the criterion. `★ verify·e2e` whenever a browser can observe it (DOM, network, console — a response
-  size, a 404, a warning are observable); `★ check` (a deterministic command and its expected output)
-  only for what no browser sees (a build, the dist, a grep), the reason in Assert via.
-- A criterion no browser can reach deterministically (the no-verdict rule below — an event only a second
-  account produces) → `★ unit (no e2e: <why>)`, the reason required — a `### Decisions` line, named at the Plan gate, not asked.
-- The ★ follows the bucket: **NEW** behavior → a new test; **INHERITED** → the existing test id, no new
-  test; a criterion the plan defers or calls already true → no ★.
-- **The person put e2e off** («no e2e this round»): the row stays `verify·e2e (test deferred — user, <gate>)`
-  — driven by hand this round, not authored, an `e2e-todo` for `/dev-close` — never re-routed
-  `verify·manual`, which would hide the owed test and leave the criterion without a headline.
-- **Everything else under the criterion is a sub-criterion** — an edge, a paired negative, our reading,
-  our guard, the person's decision — and each is a test (`unit`, `verify·e2e`, `check`); the caps below
-  bound how many. `verify·manual` is evidence for a judgment, never a sub-criterion.
-- ADJACENT smoke rows and regression guards that answer to no criterion stay bare `own — …` («Поза AC»).
+## P1 / P2
+- **P1** — each AC's main path, and every case where the request or the DB is the point. Every AC has at least
+  one P1. A case in scope that was not run at all (`NOT-RUN`) makes the round PARTIAL; a BLOCKED case never does.
+- **P2** — an edge the ticket, a comment, the mockup or the BE names (an empty field, a toggle off, a BE
+  error, a screen state — empty, loading, mobile, role — whose result a source fixes). No case for behavior no
+  source mentions: a state nobody answers is a `❓ стан:` question for the plan gate, never an invented case.
 
-## Technique
-- **Bucket every AC by the diff, not the prose.** **NEW** (this ticket adds/changes the behavior) →
-  positive + its own spec-negatives. **INHERITED** (a copy of, or shared with, something already
-  shipped and proven — reuse the living spec / the capability suite) → one positive control that the
-  copy is wired up. **ADJACENT** (unchanged, in the blast radius) → one smoke row per neighbour, and
-  one paired-negative row for every path a removed/loosened guard used to gate (the planner's
-  removal inventory, `agents/planner.md` step 2).
-- **Every "must not / only / skip" clause is a scenario, paired with a positive control in the same
-  run** — otherwise a silent no-op is indistinguishable from a correct refusal.
-- **Technique per shape, with caps.** A boundary this ticket introduced → near-inside + near-outside
-  (+ far only when far has its own branch); a copied boundary → one in-window control. A boundary
-  «mirrored» from a deployed one is INTRODUCED when the diff adds its branch. When the input is
-  snapped / rounded / clamped before the comparison, near-inside is a RAW value that lands ON the
-  boundary after the snap (year `1920` → stop `1900`), and its Then names the payload, not only the
-  field text — ISTL-7787: typed Min 1920 snapped to the floor and dropped the filter. States (lead
-  status, order, subscription) → state-transition rows, including one invalid transition. Rejections
-  that differ only in flavour (null / missing / empty) → one row. Logic that DIFFERS per type
-  (exclusive / sale / raw checkout) → every type; behavior identical across types → pairwise.
-- **Money paths assert the split**, not "paid": which balance was charged how much, and whether the
-  card was charged at all (`rules/code-domain-knowledge.md`).
-- **No-verdict rule:** a scenario whose Then cannot be reached deterministically on dev (wall-clock
-  instants, a cron with no manual trigger) is not a scenario — a note in the plan's Risks instead.
-- **Shared dev data** (a Then that depends on records a teammate can change) stays a scenario, routed
-  `verify·manual`: the hand-driven read is the evidence, and no durable test asserts shared data
-  (`rules/flow-e2e-repo.md` § Data). That row is never a `★` (a `★` on a hand check does not count). When it
-  is a criterion's only proof, the criterion has no valid `★` yet: the plan lists it under
-  `### Open questions` (how the person wants it proven — a fixture, an FE mock, or accepting the manual
-  read), so the gate asks it; it is never parked in Risks. Accepting the read makes that row the headline:
-  `★ verify·manual (accepted — user, plan gate)` — at push it needs a PASS row on the tree being shipped. This rule owns the case; `flow-tdd-bdd.md` points here.
-- **Blocked precondition ≠ failure.** When a scenario needs something only the user may authorize
-  (a global setting, a cron trigger, a DB fixture), the plan names it up front; at verify an unmet
-  precondition is `🟤 SKIPPED (<gate>)`, never FAILED.
+## Size per lane
+- **S** (≤ 5 files, a QA return) — 3–5 cases; a return's case reproduces what QA saw.
+- **M** — up to 10 P1 + a few P2.
+- **L** (> 15 files, a new screen) — as M per screen; still one case per thing QA would try, not per edge.
+A fix round re-runs only the failed cases and those whose steps touch the fixed files.
 
-## Budget — `PLAN_BUDGET=warn|block` (os-rebuild step 2; unset = none of this binds)
-The set is sized to the diff, and what is cut is named, never dropped silently (`scenarios-lint.sh` § 8 counts it).
-- **Tier per row** in the AC cell — `AC3 · P2`, `AC3 · own · P3 — <why>` (`lib/criteria.ts` reads it):
-  **P1** = the ★, every spec-negative («must not / only / skip» in the AC's own words) and the smoke-ring;
-  **P2** = a boundary, a state, depth; **P3** = the rest.
-- **Per criterion:** the ★ plus at most two rows under it. `AC · own` — at most one per criterion, and only `unit`.
-- **Ceiling of the set** by the surfaces of the diff (a component · an endpoint · a store), from plan.md
-  `### Scope` (`- Surfaces: <n> — <names>`; absent → counted from `Files to modify`): 1 → 25 scenarios, 2 → 40,
-  3+ → 60. Over it only with `BUDGET-OVERRIDE: <the concrete risk>` under `### Decisions`.
-- **Cut order** when it overflows: robustness → extra boundaries → INHERITED → ADJACENT; the ★ and a
-  spec-negative are never cut. Every cut row becomes one line of `### Ризики, не перевіряємо` in plan.md — the
-  Plan gate shows that block under «Зверни увагу».
-- **One spec file per criterion:** two criteria's unit rows never share a Target file; what they share is a
-  `#### Foundation` step with its own spec.
-- **A shared component:** one row for the component itself plus one smoke on the host the ticket names; every
-  other host is a line in Ризики.
-- **A hand read is EVIDENCE:** a `verify·manual` row that is not the ★ stands under its criterion as evidence —
-  `ac-ledger.sh close` does not count its FAILED in the round, `/dev-review` opens no fix-list item on it, it
-  stays visible in `verify.md`, at the gate and in `ac-status.sh` (`◇ EVIDENCE`).
-- **e2e authoring:** only the ★ and P1 rows become durable tests; a P2/P3 row is proven by hand in the round
-  and is not authored unless the person says so.
+## A failure has a cause
+- **код** — the app does something other than the case says, and it can be shown: action → what was seen
+  (screen / request / DB) → what was expected. Only this becomes a fix item (`fix-list.sh`).
+- **дані** — dev lacks the data the case needs (an account state, a valid profile value), or the case would need
+  a write its `Запис:` line does not allow (a direct Mongo write, money, a message, a shared setting). `BLOCKED`, a
+  note at push; mock with `page.route` when the mock still reaches the check.
+- **середовище** — a flag off (`gb.sh`), the BE down, Cloudflare Access, dev 5xx on every call. `BLOCKED`, a note.
+A case the verifier is not sure about is not FAILED — it says what it saw.
+
+## Contradictions
+Two people who say different things about what the user gets: the case is written for each reading and marked
+`❓ суперечність: <хто> vs <хто>`. The plan gate asks it — the agent never picks, even when a source calls one of
+them «the decision».
+
+## Unit tests are separate
+The plan names the unit specs the implementer writes after the code (`angular-unit-testing` skill); they prove
+logic, not the feature. A criterion only a browser can show is proven by its QA case, not by a spec.

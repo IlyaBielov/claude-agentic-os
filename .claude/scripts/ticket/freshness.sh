@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# freshness.sh <KEY> [--fetch] [hot] | --all peers — is everything the ticket stands on fresh? A fast probe (<10 s).
+# freshness.sh <KEY> [--fetch] [hot] | --all peers — is everything the ticket stands on fresh? Usually < 10 s; a
+# ticket changed in Jira since research adds one full fetch into a temp dir to name the delta.
 #
 # Rows (Ukrainian, one per input), then the gate as the LAST line:
 #   гілка        the ticket branch vs origin/main. ONE-BRANCH rule (worktree-setup.sh): a branch whose commits
@@ -15,7 +16,7 @@
 #                and only on files BOTH changed (peer_probe: the rest is base drift, the dev row's business); a
 #                ticket already in dev counts only what it adds on top (own_base). A conflict after a rename on one
 #                side is reported under the new name the other side never touched, so it is not counted (known gap).
-#   main checkout · BE (be-lib.sh repo_freshness) · e2e-tests · project.db — reference trees the agents read.
+#   main checkout · BE (be-lib.sh repo_freshness) · project.db — reference trees the agents read.
 #   READY: … — nothing stale that blocks (🟠 rows on the reference trees are advice, never a stop)
 #   NEEDS-DECISION (stale-branch|dev-conflicts|ticket-changed, …) — the ticket branch is behind origin/main and
 #                not shipped, and/or the tree conflicts with origin/dev, and/or the Jira ticket got a comment,
@@ -23,7 +24,7 @@
 #   ERROR: … — no FE repo
 # Exit 0 on READY / NEEDS-DECISION (the last line is the verdict), 1 on ERROR.
 #
-# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev · e2e: main), in parallel, then the local
+# --fetch  one `git fetch` per repo first (FE: main + dev · BE: dev), in parallel, then the local
 #          main / dev fast-forwarded to them (lib/ff-refs.sh, its 🟠 lines become rows); a ref-lock
 #          collision with another session cannot happen: git_fetch queues them. Without it: the refs as last fetched.
 # --all peers  instead: every pair of open tickets (the same probe), one 🟠 per conflicting pair with its files in
@@ -54,15 +55,13 @@ done
 
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../env/be-lib.sh"   # ws.sh (ws_root, fe_repo) · ROOT · BE_DIR · MONO_DIR · repo_freshness — definitions only
-. "$SDIR/../lib/ff-refs.sh"
+. "$SDIR/../lib/git-branch.sh"   # ff-refs.sh (git_fetch · ff_local_refs) · base_refs · shipped_counts · key_msg_re
+[ -z "$KEY" ] || key_ok "$KEY" || { echo "ERROR: not a ticket key: '$KEY' ($USAGE)"; exit 1; }
 REPO="$(fe_repo 2>&1)" || { echo "ERROR: $REPO"; exit 1; }
 WT="$ROOT/.worktrees/$KEY"
-E2E_REPO="${ISTL_E2E_REPO:-$ROOT/e2e-tests}"
 DB="${CLAUDE_DB:-$ROOT/.claude/project.db}"
-DEF="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
-DEF="${DEF:-main}"
-DEV="${WORKTREE_DEV_BRANCH:-dev}"; DEV="${DEV#origin/}"
-DEV_SHA="$(git -C "$REPO" rev-parse --verify -q "origin/$DEV" 2>/dev/null || true)"
+base_refs "$REPO"; DEF="$BR_DEF"; DEV="$BR_DEV"
+DEV_SHA="$(git -C "$REPO" rev-parse --verify -q "origin/$DEV" 2>/dev/null || true)"   # re-read after --fetch below
 
 probe_tree() {   # <worktree> → a commit of the tree as it stands (staged, unstaged, untracked), built in a THROWAWAY
                  # index seeded from a copy of the real one (stat cache → no rehash of every file); the worktree's own
@@ -96,11 +95,9 @@ own_base() {     # <dir> <HEAD> → where a tree's UNSHIPPED work starts: once H
                  # origin/dev, the last shipped commit (merge-base with dev) — what dev already has is no longer its
                  # diff; else nothing (own_files falls back to the merge-base with origin/main)
   [ -n "$DEV_SHA" ] || return 0
-  local ahead
   if git -C "$1" merge-base --is-ancestor "$2" "origin/$DEV" 2>/dev/null; then echo "$2"; return 0; fi
-  ahead="$(git -C "$1" rev-list --count "origin/$DEF..$2" 2>/dev/null || echo 0)"
-  [ "$ahead" -gt 0 ] && [ "$(git -C "$1" rev-list --count "origin/$DEF..$2" --not "origin/$DEV" 2>/dev/null || echo "$ahead")" -lt "$ahead" ] \
-    && git -C "$1" merge-base "$2" "origin/$DEV" 2>/dev/null
+  shipped_counts "$1" "$DEF" "$DEV" "$2"
+  [ "$SC_SHIPPED" = "1" ] && git -C "$1" merge-base "$2" "origin/$DEV" 2>/dev/null
   return 0
 }
 
@@ -176,13 +173,11 @@ if [ "$FETCH" = "1" ]; then
   fetch_repo "$REPO" "$DEF" "$DEV" & p_fe=$!
   fetch_repo "$BE_DIR" dev & p_be=$!
   fetch_repo "$MONO_DIR" dev & p_mono=$!
-  fetch_repo "$E2E_REPO" main & p_e2e=$!
   wait "$p_fe" || FETCH_FAIL="FE"
   wait "$p_be" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }ispeedtolead-be"
   wait "$p_mono" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }istl-monorepo"
-  wait "$p_e2e" || FETCH_FAIL="${FETCH_FAIL:+$FETCH_FAIL, }e2e-tests"
   # a fetch never moves a local branch — move the base ones (checked-out ones stay: their owners move them)
-  FF_ROWS="$(ff_local_refs "$REPO" "$DEF" "$DEV"; ff_local_refs "$BE_DIR" main dev; ff_local_refs "$MONO_DIR" main dev; ff_local_refs "$E2E_REPO" main)"
+  FF_ROWS="$(ff_local_refs "$REPO" "$DEF" "$DEV"; ff_local_refs "$BE_DIR" main dev; ff_local_refs "$MONO_DIR" main dev)"
 fi
 
 # ── hot: dev-only drift ────────────────────────────────────────────────────────────────────────────
@@ -209,12 +204,8 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   CUR="$(git -C "$WT" branch --show-current 2>/dev/null || echo '?')"
   HEAD_SHA="$(git -C "$WT" rev-parse HEAD)"
   BEHIND="$(git -C "$WT" rev-list --count "HEAD..origin/$DEF" 2>/dev/null || echo 0)"
-  AHEAD="$(git -C "$WT" rev-list --count "origin/$DEF..HEAD" 2>/dev/null || echo 0)"
-  NOT_IN_DEV="$AHEAD"   # the SHIPPED rule of worktree-setup.sh, verbatim
-  if [ "$AHEAD" != "0" ] && [ -n "$DEV_SHA" ]; then
-    NOT_IN_DEV="$(git -C "$WT" rev-list --count "origin/$DEF..HEAD" --not "origin/$DEV" 2>/dev/null || echo "$AHEAD")"
-    [ "$NOT_IN_DEV" -lt "$AHEAD" ] && SHIPPED=true
-  fi
+  shipped_counts "$WT" "$DEF" "$DEV"   # THE shipped rule (lib/git-branch.sh), the same as worktree-setup.sh
+  AHEAD="$SC_AHEAD"; NOT_IN_DEV="$SC_NOT_IN_DEV"; [ "$SC_SHIPPED" = "1" ] && SHIPPED=true
   if [ "$SHIPPED" = true ]; then
     echo "🟢 гілка $CUR — $((AHEAD - NOT_IN_DEV)) з $AHEAD комітів уже в $DEV; $BEHIND позаду origin/$DEF — так і має бути"
   elif [ "$BEHIND" = "0" ]; then
@@ -247,7 +238,7 @@ if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     out="$(merge_probe "$WT" "origin/$DEF" "$PROBE")"; mapfile -t MC < <(conflicts_of "$out")
     echo "🔵 влиття origin/$DEF у гілку — ${#MC[@]} конфлікт(ів)$([ "${#MC[@]}" -gt 0 ] && printf ': %s' "$(printf '%s\n' "${MC[@]##*/}" | head -5 | paste -sd' ' -)")"
     # the dev sample: paths our own merges into dev changed by hand (evil-merge content) — the same files want the same hand
-    SAMPLE="$(git -C "$WT" log --merges --first-parent "origin/$DEV" --format=%H --grep="$KEY" \
+    SAMPLE="$(git -C "$WT" log --merges --first-parent "origin/$DEV" --format=%H -E --grep="$(key_msg_re "$KEY")" \
       | while read -r m; do git -C "$WT" show --cc --format= --name-only "$m"; done | sed '/^$/d' | sort -u)"
     [ -z "$SAMPLE" ] || echo "   зразок $DEV — $(wc -l <<<"$SAMPLE") файл(ів) наші мержі правили руками: $(head -5 <<<"$SAMPLE" | xargs -n1 basename | paste -sd' ' -)"
   fi
@@ -330,14 +321,6 @@ fi
 
 repo_freshness "ispeedtolead-be" "$BE_DIR" || true
 repo_freshness "istl-monorepo" "$MONO_DIR" || true
-
-if git -C "$E2E_REPO" rev-parse --git-dir >/dev/null 2>&1; then
-  e_br="$(git -C "$E2E_REPO" branch --show-current 2>/dev/null || echo '')"
-  e_behind="$(git -C "$E2E_REPO" rev-list --count HEAD..origin/main 2>/dev/null || echo '?')"
-  if [ "$e_br" != "main" ]; then echo "🟠 e2e-tests — на '$e_br', не на main"
-  elif [ "$e_behind" = "0" ]; then echo "🟢 e2e-tests — 0 позаду origin/main"
-  else echo "🟠 e2e-tests — $e_behind позаду origin/main (e2e.sh підтягне на наступному запуску)"; fi
-fi
 
 if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1; then
   idx="$(sqlite3 -readonly "$DB" "SELECT value FROM meta WHERE key='fe_head_sha'" 2>/dev/null || true)"

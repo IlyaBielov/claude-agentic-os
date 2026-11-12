@@ -2,6 +2,8 @@
 # Source it; it defines functions only. Inputs are passed explicitly; classify_branches reports through
 # CB_* variables (documented below). Safe under `set -Eeuo pipefail` + an ERR trap: no unguarded failure.
 #
+#   base_refs <repo>           → BR_DEF (origin/HEAD, else main) · BR_DEV (WORKTREE_DEV_BRANCH, else dev), bare names
+#   shipped_counts <dir> <def> <dev> [rev] → SC_AHEAD · SC_NOT_IN_DEV · SC_SHIPPED (some commits already in dev)
 #   key_branch_re <KEY>        → ERE: KEY as a whole segment of a branch name   ((^|/)KEY(-|$))
 #   key_msg_re <KEY>           → ERE: KEY as a whole token in commit text / PR titles
 #                                (ISTL-123 never matches ISTL-1234, PRDT-36 never PRDT-360)
@@ -33,8 +35,9 @@
 #   live      everything else, incl. a fresh branch with no commits while main has no KEY commit.
 #
 # ── classify_branches: decision order (first match wins) ──
-#   0. fetch: ls-remote the KEY's heads (remote truth — a stale refs/remotes/origin/x never counts), ONE
-#      fetch of main + dev + those heads. Candidates = origin heads (newest first) + local-only branches.
+#   0. fetch: ONE ls-remote of main + dev + the KEY's heads (remote truth — a stale refs/remotes/origin/x never
+#      counts); ONE fetch of them, skipped when every tip already equals its refs/remotes/origin/* ref.
+#      Candidates = origin heads (newest first) + local-only branches.
 #      ls-remote or the main fetch failing → ERROR (offline): no branch decision without remote truth
 #      (never a NEW from a stale view). <main> = <dev> → ERROR (base-is-dev): dev is never a base.
 #   1. <worktree> exists → CONTINUE its branch (the earlier decision stands); a <pick>/<new> that
@@ -80,6 +83,27 @@
 #   CB_MSG       one human line for ERROR
 
 . "$(dirname "${BASH_SOURCE[0]}")/ff-refs.sh"   # git_fetch (locked) · ff_local_refs — after every fetch below
+
+# base_refs <repo> → BR_DEF (the default branch, origin/HEAD, else main) · BR_DEV (the integration branch,
+# WORKTREE_DEV_BRANCH, else dev) — both bare names. One definition for git-context, worktree-setup, freshness.
+base_refs() {
+  BR_DEF="$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
+  BR_DEF="${BR_DEF:-main}"
+  BR_DEV="${WORKTREE_DEV_BRANCH:-dev}"; BR_DEV="${BR_DEV#origin/}"
+}
+
+# shipped_counts <dir> <def> <dev> [<rev>] → SC_AHEAD (commits of origin/<def>..<rev>) · SC_NOT_IN_DEV (of those, not in
+# origin/<dev>) · SC_SHIPPED 1 when some are already in dev. THE rule: a shipped branch is mid-life — behind main is
+# expected, it is never rebased (worktree-setup.sh, freshness.sh). Always returns 0.
+shipped_counts() {
+  local rev="${4:-HEAD}"
+  SC_AHEAD="$(git -C "$1" rev-list --count "origin/$2..$rev" 2>/dev/null || echo 0)"; SC_NOT_IN_DEV="$SC_AHEAD"; SC_SHIPPED=0
+  if [ "$SC_AHEAD" != "0" ] && git -C "$1" rev-parse --verify --quiet "origin/$3" >/dev/null 2>&1; then
+    SC_NOT_IN_DEV="$(git -C "$1" rev-list --count "origin/$2..$rev" --not "origin/$3" 2>/dev/null || echo "$SC_AHEAD")"
+    [ "$SC_NOT_IN_DEV" -lt "$SC_AHEAD" ] && SC_SHIPPED=1
+  fi
+  return 0
+}
 
 key_branch_re() { printf '(^|/)%s(-|$)' "$1"; }
 key_msg_re()    { printf '(^|[^A-Za-z0-9])%s([^0-9]|$)' "$1"; }
@@ -201,16 +225,26 @@ classify_branches() {
     _cb_set ERROR base-is-dev "" ""; CB_MSG="the integration branch (WORKTREE_DEV_BRANCH='$dev') is the base '$main' — an integration branch is never a base; fix WORKTREE_DEV_BRANCH"
     return 0
   fi
-  # 0 — remote truth + ONE fetch (dev or a KEY head missing on origin must not cost main). An unreachable
-  # origin is an ERROR, never "no branch" → NEW: the decision needs remote truth.
-  if ! heads="$(key_heads "$repo" "$key")"; then
+  # 0 — remote truth + at most ONE fetch (dev or a KEY head missing on origin must not cost main). An unreachable
+  # origin is an ERROR, never "no branch" → NEW: the decision needs remote truth. ONE ls-remote answers both the
+  # KEY's heads and main / dev's tips; the fetch runs only when one of them differs from refs/remotes/origin/*
+  # (2026-11-05: git-context and worktree-setup each fetched the same refs a minute apart, ~1–3 s apiece).
+  local lsr need=0 sha ref
+  if ! lsr="$(git -C "$repo" ls-remote --heads origin "$main" "$dev" "*$key*" 2>/dev/null)"; then
     CB_FETCH_OK=0; _cb_set ERROR offline "" ""
     CB_MSG="cannot reach origin — no branch decision without remote truth (check network / VPN / access, then re-run)"
     return 0
   fi
+  heads="$(sed 's#^[0-9a-f]*[[:space:]]*refs/heads/##' <<<"$lsr" | grep -E "$kbre" | sort -u || true)"
   if [ -n "$heads" ]; then mapfile -t CB_REMOTES <<<"$heads"; fi
+  while read -r sha ref; do
+    b="${ref#refs/heads/}"
+    { [ "$b" = "$main" ] || [ "$b" = "$dev" ] || grep -qE "$kbre" <<<"$b"; } || continue
+    [ "$(git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$b" 2>/dev/null)" = "$sha" ] || need=1
+  done <<<"$lsr"
+  grep -qE "[[:space:]]refs/heads/$main\$" <<<"$lsr" || need=1   # origin/main absent from the answer: let fetch say why
   for b in ${CB_REMOTES[@]+"${CB_REMOTES[@]}"}; do [ -n "$b" ] && refspecs+=("+refs/heads/$b:refs/remotes/origin/$b"); done
-  if ! git_fetch "$repo" origin "$main" "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null; then
+  if [ "$need" = "1" ] && ! git_fetch "$repo" origin "$main" "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null; then
     git_fetch "$repo" origin "$main" --quiet 2>/dev/null || CB_FETCH_OK=0
     git_fetch "$repo" origin "$dev" ${refspecs[@]+"${refspecs[@]}"} --quiet 2>/dev/null || true
   fi

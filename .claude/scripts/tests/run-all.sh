@@ -9,11 +9,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 V=0; [ "${1:-}" = "-v" ] && V=1
 PASS=0; FAIL=0
-for t in limits-selftest.sh floor-guard-selftest.sh perf-compare-selftest.sh rule_scan-selftest.sh \
-         verify-media-selftest.sh plan-budget-selftest.sh notify-selftest.sh wf-result-selftest.sh epoch-selftest.sh \
-         design-check-selftest.sh implement-epochs-selftest.sh micro-rounds-selftest.sh dev-smoke-selftest.sh fe-warm-selftest.py spec-sync-selftest.py; do
+for t in limits-selftest.sh fix-list-selftest.sh perf-compare-selftest.sh rule_scan-selftest.sh plan-cases-diff-selftest.sh db-ledger-selftest.sh impl-ledger-selftest.sh merge-siblings-selftest.sh \
+         notify-selftest.sh dev-access-selftest.sh codex-profile.test.sh codex-run-selftest.sh workflows-selftest.js fe-warm-selftest.py; do
   case "$t" in
     *.py) out="$(timeout 600 python3 -I "$HERE/$t" 2>&1)"; rc=$? ;;
+    *.js) out="$(timeout 600 node "$HERE/$t" 2>&1 </dev/null)"; rc=$? ;;
     *)    out="$(timeout 600 bash "$HERE/$t" 2>&1 </dev/null)"; rc=$? ;;
   esac
   if [ "$rc" -eq 0 ]; then PASS=$((PASS+1)); echo "🟢 $t"

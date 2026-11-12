@@ -2,7 +2,11 @@
 // Mobile (Pixel 7 emulation, CPU throttled ×4), fresh context per run, 13 s settle. Navigates only.
 import fs from 'fs';
 import { createRequire } from 'module';
-const ROOT = new URL('../../../e2e-tests/package.json', import.meta.url).pathname; // Playwright from the company e2e repo's checkout
+import { execFileSync } from 'child_process';
+// Playwright from the playwright-cli install (the company e2e checkout that used to carry it is gone, 2026-11-01);
+// PERF_PLAYWRIGHT_FROM=<a package.json that depends on playwright> overrides it
+const ROOT = process.env.PERF_PLAYWRIGHT_FROM
+  || `${execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim()}/@playwright/cli/package.json`;
 const { chromium, devices } = createRequire(ROOT)('playwright');
 
 const [BASE, ROUTES, STATES, RUNS = '3'] = process.argv.slice(2);

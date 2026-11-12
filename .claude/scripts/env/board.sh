@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # board.sh — the ticket board as JSON, for the cockpit mod (.claude/mods/istl-cockpit).
 #
-#   board.sh            → one JSON object: { "tickets": [ … ], "repo": "<gh url>", "remote": "up|vpn|down", "at": <epoch> }
-#                         (each ticket carries its own "jira" link)
+#   board.sh            → one JSON object: { "tickets": [ … ], "repo": "<gh url>", "remote": "up|vpn|down", "be": { … }, "at": <epoch> }
+#                         (`be` = the cockpit header's BE row: remote · v1 · v2 · rabbit (up|starting|down) · swagger ·
+#                         phase (v2 booting) · svc { ready, total, unhealthy, uptime, down[] } | null · ports)
+#                         (each ticket carries its own "jira" link; `status` + `statusCat` = its column on the Jira
+#                         board from istl-cache/jira-status — "" when Jira did not answer; `branch` = the worktree's
+#                         git ref; `codex` = { role, since } while codex-run.sh runs for it, else null)
 #
 # One ticket per .worktrees/<KEY>, newest state.md first — the same set and order as the status line's
 # worktree rows. Phase, 🔒 and PR come from lib/board-rows.awk (+ lib/state-machine.awk), the very program
-# statusline.sh runs, so the board and the cockpit agree by construction. It only READS: the status line's
-# caches (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes — refreshed by its 1 Hz render) and
-# work/<KEY>/{state,ticket,research}.md. No network, no git: a call costs one awk and one python.
-#
-# `acs` — the ticket's acceptance criteria as ac-status.sh --json ticks them (lib/criteria.ts, the one parser
-# every gate reads), slimmed for reading: each criterion's short title, the ticket's own text, its state and
-# fate, and the tests under it. ac-status costs ~0.7 s a ticket, so its answer is cached per ticket in
-# istl-cache/board-ac/<KEY>.json under a signature of work/<KEY>/'s files and the worktree's git counts, and
-# re-run when that moves or the cache is older than AC_TTL seconds (a spec run can go stale without either).
+# statusline.sh runs, so the board and the cockpit agree by construction. It reads the caches
+# (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes, be-svc, jira-status, codex/run-*) and
+# work/<KEY>/{state,ticket,research}.md; a call costs one awk and one python.
+# It also KEEPS the caches fresh (2026-11-10, lib/board-cache.sh): the ticket rows left the status line, so the
+# board starts the due PR (300 s) / git (45 s) / probe (10 s) / BE-services (30 s) refreshers itself — in the background, throttled, one
+# flock per cache shared with the status line, so nothing is refreshed twice and this call never waits for the
+# network (only the very first probe of a boot runs in the foreground). BOARD_NO_REFRESH=1 → read-only (tests).
 #
 # `cmd` — the command a person would type next, by the resume rule (CLAUDE.md § Entry points, the
 # SessionStart "Resume state" block): a 🔒 gate → the SAME step's command (it shows the gate again);
@@ -32,6 +34,22 @@ for d in "$WS"/.worktrees/*/; do
   [[ -d "$d" ]] || continue; k=${d%/}; k=${k##*/}; [[ "$k" == .* ]] && continue; KEYS+=("$k")
 done
 
+# ── keep the caches fresh: whoever draws them refreshes them (lib/board-cache.sh)
+if [[ "${BOARD_NO_REFRESH:-0}" != 1 ]]; then
+  . "$_here/../lib/ws.sh"; . "$_here/../lib/board-cache.sh"
+  SLCACHE=$C; [[ -d "$C" ]] || mkdir -p "$C" 2>/dev/null
+  printf -v NOW '%(%s)T' -1; BC_ENV=$_here; BE_ROW=1; declare -A MT=() PORT_OF=(); WTKEYS=("${KEYS[@]}")
+  PRCACHE="$C/pr-status"; GITCACHE="$C/git-state"; PROBECACHE="$C/probes"; BESVCCACHE="$C/be-svc"
+  if [[ -f "$WS/.worktrees/.ports" ]]; then
+    while IFS= read -r _l; do
+      _k=${_l%%=*}; [[ "$_l" == *=* && -z "${PORT_OF[$_k]+x}" ]] || continue
+      _p=${_l#*=}; PORT_OF[$_k]=${_p%%[^0-9]*}
+    done < "$WS/.worktrees/.ports"
+  fi
+  bc_gh_repo
+  bc_refresh pr git probe besvc
+fi
+
 files=()
 [[ -f "$C/pr-status" ]] && files+=("$C/pr-status")
 [[ -f "$C/git-state" ]] && files+=("$C/git-state")
@@ -46,8 +64,7 @@ ROWS=""
 (( ${#KEYS[@]} > 0 )) && ROWS=$(awk -v keys="${KEYS[*]}" -v gs=1 "$SM_AWK$BOARD_AWK" "${files[@]}" /dev/null 2>/dev/null)
 
 ROWS="$ROWS" WS="$WS" C="$C" AC_TTL="${AC_TTL:-300}" python3 -I - <<'PY'
-import json, os, re, subprocess, time
-from concurrent.futures import ThreadPoolExecutor
+import json, os, re, time
 
 ws, c = os.environ["WS"], os.environ["C"]
 work = os.path.join(ws, ".claude", "work")
@@ -72,14 +89,55 @@ for line in read(os.path.join(ws, ".worktrees", ".ports")).splitlines():
     if k and m and k not in ports:
         ports[k] = int(m.group())
 
+# the backends (the cockpit header's BE row — the same probe cache the status line's fallback row reads):
+# BE/MO/RB carry a dot (🟢 up · 🟠 starting · else down), MO also the boot phase, SW up|down, RM up|vpn|down
+DOT = {"🟢": "up", "🟠": "starting"}
 serving, backend, remote = {}, {}, ""
+be = {"remote": "", "v1": "down", "v2": "down", "rabbit": "down", "swagger": False, "phase": "", "svc": None,
+      "ports": {"v1": int(os.environ.get("ISTL_BE_PORT") or 3000), "v2": int(os.environ.get("ISTL_MONO_PORT") or 3001),
+                "swagger": int(os.environ.get("ISTL_SWAGGER_PORT") or 8080)}}
 for line in read(os.path.join(c, "probes")).splitlines():
     f = line.split()
     if len(f) >= 3 and f[0] == "SV":
         serving[f[1]] = f[2] == "🟢"
         backend[f[1]] = f[3] if len(f) > 3 else "local"
     elif len(f) >= 2 and f[0] == "RM":
-        remote = f[1]
+        remote = be["remote"] = f[1]
+    elif len(f) >= 3 and f[0] in ("BE", "MO"):
+        be["v1" if f[0] == "BE" else "v2"] = DOT.get(f[2], "down")
+        if f[0] == "MO" and len(f) > 3 and f[3] != "-" and be["v2"] != "up":
+            be["phase"] = f[3]
+    elif len(f) >= 2 and f[0] == "RB":
+        be["rabbit"] = DOT.get(f[1], "down")
+    elif len(f) >= 2 and f[0] == "SW":
+        be["swagger"] = f[1] == "up"
+# the monorepo services be-serve.sh selected: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" (empty = the stack is not up)
+f = read(os.path.join(c, "be-svc")).split()
+if len(f) >= 5 and f[0].isdigit() and f[1].isdigit() and int(f[1]) > 0:
+    be["svc"] = {"ready": int(f[0]), "total": int(f[1]), "unhealthy": int(f[2]) if f[2].isdigit() else 0,
+                 "uptime": "" if f[3] == "-" else f[3],
+                 "down": [] if f[4] == "-" else [d.replace("-service", "") for d in f[4].split(",")]}
+
+# the Jira board column per ticket (jira/jira-status.sh fills the cache once per session): KEY \t status \t category
+jstatus = {}
+for line in read(os.path.join(c, "jira-status")).splitlines():
+    f = line.split("\t")
+    if len(f) >= 2 and f[0] and f[1]:
+        jstatus[f[0]] = (f[1], f[2] if len(f) > 2 else "")
+
+# a Codex run in flight (codex/codex-run.sh's marker run-<KEY>-<role> = model|effort|epoch; one older than 15 min
+# is a killed run's leftover)
+codex = {}
+try:
+    for name in os.listdir(os.path.join(c, "codex")):
+        m = re.fullmatch(r"run-([A-Z][A-Z0-9_]+-\d+)-([a-z-]+)", name)
+        if not m:
+            continue
+        f = read(os.path.join(c, "codex", name)).strip().split("|")
+        if len(f) >= 3 and f[2].isdigit() and time.time() - int(f[2]) <= 900:
+            codex[m.group(1)] = {"role": m.group(2), "since": int(f[2])}
+except OSError:
+    pass
 
 STEP = {1: "Research", 2: "Plan", 3: "Implement", 4: "Review", 5: "Push", 6: "Merge", 7: "Close", 8: "Close"}
 SAME = {1: "/dev-research", 2: "/dev-plan", 3: "/dev-implement", 4: "/dev-review", 5: "/dev-push", 6: "/dev-merge",
@@ -145,85 +203,12 @@ for row in os.environ.get("ROWS", "").splitlines():
         "cmd": cmd,
         "touched": touched,
         "jira": f"{jira}/browse/{key}",
+        "status": jstatus.get(key, ("", ""))[0],
+        "statusCat": jstatus.get(key, ("", ""))[1],
+        "branch": "" if ref in ("", "?") else ref,
+        "codex": codex.get(key),
     })
 
-# ── acceptance criteria (ac-status.sh --json), cached per ticket
-acdir = os.path.join(c, "board-ac")
-os.makedirs(acdir, exist_ok=True)
-ttl = int(os.environ.get("AC_TTL", "300"))
-DONE = {"pass", "skipped"}
-
-def signature(t):
-    d = os.path.join(work, t["key"])
-    try:
-        names = sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)))
-    except OSError:
-        return ""
-    stamp = ",".join(f"{n}:{os.stat(os.path.join(d, n)).st_mtime_ns}" for n in names)
-    # verify's media dirs too: a video lands after its `clip:` line, and a link is drawn only once its file exists
-    shots = os.path.join(d, "screens")
-    try:
-        stamp += "," + ",".join(f"{r}:{os.stat(os.path.join(shots, r)).st_mtime_ns}" for r in sorted(os.listdir(shots))
-                                if os.path.isdir(os.path.join(shots, r)))
-    except OSError:
-        pass
-    return f"{stamp}|{t['git']['dirty']}/{t['git']['ahead']}"
-
-# verify's screenshots and videos (`shot:` / `clip:` under a row), as absolute paths the pane links to;
-# a file gone (a pruned round, a teardown) is dropped, never linked
-def media(key, items):
-    out = [{"path": os.path.join(work, key, m.get("path", "")), "caption": m.get("caption", "")} for m in items or []]
-    return [m for m in out if os.path.isfile(m["path"])]
-
-def slim(raw, key):
-    items = []
-    for a in raw.get("items", []):
-        tests = [{"name": s.get("name", ""), "state": s.get("state", ""), "route": s.get("route", ""),
-                  "headline": s.get("headline") is True, "note": s.get("note", "") if s.get("state") != "pass" else "",
-                  "shots": media(key, s.get("shots")), "clips": media(key, s.get("clips"))}
-                 for s in [*a.get("scenarios", []), *(a.get("children") or [])]]
-        items.append({"n": a.get("n"), "title": a.get("title", ""), "text": a.get("text", ""),
-                      "state": a.get("state", ""), "fate": a.get("fate", ""), "fateNote": a.get("fateNote", ""),
-                      "note": a.get("note", ""), "tests": tests})
-    live = [a for a in items if a["state"] != "deferred"]
-    return {"source": raw.get("source", ""), "verdict": raw.get("verdict") or "",
-            "done": sum(a["state"] in DONE for a in live), "total": len(live),
-            "likely": sum(a["state"] == "likely" for a in live), "failed": sum(a["state"] in ("fail", "partial") for a in live),
-            "later": len(items) - len(live), "items": items}
-
-def criteria(t):
-    # one ticket's trouble (a file renamed under the scan, a full disk, an odd ac-status answer) costs that
-    # ticket its criteria, never the whole board
-    try:
-        return criteria_of(t)
-    except Exception:
-        return None
-
-def criteria_of(t):
-    sig, cache, held = signature(t), os.path.join(acdir, f"{t['key']}.json"), {}
-    try:
-        with open(cache, encoding="utf-8") as f:
-            held = json.load(f)
-        if held.get("sig") == sig and time.time() - held.get("at", 0) < ttl:
-            return held["acs"]
-    except (OSError, ValueError, KeyError):
-        pass
-    try:
-        out = subprocess.run(["bash", os.path.join(ws, ".claude", "scripts", "check", "ac-status.sh"), t["key"], "--json"],
-                             capture_output=True, text=True, timeout=30).stdout  # exit 1 = findings, JSON still printed
-        acs = slim(json.loads(out), t["key"])
-    except (subprocess.TimeoutExpired, ValueError):
-        return held.get("acs")       # a slow or broken run keeps the last good criteria, never «no criteria yet»
-    tmp = f"{cache}.tmp.{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"sig": sig, "at": time.time(), "acs": acs}, f, ensure_ascii=False)
-    os.replace(tmp, cache)
-    return acs
-
-with ThreadPoolExecutor(max_workers=4) as pool:
-    for t, acs in zip(tickets, pool.map(criteria, tickets)):
-        t["acs"] = acs if acs and acs["items"] else None
-
 tickets.sort(key=lambda t: (t["touched"], t["key"]), reverse=True)
-print(json.dumps({"tickets": tickets, "repo": repo, "remote": remote, "at": int(time.time())}, ensure_ascii=False))
+print(json.dumps({"tickets": tickets, "repo": repo, "remote": remote, "be": be, "at": int(time.time())}, ensure_ascii=False))
 PY

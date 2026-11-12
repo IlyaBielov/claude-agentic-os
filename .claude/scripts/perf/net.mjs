@@ -2,7 +2,11 @@
 // Desktop 1920×1080, fresh context, 12 s window from the document request. Navigates only, never clicks.
 import fs from 'fs';
 import { createRequire } from 'module';
-const ROOT = new URL('../../../e2e-tests/package.json', import.meta.url).pathname; // Playwright from the company e2e repo's checkout
+import { execFileSync } from 'child_process';
+// Playwright from the playwright-cli install (the company e2e checkout that used to carry it is gone, 2026-11-01);
+// PERF_PLAYWRIGHT_FROM=<a package.json that depends on playwright> overrides it
+const ROOT = process.env.PERF_PLAYWRIGHT_FROM
+  || `${execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim()}/@playwright/cli/package.json`;
 const { chromium } = createRequire(ROOT)('playwright');
 
 const [BASE, ROUTES, STATES] = process.argv.slice(2);

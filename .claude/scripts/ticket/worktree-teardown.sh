@@ -14,7 +14,7 @@
 #   2. worktree-stop.sh <KEY>            — the serve AND its watcher (a watcher that survived a failed build
 #                                           holds no port, so a port kill alone misses it) AND the warm
 #                                           unit-test runner (fe-check.sh <KEY> warm)
-#   3. playwright-cli -s=<KEY>[-<group>] close — the ticket's browser sessions (verify-flow.js names one per driver), best effort
+#   3. playwright-cli -s=<KEY>[-<suffix>] close — the ticket's browser sessions, best effort
 #   4. git worktree remove --force       — --force is for untracked node_modules / build output only: step 0
 #                                           already proved the tracked tree is clean; then the deps store
 #                                           drops entries no tree links (lib/deps-store.sh deps_prune)
@@ -41,10 +41,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "ERROR: not a ticket key: $KEY"; exit 2; }
-
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-. "$HERE/../lib/ws.sh"; . "$HERE/../lib/git-branch.sh"
+. "$HERE/../lib/ws.sh"
+key_ok "$KEY" || { echo "ERROR: not a ticket key: $KEY"; exit 2; }
+. "$HERE/../lib/git-branch.sh"
 ROOT="$(ws_root)" || { echo "ERROR: workspace root not found"; exit 2; }
 FE="$(fe_repo)" || { echo "ERROR: the Angular repo was not found (fe_repo)"; exit 2; }
 WT="$ROOT/.worktrees/$KEY"
@@ -68,7 +68,7 @@ fi
 # ── 2–3. serve, browser ───────────────────────────────────────────────────────────────────────────
 out="$(bash "$HERE/worktree-stop.sh" "$KEY" 2>&1 | tail -1)"; done_lines+=("serve: ${out:-stopped}")
 if command -v playwright-cli >/dev/null 2>&1; then
-  # `<KEY>` and every `<KEY>-<group>` session a verify-flow driver opened (playwright-cli list: `- <name>:`)
+  # `<KEY>` and every `<KEY>-<suffix>` session opened for it (playwright-cli list: `- <name>:`)
   sess="$(cd "$ROOT" && timeout 15 playwright-cli list 2>/dev/null | sed -n 's/^- \([^:]*\):$/\1/p' | grep -E "^$KEY(-|\$)")"
   for s in $(printf '%s\n' "$KEY" $sess | sort -u); do ( cd "$ROOT" && timeout 15 playwright-cli -s="$s" close >/dev/null 2>&1 ); done
   done_lines+=("browser sessions $KEY*: closed (best effort)")

@@ -2,8 +2,8 @@
 # ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push [--reviews-read]] [--no-gh] — what /dev-push needs to know before the commit gate, in ONE call.
 #
 # WHY: /dev-push assembled this by hand on every run — ~33 commands per run over 36 runs (2026-10-06 …
-# 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, the same on the
-# e2e worktree, a grep of the diff for secrets and debug leftovers, `gh pr list` before and after the push.
+# 10-15): `git status` / `git diff` / `diff --staged` / `log` / `rev-parse` on the FE tree, a grep of the
+# diff for secrets and debug leftovers, `gh pr list` before and after the push.
 # All of it is deterministic, so it is answered here for 0 tokens and the skill only judges the result.
 #
 # READ-ONLY: no fetch (the skill fetches at step 0(b)), no write, no ref moved. The age of the last fetch
@@ -18,19 +18,19 @@
 #   scan     ADDED lines only (diff vs the merge-base + whole untracked files), text sources only:
 #            secret · debug (console.log|debug|trace, debugger — under src/, tests/, pages/ only: a CLI script under
 #            scripts/ logs on purpose) · focus (fdescribe / fit / .only, spec files) ·
-#            stub (`throw new Error('not implemented')` under src/ — the spec-author's compile-only stub left behind) ·
+#            stub (`throw new Error('not implemented')` under src/ — a compile-only stub left behind) ·
 #            fa-icon (a Font Awesome icon in src/ — FA leaves the app, its subset font draws a missing glyph as nothing;
 #            the hit names the <app-icon> to use) · lib-css · key-comment (the ticket key in a comment — the user's code-style rule) · localhost (outside
 #            environments/ and specs)
-#   e2e      e2e-tests/.worktrees/<KEY>: branch, uncommitted / untracked, unpushed, its own focus/debug scan
 #   check    work/<KEY>/check.md's last round (written by `fe-check.sh gate` at the end of /dev-implement): PASS on the very tree
 #            being shipped, or a reason — never ran · last round not PASS · the tree moved since (files named). /dev-push
-#            runs no tsc / lint / suite / build / e2e of its own (user, 2026-10-16: «запускатися повинно один раз»);
-#            a moved tree is checked again by /dev-push (fe-check gate). Skipped like `ac` when nothing is uncommitted or unpushed.
-#   ac       ac-status.sh --ship: each criterion's ★ ran and passed on the tree being shipped (ticket files
-#            unchanged since); skipped without work/<KEY>/plan.md + scenarios.md, and when nothing is
-#            uncommitted or unpushed; judged by its LAST line (UNPROVEN=n · SHIP-READY · SKIP:) — anything else
-#            (a crash) is the reason «ac-status --ship gave no verdict»
+#            runs no tsc / lint / suite / build of its own (user, 2026-10-16: «запускатися повинно один раз»);
+#            a tree moved only by main's fast-forward is checked again by /dev-push (fe-check gate). Skipped when
+#            nothing is uncommitted or unpushed. Then the review round: state.md's review status, review.md's last
+#            round FAIL, verify.md's last `### Вердикт:` not PASS, and ANY file of the ticket (specs included) that
+#            moved since review.md's last round's tree — what ships is exactly what Review and verify judged, so a
+#            moved file goes back to /dev-review (the fix delta), never «run the check again» (2026-11-10, ISTL-0796:
+#            push ran `fix`, prettier rewrote a spec, tree 377cd098 shipped while 38f4345b was judged)
 #   pr       `gh pr list --head <branch> --state all` on the FE repo: number, state, base, draft, mergeable,
 #            assignees, url (--pr-only prints just this section — the step-7 re-check after the push) · a 🔴 line
 #            and a reason for every human review / comment (not ours, not a bot) newer than state.md's last
@@ -47,17 +47,17 @@
 #   reached dev → `REFUSED: rebased after dev` (git-flow rule 3).
 # --scan-only prints just `## scan` and the verdict, no gh — /dev-implement's check runs it before its gate, so a debug /
 # focus / key-comment hit is removed BEFORE the one gate run, not after it (ISTL-7787: a key comment found at
-# /dev-push re-ran the gate and the e2e set).
+# /dev-push re-ran the gate).
 #
 # Last line:
 #   READY: <files> file(s) · <commits> commit(s) · <pr>          nothing blocks the commit gate
-#   READY: nothing to ship — …                                     FE and e2e clean, nothing unpushed, an open PR
+#   READY: nothing to ship — …                                     FE clean, nothing unpushed, an open PR
 #   READY: committed and pushed — only the PR is left …            the same, but no open PR (step 7 opens it)
 #   NEEDS-DECISION (<reason>[; <reason>…])                        scan hits · foreign dev commits · an open
 #                                                                  PR whose base is not dev · >1 open PR ·
 #                                                                  a human review since our last push ·
-#                                                                  a branch name without the KEY · a ★ not
-#                                                                  proven on the shipped tree (`ac: n headline(s)…`)
+#                                                                  a branch name without the KEY · check /
+#                                                                  review not standing for the shipped tree
 #   ERROR: <why>                                                   no worktree, no merge-base, bad usage
 # Exit: 0 for READY / NEEDS-DECISION · 1 ERROR · 2 usage.
 set -uo pipefail
@@ -77,8 +77,8 @@ while [ $# -gt 0 ]; do
     *) [ -n "$KEY" ] && { echo "ERROR: unexpected argument '$1'"; exit 2; }; KEY="$1"; shift ;;
   esac
 done
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "$USAGE"; exit 2; }
-WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"; EWT="${SHIP_PREFLIGHT_E2E_WT:-$WS/e2e-tests/.worktrees/$KEY}"
+key_ok "$KEY" || { echo "$USAGE"; exit 2; }
+WS=$(ws_root); WT="${SHIP_PREFLIGHT_WT:-$WS/.worktrees/$KEY}"
 [ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
 g() { git -C "$WT" "$@"; }
 BR=$(g symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
@@ -341,7 +341,7 @@ key = sys.argv[1]
 TEXT = re.compile(r"\.(ts|js|mjs|cjs|html|scss|css|json)$")
 SECRET = re.compile(r"""(-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.|(api[_-]?key|secret|passw(or)?d|token|auth)["\x27]?\s*[:=]\s*["\x27][^"\x27\s]{12,}["\x27])""", re.I)
 DEBUG = re.compile(r"(\bconsole\.(log|debug|trace|dir)\s*\(|^\s*debugger\s*;?\s*$|\bdebugger;)")
-FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")   # test.fail is the e2e repo\x27s @known-bug convention: e2e-results.py records it red instead
+FOCUS = re.compile(r"(\b(fdescribe|fit|fcontext)\s*\(|\b(describe|it|test|context)\.only\s*\()")
 FA = re.compile(r"\bfa[srlbd]?\s+fa-([a-z0-9-]+)|\bfa-(?:solid|regular|light|brands)\s+fa-([a-z0-9-]+)")
 LOCAL = re.compile(r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?")
 KEYC = re.compile(r"((?<!:)//|/\*|^\s*\*|<!--).*\b" + re.escape(key) + r"\b") if key else None  # `https://…` is not a comment
@@ -366,7 +366,7 @@ for ln in sys.stdin:
     elif DEBUG.search(t) and not s.startswith(("//", "*", "/*")) and f.startswith(("src/", "tests/", "pages/")):
         kind = "debug"
     elif not spec and f.startswith("src/") and re.search(r"throw new Error\(\s*[\x27\x22`]not implemented", t, re.I):
-        kind = "stub"   # the spec-author\x27s compile-only stub, never replaced
+        kind = "stub"   # a compile-only stub, never replaced
     elif not spec and f.startswith("src/") and f.endswith((".html", ".ts")) and FA.search(t):
         kind = "fa-icon"   # Font Awesome leaves the app; its subset font draws a missing glyph as nothing (L-055)
         m = FA.search(t); s = "%s → <app-icon name=\"%s\">" % (s[:80], m.group(1) or m.group(2))
@@ -400,62 +400,12 @@ else
 fi
 [ "$SCAN_ONLY" = 1 ] && { verdict "scan clean · $NFILES file(s)"; exit 0; }
 
-# ── e2e worktree ───────────────────────────────────────────────────────────────────────────────────
-E2E_DIRTY=0; E2E_AHEAD=0
-echo "## e2e"
-if [ -e "$EWT/.git" ]; then
-  eg() { git -C "$EWT" "$@"; }
-  EBR=$(eg symbolic-ref --quiet --short HEAD 2>/dev/null || echo "DETACHED")
-  EPORC="$(eg status --porcelain 2>/dev/null)"
-  E2E_DIRTY=$(grep -c . <<<"$EPORC" || true)
-  EUNTR=$(grep -c '^??' <<<"$EPORC" || true)
-  if eg rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
-    E2E_AHEAD=$(eg rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0); UPS="unpushed vs $(eg rev-parse --abbrev-ref '@{u}')"
-  else
-    E2E_AHEAD=$(eg rev-list --count origin/main..HEAD 2>/dev/null || echo 0); UPS="commits vs origin/main, no upstream yet"
-  fi
-  echo "  $EBR · changed $E2E_DIRTY (untracked $EUNTR) · $E2E_AHEAD $UPS"
-  [ "$E2E_DIRTY" -gt 0 ] && grep -v '^??' <<<"$EPORC" | head -6 | sed 's/^/     /'
-  [ "$EUNTR" -gt 0 ] && grep '^??' <<<"$EPORC" | head -6 | sed 's/^/     /'
-  EMB=$(eg merge-base origin/main HEAD 2>/dev/null || echo "")
-  if [ -n "$EMB" ]; then
-    EHITS="$(scan_added "$EWT" "$EMB" | grep -E '^(secret|focus|debug)' || true)"
-    if [ -n "$EHITS" ]; then
-      awk -F'\t' '{ printf "  %-11s %s  %s\n", $1, $2, $3 }' <<<"$EHITS" | head -10
-      REASONS+=("e2e scan: $(cut -f1 <<<"$EHITS" | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')")
-    fi
-  fi
-else
-  echo "  no e2e worktree for $KEY"
-fi
-
-# ── ac: every criterion's ★ ran and passed on the code being shipped (ac-status.sh --ship) ──────────
-# The ticks the gates show may rest on a word match, a round verdict, a run on an older tree or a hand
-# check; this is the one place that ties each headline test to the tree in the commit. No work dir or
-# no plan (an ad-hoc /dev-push) → nothing to tie, said once.
-echo "## ac"
 WD="${SHIP_PREFLIGHT_WORK:-$WS/.claude/work/$KEY}"
-AC_NOTHING=0
-[ "$(grep -c . <<<"$PORC" || true)" -eq 0 ] && [ "$UNPUSHED" -eq 0 ] && [ "$E2E_DIRTY" -eq 0 ] && [ "$E2E_AHEAD" -eq 0 ] && AC_NOTHING=1
-if [ "$AC_NOTHING" -eq 1 ]; then
-  echo "  🔵 nothing uncommitted or unpushed — no new code to tie a ★ to"
-elif [ -f "$WD/plan.md" ] && [ -f "$WD/scenarios.md" ]; then
-  ACOUT="$(bash "$WS/.claude/scripts/check/ac-status.sh" "$WD" --ship 2>&1)"; ACRC=$?
-  sed 's/^/  /' <<<"$ACOUT"
-  # the verdict is the LAST line — a crash (node stack, exit 1) must not read as «0 unproven»
-  AC_LAST="$(tail -n 1 <<<"$ACOUT")"
-  case "$AC_LAST" in
-    UNPROVEN=*) REASONS+=("ac: ${AC_LAST#UNPROVEN=} headline(s) unproven on the shipped tree") ;;
-    SHIP-READY|SKIP:*) ;;
-    *) echo "  🟠 ac-status --ship gave no verdict (exit $ACRC) — judge the ★ by hand"
-       REASONS+=("ac: ac-status --ship gave no verdict — the ★ are unjudged") ;;
-  esac
-else
-  echo "  🔵 no work/$KEY plan + scenarios — no ★ to tie (ad-hoc push)"
-fi
+NOTHING=0
+[ "$(grep -c . <<<"$PORC" || true)" -eq 0 ] && [ "$UNPUSHED" -eq 0 ] && NOTHING=1
 # ── check: the ONE gate run (/dev-implement's check) judged exactly this tree ──────────────────────────────────
 echo "## check"
-if [ "$AC_NOTHING" -eq 1 ]; then
+if [ "$NOTHING" -eq 1 ]; then
   echo "  🔵 nothing uncommitted or unpushed — no new code to check"
 elif [ ! -f "$WD/state.md" ]; then
   echo "  🔵 no work/$KEY state — ad-hoc push, no check round to tie to"
@@ -484,53 +434,59 @@ else
 fi
 # the review round (code review ∥ browser verify, /dev-review) must stand for this code: an implement
 # round after it closes it — the fix was never reviewed. pending = /dev-push's first action approves it.
-if [ "$AC_NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
+if [ "$NOTHING" -eq 0 ] && [ -f "$WD/state.md" ]; then
   VST="$(bash "$WS/.claude/scripts/ticket/state-log.sh" "$KEY" status review 2>/dev/null | tail -n 1)"
   case "$VST" in
     approved|pending) echo "  review round: ${VST}" ;;
     *) echo "  🟠 review round: ${VST:-none} — no review stands for this code"
        REASONS+=("review ${VST:-none} — no review round for this code") ;;
   esac
-  # the browser verdict itself: a FAILED or PARTIAL round never ships, whatever was approved
-  VV="$(grep -E '^### Verdict( \(round [0-9]+\))?:' "$WD/verify.md" 2>/dev/null | tail -n 1 | sed -E 's/^### Verdict( \(round [0-9]+\))?:\s*//')"
+  # the QA verdict itself (agents/verify.md: `### Вердикт:`; rounds before 2026-11-01 wrote `### Verdict:`):
+  # a FAIL or PARTIAL round never ships, whatever was approved
+  VV="$(grep -E '^### (Verdict|Вердикт)( \(round [0-9]+\))?:' "$WD/verify.md" 2>/dev/null | tail -n 1 | sed -E 's/^### (Verdict|Вердикт)( \(round [0-9]+\))?:\s*//')"
+  # the person accepted a PARTIAL / CAP round at Review (a `review gate: approved` without `· auto` after the last
+  # `review done`): shipped as is — asking again at push would ask the same question twice (audit 2026-11-01)
+  HUMANOK="$(awk '/^review done /{h=0} /^review gate: approved/ && !/· auto/{h=1} END{print h+0}' "$WD/state.md" 2>/dev/null)"
+  [ "$HUMANOK" = 1 ] && [ -n "$VV" ] && case "$VV" in PASS*) ;; *) echo "  🔵 verify verdict: $VV — accepted by the person at Review"; VV="";; esac
   case "$VV" in
     PASS*|"") ;;
-    *) echo "  🔴 verify verdict: $VV"; REASONS+=("verify verdict ${VV%% *} — the last browser round did not pass") ;;
+    *) echo "  🔴 verify verdict: $VV"; REASONS+=("verify verdict ${VV%% *} — the last QA round did not pass") ;;
   esac
   if review_failed "$WD"; then
     echo "  🔴 the last review round is FAIL"; REASONS+=("review FAIL — the last review round never ships")
   fi
-  # the code review judged one tree (review.md's last `## round … · tree <sha>`): a runtime file that moved since
-  # was never reviewed — an edit asked for at the gate, a scan fix here. Specs and notes do not count.
+  # Review and verify judged one tree (review.md's last `## round … · tree <sha>`): a file of the ticket that moved
+  # since was never judged — an edit asked for at the gate, a scan fix, a formatter. Specs count too (2026-11-10):
+  # nobody can tell «only formatting» apart; notes (*.md) do not.
   RH="$(grep '^## round ' "$WD/review.md" 2>/dev/null | tail -n 1)"
   RT="$(grep -oE 'tree [0-9a-f]{40}' <<<"$RH" | tail -n 1 | cut -c6-)"
   NOWR="$(tree_id "$WT" 2>/dev/null || true)"
   if [ -n "$RT" ] && [ -n "$NOWR" ] && [ "$RT" != "$NOWR" ]; then
-    UNREV="$(g diff-tree -r --name-only "$RT" "$NOWR" 2>/dev/null | grep -vE '\.spec\.ts$|\.md$' || true)"
+    UNREV="$(g diff-tree -r --name-only "$RT" "$NOWR" 2>/dev/null | grep -vE '\.md$' || true)"
     # not the review's concern: main's own hunks (a fast-forward at step 0(a) — lib/ticket-files.ts). A file the
     # check's `fix` step reformatted stays in: a whole-file exemption would also hide an edit made before it
     if [ -n "$UNREV" ]; then
       UNREV="$(NODE_NO_WARNINGS=1 node "$WS/.claude/scripts/lib/ticket-files.ts" "$WT" "$RT" "$NOWR" $UNREV 2>/dev/null || printf '%s\n' "$UNREV")"
     fi
     if [ -n "$UNREV" ]; then
-      echo "  🟠 $(grep -c . <<<"$UNREV") runtime file(s) moved since the review round (${RH#\#\# }):"
+      echo "  🟠 $(grep -c . <<<"$UNREV") file(s) of the ticket moved since the review round (${RH#\#\# }):"
       head -6 <<<"$UNREV" | sed 's/^/     /'
-      REASONS+=("review: $(grep -c . <<<"$UNREV") runtime file(s) changed after the code review — /dev-review again or accept at the gate")
+      REASONS+=("review: $(grep -c . <<<"$UNREV") file(s) changed after the review round — back to /dev-review (the fix delta)")
     fi
   fi
 fi
 
 # ── pr + verdict ───────────────────────────────────────────────────────────────────────────────────
 pr_section
-# nothing to ship = nothing uncommitted and nothing unpushed, on both repos (a committed, pushed ticket
+# nothing to ship = nothing uncommitted and nothing unpushed (a committed, pushed ticket
 # still differs from origin/main — that is the PR, not work for this step)
 TREE_DIRTY=$(grep -c . <<<"$PORC" || true)
-if [ "$TREE_DIRTY" -eq 0 ] && [ "$UNPUSHED" -eq 0 ] && [ "$E2E_DIRTY" -eq 0 ] && [ "$E2E_AHEAD" -eq 0 ]; then
+if [ "$TREE_DIRTY" -eq 0 ] && [ "$UNPUSHED" -eq 0 ]; then
   case "$PR_SUMMARY" in
-    *" open → "*) verdict "nothing to ship — FE and e2e committed and pushed · $NFILES file(s) in $PR_SUMMARY" ;;
+    *" open → "*) verdict "nothing to ship — committed and pushed · $NFILES file(s) in $PR_SUMMARY" ;;
     *) verdict "committed and pushed — only the PR is left ($PR_SUMMARY) · $NFILES file(s)" ;;
   esac
 else
-  verdict "$NFILES file(s) · $TREE_DIRTY uncommitted · $UNPUSHED unpushed · e2e $E2E_DIRTY changed / $E2E_AHEAD unpushed · $PR_SUMMARY"
+  verdict "$NFILES file(s) · $TREE_DIRTY uncommitted · $UNPUSHED unpushed · $PR_SUMMARY"
 fi
 exit 0

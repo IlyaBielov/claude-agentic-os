@@ -10,8 +10,7 @@ The ticket's last step: `/dev-push` opened the PR and told the team what changed
 code in `dev`. It is gated because it is the outward-facing, hard-to-undo one — and it is genuinely
 blocking: CI must be green and a human teammate may still owe an approval, so a ticket can sit at
 this step for a day without anything being wrong. After it, `/dev-close <KEY>` closes the ticket
-in one run: the session retro (while `work/<KEY>/` and the transcripts are fresh), the delta folded into the
-living spec, and the caches torn down.
+in one run: the round archived into history, the worktree and its port freed.
 
 Runs in MAIN context. Wraps `.claude/scripts/ship/merge-to-dev.sh` with the human gate. This is the
 canonical way to land a merged/approved feature PR into `dev` when the GitHub button won't (stale
@@ -19,14 +18,13 @@ canonical way to land a merged/approved feature PR into `dev` when the GitHub bu
 
 
 **First action** (`rules/flow-phase-report.md § 2`, `rules/flow-state-machine.md § Lines`):
-1. `bash .claude/scripts/ticket/state-log.sh <KEY> start` — only when no phase command has run for this KEY in this session;
-2. `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
+1. `bash .claude/scripts/ticket/state-log.sh <KEY> status report-back` — the FE-Impact upload is outward-facing,
    so it is never approved here on a typed command: `approved` or `skipped` → go on · `pending` (the doc was
    written, the upload gate got no answer) or `none` / `closed` after a `ship done` (it never ran) → STOP
    with a launch call `header: "FE-Impact"`: `FE-Impact → /dev-push <KEY>` (its step 8 runs alone when
    nothing else is left) · `Мержити без нього` (then `state-log.sh <KEY> line "report-back skipped
-   (merge without it): <ISO>"` and go on to 3) · `Поки що зупинитися`;
-3. `bash .claude/scripts/ticket/state-log.sh <KEY> begin merge`.
+   (merge without it): <ISO>"` and go on to 2) · `Поки що зупинитися`;
+2. `bash .claude/scripts/ticket/state-log.sh <KEY> begin merge`.
 
 Ticket flow only.
 
@@ -92,13 +90,17 @@ Ticket flow only.
        commit. Tell the user, then go to step 2.
      - exit `4` (red merged tree) / `5` (deps failed) — step 3's loop BEFORE any merge gate, re-checked with
        `--verify --continue` (never `--push`). Only a green tree reaches the step-2 gate.
-     - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
-       script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`):
-       `Ребейз автором` (rebase on origin/main + re-push, then re-run — offered ONLY while no commit of the
-       branch is in `dev`; a re-merged branch gets a fix commit instead) · `Розв'язати разом` (`--take-*` /
-       `--resolve`) · `Стоп`. Every `--take-dev` / `--take-feature` / `--resolve` choice is its own dispute — at
-       most 3 per call with the launch question, the rest in questions-only calls first. Do NOT proceed to `--push`. NEVER resolve by merging dev into
-       the feature.
+     - `🔴 conflicts, categorized` (exit 3) — **no push.** ONE `Agent(merge-resolver)` with the KEY, the feature
+       branch and both shas, the FE repo path, the export dir, the script's full stdout of that run and `work/<KEY>/plan.md`.
+       It returns per file `take-dev | take-feature | resolve | rm` with the reason (a `resolve` writes
+       `<export>/<path>.resolved`), a `flags:` line and `questions:` — only choices that change what a user sees
+       (rationale/os-2026-11.md § 10: one dispute per file put mechanical choices to the person, who could not see
+       their effect — L-030, L-117). Then `--verify` with its flags. Questions → the `merge — conflicts` selector
+       (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`): each question a dispute with its preview ·
+       `Ребейз автором` (rebase on origin/main + re-push, then re-run — ONLY while no commit of the branch is in
+       `dev`) · `Стоп`; the launch question lists `Вирішено сам: <n> файлів` with the reasons that matter. The answers
+       go back to the same agent (`SendMessage`) for the final `flags:`. Do NOT proceed to `--push`. NEVER resolve by
+       merging dev into the feature.
        The script has already exported every file that needs a human to
        `.worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks}` and printed one line per
        file (`• <path> — <n> hunk(s), <m> conflicted line(s) · dev renamed it from … / the feature deleted it`).
@@ -128,12 +130,6 @@ Ticket flow only.
    branch appends a fresh held gate for its new round). `Стоп, не мержити` → `… line "note: merge gate: Стоп — <why>"` (it withdraws a held gate: a later push needs a new pick),
    then `merge-to-dev.sh <KEY|branch> --abandon` — the kept GREEN worktree holds no fixes, and dev will have
    moved by the next run anyway (a red one with hand fixes is kept, see step 3).
-   **Q2 — the e2e review PR, same call** (only when `e2e.sh status <KEY>` shows the ticket's e2e branch with
-   commits; outward-facing, so it rides this gate rather than the closing one): `header: "PR тестів"`,
-   `PR тестів після мержу` · `Поки що не відкривати`. The user's order (2026-10-12): the feature
-   is on dev FIRST, then its tests go to QA review — so it runs only after step 3's push succeeded. The
-   question names the e2e branch, its commit subject(s) and the PR title `ISTL-NNNN: <imperative subject>`
-   (`preview`: the title + the body, one short paragraph + the `Jira:` line — no AI attribution).
 3. **Push — the verified tree.** On approval run:
    `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --push --continue` — it refuses (exit 3) unless `merge` is
    `held` in state.md and `origin/<feature>` is the tree check.md last judged PASS; it pushes the commit step 1 verified
@@ -154,9 +150,10 @@ Ticket flow only.
      a. No selector before the fix: nothing leaves the machine, and (c) re-asks the Merge gate with the diff.
      b. Diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
         input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
-        behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` (spawn `implementer` with that path,
-        the failing output and the rule «make the merged tree green without weakening any assertion — a
-        fixture/stub update is a fix, a deleted or `.skip`-ped test is not»). ⛔ Never edit the feature
+        behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` by `merge-resolver` (`SendMessage` when the agent that
+        resolved the conflicts is still listed — it knows the choices; else a new one) with the failing output; its
+        file § Red merged tree holds the rules (no weakened assertion, only the merge worktree, no fe-check, no
+        commit). `merge-to-dev.sh <KEY> --verify --continue` is the check, run by the main loop. ⛔ Never edit the feature
         worktree or branch for this, never commit inside the merge worktree (the script amends).
      c. Re-run `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
         working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (b); it
@@ -180,18 +177,11 @@ Ticket flow only.
    refuses `--push --continue` on a red tree with unfolded fixes); the person's `Скасувати`/`Стоп` pick →
    `… line "note: merge gate: abandoned — <why>"` (it withdraws the held gate). The rebuild after dev advanced
    (`--abandon`, then `--push` with the same flags) writes no note: the approval stands.
-   - `--skip-tests` exists as the documented escape hatch (say why in the report); `--verify` (step 1) runs the
+   - `--verify` (step 1) runs the
      checks with no push (the green worktree is kept and `--push --continue` ships it without re-testing).
    - Parallel sessions: a per-KEY lock makes a second run on the same ticket wait (≤ 15 min); different
      tickets merge concurrently (the deps cache has its own lock), and the slower push is rejected by origin
      (exit 3, dev advanced) — re-run it.
-3b. **The e2e review PR** — after exit `0` and only when Q2 said `PR тестів після мержу`: write the body to
-   `${XDG_RUNTIME_DIR:-/tmp}/istl-logs/<KEY>/e2e-pr.md`, then
-   `bash .claude/scripts/e2e/e2e.sh pr <KEY> --title "<KEY>: <subject>" --body-file <that file>` — it refuses
-   unless the FE branch is in `origin/dev`, pushes the e2e branch if needed and prints `READY: <url>` (an
-   open PR → its url, never a second). The PR targets their `main`; QA reviews and merges it once the
-   feature reaches stage — never us. A `REFUSED:` / `ERROR:` line goes into the closing question as `🟠`.
-   `Поки що не відкривати` → `… line "note: e2e-pr: later"`; `/dev-close` asks again.
 4. **Report + `Далі` + STOP.** New `origin/dev` sha, the feature folded in, and the PR's merged state —
    all printed by the push itself: after the push the script polls GitHub (≤ 30 s, `MERGE_PR_WAIT=<s>`)
    and prints `PR #<n> MERGED <at> <url>` (or `PR #<n> OPEN … ▲ GitHub has not marked it merged after
@@ -207,34 +197,19 @@ Ticket flow only.
    implementer fixed the merged tree; `PR #?` — gh could not tell — is replaced by the PR number from
    `state.md`'s `ship done` line.) A PR still `OPEN` after the push goes in the question as `🔵`, it is
    not a failure: the push to dev is the merge.
-   Say whether the merged tree was verified green (default) or `--skip-tests` was used, and whether fixes
-   were folded into the merge commit (list the files — they are part of what landed on dev), and the e2e
-   review PR's url (or why there is none).   ⚠ `merge done` / `merge gate` are the exact tokens `statusline.sh` ranks on (step 6). Prose like
+   Say whether fixes
+   were folded into the merge commit (list the files — they are part of what landed on dev).
+   ⚠ `merge done` / `merge gate` are the exact tokens the board ranks on (`lib/board-rows.awk`, step 6 — the cockpit and the status line's fallback board). Prose like
    "merged to dev" in a free-text line does NOT count and is deliberately not matched — several
    historical `state.md` files contain that phrase in unrelated sentences.
-   The `Далі` selector: `Закрити → /dev-close` (the session retro, the delta into the living
-   capability spec, then `work/<KEY>/` and the worktree removed — one gate) · `Без ретро → /dev-close
-   --no-retro` · `Поки що зупинитися`.
-
-## Dev smoke (after the push — os-rebuild step 6)
-What QA opens is the deployed dev build, not the merged tree. Contract in `scripts/lib/dev-smoke.sh`'s header.
-1. `bash .claude/scripts/ship/merge-to-dev.sh <KEY> --smoke` (plain call, 600 s): waits ≤ 540 s per call for dev to
-   serve a `main-*.js` newer than the merge commit; `WAITING:` → the same call again; 15 min after the merge with no
-   deploy → `RESULT: SKIPPED (deploy pending)`. No WARP / dev down → `SKIPPED (env: …)`. Never a failure.
-   It checks the bundle, the merge's new assets (`curl -sI`) and the hosts FE-IMPACT names, and opens
-   `## dev-smoke` in `work/<KEY>/verify.md` (a closed ticket: `.worktrees/.merge/<KEY>.smoke.md`) with one `⏳` row per
-   runtime ★ (e2e / manual) and per design-check criterion. Builds and pushes nothing; any merged ticket can run it.
-2. `READY:` → ONE `verify` agent, mode `dev-smoke`: the `SMOKE:` line verbatim, the test account of the role, 10 min.
-   It resets the service worker and caches, drives the ★ rows on dev, runs `design-check.sh <KEY> --url <dev>` on the
-   UI criteria and records through `--smoke-record`.
-3. `merge-to-dev.sh <KEY> --smoke-close` → `### Verdict:` + `RESULT: PASS|FAILED|PARTIAL|SKIPPED`. FAILED with a live
-   work dir → `fix-list.md` round `from dev-smoke` (`- AC<n> · 🔴 FAILED «<row>» — <observed>`); the `Далі` selector
-   leads with it and offers `Виправити → /dev-implement <KEY>` first. PARTIAL (the agent hit its limit) → a `🟠` line.
+   The `Далі` selector: `Закрити → /dev-close` (the round archived, the worktree and its port freed) ·
+   `Поки що зупинитися`.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)
-Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names
-exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`
+Each one names exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`
 (newline-separated, `#` comments) for `--take-*` / `--rm`.
+
+`merge-resolver` proposes them; the person answers only its questions.
 
 | Flag | Settles | Effect in the merge commit |
 |---|---|---|

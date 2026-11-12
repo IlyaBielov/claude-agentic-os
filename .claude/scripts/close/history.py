@@ -15,15 +15,15 @@ WS = HERE.parent.parent.parent
 WORK = WS / ".claude" / "work"
 HIST = Path(os.environ.get("ISTL_HISTORY_DIR") or WS / ".claude" / "history")
 LESSONS = HIST / "lessons.md"
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]+-[0-9]+$")
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+-[0-9]+$")   # = lib/ws.sh KEY_PAT
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)")
 
 # What a round keeps: the decisions and the evidence, not the code (git has it) and not the images
 # (INDEX.md has their captions). ticket.md stays — it is the requirement AS WE READ IT, which is what
 # tells «we missed it» from «the ticket changed after we shipped».
-KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "scenarios.md", "specs.red.md",
-        "spec-tamper.md", "design.md", "design-feedback.md", "check.md", "verify.md", "fix-list.md", "review.md",
-        "perf/compare.md", "attachments/INDEX.md", "session-trace.md", "dev-test-plan.md", "ac-runs.md"]
+KEEP = ["state.md", "ticket.md", "research.md", "git.md", "plan.md", "plan-critic.md", "qa-cases.md",
+        "design.md", "design-feedback.md", "implement.md", "check.md", "verify.md", "db-writes.md", "fix-list.md", "review.md",
+        "perf/compare.md", "attachments/INDEX.md", "session-trace.md", "dev-test-plan.md"]
 SOURCES = ["jira", "slack", "dm", "user"]
 RETURN_STATUS = re.compile(r"^(open|retro-\d+|not-ours|dup)$")
 CLASSES = ["research", "plan", "specs", "implement", "review", "verify", "merge", "env", "not-ours"]
@@ -34,7 +34,7 @@ LESSON_STATUS = ["proposed", "applied", "rejected", "retired"]
 # fire · a script or hook bug. `adherence` lessons raise salience or consolidate — never add a paragraph.
 CAUSES = ["gap", "adherence", "bug"]
 # the lesson kinds a `--change "<kind> · <file> — <what>"` starts with; `consolidate` removes text (`−<n> B`)
-KINDS = ["script", "hook", "e2e", "skill", "agent", "rule", "brief", "consolidate"]
+KINDS = ["script", "hook", "skill", "agent", "rule", "brief", "consolidate"]
 SIGNALS = re.compile(r"\b(bug|bugs|broken|regression|reopen\w*|fail\w*|doesn'?t work|not work\w*|wrong|error)\b"
                      r"|баг|не працю|не работа|помилк|ошибк|зламал|сломал|не так|не відобража|не показу|повернул|верну",
                      re.I)
@@ -112,7 +112,7 @@ def round_facts(wd: Path, key: str):
     if m:
         title = m.group(1).strip()
     branch = (re.search(r"^branch:\s*(\S+)", read(wd / "git.md"), re.M) or [None, ""])[1]
-    caps = sorted(set(re.findall(r"\*\*Capability:\s*([a-z0-9-]+)\*\*", read(wd / "scenarios.md"))))
+    caps = []   # the living spec's capabilities went with scenarios.md (2026-11-01); --cap still names them by hand
     verify = [l for l in lines if l.startswith("verify done") or l.startswith("review done (")]   # six-step flow: verify runs inside review
     notes = [l[len("note: "):] for l in lines if re.match(r"note: \S+ gate: ", l)]
     return {
@@ -165,7 +165,7 @@ def round_md(key, name, f, nfiles):
 # `archive --rotate` (L-063): a cache kept after the merge («ticket goes on») moves the shipped round's
 # files — the proof ledgers too — into r<N>/.work/, so the next round starts clean. The script moves them,
 # not an agent's `mv` (path-guard refuses a Bash write that names a ledger). These stay in work/<KEY>/:
-STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments",
+STAY = {"state.md", "ticket.md", "research.md", "git.md", "attachments", "db-writes.md",
         ".ticket-state.json", ".ctx-hashes"}   # the fetch caches are the next round's delta base (L-081)
 
 
@@ -220,8 +220,7 @@ def cmd_archive(args):
         else:
             tmp.mkdir()
         n = 0
-        # check rows cite their command's output (`ran: checks/r<N>-row<k>.txt`, ac-ledger.sh check): it is the evidence
-        for rel in KEEP + [f"{key}-FE-IMPACT.md"] + [f"checks/{p.name}" for p in sorted((wd / "checks").glob("*.txt"))]:
+        for rel in KEEP + [f"{key}-FE-IMPACT.md"]:
             src = wd / rel
             if src.is_file():
                 dst = tmp / rel
@@ -391,11 +390,9 @@ def as_int(v):
 
 def show_json(key, caps, rounds, rets, retros):
     """`show --json`: the same ledger for a machine reader, plus the applied
-    `brief` lessons for the ticket's capabilities — given by --cap, else the live scenarios.md's,
-    else the latest round's. No capability known → only the `*` lessons."""
+    `brief` lessons for the ticket's capabilities — given by --cap, else the latest round's.
+    No capability known → only the `*` lessons."""
     heads = [fm(read(r / "round.md")) for r in rounds]
-    if not caps:
-        caps = sorted(set(re.findall(r"\*\*Capability:\s*([a-z0-9-]+)\*\*", read(WORK / key / "scenarios.md"))))
     if not caps and heads:
         caps = [c.strip() for c in heads[-1].get("capabilities", "").split(",") if c.strip() not in ("", "—")]
     ls = [x for x in lessons() if x["status"] == "applied" and x["change"].startswith("brief")
@@ -434,9 +431,16 @@ def cmd_show(args):
     st = read(WORK / key / "state.md")
     live = "ship done:" in st or "merge done:" in st
     if brief:
-        if not (rounds or rets or retros):
+        # an archived round that never shipped (`archive --any`: a restart from zero, a rework) is not a return —
+        # research-collect would otherwise run scan-jira with `PR #—` and read the ticket as «came back» (2026-11-06,
+        # ISTL-7951). Only a round with a `ship done:` counts as shipped before.
+        shipped_rounds = [r for r in rounds if (fm(read(r / "round.md")).get("ships") or "0").strip() not in ("0", "")]
+        if not (shipped_rounds or rets or retros):
+            if rounds:
+                print(f"archived: {len(rounds)} незавершений(их) раунд(и) без ship — не повернення")
             print("history: live-shipped (shipped from a live work dir, not archived yet)" if live else "history: none")
             return
+        rounds = shipped_rounds or rounds
         last = fm(read(rounds[-1] / "round.md")) if rounds else {}
         opn = sum(r["status"] == "open" for r in rets)
         # a shipped live ticket with a retro but no archived round is still shipped — «0 раунд(и)» read as «never
@@ -788,16 +792,27 @@ def ticket_metrics(d: Path):
             if p.is_file():
                 return read(p)
         return None
-    st, sc, pl, ck, ar, fx, tr = (rd(n) for n in ("state.md", "scenarios.md", "plan.md", "check.md", "ac-runs.md",
+    st, qa, sc, pl, ck, fx, tr = (rd(n) for n in ("state.md", "qa-cases.md", "scenarios.md", "plan.md", "check.md",
                                                  "fix-list.md", "session-trace.md"))
     m = {}
-    rev = re.findall(r"^review done \((PASS|FAIL)", st or "", re.M)
+    rev = re.findall(r"^review done \((PASS|FAIL|PARTIAL|CAP)", st or "", re.M)
     m["review"] = len(rev)
     m["review_fail"] = sum(r == "FAIL" for r in rev)
-    m["scenarios"] = len(re.findall(r"^#### Scenario:", sc or "", re.M)) if sc is not None else None
+    # false `screen:` claims of the implementer (impl-ledger.sh --verdicts → `review done … · claims:<n>`, since 2026-11-12)
+    cl = re.findall(r"^review done \(.*· claims:(\d+)", st or "", re.M)
+    m["claims"] = sum(int(c) for c in cl) if cl else None
+    # cases: qa-cases.md's `## TC<n>` (rounds archived before 2026-11-01: scenarios.md's `#### Scenario:`)
+    if qa is not None:
+        m["scenarios"] = len(re.findall(r"^## TC\d+", qa, re.M))
+    else:
+        m["scenarios"] = len(re.findall(r"^#### Scenario:", sc or "", re.M)) if sc is not None else None
     # criteria: the plan's `- Acceptance criteria:` list (`  - AC<n> «…» → …`), else `#### AC<n>` headings
     acs = set(re.findall(r"^\s+- AC(\d+)\b", pl or "", re.M)) or \
         set(re.findall(r"^#### AC(\d+)\b", (sc or "") + "\n" + (pl or ""), re.M))
+    if not acs:   # plans since 2026-11-06: `## Кроки` → `### AC1, AC2 (C1) — …` (ids before the dash; a return's `### Д1 — AC3: …` after it)
+        steps = re.search(r"^## Кроки[^\n]*\n(.*?)(?=^## |\Z)", pl or "", re.S | re.M)
+        for h in re.findall(r"^### ([^\n]*)", steps.group(1) if steps else "", re.M):
+            acs |= set(re.findall(r"\bAC\s?(\d+)\b", h.split("—")[0]) or re.findall(r"\bAC\s?(\d+)\b", h))
     m["acs"] = len(acs)
     m["acs_round"] = len(set(re.findall(r"^\s+- AC(\d+)\b[^\n]*→ this round", pl or "", re.M)))
     # a gate run = a `## round` of check.md with at least one step that really ran (not `(cached)`)
@@ -807,7 +822,6 @@ def ticket_metrics(d: Path):
                              for b in blocks)
     else:
         m["gate_runs"] = None
-    m["regressed"] = len(re.findall(r"regressed after", ar)) if ar is not None else None
     items = re.findall(r"^- (.+)$", fx or "", re.M)
     m["fix_items"] = len(items)
     m["fix_ui"] = sum(bool(UI_WORDS.search(i)) for i in items)
@@ -825,11 +839,11 @@ def metrics_row(label, m):
     ctx = f"{m['ctx_max'] // 1000}k / {m['ctx_avg'] // 1000}k" if m["ctx_max"] is not None else "—"
     acs = f"{m['acs']}" + (f" ({m['acs_round']} цей раунд)" if m["acs_round"] and m["acs_round"] != m["acs"] else "")
     return (f"| {label} | {m['review']} | {fail} | {na(m['scenarios'])} на {acs} AC · {per}/AC | {na(m['gate_runs'])} "
-            f"| {na(m['regressed'])} | {ui} | {m['heavy_timeouts']} | {ctx} |")
+            f"| {ui} | {na(m['claims'])} | {m['heavy_timeouts']} | {ctx} |")
 
 
-METRICS_HEAD = ["| тікет | раундів рев'ю | FAIL | сценаріїв | gate без cached | regressed after | UI у fix-list "
-                "| TIMEOUT heavy lock | контекст max / avg |", "|---|---|---|---|---|---|---|---|---|"]
+METRICS_HEAD = ["| тікет | раундів рев'ю | FAIL | QA-кейсів | gate без cached | UI у fix-list "
+                "| хибні «бачив на екрані» | TIMEOUT heavy lock | контекст max / avg |", "|---|---|---|---|---|---|---|---|---|"]
 
 
 def print_metrics(key=None, work=False):

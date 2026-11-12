@@ -2,9 +2,12 @@
 # tests/rule_scan-selftest.sh — ~1 s, temp git repo only: lib/rule_scan.py (fe-check lint's project-rule scan)
 # flags each planted violation on an ADDED line and stays quiet on the rest. Run after touching rule_scan.py.
 #   caught: deep-relative (from · import() · an untracked file) · effect-writes (patchState · signal .set ·
-#           this.x.update · a multi-line callback)
+#           this.x.update · a multi-line callback) · inline-styles (`styles:` in @Component) · defer-error
+#           (@defer + @placeholder without @error, in a .html and in an inline template)
 #   quiet:  ../../ inside the same src/app/<dir> · an alias import · old violations on untouched lines ·
-#           .set( on a Map · patchState outside an effect · effect( in a comment or a string · a spec file
+#           .set( on a Map · patchState outside an effect · effect( in a comment or a string · a spec file ·
+#           `styles:` in a string or an object that is no component · @defer with @error · @defer alone ·
+#           @defer in an HTML comment · an old @defer on an untouched line
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 pass=0 fail=0
@@ -27,6 +30,9 @@ export class S {
     effect(() => patchState(this, { old: 1 }));
   }
 }
+EOF
+cat > "$R/src/app/pages/leads/x/old.html" <<'EOF'
+@defer { <a-old /> } @placeholder { <p>…</p> }
 EOF
 g add -A && g commit -q -m base
 BASE="$(g rev-parse HEAD)"
@@ -68,10 +74,40 @@ cat > "$R/src/app/pages/leads/x/store.spec.ts" <<'EOF'
 import { z } from '../../../shared/z';
 effect(() => patchState(store, { a: 1 }));
 EOF
+cat > "$R/src/app/pages/leads/x/card.component.ts" <<'EOF'
+import { Component } from '@angular/core';
+const hint = 'styles: none';
+@Component({
+  selector: 'app-card',
+  template: `@defer { <b-heavy /> } @placeholder { <p>…</p> }`,
+  styles: [`:host { display: block }`],
+})
+export class CardComponent {
+  styles: string[] = ['map'];
+}
+@Component({ selector: 'app-one', template: '', styles: ['a'] })
+export class OneComponent {}
+EOF
+cat > "$R/src/app/pages/leads/x/plain.ts" <<'EOF'
+export const theme = {
+  styles: ['a'],
+};
+EOF
+cat >> "$R/src/app/pages/leads/x/old.html" <<'EOF'
+@defer (on viewport) {
+  <a-heavy [x]="{ a: 1 }" />
+} @placeholder (minimum 200ms) {
+  <div class="reserve"></div>
+}
+@defer { <c-ok /> } @placeholder { <p>…</p> } @error { <c-fallback /> }
+@defer { <d-alone /> }
+<!-- @defer { <e /> } @placeholder { <p></p> } -->
+EOF
 g add src/app/pages/leads/x/store.spec.ts   # staged, still counts as the worktree's diff
 
 out="$(python3 -I "$HERE/../lib/rule_scan.py" "$R" "$BASE" src/app/shared/utils/old.ts src/app/shared/utils/new.ts \
-  src/app/pages/leads/x/store.ts src/app/pages/leads/x/store.spec.ts)"; rc=$?
+  src/app/pages/leads/x/store.ts src/app/pages/leads/x/store.spec.ts src/app/pages/leads/x/card.component.ts \
+  src/app/pages/leads/x/plain.ts src/app/pages/leads/x/old.html)"; rc=$?
 has()  { grep -qxF "$1" <<<"$out" && ok "$2" || bad "$2 — missing «$1»"; }
 hasnt() { grep -qF "$1" <<<"$out" && bad "$2 — unexpected «$1»" || ok "$2"; }
 
@@ -90,6 +126,17 @@ hasnt "store.ts:10 " "quiet: effect( in a comment"
 hasnt "store.ts:11 " "quiet: effect( in a string"
 hasnt "store.ts:20 " "quiet: patchState outside an effect"
 hasnt "store.spec.ts" "quiet: a spec file"
+has "src/app/pages/leads/x/card.component.ts:6 — rules/code-component-patterns.md (inline-styles)" "inline-styles: styles: in @Component"
+hasnt "card.component.ts:2 " "quiet: styles: inside a string"
+hasnt "card.component.ts:9 " "quiet: a class field named styles"
+has "src/app/pages/leads/x/card.component.ts:11 — rules/code-component-patterns.md (inline-styles)" "inline-styles: one-line decorator"
+hasnt "plain.ts" "quiet: styles: in a file with no component"
+has "src/app/pages/leads/x/card.component.ts:5 — rules/code-component-patterns.md (defer-error)" "defer-error: inline template"
+has "src/app/pages/leads/x/old.html:2 — rules/code-component-patterns.md (defer-error)" "defer-error: .html, multi-line with params"
+hasnt "old.html:1 " "quiet: an old @defer on an untouched line"
+hasnt "old.html:7 " "quiet: @defer with @error"
+hasnt "old.html:8 " "quiet: @defer with no @placeholder"
+hasnt "old.html:9 " "quiet: @defer in an HTML comment"
 [ $rc -eq 1 ] && ok "exit 1 on hits" || bad "exit $rc on hits"
 
 g add -A && g commit -q -m next

@@ -1,6 +1,6 @@
 ---
 name: dev-db
-description: How the Agentic OS may read the shared dev MongoDB for planning/verification — READ-ONLY by default, destructive ops forbidden. Read by the planner and verify agent, and by the main loop at Review's verify.
+description: How the Agentic OS may read the shared dev MongoDB for planning/verification and what may be written on dev — direct Mongo access is READ-ONLY by default, a QA case may save through the app as a test account (ledgered, cleaned up), destructive ops forbidden. Read by the planner, qa-cases and the verify agent, and by the main loop at Review's verify.
 paths:
   # Loads when the main loop touches verify.md — Review's verify, the one place where the main loop picks the
   # accounts, seeds a fixture or reads the DB back. The planner and the verify agent read this file
@@ -47,19 +47,53 @@ Read discipline (the auto-classifier also enforces the PII half):
 These are hard-denied. If one seems necessary, that is a signal to **STOP and ask the user** — the rule
 is right. Never work around the deny (no shelling out to `mongosh`, no alternate client).
 
-## Gated — writes (blocked to `ask`; deliberate local test seeding only)
+## Writes — three kinds, three rules (2026-11-10)
+«Never write the dev DB» was written about direct Mongo writes and had grown to cover a test account pressing Save:
+on ISTL-0796 six save cases passed on a mocked response and two were BLOCKED, so the BE — its validator, what
+really lands in the document — was checked by nobody. The person: «давай робити запис у dev DB… заодно перевіримо
+бекенд».
+
+| Kind | Example | Rule |
+|---|---|---|
+| **through the app**, as an `ilya-*` test account, into that account's OWN documents | Save filter, editing its own program, a direct call to the same API with the account's token | allowed to the **verify** agent at Review, for the cases whose `Запис:` line says `створює` / `змінює` — ledgered and cleaned up (below) |
+| **direct Mongo write** (a fixture) | `update-many` on the account's document | § Gated below: the main loop only, after the person's pick at the plan gate, old values in `work/<KEY>/db-seed.json` |
+| **money · outbound · shared · someone else's** | buying a lead, a charge, Stripe, an SMS / email / CRM webhook, a global `settings` row, another user's document, deleting an account | never without its own gate; by default a `page.route` mock or `BLOCKED` |
+
+How a write through the app is held (none of it rests on an agent's word):
+1. **Declared before the code.** Every QA case has a `Запис:` line (`agents/qa-cases.md`): `нема` · `створює <що>
+   → прибирання: <дія в застосунку>` · `змінює <що> → повернення: <дія>` · `гроші/назовні`. The plan gate shows
+   in one line what will be written and how it goes away; approving the plan allows exactly that list. A case with no
+   way back through the app is written with a mock.
+2. **One writer.** Only verify, at Review (the code passed its gate). The implementer's own look at the screen always
+   mocks the response — its code is not judged yet, and nothing is written twice.
+3. **Marked.** What a case creates is named `qa-<KEY>-…`; the account is a non-admin `ilya-*` one — an admin's
+   writes reach other people's data, so its cases are mocked.
+4. **Ledgered.** `bash .claude/scripts/check/db-ledger.sh <KEY> add …` BEFORE the action (the case, the account, the
+   request, what is written, the value before, the cleanup) → `work/<KEY>/db-writes.md`; it refuses a non-test
+   account, an admin, a write with no cleanup, and paths that look like money, a purchase, a card, a message, a user
+   or a shared setting (a wide list on purpose: a false refusal costs a mock, a miss buys a lead).
+5. **Cleaned up the same way.** After the case verify removes or restores through the app, reads the DB back and
+   only then `db-ledger.sh <KEY> close W<n> "<what the read-back showed>"`. Never a direct delete (denied anyway).
+6. **Leftovers are seen.** `db-ledger.sh <KEY> status` with an open row: the review round is PARTIAL, `/dev-push`
+   and `/dev-close` show `лишилось на dev: …` to the person.
+7. **What the BE's answer means.** A real write checks three things for real: the FE's request body, the BE's own
+   answer, the stored document. A 4xx / 5xx on a body the case expects to pass: the FE's body is wrong → `FAILED
+   (код)`; the BE does not do what the ticket says → `BLOCKED (середовище: BE — …)`, a note for the person with the
+   request and the answer, never a fix round.
+8. **Still a mock when:** the BE change is not on dev yet · the state cannot be produced by actions · the case is
+   `гроші/назовні` · another ticket has an open row with the same account (`db-ledger.sh <KEY> others`, passed to
+   verify by `/dev-review` § 1) · the cases were written at Review and never passed the plan gate.
+9. **Before the gate nothing lands.** The cases' author rehearses on the serve with every non-GET request aborted
+   (`agents/qa-cases.md`); the implementer's look mocks the saving request.
+10. **A leftover the person handled** is closed with their word at push (`close W<k> "людина: …"`).
+The Mongo write tools stay on `ask`, the destructive ones on `deny`: the worst an agent can do is what the test
+user can do in the browser.
+
+## Gated — direct Mongo writes (blocked to `ask`; deliberate local test seeding only)
 `insert-many` · `update-many` · `create-collection` · `create-index` prompt for confirmation. Only use
 them to **seed/adjust a test fixture you own** (your `ilya-*` account, a throwaway lead/order for a
 ticket), with an explicit note of what you'll write and how it's reversible. Never bulk-mutate shared
 collections; never touch another user's documents. Prefer additive, clearly-tagged test data.
-
-## The company e2e suite's fixtures — the one sanctioned automated write path (user, 2026-10-12)
-The e2e repo's tests (`rules/flow-e2e-repo.md`) run against remote dev (or the local backend) and therefore write to
-`stl-dev`: a fixture registers a fresh `autotest+…` user and seeds a lead, and deletes both after the
-test. That is allowed — QA's own runs on dev already do it (≈1,100 `autotest+` users there) — under
-`rules/flow-e2e-repo.md` § Data: a test writes only records it created itself, hands each one to the cleanup
-store at once, and never changes the shared seed accounts. It is not a licence for an agent: the agents'
-own access stays read-only as above, and a write outside the suite's fixtures is still gated.
 
 ## How planning uses the DB (Plan phase — via the planner)
 BE code tells you the *intended* shape; the DB tells you the *real* one. When a ticket's behavior
@@ -67,23 +101,25 @@ depends on data, verify assumptions against `stl-dev` before writing the contrac
 - Confirm a field **exists**, its real **type/nullability**, and its actual **enum/values** (schemas
   drift from the TS types).
 - Check **cardinality / presence** (does every `lead` really have the ref the FE assumes? how often is
-  it null?) so edge-case scenarios in `scenarios.md` are grounded, not guessed.
-- Pull **one real document** for the feature area to shape fixtures and the BDD Given/When/Then.
+  it null?) so the QA cases' `Хто:` / `БД:` and the plan's contract table are grounded, not guessed.
+- Pull **one real document** for the feature area to shape the contract table and the QA cases.
 Cite what you found in the plan's **Risks** ("DB: `lead.ai_strategy` is null for ~40% of
-seeded orders → empty-state scenario is real"). See § Known dev data below (MyCRM AI linkage and the
+seeded orders → the empty state is real"). See § Known dev data below (MyCRM AI linkage and the
 other hand-seeded rows).
 
 ## How verify/testing uses the DB (Review's verify — via the verify agent)
 - **Before:** the MAIN LOOP picks an existing `ilya-*` account, or seeds the fixture through a gated
   write the user authorized, and hands the verify agent the logins + expected values. The verify agent
-  itself never writes (`agents/verify.md`); wrong data → it stops and reports.
+  itself never writes to Mongo directly (`agents/verify.md`); wrong data → it stops and reports. A case's own
+  save goes through the app (§ Writes).
 - **After:** confirm the app's write actually landed — read back the document the flow should have
   created/updated (read-only) rather than trusting the UI toast alone.
 - Log DB reads in `verify.md` alongside the Playwright/DevTools evidence.
 
 ## Test accounts (the `ilya-*` dev users — log in as these, never as a real customer)
-All under `@ispeedtolead.com`, password-assigned; credentials live in `.claude/.istl-creds`
-(hook-blocked by `secrets-read-blocker.sh` — never read by an agent; the verify agent is handed them at runtime). Roles available:
+All under `@ispeedtolead.com`, password-assigned; credentials live in `.claude/.env`
+(`ISTL_<ROLE>_EMAIL` / `ISTL_<ROLE>_PASSWORD` per role + `ISTL_DEFAULT_ROLE`, formerly `.istl-creds`; hook-blocked by `secrets-read-blocker.sh` — never read by an agent;
+the verify agent is handed them at runtime). Roles available:
 - `ilya-admin@ispeedtolead.com` — **admin**
 - `ilya-wholesaler@ispeedtolead.com` — **wholesaler** (primary, "BIELOV Dev", most-recently active)
 - `ilya-company-owner@ispeedtolead.com` — wholesaler / company **owner**
@@ -119,6 +155,6 @@ What is actually in `stl-dev` beyond the accounts above — read before planning
   `/game-mode`.
 - **AutoMatch programs of `ilya-wholesaler@`** (ISTL-7793, 2026-10-08): #6 `6a70673c41cb740c7644ffbb` =
   the only ACTIVE one (AL + Autauga); #3 `6a350a0e86590b212c4e4b2e` = draft AZ/15 counties; #7
-  `6ac78c8b75dbfa3c4ac382c4` = draft GA kept on purpose as the e2e fixture (owner DELETE → 403, only
+  `6ac78c8b75dbfa3c4ac382c4` = draft GA kept on purpose as a test fixture (owner DELETE → 403, only
   admin can remove). No active program without geo exists on dev → mock the list response with
   `page.route`, never a DB write.

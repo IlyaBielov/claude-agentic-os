@@ -23,12 +23,6 @@ let boardJson = BOARD
 const NOW = () => Math.round(Date.now() / 1000)
 
 // The engine beneath the mod: a workspace with board.sh, a claims dir holding `claims`, a prompt box.
-// What the small model answers for ISTL-7709's criteria (only AC1 and AC2 retold).
-const RETOLD = JSON.stringify([
-  { n: 1, what: 'Брейкпоінти описані в одному місці, і перший компонент уже бере їх звідти.', check: 'Збірка дає той самий CSS, що й до зміни.', tests: ['CSS пілота не змінився'] },
-  { n: 2, what: 'Стор знає, чи це мобільна ширина, і перемикається рівно на межі 767/768.', check: 'Юніт-тести на межах.', tests: ['isMobile на межі 767/768'] },
-])
-
 const TEAM = { people: [{ name: 'Dmytro Ovcharenko', github: 'Dmitrovich2022' }] }
 // gh pr view <n> --json reviewRequests,latestReviews, per PR number
 const PR_REVIEWS: Record<string, unknown> = {
@@ -39,26 +33,9 @@ const engine = (
   on: On,
   claims: Record<string, { key: string; at: number }> = {},
   messages: unknown[] = [],
-  model: { isAnswered: true; text: string } | { isAnswered: false; reason: string } | 'hang' = { isAnswered: true, text: RETOLD },
   boardFails: () => boolean = () => false,
-  fate: string[] = [],
 ) => {
   const filled: string[] = []
-  const stored: Record<string, unknown> = {}
-  const asked: string[] = []
-  const fated: string[] = []
-  on('store.get', (_, e) => ({ value: stored[e.key] }))
-  on('store.set', (_, e) => { stored[e.key] = e.value; return { value: undefined } })
-  on('model.complete', (_, e) => {
-    // a deferred criterion's reason has a prompt of its own, answered by `fate`
-    if (String(e.system).includes('перенесено')) {
-      fated.push(String(e.prompt))
-      return { value: { isAnswered: true, text: JSON.stringify(fate), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
-    }
-    asked.push(String(e.prompt))
-    if (model === 'hang') return new Promise<never>(() => undefined)
-    return { value: model.isAnswered ? { ...model, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } : model }
-  })
   const copied: string[] = []
   on('command.register', () => ({ value: { command: 'dev-cockpit' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -80,7 +57,7 @@ const engine = (
   on('clock.after', () => ({ value: { cancel: () => undefined } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  return { filled, copied, stored, asked, fated }
+  return { filled, copied }
 }
 
 const submit = ($: EngineInterface, name: string, args: string) =>
@@ -91,14 +68,14 @@ test('a free session shows the inbox; its first /dev- command claims the session
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
 
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   expect(await ui.find({ key: 'run-ISTL-7708' })).toBeUndefined()
   // a waiting card says in words whom it waits for and what follows
   // whom GitHub itself asks (login → name from team.json): re-requested after his review → «ще раз»
   await new Promise(resolve => setTimeout(resolve, 20))
   await ui.unmount()
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /⏳ чекає, поки Dmytro ще раз перегляне PR #941/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⏳ Чекає, поки Dmytro ще раз перегляне PR #941/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /після апруву — \/dev-merge/ })).toBeDefined()
   await ui.press({ key: 'run-ISTL-7711' })
   expect(filled).toEqual(['/dev-push ISTL-7711 --push'])
@@ -108,7 +85,7 @@ test('a free session shows the inbox; its first /dev- command claims the session
   expect('drop' in sent).toBe(false)
 
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /сесія веде ISTL-7711/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде ISTL-7711/ })).toBeDefined()
   expect(await ui.find({ key: 'run-ISTL-7711' })).toBeDefined()
   await ui.unmount()
 
@@ -127,7 +104,7 @@ test("a ticket another live session holds is refused, and its card offers nothin
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ key: 'run-ISTL-7711' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /веде інша сесія/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде інша сесія/ })).toBeDefined()
   await ui.unmount()
 
   const sent = await submit($, 'dev-push', 'ISTL-7711')
@@ -158,34 +135,6 @@ test('an owned session narrows to its ticket; the others get no button', async (
   expect(copied).toEqual([])
 })
 
-test('the AC reader shows a ticket\'s criteria in full, later ones in view too', async ($, on) => {
-  engine(on)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await cockpit.find({ key: 'ac-ISTL-7709' })).toBeDefined()
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-
-  const READER = { ...PANE, requestId: 'istl-ac', props: { ...PANE.props, title: 'AC ISTL-7709' } }
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...READER, surface })
-    expect(await ui.find({ type: 'Text', text: /AC 1\/3/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /breakpoints\.ts \+ токени SCSS/ })).toBeDefined()
-    // criteria moved out of this round stay in view, never folded
-    expect(await ui.find({ type: 'Text', text: /DevTools device toolbar/ })).toBeDefined()
-    // every criterion folds its tests to one line; a click on it opens that criterion's alone
-    expect(await ui.find({ type: 'Text', text: /isMobile\(\) у сторі перемикається/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Пілот на 767 і 768 px рендериться як раніше/ })).toBeUndefined()
-    await ui.press({ key: 'tests1' })
-    expect(await ui.find({ type: 'Text', text: /Пілот на 767 і 768 px рендериться як раніше/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
-    await ui.press({ key: 'tests1' })
-    expect(await ui.find({ type: 'Text', text: /Сигнали меж рахуються від стартової ширини/ })).toBeUndefined()
-    await ui.unmount()
-  }
-})
-
 test('a resumed session takes back the ticket it last ran a /dev- command for', async ($, on) => {
   engine(on, {}, [
     { role: 'user', text: '<command-name>/dev-review</command-name>\n<command-args>ISTL-7708</command-args>', toolUses: [] },
@@ -194,84 +143,7 @@ test('a resumed session takes back the ticket it last ran a /dev- command for', 
   ])
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /сесія веде ISTL-7711/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /AC10 / })).toBeDefined()
-  await ui.unmount()
-})
-
-const settle = () => new Promise(resolve => setTimeout(resolve, 20))
-const READER_OF = (key: string) => ({ ...PANE, requestId: 'istl-ac', props: { ...PANE.props, title: `AC ${key}` } })
-
-test('the reader shows the ticket text first, then retells the criteria in plain words', async ($, on) => {
-  const { stored, asked } = engine(on)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Як перевіряємо: Юніт-тести на межах/ })).toBeDefined()
-  // the ticket's own words stand above the retelling, no key needed
-  expect(await ui.find({ type: 'Text', text: /З тікета: .*exports BREAKPOINTS/ })).toBeDefined()
-  // an AC the model did not retell keeps the ticket's own words
-  expect(await ui.find({ type: 'Text', text: /npm run lint, npm test/ })).toBeDefined()
-  await ui.unmount()
-
-  expect(asked).toHaveLength(1)
-  expect(Object.keys(stored)).toEqual(['plain:ISTL-7709'])
-  const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await again.press({ key: 'ac-ISTL-7709' })
-  await again.unmount()
-  await settle()
-  expect(asked).toHaveLength(1)
-})
-
-test('the reader retells why a criterion left the round, and hides the raw plan note', async ($, on) => {
-  const told = Array.from({ length: 8 }, (_, i) => `Причину ${i + 1} пояснено простими словами.`)
-  const { stored, fated } = engine(on, {}, [], { isAnswered: true, text: RETOLD }, () => false, told)
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-
-  expect(fated).toHaveLength(1)
-  expect(JSON.parse(fated[0])).toContain('крок 2 (`ticket.md:74-82`)')
-  expect(Object.keys(stored).filter(k => k.startsWith('note:'))).toHaveLength(8)
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Чому перенесено: Причину 1 пояснено простими словами/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /ticket\.md:74-82/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a reply with a stray quote and a cut-off tail still retells the criteria that parse', async ($, on) => {
-  const broken = `[{"n":1,"what":"Брейкпоінти описані в одному місці.","check":"Збірка дає той самий CSS.","tests":[]},` +
-    `{"n":2,"what":"Див. "A/B test data".","check":"x","tests":[]},` +
-    `{"n":3,"what":"Обірвано на півсло`
-  engine(on, {}, [], { isAnswered: true, text: broken })
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Брейкпоінти описані в одному місці/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Не вдалося пояснити простими словами/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a failed retelling says so and shows the ticket text', async ($, on) => {
-  engine(on, {}, [], { isAnswered: false, reason: 'api-error' })
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Не вдалося пояснити простими словами/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /exports BREAKPOINTS with the values above/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде ISTL-7711/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -286,7 +158,7 @@ test('a key typed in lower case is still the ticket, and free text after it neve
   // a key further in is free text: /dev-retro --scan mentions AC-3 and ISTL-7708, claims and refuses nothing
   expect('drop' in (await submit($, 'dev-retro', '--scan like ISTL-7708 and AC-3'))).toBe(false)
   // teardown and a Figma pull never claim
-  expect('drop' in (await submit($, 'dev-figma', 'https://figma.com/design/x/UI-2024?node-id=1-2'))).toBe(false)
+  expect('drop' in (await submit($, 'dev-design', 'https://figma.com/design/x/UI-2024?node-id=1-2'))).toBe(false)
 })
 
 test('a call a hook beneath denies claims nothing', async ($, on) => {
@@ -305,7 +177,7 @@ test('an edit into a ticket another session holds does not take it', async ($, o
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'Edit', file_path: '/ws/.worktrees/ISTL-7709/src/a.ts', old_string: 'a', new_string: 'b' } as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -317,33 +189,19 @@ test('a resume skips refused calls and honours release', async ($, on) => {
   ])
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   await ui.unmount()
 })
 
 test('a failed board run keeps the last good board on screen', async ($, on) => {
   let fail = false
-  engine(on, {}, [], undefined, () => fail)
+  engine(on, {}, [], () => fail)
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   fail = true
   await $.command.run({ command: 'dev-cockpit', args: '' } as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /boom/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /ISTL-7708/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('while the model is still answering, the reader shows the ticket text, not placeholders', async ($, on) => {
-  engine(on, {}, [], 'hang')
-  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-  const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await cockpit.press({ key: 'ac-ISTL-7709' })
-  await cockpit.unmount()
-  await settle()
-  const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /пояснюю простими словами, а поки показую текст тікета/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /exports BREAKPOINTS with the values above/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^пояснюю простими словами…$/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -391,43 +249,116 @@ test('an approved PR leaves «Чекає інших» for the person\'s own lane
   }
 })
 
-test('the reader folds verify\'s screenshots and video under a criterion, one captioned link a line', async ($, on) => {
-  const W = '/ws/.claude/work/ISTL-7709/screens/r1'
-  const withMedia = JSON.parse(BOARD)
-  const t = withMedia.tickets.find((x: { key: string }) => x.key === 'ISTL-7709')
-  t.acs.items[0].tests[0] = {
-    ...t.acs.items[0].tests[0],
-    shots: [{ path: `${W}/row1-1.png`, caption: 'панель після «austin»' }, { path: `${W}/row1-2.png`, caption: '' }],
-    clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }],
-  }
-  // a take two tests share is listed once
-  t.acs.items[0].tests[1] = { ...t.acs.items[0].tests[1], clips: [{ path: `${W}/row1.webm`, caption: 'набір «aus»→«austin»' }] }
-  boardJson = JSON.stringify(withMedia)
+test('a card carries what the status-line row did: the Jira column, the branch, both git counts, the PR badges, the serve link', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  const t = b.tickets.find((x: { key: string }) => x.key === 'ISTL-7711')
+  t.pr = { ...t.pr, num: 1004, state: 'OPEN', ci: 'pending', review: 'changes', merge: 'mergeable', base: 'main' }
+  t.serving = true
+  t.branch = 'feature/ISTL-7711-checkout-cart-remove-the-48-hour-hold-and-everything-else-2'
+  boardJson = JSON.stringify(b)
   try {
     engine(on)
     await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
-    const cockpit = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await cockpit.press({ key: 'ac-ISTL-7709' })
-    await cockpit.unmount()
-    await settle()
-
-    const ui = await $.ui.mount({ ...READER_OF('ISTL-7709'), surface: 'terminal' })
-    const hrefs = async () => (await ui.findAll({ type: 'Link' })).map(l => String(l.props.href)).filter(h => h.startsWith('file://'))
-    // folded: the count only, no link yet
-    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▸')
-    expect(await hrefs()).toEqual([])
-    await ui.press({ key: 'media1' })
-    expect((await ui.find({ key: 'media1' }))?.props.label).toBe('знімки 2 · відео 1 ▾')
-    // each test's shots, then its video; the take two tests share once
-    expect(await hrefs()).toEqual([`file://${W}/row1-1.png`, `file://${W}/row1-2.png`, `file://${W}/row1.webm`])
-    expect(await ui.find({ type: 'Text', text: /^панель після «austin»/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^набір «aus»→«austin»/ })).toBeDefined()
-    // no caption → the test's (retold) name
-    expect(await ui.find({ type: 'Text', text: /^CSS пілота не змінився/ })).toBeDefined()
-    // a criterion with no media has no fold
-    expect(await ui.find({ key: 'media2' })).toBeUndefined()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    // the Jira board column beside the key
+    expect(await ui.find({ type: 'Text', text: /FE In progress/ })).toBeDefined()
+    // a ticket Jira did not answer for has no column, and nothing breaks
+    expect(await ui.find({ key: 'run-ISTL-7709' })).toBeDefined()
+    // uncommitted and unpushed, each in its own words
+    expect(await ui.find({ type: 'Text', text: /^5 файлів не закомічено$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^2 коміти не запушено$/ })).toBeDefined()
+    // the PR as #num with its CI / review / base badges
+    expect(await ui.find({ type: 'Text', text: /#1004 open/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /CI •/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /зміни/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /→ main/ })).toBeDefined()
+    // the serve by its full host:port (the Link's href is http://localhost:<port>; `find` matches text only)
+    expect(await ui.find({ type: 'Text', text: /^▶ localhost:4207$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^localhost:4203$/ })).toBeDefined() // not serving: the link stays, dim
+    // the long branch is cut from the middle: the key and the tail stay
+    expect(await ui.find({ type: 'Text', text: /^feature\/ISTL-7711-….*-2$/ })).toBeDefined()
+    // a merged PR says nothing about a base that is dev
+    expect(await ui.find({ type: 'Text', text: /→ dev/ })).toBeDefined() // ISTL-7708: open, base dev (dim)
     await ui.unmount()
   } finally {
     boardJson = BOARD
   }
 })
+
+test('a Codex run in flight is said on its ticket: in the card, and on the one-line row of a ticket that is not this session\'s', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  b.tickets.find((x: { key: string }) => x.key === 'ISTL-7709').codex = { role: 'critic-plan', since: NOW() - 130 }
+  boardJson = JSON.stringify(b)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /codex ▶ critic-plan 2 хв/ })).toBeDefined()
+    await ui.unmount()
+    // this session takes another ticket: ISTL-7709 shrinks to one line and still says it
+    await submit($, 'dev-push', 'ISTL-7711')
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ key: 'run-ISTL-7709' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /codex ▶ critic-plan 2 хв/ })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})
+
+test('the header is the same in both modes: freshness, the BE row, the tickets in one line', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  b.be = {
+    remote: 'vpn', v1: 'down', v2: 'up', rabbit: 'starting', swagger: false, phase: '',
+    svc: { ready: 3, total: 4, unhealthy: 0, uptime: '2h', down: ['auth'] },
+    ports: { v1: 3000, v2: 3001, swagger: 8080 },
+  }
+  // a running serve on the local backend makes a down v1 its problem (red), and remote dev nobody's (grey)
+  const t = b.tickets.find((x: { key: string }) => x.key === 'ISTL-7711')
+  t.serving = true
+  t.backend = 'local'
+  boardJson = JSON.stringify(b)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^Оновлено / })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^dev ✗ WARP off$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^v1 ✗$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^v2 ✓$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^rabbit …$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^3\/4 svc \(auth down\)$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^4:$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 не запушений/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 сайт запущено/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /● dev API/ })).toBeUndefined()
+    await ui.unmount()
+    // a session that holds a ticket keeps the same header
+    await submit($, 'dev-push', 'ISTL-7711')
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^v2 ✓$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^4:$/ })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})
+
+test('a board without `be` (an older board.sh) still draws the header', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^dev ✓$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a card speaks in words: the gated step, what its button starts', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^Рев’ю чекає твого рішення$/ })).toBeDefined() // ISTL-7709 at the Review gate
+  expect(await ui.find({ type: 'Text', text: /Рев’ю і перевірка в браузері/ })).toBeDefined() // beside ▶ /dev-review
+  expect(await ui.find({ type: 'Text', text: /^Останній крок / })).toBeDefined()
+  await ui.unmount()
+})
+

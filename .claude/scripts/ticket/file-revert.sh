@@ -21,7 +21,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/ws.sh"
 
 KEY="${1:-}"; shift 2>/dev/null || true
-[[ "$KEY" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [ $# -gt 0 ] || { echo "ERROR: usage: file-revert.sh <KEY> <path>…"; exit 2; }
+key_ok "$KEY" && [ $# -gt 0 ] || { echo "ERROR: usage: file-revert.sh <KEY> <path>…"; exit 2; }
 WT="$(ws_root)/.worktrees/$KEY"
 [ -e "$WT/.git" ] || { echo "ERROR: no ticket worktree $WT"; exit 1; }
 g() { git -C "$WT" "$@"; }

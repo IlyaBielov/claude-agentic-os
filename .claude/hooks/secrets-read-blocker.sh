@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# secrets-read-blocker.sh — PreToolUse(Read|Grep|Bash + the WebStorm MCP readers) guard for credential files.
+# secrets-read-blocker.sh — PreToolUse(Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Bash + the WebStorm MCP readers)
+# guard for credential files. A TEXT judge: best effort against an agent's slip, not a sandbox. Since 2026-11-05 it
+# also decodes base64 / hex / escapes / rev, reads a script file the command runs, and expands `find … -exec` /
+# a broad path glob against the disk — a name assembled by arbitrary code at runtime still gets past it.
 #
 # WHY A HOOK AND NOT `permissions.deny: Read(**/.env)`. Under auto mode a `Read()` deny rule makes
 # the permission layer prompt on EVERY Bash command it cannot resolve statically — `cd <dir>; grep
@@ -28,9 +31,14 @@ read -r -d '' PY <<'PY'
 import sys, os, json, re, fnmatch
 
 HOME = os.environ.get("HOME", "")
-SECRET = re.compile(r"(\.env(\.[A-Za-z0-9_.-]+)?|\.jira-creds|\.istl-creds|[A-Za-z0-9_.-]*\.pem|id_rsa|id_ed25519"
+SECRET = re.compile(r"(\.env(\.[A-Za-z0-9_.-]+)?|\.envrc|\.jira-creds|\.istl-creds|[A-Za-z0-9_.-]*\.pem|id_rsa|id_ed25519"
                     r"|\.credentials\.json|\.git-credentials|\.netrc|\.pgpass)")
-NOTSECRET = re.compile(r"\.env\.(example|sample|template)$")
+# a template of any .env variant is not a secret: .env.example, .env.local.example (2026-11-05: the latter was blocked)
+NOTSECRET = re.compile(r"^\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template)$")
+# the sanctioned loader's internals: naming them in a command is reaching for the values it loads
+# (`source _jira-lib.sh; jira_load_creds; echo $JIRA_AUTH` named no file — 2026-11-05 audit)
+LOADER = re.compile(r"\b(jira_load_creds|jira_creds_file|_jira_env_val)\b"
+                    r"|\$\{?(JIRA_AUTH|JIRA_API_TOKEN|ISTL_[A-Z_]*PASSWORD)\b")
 # representative names a glob is tested against: a glob that can match one of them reads a secret
 SAMPLES = [".env", ".env.local", ".env.production", ".jira-creds", ".istl-creds", "server.pem", "id_rsa",
            "id_ed25519", ".credentials.json", ".git-credentials", ".netrc", ".pgpass"]
@@ -61,7 +69,21 @@ def home_secret(p):
             return not (dd == ".ssh" and SSH_FREE.search(rel))
     return False
 
-def glob_hits(w):
+def glob_on_disk(w, cwd):
+    """A broad path glob (`.claude/.e*`, `.claude/.*`) that, expanded in the directory it names, really
+    reaches a protected file. Only a word with a `/` and an existing directory counts — a bare `.*` is far
+    more often a regex than a path (2026-11-05 audit: `cat .claude/.e*` read .env past the INNOCUOUS rule)."""
+    d, b = os.path.split(w)
+    if not d or not b or b[:1] in ("*", "?", "["):
+        return False
+    d = os.path.expanduser(d)
+    d = d if os.path.isabs(d) else os.path.join(cwd, d)
+    try:
+        return any(secret_base(n) and fnmatch.fnmatchcase(n, b) for n in os.listdir(d))
+    except Exception:
+        return False
+
+def glob_hits(w, cwd=""):
     """A glob word that can match a protected name (by basename, or a home path). Only a glob whose
     basename starts with a literal character counts: `*` / `*.ts` match no dotfile in the shell, and a
     leading `[` is a grep character class far more often than a path."""
@@ -70,6 +92,8 @@ def glob_hits(w):
     b = os.path.basename(w) or w
     if b[:1] not in ("*", "?", "[") and any(fnmatch.fnmatchcase(s, b) for s in SAMPLES) \
             and not any(fnmatch.fnmatchcase(s, b) for s in INNOCUOUS):
+        return True
+    if cwd and glob_on_disk(w, cwd):
         return True
     for pre in ("~/", "$HOME/", "${HOME}/"):
         if w.startswith(pre):
@@ -104,6 +128,109 @@ def env_within(d, depth=3):
         pass
     return False
 
+def words_hit(text):
+    """The first word of `text` naming a protected file (same delimiters as the main judge), or None."""
+    for w in re.split(r"[\s;&|()=,<>\x22\x27]+", text):
+        b = os.path.basename(w.rstrip("/")) or w
+        if w and secret_base(b):
+            return b
+    return None
+
+def secret_within(d, depth=3):
+    """True when ANY protected file sits in d or up to `depth` levels below (node_modules / .git skipped)."""
+    try:
+        with os.scandir(d) as it:
+            for e in it:
+                if e.is_file(follow_symlinks=False) and secret_base(e.name):
+                    return True
+                if depth > 0 and e.is_dir(follow_symlinks=False) and e.name not in ("node_modules", ".git", "dist", ".angular"):
+                    if secret_within(e.path, depth - 1):
+                        return True
+    except Exception:
+        pass
+    return False
+
+def decoded_hit(arg):
+    """A name built at runtime from an encoding the text judge cannot read: base64 (`echo LmVudg== | base64 -d`),
+    hex (`xxd -r -p`), `\\xNN` / octal escapes (`printf`, `$'…'`), a reversed word (`rev`). 2026-11-05 audit."""
+    import base64, binascii
+    if re.search(r"base64|openssl", arg):
+        for tok in re.findall(r"[A-Za-z0-9+/]{4,}={0,2}", arg):
+            try:
+                h = words_hit(base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True).decode("utf-8", "ignore"))
+            except (binascii.Error, ValueError):
+                continue
+            if h:
+                return h
+    if re.search(r"\bxxd\b|fromhex|unhexlify", arg):
+        for tok in re.findall(r"\b(?:[0-9a-fA-F]{2}){3,}\b", arg):
+            h = words_hit(bytes.fromhex(tok).decode("utf-8", "ignore"))
+            if h:
+                return h
+    if re.search(r"\\x[0-9a-fA-F]{2}|\\[0-7]{3}", arg):
+        # `printf "\\x2e"` reaches printf as `\x2e`: any run of backslashes before an escape counts as one
+        s = re.sub(r"\\+(x[0-9a-fA-F]{2}|[0-7]{3})", lambda m: "\\" + m.group(1), arg)
+        s = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
+        h = words_hit(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s))
+        if h:
+            return h
+    if re.search(r"\brev\b|\[::-1\]", arg):
+        for w in re.split(r"[\s;&|()=,<>\x22\x27]+", arg):
+            if w and secret_base(w[::-1]):
+                return w[::-1]
+    return None
+
+SANCTIONED = ("/.claude/scripts/", "/.claude/hooks/", "/node_modules/")
+
+def script_hit(arg, cwd):
+    """A script file the command RUNS that names a protected file: written by Write / an earlier call, then run
+    (`bash x.sh`, `python3 x.py`, `./x.sh`, `source x`). The OS's own scripts are the sanctioned readers."""
+    paths = re.findall(r"(?:^|[;&|(\s])(?:bash|sh|zsh|python3?|node|perl|ruby|source|\.)\s+(?:-[A-Za-z]+\s+)*([^\s;&|)\x22\x27]+)", arg)
+    paths += re.findall(r"(?:^|[;&|(]\s*|\s)(\.{1,2}/[^\s;&|)\x22\x27]+)", arg)
+    for p in paths:
+        p = os.path.expanduser(p)
+        p = p if os.path.isabs(p) else os.path.join(cwd, p)
+        rp = os.path.realpath(p)
+        if any(s in rp for s in SANCTIONED) or not os.path.isfile(rp):
+            continue
+        try:
+            if os.path.getsize(rp) > 256 * 1024:
+                continue
+            with open(rp, encoding="utf-8", errors="ignore") as f:
+                src = f.read()
+            h = words_hit(src) or decoded_hit(src)
+        except Exception:
+            continue
+        if h:
+            return "%s (named inside %s, which the command runs)" % (h, os.path.basename(rp))
+    return None
+
+def find_hit(seg, cwd):
+    """`find <dir> … -exec cat {} +` (or piped to xargs) reads every file it finds: a start dir holding a protected
+    file is a read of it, unless a positive -name / -path filter cannot match one."""
+    t = seg.split()
+    if not t or os.path.basename(t[0]) != "find":
+        return None
+    starts, i = [], 1
+    while i < len(t) and not t[i].startswith(("-", "(", "!")):
+        starts.append(t[i]); i += 1
+    pos, neg = [], False
+    for j in range(i, len(t)):
+        if t[j] in ("-not", "!"):
+            neg = True; continue
+        if t[j] in ("-name", "-iname", "-path", "-ipath") and j + 1 < len(t):
+            if not neg:
+                pos.append(os.path.basename(t[j + 1]) or t[j + 1])
+        neg = False
+    if pos and not any(fnmatch.fnmatch(s, p) for p in pos for s in SAMPLES):
+        return None
+    for s in starts or ["."]:
+        p = os.path.expanduser(s)
+        p = p if os.path.isabs(p) else os.path.join(cwd, p)
+        if os.path.isdir(p) and secret_within(p):
+            return "a credential file under " + s + " (find hands it to the command it runs)"
+    return None
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -123,13 +250,19 @@ def main():
         arg = str(ti.get("command") or ti.get("file_path") or ti.get("path") or "")
     if not arg:
         return None
-    if tool == "Read":
+    if tool in ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+        # Edit / Write: overwriting a secret file destroys the person's creds; an Edit's old_string probes it
         b = os.path.basename(arg)
         if secret_base(b) or home_secret(arg):
             return b
         return None
     if tool not in ("Grep", "Bash") and not tool.startswith("mcp__"):
         return None
+    if tool == "Grep" and ti.get("glob"):
+        # `Grep {path: .claude, glob: ".e*"}` — a broad glob judged against the directory it searches
+        base = str(ti.get("path") or d.get("cwd") or os.getcwd())
+        if os.path.isdir(base) and glob_on_disk(os.path.join(base, os.path.basename(str(ti["glob"]))), base):
+            return str(ti["glob"])
     if tool == "Bash":
         # Prose is not a read. Two shapes NAME a file without opening it: a DATA heredoc body (`cat > note.md
         # <<EOF` / `tee f <<EOF` — a heredoc fed to a shell or interpreter is kept) and the quoted text of
@@ -137,7 +270,7 @@ def main():
         # session note and a review-gate note that mentioned `apps/lead-service/.env` (2026-09-14).
         HD = re.compile(r"<<(-?)[ \t]*([\x27\x22]?)([A-Za-z_][A-Za-z0-9_]*)\2")
         EXEC = re.compile(r"\|\s*(sudo\s+)?(bash|sh|zsh|python3?|node|perl|ruby)\b")
-        out, lines, i = [], arg.split("\n"), 0
+        out, lines, i, kept = [], arg.split("\n"), 0, []
         while i < len(lines):
             ln = lines[i]; out.append(ln); i += 1
             m = HD.search(ln)
@@ -145,21 +278,53 @@ def main():
                 continue
             seg = re.split(r"\$\(|;|&&|\|\||\(", ln[:m.start()])[-1].strip()
             if re.match(r"(cat|tee)\b", seg) and not EXEC.search(ln):
-                term, dash = m.group(3), m.group(1) == "-"
+                term, dash, j = m.group(3), m.group(1) == "-", i
                 while i < len(lines) and (lines[i].lstrip("\t") if dash else lines[i]) != term:
                     i += 1
+                # the file this heredoc writes (`cat > x.sh <<EOF`, `tee x.sh <<EOF`): run later in the SAME
+                # command, its body is code, not prose (2026-11-05 audit) — kept for the judge below
+                tgt = re.search(r"(?:>>?\s*|tee\s+(?:-a\s+)?)([^\s;&|<>]+)", seg + " " + ln[m.end():])
+                if tgt:
+                    kept.append((os.path.basename(tgt.group(1)), lines[j:i]))
                 i += 1
+        rest = "\n".join(out)
+        for name, body in kept:
+            if re.search(r"(?:bash|sh|zsh|python3?|node|perl|ruby|source|\.|chmod\s+\S+)\s+(?:-\S+\s+)*\S*" + re.escape(name)
+                         + r"\b|\./" + re.escape(name) + r"\b", rest):
+                out.extend(body)
         arg = "\n".join(out)
-        arg = re.sub(r"(state-log\.sh\s+\S+\s+line\s+)(\x22(?:[^\x22\\]|\\.)*\x22|\x27[^\x27]*\x27)", lambda m: m.group(1) + "\x22\x22", arg)
+        cwd_b = str(d.get("cwd") or os.getcwd())
+        h = decoded_hit(arg) or script_hit(arg, cwd_b)
+        if h:
+            return h
+        for seg in re.split(r"[;&]+|\|\|", arg):
+            if re.search(r"-exec(dir)?\b|-ok(dir)?\b|\|\s*xargs\b", seg):
+                h = find_hit(seg.split("|")[0], cwd_b)
+                if h:
+                    return h
+        # `jq -r .env file.json`: the jq FILTER is a path into JSON, never a file (a known false block until 2026-11-05)
+        arg = re.sub(r"(\bjq(?:\s+-{1,2}[A-Za-z-]+)*\s+)(\x27[^\x27]*\x27|\x22[^\x22]*\x22|\S+)", r"\1JQFILTER", arg)
+        # …but a double-quoted note that runs a command (`"$(cat .env)"`, backticks) is judged like any command
+        arg = re.sub(r"(state-log\.sh\s+\S+\s+line\s+)(\x22(?:[^\x22\\]|\\.)*\x22|\x27[^\x27]*\x27)",
+                     lambda m: m.group(0) if re.search(r"\$\(|`", m.group(2)) and m.group(2)[0] == "\x22"
+                     else m.group(1) + "\x22\x22", arg)
+        # only with the lib sourced in the same command: a `grep -n jira_load_creds scripts/` is reading code
+        if re.search(r"(^|[\s;&|(\x22\x27])(source|\.)\s+\S*_jira-lib\.sh", arg) and LOADER.search(arg):
+            return "the Jira creds loader (jira_load_creds / $JIRA_AUTH) — run the scripts, never their internals"
         arg = arg + " ; " + substitute(arg)
     # Dequote so `cat ".env"` is still seen; then take every path-looking word. A word is delimited by
     # whitespace / ; & | ( ) = , < > so `FOO=.env`, `(cat .env)`, `base64 <.env` and
     # `os.path.join("/x/.claude", ".jira-creds")` all count, while `process.env` (no delimiter before
     # `.env`) does not. An MCP reader's arguments (pathInProject, fileMask, query) are judged the same way.
     deq = arg.replace("\x22", " ").replace("\x27", " ")
+    # the shell also JOINS quoted pieces and drops a backslash: `.e""nv`, `.e''nv`, `.en\v` are all `.env`
+    # (2026-11-05 audit) — so the words are taken from both readings
+    if tool == "Bash":
+        deq = deq + " ; " + re.sub(r"\x22\x22|\x27\x27|\\(?=[A-Za-z0-9._-])", "", arg).replace("\x22", " ").replace("\x27", " ")
     # an exclusion names the file to keep OUT: `grep -r --exclude=.env*` is the safe form, never a read
     deq = re.sub(r"--exclude(-dir)?=\S+", " ", deq)
     words = [w for w in re.split(r"[\s;&|()=,<>]+", deq) if w]
+    cwd0 = str(d.get("cwd") or os.getcwd())
     aws, gh = ".aws" in deq, "gh" in deq
     for w in words:
         b = os.path.basename(w.rstrip("/")) or w
@@ -167,7 +332,7 @@ def main():
             return b
         # A glob that can only resolve to protected files is a read of them: `.env*`, `--include=.env*`,
         # `.jira-cred?`, `.[e]nv`, `id_rsa*` (the shell or the tool expands it after we have judged the text).
-        if glob_hits(w):
+        if glob_hits(w, cwd0 if tool == "Bash" else ""):
             return w
     if tool == "Bash":
         # grep -r / -R into a tree that holds a .env reads it (grep ignores .gitignore); an --exclude of
@@ -179,9 +344,12 @@ def main():
             if len(t) == 2 and t[0] == "cd":
                 cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(t[1])))
                 continue
-            if not t or os.path.basename(t[0]) not in ("grep", "egrep", "fgrep"):
+            if not t or os.path.basename(t[0]) not in ("grep", "egrep", "fgrep", "rg"):
                 continue
-            if not any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive", x) for x in t[1:]):
+            # rg skips gitignored files unless told not to (-u / -uu / --no-ignore / --hidden reach .env)
+            rec = r"-u+|--no-ignore\S*|--hidden" if os.path.basename(t[0]) == "rg" \
+                else r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive"
+            if not any(re.fullmatch(rec, x) for x in t[1:]):
                 continue
             if any(x.startswith("--include") for x in t[1:]) or re.search(r"--exclude=(\.env|\.e|\*)", arg):
                 continue

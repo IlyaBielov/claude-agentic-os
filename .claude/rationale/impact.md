@@ -1,9 +1,13 @@
-# impact.md — why
+# dev-push/impact.md — чому
 
-FE-Impact is attached right after the PR opens, not after the merge: BE needs its asks as soon as the PR exists, not after a merge that may wait a day.
+FE-Impact чіпляється одразу після відкриття PR, а не після мержу: BE потрібні його прохання, щойно PR існує.
 
-## L-094
-ISTL-7710 r1 (2026-10-19): How to verify step 6 told QA «drag to another column (cancel)» — a confirmation dialog the Kanban never had; drag always changed the status at once. No verify row drove a drag; the author inferred the result from the neighbouring «archive (cancel)». QA filed it as fail R6 (2026-10-28) and it cost a research item, a rewritten step and a reply. The «facts only» line existed but did not say where a fact in How to verify comes from: a verify row that saw it, or the diff. Untouched behavior is «as before», with no detail.
+## L-094 — факт у «How to verify» — лише з verify або з diff
+ISTL-7710: крок 6 казав QA «перетягни в іншу колонку (скасуй)» — діалогу підтвердження в Kanban ніколи не було. Жоден
+сценарій verify перетягування не робив, автор вивів результат із сусіднього «archive (cancel)». QA записав це як fail.
+Тепер факт береться з рядка verify, що його бачив, або з diff; незмінене — «як раніше», без деталей.
 
-## L-096
-ISTL-7710 r2 (2026-10-28): QA's returns were settled at Research, but no step said how to answer them. The main loop offered a message for the person to send by hand; the person answered «додай коментар відповідь Анні як ми зробили в ISTL-7706» — the second time that day. The reply lives in the ticket where QA wrote: an ADF mention of the reporter, «Фейл» — the change and its PR, «Не фейл» — why, behind its own gate (a Jira write is outward-facing).
+## L-096 — відповідь на повернення QA — коментар у тікеті
+ISTL-7710 r2: як відповідати на повернення, не казав жоден крок, і main loop пропонував людині надіслати повідомлення
+руками — другий раз за день. Відповідь живе там, де писав QA: згадка автора, «Фейл» — зміна і PR, «Не фейл» — чому; за
+власним гейтом (запис у Jira — назовні).

@@ -6,10 +6,9 @@
     "allow": [
       "Bash(bash .claude/scripts/jira/jira-get.sh:*)",
       "Bash(bash .claude/scripts/jira/jira-fetch.sh:*)",
-      "Bash(bash .claude/scripts/jira/jira-attachments.sh:*)",
+      "Bash(bash .claude/scripts/jira/research-collect.sh:*)",
       "Bash(bash .claude/scripts/jira/jira-key.sh:*)",
       "Bash(bash .claude/scripts/jira/research-report.sh:*)",
-      "Bash(bash .claude/scripts/e2e/e2e.sh:*)",
       "Bash(bash .claude/scripts/env/be-status.sh:*)",
       "WebSearch",
       "WebFetch(domain:github.com)",
@@ -99,7 +98,8 @@
       "mcp__chrome-devtools__compare_heapsnapshots",
       "mcp__chrome-devtools__get_heapsnapshot_summary",
       "mcp__chrome-devtools__get_heapsnapshot_retaining_paths",
-      "mcp__chrome-devtools__close_heapsnapshot"
+      "mcp__chrome-devtools__close_heapsnapshot",
+      "mcp__mongodb__update-many"
     ],
     "deny": [
       "Bash(cat *.jira-creds*)",
@@ -154,7 +154,7 @@
         ]
       },
       {
-        "matcher": "Read|Grep|Bash|mcp__webstorm__read_file|mcp__webstorm__search_text|mcp__webstorm__search_regex|mcp__webstorm__search_file",
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Bash|mcp__webstorm__read_file|mcp__webstorm__search_text|mcp__webstorm__search_regex|mcp__webstorm__search_file",
         "hooks": [
           {
             "type": "command",
@@ -181,17 +181,6 @@
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/spec-nudge.sh"
-          }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "matcher": "startup|resume|clear|compact",
@@ -199,6 +188,18 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-resume-start.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/notification-ring.sh",
+            "timeout": 10
           }
         ]
       }

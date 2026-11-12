@@ -42,8 +42,8 @@ USAGE="usage: be-serve.sh [--be] [--mono] [--for <KEY>] [--svc a,b] [--all-svc] 
 while [ $# -gt 0 ]; do
   case "$1" in
     --be)            DO_BE=1 ;;
-    --mono|--monorepo) DO_MONO=1 ;;
-    --swagger|--docs) DO_SWAGGER=1 ;;
+    --mono) DO_MONO=1 ;;
+    --swagger) DO_SWAGGER=1 ;;
     --sync)          DO_SYNC=1 ;;
     --svc)           SVC_ARG="${SVC_ARG:+$SVC_ARG,}${2:?--svc needs a list}"; shift ;;
     --svc=*)         SVC_ARG="${SVC_ARG:+$SVC_ARG,}${1#--svc=}" ;;
