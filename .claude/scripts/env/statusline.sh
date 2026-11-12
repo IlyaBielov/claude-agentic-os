@@ -162,7 +162,7 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "Codex 5h 62% (3h 40m) · 7d 10% (5d 2h)" "Codex limits (one limit for every model), refreshed in the background (codex-limits.sh)"
   _r "     ↳ ▶ critic-plan sol·high 1m12" "a Codex run in flight: role · model·effort · how long (codex-run.sh's marker)"
   _r "     ↳ critic-plan sol·high 4m05 ✓" "dim, 10 minutes: the last run, how long it took, ✓ answered / ✗ failed"
-  _r "     ↳ Codex ЛІМІТ (48m) · Codex ✗ вхід · Codex ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache is older than 10 min"
+  _r "     ↳ Codex ЛІМІТ (48m) · Codex ✗ вхід · Codex ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache missed its refresh by 5 min"
   _h "Backend row — only while the cockpit is not alive (its header shows it); remote dev; the SHARED local BE while it runs"
   _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"WARP off\" = Cloudflare WARP is off (dev sits behind it)"
   _r "local  v1 ✓  v2 ✓  rabbit ✓" "the shared local BE (v1 legacy :3000 · v2 monorepo :3001 · rabbit its bus), always shown; v1/v2 link while up"
@@ -594,7 +594,7 @@ if (( CODEX_SEG )) && [[ -s "$CXCACHE" ]]; then
     _cxleft() { local s=$(( $1 - NOW )); (( s < 0 )) && s=0; hdur $(( s * 1000 )); }   # the same «2h 21m» as Claude's
     _cxl="${C_NAME}Codex${RESET}  "   # two spaces: its 5h stands under Claude's (special states only; the table pads itself)
     if [[ "$_cauth" == no ]]; then G_CX_S="${_cxl}${RED}✗ вхід${RESET}"; G_CX_M=$G_CX_S
-    elif (( NOW - _cat > 600 )); then G_CX_S="${_cxl}${DIM}${GREY}?${RESET}"; G_CX_M=$G_CX_S
+    elif (( NOW - _cat > ${_cxttl:-$CODEX_TTL} + 300 )); then G_CX_S="${_cxl}${DIM}${GREY}?${RESET}"; G_CX_M=$G_CX_S   # stale = its own refresh period (120 s · 900 s when Codex sat idle a day) + 5 min; a fixed 600 showed ? 5 min of every idle 15
     elif (( _c5 > 90 || _c7 > 95 )) || [[ -n "$_creach" ]]; then
       _cxleft "$(( _c5 > 90 || _c7 <= 95 ? _cr5 : _cr7 ))"; G_CX_S="${_cxl}${AMBER}ЛІМІТ${RESET} ${DIM}(${REPLY})${RESET}"; G_CX_M=$G_CX_S
     else
