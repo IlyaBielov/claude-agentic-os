@@ -16,7 +16,7 @@
 # stamp can never suppress one left unwritten (until 2026-11-04 a separate `jira-ctx-changed.sh --stamp` step
 # the caller had to remember to run LAST).
 #
-# 2026-11-06 (os-coordinator): two more things it reads, both deterministic —
+# 2026-11-06 (rationale/os-2026-11.md § 2): two more things it reads, both deterministic —
 #   · `▲ digest: …` (stderr) when the digest replaced an earlier one (`.digest.prev`, kept by research-write.sh) and
 #     lost a numbered criterion or its `Рішення:` without naming who removed it — the new base may not be worse;
 #   · a `🔗` block (stdout, never a warning) where two writers of research.md do not meet: a mockup flag (`▲` lines of

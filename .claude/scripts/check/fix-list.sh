@@ -6,6 +6,8 @@
 # one became another round. Here the rule is code: an item is refused unless it is a red fe-check step, a QA case
 # that failed because of the code, or a reviewer's blocking finding with a concrete repro (lib/fix_list.py). And at
 # most 2 fix rounds from review per plan — the third is the person's answer (`--person`).
+# 2026-11-12 (rationale/os-2026-11.md § 8, step 20): the second only while the failures fall — every TC<n> of the
+# last review round failing again is `REFUSED: cap — not falling` (the person's call, `--person`).
 #
 # Usage: fix-list.sh <KEY> round --from review|check|push [--person]  < items (one per line; `  - …` continues one)
 #        fix-list.sh <KEY> close "<verdict>"

@@ -73,9 +73,13 @@ that same lens when Codex gives no answer; `reviewMd`'s heading says which (`log
 - `codexItems` is a number → `bash .claude/scripts/codex/codex-run.sh <KEY> check review-logic <codexItems>`:
   `MISMATCH: …` → a `🟠 відповідь Codex дійшла неповною — пункти у work/<KEY>/.round/codex-review-logic-r<N>.json` line
   in the launch question (read the findings from that file before writing the round); `OK` → nothing.
+- `bash .claude/scripts/check/impl-ledger.sh <KEY> --verdicts` (any verdict; no `implement.md` or `verify.md` → `CLAIMS: 0 false`):
+  `CLAIMS: <n> false` is the `· claims:<n>` of § 3's `review done` line. On FAIL each `▲ claim: <id> — ти заявив
+  screen: TC<k>; …` line goes under its `- TC<k> · код — …` item as a continuation `  - <the line without ▲ claim:>`
+  — the implementer learns its proof was wrong (`rationale/os-2026-11.md` § 8, step 18).
 - FAIL → Write the `items` (one per line, verbatim) to `work/<KEY>/.round/items-r<N>.txt`, then
   `bash .claude/scripts/check/fix-list.sh <KEY> round --from review < <that file>`. Its last line decides:
-  `WROTE:` → FAIL · `REFUSED: cap …` → **CAP** (a third round — the person's) · any other `REFUSED:` / `ERROR:` →
+  `WROTE:` → FAIL · `REFUSED: cap …` → **CAP** (a third round, or `not falling` — every case of the last round failed again; the person's) · any other `REFUSED:` / `ERROR:` →
   **PARTIAL**, the line shown at the gate (a round that was not written must never loop back to Implement).
 
 ## 3 — After it
@@ -83,7 +87,7 @@ First `bash .claude/scripts/check/db-ledger.sh <KEY> status` — the script's wo
 the agent's: `LEDGER: <n> open` with n > 0 turns a PASS into **PARTIAL** (`лишилось на dev: <the rows>`); a FAIL
 stays a FAIL — its note (`auto review-fix "<n> items · лишилось на dev: W<k>"`) says so, and the fix round's
 verify cleans up first.
-`state-log.sh <KEY> line "review done (PASS|FAIL|PARTIAL|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>"`.
+`state-log.sh <KEY> line "review done (PASS|FAIL|PARTIAL|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n> · claims:<n>"`.
 - **PASS** → print the launch question as plain text, `state-log.sh <KEY> auto review "PASS"`, then `Skill(dev-push,
   <KEY> --push)` (push asks before anything leaves the machine).
 - **FAIL** (§ 2.5 wrote the round: `fix-list.sh <KEY> open` prints it) → `state-log.sh <KEY> auto review-fix "<n>

@@ -90,13 +90,17 @@ Ticket flow only.
        commit. Tell the user, then go to step 2.
      - exit `4` (red merged tree) / `5` (deps failed) — step 3's loop BEFORE any merge gate, re-checked with
        `--verify --continue` (never `--push`). Only a green tree reaches the step-2 gate.
-     - `🔴 conflicts, categorized` (exit 3) — **STOP. Show the user the categories + CONTENT hunks** the
-       script printed, and the `merge — conflicts` selector (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`):
-       `Ребейз автором` (rebase on origin/main + re-push, then re-run — offered ONLY while no commit of the
-       branch is in `dev`; a re-merged branch gets a fix commit instead) · `Розв'язати разом` (`--take-*` /
-       `--resolve`) · `Стоп`. Every `--take-dev` / `--take-feature` / `--resolve` choice is its own dispute — at
-       most 3 per call with the launch question, the rest in questions-only calls first. Do NOT proceed to `--push`. NEVER resolve by merging dev into
-       the feature.
+     - `🔴 conflicts, categorized` (exit 3) — **no push.** ONE `Agent(merge-resolver)` with the KEY, the feature
+       branch and both shas, the FE repo path, the export dir, the script's full stdout of that run and `work/<KEY>/plan.md`.
+       It returns per file `take-dev | take-feature | resolve | rm` with the reason (a `resolve` writes
+       `<export>/<path>.resolved`), a `flags:` line and `questions:` — only choices that change what a user sees
+       (rationale/os-2026-11.md § 10: one dispute per file put mechanical choices to the person, who could not see
+       their effect — L-030, L-117). Then `--verify` with its flags. Questions → the `merge — conflicts` selector
+       (`AskUserQuestion`, shape per `rules/flow-phase-report.md § 1`): each question a dispute with its preview ·
+       `Ребейз автором` (rebase on origin/main + re-push, then re-run — ONLY while no commit of the branch is in
+       `dev`) · `Стоп`; the launch question lists `Вирішено сам: <n> файлів` with the reasons that matter. The answers
+       go back to the same agent (`SendMessage`) for the final `flags:`. Do NOT proceed to `--push`. NEVER resolve by
+       merging dev into the feature.
        The script has already exported every file that needs a human to
        `.worktrees/.merge/<KEY>.conflicts/<path>.{base,dev,feature,merged,hunks}` and printed one line per
        file (`• <path> — <n> hunk(s), <m> conflicted line(s) · dev renamed it from … / the feature deleted it`).
@@ -146,11 +150,10 @@ Ticket flow only.
      a. No selector before the fix: nothing leaves the machine, and (c) re-asks the Merge gate with the diff.
      b. Diagnose first — is it DRIFT between the two sides (a spec stub/fixture missing an
         input the feature added, a renamed symbol, a dev-only spec meeting the feature's new shape) or a real
-        behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` (spawn `implementer` with that path,
-        the failing output and the rule «make the merged tree green without weakening any assertion — a
-        fixture/stub update is a fix, a deleted or `.skip`-ped test is not; edit ONLY in .worktrees/.merge/<KEY>/;
-        do NOT run fe-check.sh (it targets the feature worktree) — `merge-to-dev.sh <KEY> --verify --continue` is
-        the check, run by the main loop»). ⛔ Never edit the feature
+        behavioural bug? Both are fixed in `.worktrees/.merge/<KEY>/` by `merge-resolver` (`SendMessage` when the agent that
+        resolved the conflicts is still listed — it knows the choices; else a new one) with the failing output; its
+        file § Red merged tree holds the rules (no weakened assertion, only the merge worktree, no fe-check, no
+        commit). `merge-to-dev.sh <KEY> --verify --continue` is the check, run by the main loop. ⛔ Never edit the feature
         worktree or branch for this, never commit inside the merge worktree (the script amends).
      c. Re-run `bash .claude/scripts/ship/merge-to-dev.sh <KEY|branch> --verify --continue` — it folds the
         working-tree fixes into the merge commit and re-verifies, pushing nothing. Still red → back to (b); it
@@ -203,9 +206,10 @@ Ticket flow only.
    `Поки що зупинитися`.
 
 ## Human-approved resolution flags (all land INSIDE the merge commit)
-Each one is decided WITH the user at the `merge — conflicts` selector (`Розв'язати разом`) and names
-exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`
+Each one names exact paths; anything not listed still stops the run (exit 3). The path lists also take `@<file>`
 (newline-separated, `#` comments) for `--take-*` / `--rm`.
+
+`merge-resolver` proposes them; the person answers only its questions.
 
 | Flag | Settles | Effect in the merge commit |
 |---|---|---|

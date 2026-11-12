@@ -68,14 +68,14 @@ test('a free session shows the inbox; its first /dev- command claims the session
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
 
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   expect(await ui.find({ key: 'run-ISTL-7708' })).toBeUndefined()
   // a waiting card says in words whom it waits for and what follows
   // whom GitHub itself asks (login → name from team.json): re-requested after his review → «ще раз»
   await new Promise(resolve => setTimeout(resolve, 20))
   await ui.unmount()
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /⏳ чекає, поки Dmytro ще раз перегляне PR #941/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⏳ Чекає, поки Dmytro ще раз перегляне PR #941/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /після апруву — \/dev-merge/ })).toBeDefined()
   await ui.press({ key: 'run-ISTL-7711' })
   expect(filled).toEqual(['/dev-push ISTL-7711 --push'])
@@ -85,7 +85,7 @@ test('a free session shows the inbox; its first /dev- command claims the session
   expect('drop' in sent).toBe(false)
 
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /сесія веде ISTL-7711/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде ISTL-7711/ })).toBeDefined()
   expect(await ui.find({ key: 'run-ISTL-7711' })).toBeDefined()
   await ui.unmount()
 
@@ -104,7 +104,7 @@ test("a ticket another live session holds is refused, and its card offers nothin
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ key: 'run-ISTL-7711' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /веде інша сесія/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде інша сесія/ })).toBeDefined()
   await ui.unmount()
 
   const sent = await submit($, 'dev-push', 'ISTL-7711')
@@ -143,7 +143,7 @@ test('a resumed session takes back the ticket it last ran a /dev- command for', 
   ])
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /сесія веде ISTL-7711/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Веде ISTL-7711/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -177,7 +177,7 @@ test('an edit into a ticket another session holds does not take it', async ($, o
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'Edit', file_path: '/ws/.worktrees/ISTL-7709/src/a.ts', old_string: 'a', new_string: 'b' } as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -189,7 +189,7 @@ test('a resume skips refused calls and honours release', async ($, on) => {
   ])
   await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Ця сесія ще не взяла тікет/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Без тікета/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -305,3 +305,60 @@ test('a Codex run in flight is said on its ticket: in the card, and on the one-l
     boardJson = BOARD
   }
 })
+
+test('the header is the same in both modes: freshness, the BE row, the tickets in one line', async ($, on) => {
+  const b = JSON.parse(BOARD)
+  b.be = {
+    remote: 'vpn', v1: 'down', v2: 'up', rabbit: 'starting', swagger: false, phase: '',
+    svc: { ready: 3, total: 4, unhealthy: 0, uptime: '2h', down: ['auth'] },
+    ports: { v1: 3000, v2: 3001, swagger: 8080 },
+  }
+  // a running serve on the local backend makes a down v1 its problem (red), and remote dev nobody's (grey)
+  const t = b.tickets.find((x: { key: string }) => x.key === 'ISTL-7711')
+  t.serving = true
+  t.backend = 'local'
+  boardJson = JSON.stringify(b)
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^Оновлено / })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^dev ✗ WARP off$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^v1 ✗$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^v2 ✓$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^rabbit …$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^3\/4 svc \(auth down\)$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^4:$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 не запушений/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 сайт запущено/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /● dev API/ })).toBeUndefined()
+    await ui.unmount()
+    // a session that holds a ticket keeps the same header
+    await submit($, 'dev-push', 'ISTL-7711')
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^v2 ✓$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^4:$/ })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    boardJson = BOARD
+  }
+})
+
+test('a board without `be` (an older board.sh) still draws the header', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^dev ✓$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a card speaks in words: the gated step, what its button starts', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^Рев’ю чекає твого рішення$/ })).toBeDefined() // ISTL-7709 at the Review gate
+  expect(await ui.find({ type: 'Text', text: /Рев’ю і перевірка в браузері/ })).toBeDefined() // beside ▶ /dev-review
+  expect(await ui.find({ type: 'Text', text: /^Останній крок / })).toBeDefined()
+  await ui.unmount()
+})
+

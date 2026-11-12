@@ -1,32 +1,29 @@
-# qa-cases — why it is the strong model, tries its cases and declares its writes
+# qa-cases — чому сильна модель, репетиція на сайті й заявлені записи
 
-2026-11-10, `os-implement-2026-11-10.md` steps 11 and 15 (the ISTL-0796 sandbox run and three live tickets).
+Кроки 11, 15, 16, 21, 23 оновлення 10.11 (`os-2026-11.md` § 4).
 
-- The cases are what the implementer builds against (it reads them before any code) and what verify runs. A weak
-  case costs twice: ISTL-0796 — 5 of 18 cases were on BE criteria the research had already put out of the FE's scope
-  (BLOCKED at Review), 6 save cases could only be run on a mocked response, 2 direct-request cases were BLOCKED.
-- It ran on sonnet / medium while the planner beside it took 10–20 min on the strongest model: the time was there.
-  Now opus / high, and while the planner works it walks each P1 case on the serve up to the action (the route opens,
-  the control exists under that name) and finds the account on dev — a step that cannot be done is rewritten now,
-  not found at Review as BLOCKED.
-- `Джерело:` — a failure is judged against the source, and a case with no source is an invented expectation.
-- `Запис:` — the person's word 2026-11-10: saves go through the app for real so the BE is checked too
-  (`rules/flow-dev-db.md` § Writes). The line is the declaration the plan gate shows and the ledger enforces.
-- A revise changes only the cases a checker refuted, without the plan: the cases stay a second, independent reading.
+- Сценарії — те, за чим будує автор коду і що проганяє verify; слабкий кейс коштує двічі. ISTL-0796: 5 з 18 кейсів — на
+  BE-критерії, які research уже виніс за межі FE (BLOCKED на рев'ю), 6 кейсів зі збереженням ішли лише на моку.
+- Поки planner 10–20 хв працює на найсильнішій моделі, час є: тепер opus / high, і автор проходить кожен P1 на сайті до
+  дії й шукає акаунт на dev — нездійсненний крок переписується зараз, а не стає BLOCKED на рев'ю.
+- `Джерело:` — падіння судиться проти джерела; кейс без джерела — вигадане очікування.
+- `Запис:` — слово людини 10.11: збереження йдуть через застосунок по-справжньому, щоб перевірити й BE
+  (`rules/flow-dev-db.md` § Writes); рядок — це заява, яку показує гейт і тримає журнал.
+- Правка міняє лише спростовані кейси й без плану: сценарії лишаються другим, незалежним прочитанням. Навмисно не
+  робимо другого сліпого прогону після критика і циклу «поки критик не замовкне».
+- `База: вже так` (крок 16): ISTL-0796 TC1 був правдою на dev ще до коду — кейс пройшов, а зміну FE ніхто не перевірив.
+  Такий кейс лишається, але не єдиним доказом критерію: `plan-cases-diff.sh` вимагає ще P1, що на базі падає, або
+  `★ unit`. Без репетиції рядка нема — вгадана «база» гірша за відсутню.
+- Регресійні кейси з повернень (крок 21): 4 тікети поспіль повертались із `search-filters`. Урок не дописується в
+  інструкцію — його дістає `claude-db.sh precedent --zone <KEY> --returns`, ≤ 3 кейси P2 з `Джерело: повернення …`.
+- `C<n>` (крок 23): ISTL-7858 повернувся, бо коментар «Remove tooltip entirely» не став ні кроком, ні кейсом. Дайджест
+  нумерує коментарі-вимоги, скрипт рахує, що кожен має кейс або «Поза скоупом FE».
 
-Not done on purpose: a second blind run of all cases after the critic (it would see the same thing), a loop until
-the critic is silent (one revise + one recheck; the rest is the person's question).
+## L-126 — посилання з тікета відкривається дослівно
+ISTL-7958: кейси доходили до екрана іншим маршрутом, ніж посилання з тікета, і його URL-параметри (з інших AC) не
+перевірив ніхто. Тепер `Кроки` відкривають посилання як написано, потім — з параметрами, які називають AC.
 
-## 2026-11-10 — три правки з «Етапу V» (`os-implement-2026-11-10.md`, кроки 16, 21, 23)
-- **`База: вже так`.** ISTL-0796 TC1 («у Source нема YouTube Ads») був правдою на dev ще до коду — список дає BE;
-  кейс пройшов, а FE-зміну критерію на екрані не перевірив ніхто. Автор кейсів і так ходить по старому коду на
-  репетиції, тож бачить це задарма: такий кейс лишається (показує, що нічого не зламали), але єдиним доказом
-  критерію бути не може — `plan-cases-diff.sh` вимагає ще P1-кейс, що на базі не проходить, або `★ unit`. Репетиції
-  не було → рядка нема і ніхто його не вимагає: вгадана «база» гірша за відсутню.
-- **Регресійні кейси з повернень.** 4 тікети поспіль поверталися з однієї зони (`search-filters`), і перед
-  наступним ніхто не дивився, що QA вже знаходив. Урок не дописується в інструкцію — він дістається пошуком
-  (`claude-db.sh precedent --zone <KEY> --returns`), коли тікет чіпає ту саму зону: ≤ 3 кейси P2 з `Джерело:
-  повернення ISTL-xxxx R<n>`. Це не «кейс на те, чого нема в джерелах»: джерело є, і його вже довела QA.
-- **`C<n>`.** ISTL-7858 повернувся, бо коментар «Remove tooltip entirely» не став ні кроком, ні кейсом. Дайджест
-  нумерує коментарі-вимоги, і скрипт рахує, що кожен — `Джерело` якогось кейса або рядок «Поза скоупом FE». Тікети,
-  досліджені до 10.11, id не мають — там вимагається лише покриття критеріїв.
+## L-132 — критерієм є й правило з опису, і кожна гілка «або»
+ISTL-7951: «змінив email АБО почав signup знову в тій самій вкладці → verification_id скидається» — кейси були лише на
+першу гілку, повторний signup пропускав підтвердження, і ні гейт, ні verify цього не бачили. L-122 робив критеріями
+пункти списків приймання; тепер ще правила опису й гілки «або».

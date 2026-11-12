@@ -61,8 +61,8 @@ wrong after the recheck are in `openQuestions`), `refutedCases` (case expectatio
 own revise and the recheck), `fixedCases` (how many the author fixed), `mismatches` (the plan and a case expect
 different things and no source says which is right), `premortem` (one line per reader, or empty), `reviseNote` (a
 revise rejected, a recheck that did not run), and `codex` / `codexItems` — the second reader of the plan on M / L
-(Codex through `scripts/codex/codex-run.sh`, never called by hand): `<n> refuted` (its items are already in `refuted`,
-marked `[codex]`, and went through the same revise and recheck), or why it gave nothing (`SKIP: off`, `NEEDS-DECISION
+(Codex through `scripts/codex/codex-run.sh`, never called by hand): `<n> refuted · <m> missed` (its items are already in `refuted`,
+marked `[codex]`; a `[codex] пропуск` is a ticket criterion or comment decision the plan left out; all went through the same revise and recheck), or why it gave nothing (`SKIP: off`, `NEEDS-DECISION
 (limit: …)`, `ERROR: …`, `no answer`) — never a gap and never a question to the person: the Plan is whole without it. The planner returned nothing → the workflow throws:
 say so, offer `Повторити`.
 
@@ -83,8 +83,9 @@ say so, offer `Повторити`.
   the critic's (`mismatches`), never this script's. Its `▲ plan↔cases:` lines are FIXED here, not shown: a missing
   line or section whose content the sources give → a point `Edit` of `plan.md` / `qa-cases.md` by you (a case on a
   criterion the plan's «Чого не робимо» names → the case's header line `Поза скоупом FE:` and the case removed; a
-  criterion with no case or no step → that IS a scope question for § 3), then the script again. Its last line
-  `DIFF: <n>` goes into the `plan done` line; what is left after one pass of edits is a `Зверни увагу` line.
+  criterion with no case or no step → that IS a scope question for § 3), then the script again: `DIFF` strictly fewer
+  and > 0 → another pass of edits (at most 3 passes); not fewer → stop (`rationale/os-2026-11.md` § 8, step 20). Its
+  last line `DIFF: <n>` goes into the `plan done` line; what is left is a `Зверни увагу` line.
   `REFUSED: no … qa-cases.md` → the `🟠 QA-кейсів нема` line of the gate, `diff -`; any other `REFUSED` (a file not
   in its format) → say so, offer `Повторити`.
 - `bash .claude/scripts/check/fix-list.sh <KEY> plan` — a new plan closes an open fix round and restarts the

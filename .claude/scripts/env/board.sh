@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # board.sh — the ticket board as JSON, for the cockpit mod (.claude/mods/istl-cockpit).
 #
-#   board.sh            → one JSON object: { "tickets": [ … ], "repo": "<gh url>", "remote": "up|vpn|down", "at": <epoch> }
+#   board.sh            → one JSON object: { "tickets": [ … ], "repo": "<gh url>", "remote": "up|vpn|down", "be": { … }, "at": <epoch> }
+#                         (`be` = the cockpit header's BE row: remote · v1 · v2 · rabbit (up|starting|down) · swagger ·
+#                         phase (v2 booting) · svc { ready, total, unhealthy, uptime, down[] } | null · ports)
 #                         (each ticket carries its own "jira" link; `status` + `statusCat` = its column on the Jira
 #                         board from istl-cache/jira-status — "" when Jira did not answer; `branch` = the worktree's
 #                         git ref; `codex` = { role, since } while codex-run.sh runs for it, else null)
@@ -9,10 +11,10 @@
 # One ticket per .worktrees/<KEY>, newest state.md first — the same set and order as the status line's
 # worktree rows. Phase, 🔒 and PR come from lib/board-rows.awk (+ lib/state-machine.awk), the very program
 # statusline.sh runs, so the board and the cockpit agree by construction. It reads the caches
-# (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes, jira-status, codex/run-*) and
+# (${XDG_RUNTIME_DIR}/istl-cache: pr-status, git-state, probes, be-svc, jira-status, codex/run-*) and
 # work/<KEY>/{state,ticket,research}.md; a call costs one awk and one python.
 # It also KEEPS the caches fresh (2026-11-10, lib/board-cache.sh): the ticket rows left the status line, so the
-# board starts the due PR (300 s) / git (45 s) / probe (10 s) refreshers itself — in the background, throttled, one
+# board starts the due PR (300 s) / git (45 s) / probe (10 s) / BE-services (30 s) refreshers itself — in the background, throttled, one
 # flock per cache shared with the status line, so nothing is refreshed twice and this call never waits for the
 # network (only the very first probe of a boot runs in the foreground). BOARD_NO_REFRESH=1 → read-only (tests).
 #
@@ -37,7 +39,7 @@ if [[ "${BOARD_NO_REFRESH:-0}" != 1 ]]; then
   . "$_here/../lib/ws.sh"; . "$_here/../lib/board-cache.sh"
   SLCACHE=$C; [[ -d "$C" ]] || mkdir -p "$C" 2>/dev/null
   printf -v NOW '%(%s)T' -1; BC_ENV=$_here; BE_ROW=1; declare -A MT=() PORT_OF=(); WTKEYS=("${KEYS[@]}")
-  PRCACHE="$C/pr-status"; GITCACHE="$C/git-state"; PROBECACHE="$C/probes"
+  PRCACHE="$C/pr-status"; GITCACHE="$C/git-state"; PROBECACHE="$C/probes"; BESVCCACHE="$C/be-svc"
   if [[ -f "$WS/.worktrees/.ports" ]]; then
     while IFS= read -r _l; do
       _k=${_l%%=*}; [[ "$_l" == *=* && -z "${PORT_OF[$_k]+x}" ]] || continue
@@ -45,7 +47,7 @@ if [[ "${BOARD_NO_REFRESH:-0}" != 1 ]]; then
     done < "$WS/.worktrees/.ports"
   fi
   bc_gh_repo
-  bc_refresh pr git probe
+  bc_refresh pr git probe besvc
 fi
 
 files=()
@@ -87,14 +89,34 @@ for line in read(os.path.join(ws, ".worktrees", ".ports")).splitlines():
     if k and m and k not in ports:
         ports[k] = int(m.group())
 
+# the backends (the cockpit header's BE row — the same probe cache the status line's fallback row reads):
+# BE/MO/RB carry a dot (🟢 up · 🟠 starting · else down), MO also the boot phase, SW up|down, RM up|vpn|down
+DOT = {"🟢": "up", "🟠": "starting"}
 serving, backend, remote = {}, {}, ""
+be = {"remote": "", "v1": "down", "v2": "down", "rabbit": "down", "swagger": False, "phase": "", "svc": None,
+      "ports": {"v1": int(os.environ.get("ISTL_BE_PORT") or 3000), "v2": int(os.environ.get("ISTL_MONO_PORT") or 3001),
+                "swagger": int(os.environ.get("ISTL_SWAGGER_PORT") or 8080)}}
 for line in read(os.path.join(c, "probes")).splitlines():
     f = line.split()
     if len(f) >= 3 and f[0] == "SV":
         serving[f[1]] = f[2] == "🟢"
         backend[f[1]] = f[3] if len(f) > 3 else "local"
     elif len(f) >= 2 and f[0] == "RM":
-        remote = f[1]
+        remote = be["remote"] = f[1]
+    elif len(f) >= 3 and f[0] in ("BE", "MO"):
+        be["v1" if f[0] == "BE" else "v2"] = DOT.get(f[2], "down")
+        if f[0] == "MO" and len(f) > 3 and f[3] != "-" and be["v2"] != "up":
+            be["phase"] = f[3]
+    elif len(f) >= 2 and f[0] == "RB":
+        be["rabbit"] = DOT.get(f[1], "down")
+    elif len(f) >= 2 and f[0] == "SW":
+        be["swagger"] = f[1] == "up"
+# the monorepo services be-serve.sh selected: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" (empty = the stack is not up)
+f = read(os.path.join(c, "be-svc")).split()
+if len(f) >= 5 and f[0].isdigit() and f[1].isdigit() and int(f[1]) > 0:
+    be["svc"] = {"ready": int(f[0]), "total": int(f[1]), "unhealthy": int(f[2]) if f[2].isdigit() else 0,
+                 "uptime": "" if f[3] == "-" else f[3],
+                 "down": [] if f[4] == "-" else [d.replace("-service", "") for d in f[4].split(",")]}
 
 # the Jira board column per ticket (jira/jira-status.sh fills the cache once per session): KEY \t status \t category
 jstatus = {}
@@ -188,5 +210,5 @@ for row in os.environ.get("ROWS", "").splitlines():
     })
 
 tickets.sort(key=lambda t: (t["touched"], t["key"]), reverse=True)
-print(json.dumps({"tickets": tickets, "repo": repo, "remote": remote, "at": int(time.time())}, ensure_ascii=False))
+print(json.dumps({"tickets": tickets, "repo": repo, "remote": remote, "be": be, "at": int(time.time())}, ensure_ascii=False))
 PY

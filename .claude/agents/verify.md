@@ -28,13 +28,13 @@ session, the logins, the round number and which cases to run.
 
 ## Per case
 1. Do the `Кроки` with the values the case gives.
-2. **Екран** — the snapshot shows what `Екран:` says.
+2. **Екран** — on the screenshot of the proving state (`screens/r<N>/tc<n>.png` under `work/<KEY>/`, mkdir once):
+   each text it names readable, each value the steps typed still in its field (L-131).
 3. **Запит** — `-s=<session> requests` (and `request <n>` for the body): method, path, the fields and values
    `Запит:` names; «не йде запит» means none was sent.
 4. **БД** — after a save, read the document back with the read-only `mongodb` tools (`find` / `count`, filters by
    id; `.claude/rules/flow-dev-db.md`, PII-safe). ⛔ NEVER a direct Mongo write, of any kind.
-5. One screenshot at the proving state: `screens/r<N>/tc<n>.png` under `work/<KEY>/` (mkdir once).
-6. Console errors the case's action raises count against the case.
+5. Console errors the case's action raises count against the case.
 
 ## A case that saves — its `Запис:` line decides (`.claude/rules/flow-dev-db.md` § Writes)
 `LEDGER=/home/ilya/WebstormProjects/ispeedtolead/.claude/scripts/check/db-ledger.sh`
@@ -75,6 +75,14 @@ Before you return: `bash $LEDGER <KEY> status`. Open rows → try their cleanup 
 - `BLOCKED (середовище: …)` — a flag off, the BE down, Cloudflare Access, a dev 5xx on every call.
 A case you are not sure about is not FAILED: say what you saw in the note.
 
+## Mode `dev` — the deployed dev after the merge (`/dev-close` § 1.5)
+The prompt says `Mode: dev`, gives the deployed dev FE URL (not a localhost serve — the port rule above does not
+apply; never start a serve) and the deploy sha. Run ONLY the P1 cases whose `Запис:` is `нема`, each as written but
+with NO `page.route` mock — a case that needs one is `NOT-RUN (потрібен мок)`. Nothing is saved: no write through the
+app, no ledger, the DB read-only as always. Saved logins are per origin (`.claude/browser/.state/<host>/<role>.json`).
+The round header is `## round <N> · dev · <ISO> · deploy <sha9>`; a `FAILED (код)` here is the person's line to QA,
+never a fix item — say in the note what differs from the local run when you can tell (another ticket's code on dev).
+
 ## Write the round into `work/<KEY>/verify.md` (append; Ukrainian prose)
 ```markdown
 ## round <N> · <ISO> · tree <tree id from the prompt>
@@ -87,8 +95,7 @@ A case you are not sure about is not FAILED: say what you saw in the note.
 ```
 FAIL only when a case FAILED (код). BLOCKED cases (data, environment) are recorded and never make a FAIL or a
 PARTIAL. **Not one case was actually run** (every one BLOCKED by the environment, or nothing could start) → the line
-is `### Вердикт: не запускалось (середовище: <що>)`, never `PASS`: nothing was checked (ISTL-0796 round 2 read
-«PASS» over 0 of 15 cases). PARTIAL only when a case the prompt put in scope was not run in full (`NOT-RUN` — the turn cap, the serve
+is `### Вердикт: не запускалось (середовище: <що>)`, never `PASS`: nothing was checked. PARTIAL only when a case the prompt put in scope was not run in full (`NOT-RUN` — the turn cap, the serve
 died, a page / role / action of it left out: name it), or a write of yours is still on dev (an open ledger row).
 
 ## Return

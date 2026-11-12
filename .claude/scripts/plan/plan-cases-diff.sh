@@ -2,7 +2,7 @@
 # plan-cases-diff.sh <KEY> [--plan <file>] [--cases <file>] [--research <file>] — the FORM of the plan and the QA cases and the coverage
 # of the criteria, computed: is the pair complete enough to hand to the implementer.
 #
-# WHY form only (2026-11-10, os-implement-2026-11-10.md step 14): the 2026-11-06 version also compared requests,
+# WHY form only (2026-11-10, rationale/os-2026-11.md § 4, step 14): the 2026-11-06 version also compared requests,
 # states and contradictions by text. On four tickets (ISTL-0796 / 7939 / 7962 / 7854) it printed 13 / 14 / 16 / 9
 # lines of which 0 / 0 / 2 / 2 were real — a regex cannot tell `GET /leads/params` the plan reads from a request a
 # case expects, and the person read the noise at the gate. What two documents MEAN is compared by an agent that reads

@@ -3,7 +3,7 @@
 // stubbed `agent` / `parallel` / `phase`, one scenario per branch of their logic. Run it after touching either file
 // (`node .claude/scripts/tests/workflows-selftest.js`; run-all.sh runs it too). Last line: `workflows: n passed · m failed`.
 //
-// plan-panel — the readers, the single revise by each author, the single recheck (os-implement-2026-11-10.md steps
+// plan-panel — the readers, the single revise by each author, the single recheck (rationale/os-2026-11.md § 4, steps
 //   12–13), what a revise may not lose, Codex as the third reader (READY with items, off, input cut, a limit, a dead
 //   forwarder — never a gap), precedents reaching the planner and return lines reaching the blind cases' author.
 // review-flow — the verdict from code defects only, the logic lens on L read by Codex with the Claude reviewer as
@@ -64,6 +64,15 @@ async function review(name, args, stub, expect) {
     (o, c) => o.refutedCases.length === 1 && !c.includes('critic:recheck') || 'unexpected')
   await panel('mismatch(plan) → planner revise sees it', { ...clean, 'critic:cases': { refutedCases: [], mismatch: [{ ac: 'AC1', plan: 'текст А', case: 'TC1 «текст Б»', side: 'plan', evidence: 'ticket.md:10' }] }, 'planner:revise': p => (/текст А/.test(p) && /ticket.md:10/.test(p) ? plan() : null), 'critic:recheck': { refutedPlan: [], refutedCases: [] } },
     (o, c) => c.includes('planner:revise') && !o.reviseNote || 'unexpected')
+  await panel('both revised → the recheck compares plan ↔ cases, a new mismatch reaches the gate (step 17)', {
+    ...clean, 'critic:plan': { refutedPlan: [{ claim: 'c', evidence: 'e', where: 'Кроки' }] }, 'critic:cases': { refutedCases: [{ claim: 'x', evidence: 'e', where: 'TC1' }], mismatch: [] },
+    'planner:revise': plan(), 'qa-cases:revise': { lines: ['TC1 · P1 · AC1 — a2'], written: true },
+    'critic:recheck': p => (/Both authors changed/.test(p) ? { refutedPlan: [], refutedCases: [], mismatch: [{ ac: 'AC1', plan: 'А', case: 'TC1 «Б»', side: 'unknown', evidence: 'ticket.md:3' }] } : null) },
+    (o, c) => c.includes('critic:recheck') && o.mismatches.length === 1 && /TC1 «Б»/.test(o.mismatches[0]) && !o.reviseNote || 'unexpected')
+  await panel('only the plan revised → the recheck is not asked to compare, a stray mismatch is ignored', {
+    ...clean, 'critic:plan': { refutedPlan: [{ claim: 'c', evidence: 'e' }] }, 'planner:revise': plan(),
+    'critic:recheck': p => (/Both authors changed/.test(p) ? null : { refutedPlan: [], refutedCases: [], mismatch: [{ ac: 'AC1', plan: 'А', case: 'TC1', side: 'unknown', evidence: 'x' }] }) },
+    o => o.mismatches.length === 0 && !o.reviseNote || 'unexpected')
   await panel('no cases file → only the plan readers', { planner: plan(), 'qa-cases': null, 'critic:plan': { refutedPlan: [] } },
     (o, c) => !c.includes('critic:cases') && o.casesWritten === false && /🟠/.test(o.cases[0]) || 'unexpected')
   await panel('lane S → no critic, no Codex', { planner: { ...plan(), lane: 'S' }, 'qa-cases': cases },
@@ -76,8 +85,13 @@ async function review(name, args, stub, expect) {
   await panel('Codex READY with items → they join the revise marked [codex]; one without file:line is dropped', {
     ...clean, 'critic:plan': { refutedPlan: [{ claim: 'c', evidence: 'e', where: 'Кроки' }], premortem: 'pm' }, 'critic:plan (codex)': cxItems,
     'planner:revise': p => (/\[codex\] Контракт: «поле є» — controllers\/x\.js:170/.test(p) && !/без рядка/.test(p) ? plan() : null), 'critic:recheck': p => (/controllers\/x\.js:170/.test(p) ? { refutedPlan: [], refutedCases: [] } : null) },
-    (o, c, p) => o.codex === '1 refuted' && o.codexItems === 2 && o.refuted.length === 2 && o.refuted[1].where === '[codex] Контракт' && o.premortem === 'pm\n[codex] повернеться, бо …' && / · codex: 1 refuted$/.test(o.verdict) && !o.reviseNote
+    (o, c, p) => o.codex === '1 refuted · 0 missed' && o.codexItems === 2 && o.refuted.length === 2 && o.refuted[1].where === '[codex] Контракт' && o.premortem === 'pm\n[codex] повернеться, бо …' && / · codex: 1 refuted · 0 missed$/.test(o.verdict) && !o.reviseNote
       && /codex-run\.sh ISTL-1 critic-plan --input \/w\/work\/\.round\/codex-in\/plan\.md --expect-bytes \d+\n----- INPUT -----\n# План/.test(p['critic:plan (codex)']) || 'unexpected')
+  await panel('Codex missed (a ticket criterion the plan leaves out) → [codex] пропуск in the revise and the recheck; one without a quote is dropped', {
+    ...clean, 'critic:plan (codex)': { refutedPlan: [], missed: [{ criterion: 'Кнопка «Скасувати» закриває модалку', plan: 'нічого', evidence: 'AC3' }, { criterion: '', plan: 'x', evidence: 'AC4' }], premortem: '', status: 'READY: /w/work/.round/codex-critic-plan-r1.json' },
+    'planner:revise': p => (/\[codex\] пропуск: тікет: «Кнопка «Скасувати» закриває модалку»; план: нічого — AC3/.test(p) ? plan() : null),
+    'critic:recheck': p => (/ticket\.md/.test(p) && /пропуск/.test(p) ? { refutedPlan: [], refutedCases: [] } : null) },
+    (o, c) => o.codex === '0 refuted · 1 missed' && o.codexItems === 2 && o.refuted.length === 1 && o.refuted[0].where === '[codex] пропуск' && c.includes('critic:recheck') && !o.reviseNote || 'unexpected')
   await panel('--expect-bytes is the UTF-8 size of the plan', clean,
     (o, c, p) => (/--expect-bytes (\d+)/.exec(p['critic:plan (codex)']) || [])[1] === String(Buffer.byteLength(plan().markdown, 'utf8')) || 'wrong size')
   await panel('Codex alone refutes (the Claude critic found nothing) → revise and recheck still run', { ...clean, 'critic:plan (codex)': { ...cxItems, premortem: '' }, 'planner:revise': plan(), 'critic:recheck': { refutedPlan: [], refutedCases: [] } },

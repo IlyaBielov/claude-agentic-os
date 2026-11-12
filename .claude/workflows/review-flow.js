@@ -20,7 +20,7 @@ export const meta = {
 // The verdict (2026-11-01, the rule lives in fix-list.sh too): FAIL only on a code defect — a reviewer's blocking
 // finding with a repro (R<n>) or a QA case FAILED (код) (TC<n>). Data and environment are notes. A dead reviewer or
 // a verify that ran no P1 case → PARTIAL (the person decides), never PASS.
-// The logic lens on L (2026-11-10, os-codex-2026-11-10.md § 3): on the archive Codex found the `?lead_status=` defect
+// The logic lens on L (2026-11-10, rationale/codex.md): on the archive Codex found the `?lead_status=` defect
 // our round-1 review denied and QA returned 4 days later, so on a full round of an L ticket it REPLACES the Claude
 // logic reviewer — through a forwarding agent and codex-run.sh (the allowlist, no write). No answer (off, the limit,
 // an error, a dead forwarder) → the Claude reviewer reads that very lens: ONE entry per lens in `live`, so a lens is

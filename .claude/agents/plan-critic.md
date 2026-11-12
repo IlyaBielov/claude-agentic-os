@@ -75,7 +75,8 @@ Return `refutedCases` and `mismatch`.
 The authors changed what you (or the other reader) refuted. The prompt lists the refuted items and gives the new
 plan and / or names the cases file. Check ONLY those items against the code again — nothing else in the documents is
 yours this time. Return, in the same lists, only the items that are STILL wrong (with today's evidence); an item now
-right is not returned.
+right is not returned. When the prompt says both authors changed their document, also put the plan beside the cases
+for the criteria those items touch and return a `mismatch` as in `premises-cases` — each revised blind to the other.
 
 ## Every mode
 For each claim find the `file:line` that proves or refutes it. Return only the **refuted** ones:

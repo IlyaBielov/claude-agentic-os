@@ -41,7 +41,7 @@ proof`, and the `implement done` note carries `без екрана — dev за�
   serve is `READY:`.
 
 ## 2 — Build (no workflow — ONE implementer keeps the ticket's context across every pass)
-WHY (2026-11-10, `os-implement-2026-11-10.md` steps 5–6): the workflow spawned a fresh agent for a red gate and
+WHY (2026-11-10, rationale/os-2026-11.md § 4, steps 5–6): the workflow spawned a fresh agent for a red gate and
 another for every fix round — each re-read the plan and the code cold, and a transport agent ran the gate. The one
 who wrote the code fixes it; the main loop runs the scripts.
 - **Lane S** (≤ 5 files, the plan says S) — the main loop builds by `agents/implementer.md` § Order: the
@@ -71,7 +71,8 @@ who wrote the code fixes it; the main loop runs the scripts.
    criterion of the plan with no line, a `not-done`, a planned file the diff does not touch, a `screen:` proof with
    no file on disk, a hazard «не перевірялось». `GAPS: 0` → go on. Else ONE `SendMessage` to the implementer (lane S:
    you do it): the `▲ implement:` lines + «дороби або поясни — виправ у коді, або напиши в `### Нотатки`, чому це
-   не прогалина; поверни звіт повністю». Write the new report over `implement.md`, run the script once more; what is
+   не прогалина; поверни звіт повністю». Write the new report over `implement.md`, run the script again: `GAPS`
+   strictly fewer than before and > 0 → one more such pass (at most 2 passes); not fewer → stop asking. What is
    still there stays in the report for the reviewer and goes into the `implement done` note (`прогалини: <n>`) — a
    hint, never a stop.
 2. `bash .claude/scripts/ship/ship-preflight.sh <KEY> --scan-only` — a hit (debug, focus, key-comment, a secret)
@@ -84,9 +85,12 @@ who wrote the code fixes it; the main loop runs the scripts.
    you fix): «fe-check gate is red on the tree you built. Fix the real errors in the ticket's code (never weaken or
    .skip a spec; a spec the plan's change made wrong is rewritten to the new behavior and named in notes). No screen
    step in this pass. Then return your report again.» + the failing lines (the step, the red spec, `file:line`,
-   ≤ 30) → its report over `implement.md` → the gate again. Still red → § 4.
+   ≤ 30) → its report over `implement.md` → the gate again. Still red with `ERRORS:` strictly fewer than the run
+   before → the same pass again (at most 3 passes); red and not fewer (or the 3rd pass still red) → § 4.
+   WHY «while it falls» (`rationale/os-2026-11.md` § 8, step 20): a falling count is a repair that works; a flat one
+   is a loop — that is the person's call, not another pass.
 
-## 4 — Stopped (a `stopReason`, no report, or the gate red twice)
+## 4 — Stopped (a `stopReason`, no report, or the gate still red and its errors not falling)
 Write the red as a round: `bash .claude/scripts/check/fix-list.sh <KEY> round --from check` with one
 `- fe-check · <step>: <error> — <file:line>` item per failing line on stdin; `state-log.sh <KEY> line "note: implement
 stopped — <why>"`. A mechanical stop (the agent returned nothing, a TIMEOUT) → § 2 once more, once (a new agent).

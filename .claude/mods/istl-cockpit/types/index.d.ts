@@ -43,7 +43,23 @@ export type Claim = { key: string; session: string; at: number }
 // (APPROVED · CHANGES_REQUESTED · COMMENTED · DISMISSED), fetched at `at` (epoch seconds).
 export type Reviews = { requested: string[]; latest: { login: string; state: string }[]; at: number }
 
-export type Board = { tickets: Ticket[]; remote: string; at: number; error?: string }
+// The backends, for the header's BE row (board.sh `be`, from the probe and be-svc caches the status line reads too).
+// remote dev: up · vpn (WARP off) · down · '' (not probed yet); the shared local BE: v1 legacy · v2 monorepo · rabbit.
+export type BeState = 'up' | 'starting' | 'down'
+export type Be = {
+  remote: string
+  v1: BeState
+  v2: BeState
+  rabbit: BeState
+  swagger: boolean
+  // v2's boot phase while it starts ('' otherwise)
+  phase: string
+  // the monorepo services be-serve.sh selected, while the stack runs
+  svc: { ready: number; total: number; unhealthy: number; uptime: string; down: string[] } | null
+  ports: { v1: number; v2: number; swagger: number }
+}
+
+export type Board = { tickets: Ticket[]; remote: string; be?: Be; at: number; error?: string }
 
 declare module 'claude-code' {
   interface PluginState {

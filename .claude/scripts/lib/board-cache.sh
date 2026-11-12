@@ -1,7 +1,7 @@
 # lib/board-cache.sh — the board's caches and their throttled background refreshers, shared by the status line and
 # the cockpit's board.sh. Source it; functions only (it starts nothing by itself).
 #
-# WHY (2026-11-10, os-statusline-vs-cockpit): the ticket rows moved from the status line into the cockpit pane, but
+# WHY (2026-11-10, rationale/cockpit.md): the ticket rows moved from the status line into the cockpit pane, but
 # board.sh only READ ${XDG_RUNTIME_DIR}/istl-cache/{pr-status,git-state,probes} — the 1 Hz render of the status line
 # filled them. With the rows gone from the status line the cockpit would have frozen. Now whoever DRAWS a cache
 # refreshes it: board.sh (called by the mod every 15 s and on turn.complete) starts the PR / git / probe refreshers,
@@ -19,11 +19,11 @@
 #                         origin — runtime discovery, never hardcoded; userinfo never cached)
 #   _due <cache> <ttl>    its .stamp is older than ttl (or missing)
 #   _bg <cache> <fn …>    stamp now, then run fn in the background under a non-blocking flock
-#   _r_pr · _r_git · _r_probe   the refreshers (formats in the comments above each)
-#   bc_refresh [pr] [git] [probe]   start whichever of the named refreshers is due (TTLs: PR_TTL 300 · GIT_TTL 45 ·
-#                         PROBE_TTL 10 s); the very first probe runs in the foreground so the first board has it
+#   _r_pr · _r_git · _r_probe · _r_besvc   the refreshers (formats in the comments above each)
+#   bc_refresh [pr] [git] [probe] [besvc]   start whichever of the named refreshers is due (TTLs: PR_TTL 300 · GIT_TTL 45 ·
+#                         PROBE_TTL 10 · BE_SVC_TTL 30 s; besvc needs BESVCCACHE); the very first probe runs in the foreground so the first board has it
 
-: "${PR_TTL:=300}" "${GIT_TTL:=45}" "${PROBE_TTL:=10}"
+: "${PR_TTL:=300}" "${GIT_TTL:=45}" "${PROBE_TTL:=10}" "${BE_SVC_TTL:=30}"
 
 bc_gh_repo() {
   GHCACHE="$SLCACHE/gh-repo"
@@ -167,6 +167,31 @@ _r_probe() { local tmp="$PROBECACHE.tmp.$BASHPID" bs ms bb=0 mb=0 k
   } > "$tmp" && mv "$tmp" "$PROBECACHE"
   rm -f "$tmp"; }
 
+# Monorepo service tally: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" for the compose project with the most
+# containers (plain docker ps = the ACTIVE context; pinning one breaks it).
+# Only the services be-serve.sh selected count (.worktrees/.be/mono-services); none running → an empty cache:
+# a stopped stack is the resting state now, not «0/37 svc».
+_r_besvc() { local out proj sel="" tmp="$BESVCCACHE.tmp.$BASHPID"
+  out=$(timeout 5 docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}' 2>/dev/null)
+  [[ -n "$out" ]] || return 0
+  [[ -f "$WS/.worktrees/.be/mono-services" ]] && sel=" $(<"$WS/.worktrees/.be/mono-services") "
+  proj=$(printf '%s\n' "$out" | awk -F'|' '$4!=""{c[$4]++} END{m=0;p="";for(k in c)if(c[k]>m){m=c[k];p=k}; print p}')
+  [[ -n "$proj" ]] || return 0
+  printf '%s\n' "$out" | awk -F'|' -v P="$proj" -v SEL="$sel" '
+    $4==P && (SEL == "" || index(SEL, " " $5 " ")) {
+      t++; if($2=="running") r++; if($3 ~ /unhealthy/) u++
+      if($2!="running" || $3 ~ /unhealthy/) down = down (down?",":"") $1
+      if($1 ~ /api-gateway/) gw=$3
+    }
+    END {
+      up="-"
+      if (match(gw, /Up [0-9]+ (second|minute|hour|day|week)/)) { s=gw; sub(/^Up /,"",s); split(s,a," "); up=a[1] substr(a[2],1,1) }
+      else if (gw ~ /Up About an hour/) up="1h"
+      else if (gw ~ /Up.*(minute|second)/) up="1m"
+      if (r > 0) printf "%d %d %d %s %s\n", r+0, t+0, u+0, up, (down?down:"-")
+    }' > "$tmp" && mv "$tmp" "$BESVCCACHE"
+  rm -f "$tmp"; }
+
 bc_refresh() { local w
   for w in "$@"; do
     case "$w" in
@@ -176,6 +201,8 @@ bc_refresh() { local w
                if [[ ! -f "$PROBECACHE" ]]; then : > "$PROBECACHE.stamp" 2>/dev/null; _r_probe 2>/dev/null   # first: fill it now
                elif _due "$PROBECACHE" "$PROBE_TTL"; then _bg "$PROBECACHE" _r_probe; fi
              fi ;;
+      besvc) [[ -n "$WS" && -d "$WS/.claude/work" && -n "${BESVCCACHE:-}" ]] && _due "$BESVCCACHE" "$BE_SVC_TTL" \
+               && command -v docker >/dev/null 2>&1 && _bg "$BESVCCACHE" _r_besvc ;;
     esac
   done
   return 0; }

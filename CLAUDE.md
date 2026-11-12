@@ -37,7 +37,7 @@ file wins over any skill and any training default.
 
 `rules/flow-phase-report.md` is always resident; the rest load by their `paths:`. Subagents load this file
 unless their frontmatter sets `omitClaudeMd: true` (scout, jira-*, qa-cases, plan-critic,
-reviewer, codex-reader); the rules they need they read themselves.
+reviewer, codex-reader, design-check, merge-resolver); the rules they need they read themselves.
 
 ## The ticket flow — six steps
 
@@ -50,9 +50,9 @@ Scripts do the deterministic work, agents do judgment, the person decides at a �
 | 3 | `/dev-implement` | Implement | —    | `implement`| lane S in the main loop, else ONE `implementer` agent kept for the whole ticket (the QA cases first, code, tests, each criterion once on the serve; a red gate and fix rounds go back to it by `SendMessage`); `impl-ledger.sh` checks its report, `fe-check.sh <KEY> gate` is the verdict; chains into Review |
 | 4 | `/dev-review`    | Review    | 🔒?  | `review`   | `workflows/review-flow.js`: `reviewer` (two lenses on L — logic read by Codex, Claude when it gives no answer) ∥ `verify` running `qa-cases.md` (screen · request · DB; a case's own save goes through the app for real, ledgered and cleaned up); FAIL only on a code defect → fix round (cap 2) → back to 3; PASS → push |
 | 5 | `/dev-push`      | Push      | 🔒   | `ship`     | commits, push, PR → dev, merge dry-run, FE-Impact to Jira behind its own gate |
-| 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev |
+| 6 | `/dev-merge`     | Merge     | 🔒   | `merge`    | `merge-to-dev.sh`: the verified merged tree → dev; conflicts and a red merged tree go to `merge-resolver` first, the person gets only what changes what a user sees |
 
-After the merge: `/dev-close <KEY>` — the round archived (`history.sh archive`) and the caches torn down.
+After the merge: `/dev-close <KEY>` — the P1 cases on deployed dev once the build has it (a failure is the person's line to QA, not a fix round), then the round archived (`history.sh archive`) and the caches torn down.
 
 **Lanes:** S ≤ 5 files or a QA return · M · L > 15 files or a new screen. Time ceilings: S 1 h, M half a day —
 over it, stop and explain to the person instead of adding another round.
@@ -152,8 +152,9 @@ How a phase ends, how a gate is held, how answers are recorded → `rules/flow-p
   Numbers are `perf.sh`'s; the `chrome-devtools` MCP only explains them (why slow, a leak, Lighthouse a11y),
   after `perf/cdt-prep.sh` (`rules/flow-measurement.md` § Diagnosis).
 - Feature flags: `bash .claude/scripts/env/gb.sh`; a flag that is off is `🟤 SKIPPED` (a QA case behind it is `BLOCKED (середовище)`).
-- The board of tickets is the cockpit pane (`mods/istl-cockpit`, `env/board.sh`); the status line is the session's
-  (limits, BE, MCP — no ticket row).
+- The board of tickets is the cockpit pane (`mods/istl-cockpit`, `env/board.sh`), its header the shared state (BE,
+  other sessions, the tickets in one line); the status line is the session's (limits, MCP — BE and ticket rows only
+  while the mod is not alive).
 - The terminal is the report surface: no HTML dashboards, no Artifact for reports. Unfamiliar Angular APIs are resolved from the codebase.
 
 ## Output style

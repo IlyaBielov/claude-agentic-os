@@ -72,6 +72,7 @@ SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SDIR/../lib/deps-store.sh"
 . "$SDIR/../lib/lint-tools.sh"
 . "$SDIR/../lib/heavy.sh"
+. "$SDIR/../lib/merge-siblings.sh"
 ROOT="$(ws_root)"
 LOCK_NAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml'
 CONFLICT_RE='^(<{7} |={7}$|>{7} )'   # real conflict markers only — the repo legitimately has ======= lines
@@ -803,6 +804,9 @@ report_categories() {
           | while read -r m; do git -C "$REPO" show "origin/$DEV:${f%.html}.ts" | grep -qw "$m" || echo "$m()"; done | paste -sd' ' -)
         [ -z "$miss" ] || printf '         ↳ 🔴 --take-feature breaks the build: %s not in dev'"'"'s %s\n' "$miss" "${f##*/}" | sed 's/\.html$/.ts/' >&2
       fi
+      # one component, two sides (L-117): its siblings differ between dev and the feature → take them with it
+      sib=$(msib_differ "$REPO" "origin/$DEV" "origin/$FEATURE" "$f" | paste -sd' ' -)
+      [ -z "$sib" ] || printf '         ↳ 🟠 the same component differs in: %s — take them on the same side as this file, or --resolve\n' "$sib" >&2
     done
   fi
   [ "${#OTHER_LOCKS[@]}" -gt 0 ] && { echo "  🔴   of which LOCK files NOT auto-resolvable (only the root package-lock.json is regenerated):" >&2; printf '       • %s\n' "${OTHER_LOCKS[@]}" >&2; }
@@ -919,6 +923,22 @@ if [ "${#RESOLVED_RS[@]}" -gt 0 ]; then
       || stop "could not apply the provided resolution to $f — resolve with the user."
   done
 fi
+
+# ── one component, two sides (L-117): a file taken wholesale from one side whose sibling .ts/.html/.scss is not that
+# side's version. Not a stop — tsc / ng build catch a template-class mismatch, nothing catches a style drift — so the
+# line reaches the gate and merge-resolver, and the sibling is settled explicitly (--take-* / --resolve) or accepted.
+SIB_SKIP="$(mktemp)"; printf '%s\n' "${RESOLVED_TF[@]}" "${RESOLVED_TD[@]}" "${RESOLVED_RS[@]}" "${RESOLVED_RM[@]}" >"$SIB_SKIP"
+for f in "${RESOLVED_TD[@]}"; do
+  msib_off_side "$REPO" "$SCRATCH" "origin/$DEV" "$f" "$SIB_SKIP" | while IFS=$'\t' read -r sb n; do
+    echo "🟠 one component, two sides: $f taken from dev, but $sb is not dev's ($n line(s) differ) — --take-dev it too, or --resolve (L-117)"
+  done
+done
+for f in "${RESOLVED_TF[@]}"; do
+  msib_off_side "$REPO" "$SCRATCH" "origin/$FEATURE" "$f" "$SIB_SKIP" | while IFS=$'\t' read -r sb n; do
+    echo "🟠 one component, two sides: $f taken from the feature, but $sb is not the feature's ($n line(s) differ) — --take-feature it too, or --resolve (L-117)"
+  done
+done
+rm -f "$SIB_SKIP"
 
 # ── --push: auto-resolve lock only; STOP if anything else conflicts ──────────────────────────────
 if [ "$HUMAN" -gt 0 ]; then

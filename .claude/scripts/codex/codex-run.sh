@@ -16,7 +16,9 @@
 # BE code Codex reads — to OpenAI under the logged-in ChatGPT workspace (the person's word, 2026-11-10).
 #
 # Roles and their input, copied into work/<KEY>/.round/codex-in/ (the one dir of work/<KEY>/ Codex can read):
-#   critic-plan   plan.md — the draft the caller wrote there (`--input`), else work/<KEY>/plan.md
+#   critic-plan   plan.md — the draft the caller wrote there (`--input`), else work/<KEY>/plan.md; ticket.md when the
+#                 ticket has one (2026-11-11: with the plan alone Codex could not see a criterion the plan leaves out —
+#                 its answer adds `missed`, the ticket's criteria and comment decisions the plan omits or contradicts)
 #   review-logic  plan.md, ticket.md (required), implement.md, qa-cases.md (when the ticket has them)
 # research.md, attachments/, screens/, state.md, db-writes.md are never copied.
 #
@@ -48,7 +50,7 @@ if [ "$ROLE" = check ]; then
   [[ "$n" =~ ^[0-9]+$ ]] && codex_roles | grep -qx -- "$role" || { echo "ERROR: usage: codex-run.sh <KEY> check <role> <n>"; exit 2; }
   f=$(ls -t "$RD"/codex-"$role"-r*.json 2>/dev/null | head -1)
   [ -n "$f" ] || { echo "MISMATCH: file none"; exit 0; }
-  m=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("refutedPlan", d.get("blocking", []))))' "$f" 2>/dev/null) || m="unreadable"
+  m=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("refutedPlan", d.get("blocking", []))) + len(d.get("missed", [])))' "$f" 2>/dev/null) || m="unreadable"
   if [ "$m" = "$n" ]; then echo "OK"; else echo "MISMATCH: file $m"; fi
   exit 0
 fi
@@ -123,7 +125,8 @@ case "$ROLE" in
       [ -f "$WORK/plan.md" ] || fail "no plan.md and no --input"
       cp -f "$WORK/plan.md" "$IN/plan.md" || fail "cannot copy plan.md"
     fi
-    find "$IN" -mindepth 1 ! -name plan.md -delete 2>/dev/null ;;
+    find "$IN" -mindepth 1 ! -name plan.md -delete 2>/dev/null
+    [ -f "$WORK/ticket.md" ] && cp -f "$WORK/ticket.md" "$IN/ticket.md" ;;
   review-logic)
     [ -f "$WORK/plan.md" ] && [ -f "$WORK/ticket.md" ] || fail "no plan.md / ticket.md"
     find "$IN" -mindepth 1 -delete 2>/dev/null
@@ -178,7 +181,7 @@ try:
             tin += int(u.get('input_tokens') or 0); tout += int(u.get('output_tokens') or 0)
 except OSError:
     pass
-print('%d %d %d' % (len(d[key]), tin, tout))
+print('%d %d %d' % (len(d[key]) + len(d.get('missed') or []), tin, tout))
 print(json.dumps(d, ensure_ascii=False, separators=(',', ':')))
 PY
 )

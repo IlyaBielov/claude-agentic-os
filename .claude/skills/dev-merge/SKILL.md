@@ -26,10 +26,15 @@ then `state-log.sh <KEY> begin merge`.
 into dev. Its outcome:
 - `🟢 already contained` → report, stop · several branches match → ask which (never auto-pick);
 - GREEN, clean or lock-only (exit 0) → step 2;
-- exit `4` (red merged tree) / `5` (deps) → procedure.md § Flow 3, the loop with `--verify --continue` before any gate;
-- exit `3`, conflicts → the `merge — conflicts` selector (`Ребейз автором` only while no branch commit is in dev ·
-  `Розв'язати разом` · `Стоп`), built from `.worktrees/.merge/<KEY>.conflicts/` — one dispute per `--take-*` /
-  `--resolve` choice; never dev into the feature.
+- exit `4` (red merged tree) → merge-resolver (`SendMessage` when it is still listed, else a new one) fixes the
+  kept merge worktree, then `--verify --continue` (procedure.md § Flow 3); `5` (deps) → § Flow 3's npm selector;
+- exit `3`, conflicts → ONE `Agent(merge-resolver)` first (procedure.md § Flow 1, conflicts): it decides every
+  file from `.worktrees/.merge/<KEY>.conflicts/` and returns `flags:` + `questions:`. Then `--verify` with its flags
+  (a question's file left out — still exit 3 on it). Its questions (only what changes what a user sees) and
+  `Ребейз автором` (only while no branch commit is in dev) go to the person in the `merge — conflicts` selector with
+  `Вирішено сам: <n> файлів — …`; no questions → straight on. Never dev into the feature.
+- every `🟠 one component, two sides` line of the run → answered by merge-resolver (same side, `--resolve`, or why
+  it fits) and shown at the gate.
 
 **2 — 🔒 GATE** — ONE `AskUserQuestion`: `Merge → dev` · `Стоп, не мержити`, the exact `<feature> <sha> → dev <sha>`
 line, the lock note and «merged tree verified green: tsc + lint + test:ci + ng build, <n> specs» in the question;

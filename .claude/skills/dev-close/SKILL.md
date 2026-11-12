@@ -33,6 +33,22 @@ under any prefix via `key_branch_re`), in one parallel message:
   --remotes` = 0, or HEAD equals the merged PR's `headRefOid`. Dirty or unpushed → no teardown: report what is
   unsynced and recommend `/dev-push`.
 
+## 1.5 — The P1 cases on deployed dev (before the archive)
+QA tests the deployed dev, where every other ticket is too; 3 returns came from that difference
+(`rationale/os-2026-11.md` § 8, step 22). Skipped with `--force`, with no `work/<KEY>/qa-cases.md`, or when the last
+round of `verify.md` is already `· dev · … deploy` of this merge (a re-run).
+- `bash .claude/scripts/close/dev-deployed.sh <KEY> <headRefOid from § 1>` — `SKIP: …` → a `🔵 на dev ще не
+  перевірено — <why>` line in § 4's report and go on; `ERROR:` → the same line with the error; `READY: deployed <sha>
+  · <ISO> · <url>` → on.
+- `bash .claude/scripts/env/dev-access.sh` — `NEEDS-DECISION` → ONE `AskUserQuestion` (`header: "Доступ"`):
+  `Увімкнув — перевір ще раз` · `Пропустити перевірку на dev` (→ the `🔵` line, go on). Never a second ask.
+- ONE `Agent(verify)`: `Mode: dev. KEY <KEY>, work dir <abs work/<KEY>>, dev FE <url>, deploy <sha>, browser session
+  -s=<KEY>-dev, round <count of ## round in verify.md + 1>, logins: <as in /dev-review § 1>. Run the P1 cases whose
+  Запис: is нема.` (3–6 min). It appends its round to `verify.md`.
+- `state-log.sh <KEY> line "note: close — dev <n PASS>/<m> cases[ · FAILED (код): <TC ids>]"`. A `FAILED (код)` is
+  NOT a fix round: § 4's report opens with `🔴 на dev не так: <TC> — <what, in plain words>` so the person tells QA /
+  the author first; a ticket that goes on (§ 2) carries it into its research.
+
 ## 2 — 🔒 GATE, only when the ticket goes on
 ONE `AskUserQuestion`, `header: "Закриття"`: `<KEY> · Тікет іде далі` · why (the open return or the new research) ·
 `Що робимо з кешем?` Options: `Лишити кеш → /dev-research <KEY>` (`/dev-plan` when a `research done` already follows

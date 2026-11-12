@@ -3,7 +3,7 @@
 # what it says it did, checked where a script can check it. A hint for ONE more pass of the same implementer
 # («дороби або поясни»), never a verdict — the code's verdict is `fe-check.sh <KEY> gate`.
 #
-# WHY (2026-11-10, os-implement-2026-11-10.md step 5; ISTL-0796): the report said `screen:` for one criterion with a
+# WHY (2026-11-10, rationale/os-2026-11.md § 4, step 5; ISTL-0796): the report said `screen:` for one criterion with a
 # file and for another without one, a hazard was closed with «не перевірялось», and nothing compared the plan's files
 # with the diff — «нічого не забув» rested on the implementer's own notes. These four things a script can know.
 # What it does NOT check: whether a text is in the code (the plan's «Тексти з тікета» also lists texts to REMOVE —
@@ -19,23 +19,46 @@
 #      says it is not changed
 #   4. a `screen:` proof whose `screens/impl/tc<n>.png` is not on disk, or that names no file
 #   5. a `### Пастки` line that says it was not checked
+#
+# impl-ledger.sh <KEY> --verdicts [--report f] [--verify f] — after a review round (rationale/os-2026-11.md § 8,
+# step 18): each `screen: TC<n>` claim of the report's last round whose case verify's last round marked
+# `FAILED (код)` → `▲ claim: <id> — ти заявив screen: TC<n>; verify: FAILED (код): <note>`, then `CLAIMS: <n> false`
+# (exit 0; a missing report or verify.md → `CLAIMS: 0 false`). `/dev-review` § 2.5 puts the lines under the fix items and the count on the
+# `review done` line. Logic: lib/impl_claims.py.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/ws.sh"
 KEY=${1:-}
-key_ok "$KEY" || { echo "ERROR: usage: impl-ledger.sh <KEY> [--plan f] [--report f] [--tree dir]"; exit 2; }
+key_ok "$KEY" || { echo "ERROR: usage: impl-ledger.sh <KEY> [--plan f] [--report f] [--tree dir] | --verdicts [--report f] [--verify f]"; exit 2; }
 shift
 ROOT="$(ws_root)"
 W="$ROOT/.claude/work/$KEY"
-PLAN="$W/plan.md"; REPORT="$W/implement.md"; TREE="$ROOT/.worktrees/$KEY"; SHOTS=""
+PLAN="$W/plan.md"; REPORT="$W/implement.md"; TREE="$ROOT/.worktrees/$KEY"; SHOTS=""; VERIFY="$W/verify.md"; VERDICTS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN="${2:?}"; shift 2 ;;
     --report) REPORT="${2:?}"; shift 2 ;;
     --tree) TREE="${2:?}"; shift 2 ;;
     --shots) SHOTS="${2:?}"; shift 2 ;;
+    --verify) VERIFY="${2:?}"; shift 2 ;;
+    --verdicts) VERDICTS=1; shift ;;
     *) echo "ERROR: unknown argument '$1'"; exit 2 ;;
   esac
 done
+if [ "$VERDICTS" = 1 ]; then
+  # no report (a lane-S round in the main loop) or no verify round (a review without the browser) → nothing claimed
+  for f in "$REPORT" "$VERIFY"; do [ -f "$f" ] || { echo "▲ claim: нема $(basename "$f") — нічого звіряти"; echo "CLAIMS: 0 false"; exit 0; }; done
+  LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd -P)" REPORT="$REPORT" VERIFY="$VERIFY" python3 -I - <<'PY'
+import os, sys
+sys.path.insert(0, os.environ["LIB"])
+from impl_claims import false_claims
+rd = lambda p: open(p, encoding="utf-8", errors="replace").read()
+fc = false_claims(rd(os.environ["REPORT"]), rd(os.environ["VERIFY"]))
+for i, tc, note in fc[:20]:
+    print(f"▲ claim: {i} — ти заявив screen: {tc}; verify: FAILED (код): {note[:160]}")
+print(f"CLAIMS: {len(fc)} false")
+PY
+  exit $?
+fi
 [ -n "$SHOTS" ] || SHOTS="$(dirname "$REPORT")"
 [ -f "$PLAN" ] || { echo "REFUSED: no $PLAN"; exit 2; }
 [ -f "$REPORT" ] || { echo "REFUSED: no $REPORT — /dev-implement § 2 writes the implementer's report there first"; exit 2; }

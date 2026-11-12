@@ -3,7 +3,8 @@
 # work/<KEY>/fix-list.md. Run it after touching either.
 #   1. tagged items (fe-check · / TC<n> · код — / R<n> · код —, a `  - ` continuation) are written as one round
 #   2. an untagged line and a `· дані` item are refused, nothing written
-#   3. the cap: a 3rd round `from review` since the plan is refused; `--person` passes it; `--from check` never counts
+#   3. the cap: a 3rd round `from review` since the plan is refused; `--person` passes it; `--from check` never counts;
+#      a 2nd round where every case of the 1st fails again is refused (`cap — not falling`), fewer passes
 #   4. `plan` closes an open round and restarts the count; `close` closes, a 2nd close is refused; `open` prints it
 #   5. fix-list.sh itself (on a copied workspace — never a live work dir): usage, a removed mode refused
 set -uo pipefail
@@ -49,6 +50,18 @@ out="$(printf '%s\n' '- fe-check · suite: red — src/app/x.spec.ts:3' | FL rou
 check "--from check is not capped" "$rc" "0"
 out="$(printf '%s\n' '- R3 · код — `src/app/c.ts:2` — x — відтворення: y — fix: z' | FL round "$W" --from review --person)"; rc=$?
 check "--person passes the cap" "$rc:$(tail -1 <<<"$out" | grep -o '· person$')" "0:· person"
+
+# 3b ── the second round only while it falls (step 20)
+W2="$T/work2"; mkdir -p "$W2"
+printf '%s\n' '- TC1 · код — a → b (очікувалось: c)' '- TC2 · код — a → b (очікувалось: c)' | FL round "$W2" --from review >/dev/null
+out="$(printf '%s\n' '- TC1 · код — a → b2 (очікувалось: c)' '- TC2 · код — a → b2 (очікувалось: c)' | FL round "$W2" --from review)"; rc=$?
+check "the same cases fail again → REFUSED cap (not falling)" "$rc:$(tail -1 <<<"$out" | grep -o '^REFUSED: cap — not falling: TC1, TC2')" "2:REFUSED: cap — not falling: TC1, TC2"
+out="$(printf '%s\n' '- TC2 · код — a → b2 (очікувалось: c)' '- R1 · код — `a.ts:1` — x — відтворення: y — fix: z' | FL round "$W2" --from review)"; rc=$?
+check "fewer of the same cases → round 2 written" "$rc" "0"
+W3="$T/work3"; mkdir -p "$W3"
+printf '%s\n' '- TC1 · код — a → b (очікувалось: c)' | FL round "$W3" --from review >/dev/null
+out="$(printf '%s\n' '- TC1 · код — a → b (очікувалось: c)' | FL round "$W3" --from review --person)"; rc=$?
+check "--person passes «not falling»" "$rc" "0"
 
 # 4 ── plan resets, close
 out="$(FL plan "$W")"; rc=$?

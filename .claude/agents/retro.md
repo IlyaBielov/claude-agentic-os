@@ -27,7 +27,9 @@ became a cost every later ticket paid. So:
   bug a new check would have caught → find what to replace so the existing step catches it (most often: the
   plan's `## Розуміння`, its FE↔BE contract table, or a QA case's `Запит` / `БД`).
 - The text a lesson writes is the rule only — an imperative, ≤ 2 lines, no ticket key, no date, no story. The
-  story goes to `.claude/rationale/<basename of the target>.md` under `## L-<nnn>`; the rule may end `(L-<nnn>)`.
+  story goes to `.claude/rationale/<basename of the target>.md` under `## L-<nnn> — <the rule in a few words>`, in
+  Ukrainian, ≤ 4 lines: the ticket, what broke (one cost number), why the rule is what it is — no byte counts, no retro
+  links (`lessons.md` keeps them); the rule may end `(L-<nnn>)`.
 - An `adherence` cause (the rule existed and did not fire) → move it to where it is read at the moment it matters,
   or cut the text that buried it — never another paragraph.
 - Read `lessons.md` and the target file first: a lesson dated before the round that did not fire → fix it, not a

@@ -6,6 +6,7 @@
 #      file / with a missing file · a hazard «не перевірялось»; a file the step says it does not change is not a gap
 #   3. a fix round's report (items, `### Фікси`) is not held to the plan's criteria
 #   4. refusals: no report, no § Критерії
+#   5. --verdicts: a `screen:` claim + FAILED (код) → 1; + PASS → 0; FAILED (дані) → 0; no verify.md → 0
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; S="$(cd "$HERE/.." && pwd -P)"
 pass=0 fail=0
@@ -89,6 +90,32 @@ printf '## round\n### Нотатки\n- x\n' > "$T/w/implement.md"; out="$(L)"; 
 [ "$rc" = 2 ] && grep -q 'REFUSED: the report has no' <<<"$out" && ok "no § Критерії → REFUSED (2)" || bad "no criteria: rc=$rc $out"
 rm "$T/w/implement.md"; out="$(L)"; rc=$?
 [ "$rc" = 2 ] && grep -q '^REFUSED: no ' <<<"$out" && ok "no report → REFUSED (2)" || bad "no report: rc=$rc $out"
+
+# 5 ── --verdicts: a `screen:` claim against verify's last round (step 18)
+V() { bash "$S/check/impl-ledger.sh" ISTL-1 --verdicts --report "$T/w/implement.md" --verify "$T/w/verify.md" 2>&1; }
+cat > "$T/w/implement.md" <<'MD'
+## round · 2026-11-10 · tree abc
+### Критерії
+- AC1 — done — screen: TC4 — screens/impl/tc4.png — видно
+- AC2 — done — screen: TC5, TC6 — screens/impl/tc5.png — видно
+- AC3 — done — unit: `a.spec.ts` › t
+MD
+cat > "$T/w/verify.md" <<'MD'
+## round 1 · 2026-11-10 · tree old
+- TC4 — PASS: було добре
+## round 2 · 2026-11-11 · tree abc
+- TC4 — FAILED (код): Save → у PATCH нема `phone` (очікувалось: phone)
+- TC5 — PASS: видно
+- TC6 — FAILED (дані: нема акаунта)
+MD
+out="$(V)"
+has "a claim + FAILED (код) → a claim line" "▲ claim: AC1 — ти заявив screen: TC4; verify: FAILED (код): Save" "$out"
+check_last() { if [ "$(tail -1 <<<"$2")" = "$3" ]; then ok "$1"; else bad "$1 — got: $(tr '\n' '|' <<<"$2")"; fi; }
+check_last "only FAILED (код) counts (PASS and FAILED (дані) → 0)" "$out" "CLAIMS: 1 false"
+sed -i 's/TC4 — FAILED (код).*/TC4 — PASS: тепер добре/' "$T/w/verify.md"
+check_last "a claim + PASS → 0" "$(V)" "CLAIMS: 0 false"
+rm "$T/w/verify.md"; out="$(V)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tail -1 <<<"$out")" = "CLAIMS: 0 false" ] && ok "--verdicts with no verify.md → CLAIMS: 0 false" || bad "no verify: rc=$rc $out"
 
 echo "impl-ledger-selftest: $pass ok · $fail failed"
 [ "$fail" -eq 0 ]

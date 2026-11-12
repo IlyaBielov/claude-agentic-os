@@ -8,15 +8,15 @@
 | 1 Research | `/dev-research` | skills/dev-research/SKILL.md | research-panel.js | jira-slack, jira-captions, jira-related, jira-ticket | jira-key.sh, research-collect.sh, research-report.sh, worktree-setup.sh, worktree-serve.sh, freshness.sh, research-write.sh, state-log.sh, history.sh, deps-store.sh | research.md, git.md |
 | 2 Plan | `/dev-plan` | skills/dev-plan/SKILL.md | plan-panel.js | planner, qa-cases, plan-critic, codex-reader | dev-access.sh, claude-reseed.sh, freshness.sh, be-sync.sh, worktree-serve.sh, claude-db.sh, codex-run.sh, plan-cases-diff.sh, fix-list.sh, design-img.py, design-shots.sh | research.md, qa-cases.md, plan.md |
 | 3 Implement | `/dev-implement` | skills/dev-implement/SKILL.md | — | — | fix-list.sh, dev-access.sh, plan-cases-diff.sh, worktree-setup.sh, freshness.sh, worktree-serve.sh, claude-db.sh, impl-ledger.sh, ship-preflight.sh, fe-check.sh | implement.md |
-| 4 Review | `/dev-review` | skills/dev-review/SKILL.md | review-flow.js | reviewer, codex-reader, verify, design-check, qa-cases | dev-access.sh, ws.sh, db-ledger.sh, claude-db.sh, codex-run.sh, fix-list.sh | qa-cases.md, review.md |
+| 4 Review | `/dev-review` | skills/dev-review/SKILL.md | review-flow.js | reviewer, codex-reader, verify, design-check, qa-cases | dev-access.sh, ws.sh, db-ledger.sh, claude-db.sh, codex-run.sh, impl-ledger.sh, fix-list.sh | qa-cases.md, review.md |
 | 5 Push | `/dev-push` | skills/dev-push/SKILL.md | — | — | worktree-setup.sh, freshness.sh, ship-preflight.sh, fe-check.sh, db-ledger.sh, state-log.sh, merge-to-dev.sh, phase-times.sh, dev-impact.sh, jira-upload.sh | state.md, <KEY>-FE-IMPACT.md |
-| 6 Merge | `/dev-merge` | skills/dev-merge/SKILL.md | — | implementer | merge-to-dev.sh, state-log.sh, deps-store.sh | state.md |
+| 6 Merge | `/dev-merge` | skills/dev-merge/SKILL.md | — | merge-resolver | merge-to-dev.sh, state-log.sh, deps-store.sh | plan.md, state.md |
 
 **Поза потоком**
 
 | команда | SKILL.md | workflow | агенти | скрипти | артефакти work/<KEY>/ |
 |---|---|---|---|---|---|
-| `/dev-close` | skills/dev-close/SKILL.md | — | — | state-log.sh, db-ledger.sh, history.sh, worktree-teardown.sh, baseline.sh | — |
+| `/dev-close` | skills/dev-close/SKILL.md | — | — | state-log.sh, dev-deployed.sh, dev-access.sh, db-ledger.sh, history.sh, worktree-teardown.sh, baseline.sh | qa-cases.md |
 | `/dev-serve` | skills/dev-serve/SKILL.md | — | — | worktree-serve.sh, worktree-stop.sh | — |
 | `/dev-be-serve` | skills/dev-be-serve/SKILL.md | — | — | be-serve.sh, be-status.sh, claude-be-index.sh | — |
 | `/dev-design` | skills/dev-design/SKILL.md | — | design-check | design-shots.py, design-shots.sh, design-img.py | design.md, research.md |

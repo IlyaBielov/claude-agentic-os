@@ -747,3 +747,28 @@
 - з: ISTL-7974 retro-1 · 2026-11-10
 - урок: A case that applies a value from a source (BE answer, URL) starts from a state without it and checks the screen and the request against the source, not one view against another
 - зміна: consolidate · agents/qa-cases.md — template lines Кроки and Запит replaced · −5 B
+
+## L-130 · system · reviewer · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: розбіжність із тікетом, яку можна показати кроками, блокує, навіть коли повтор чи очікування її обходить
+- зміна: consolidate · agents/reviewer.md — § Severity, визначення Blocking замінено коротшим і прив'язаним до тікета · −75 B
+
+## L-131 · system · verify · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: Екран кейсу оцінюється на скріншоті proving state: названий текст читається, введені значення на місці
+- зміна: consolidate · agents/verify.md — § Per case, кроки 2 і 5 злито; історія ISTL-0796 → rationale · −10 B
+
+## L-132 · system · qa-cases · applied
+- з: ISTL-7951 retro-1 · 2026-11-11
+- урок: кожне правило опису тікета — критерій, і кожна гілка «або» в ньому отримує свій кейс
+- зміна: consolidate · agents/qa-cases.md — § Read 2, рядок L-122 розширено на правила опису; історія ISTL-7858 → rationale · −3 B
+
+## L-133 · decision · planner · applied
+- з: ISTL-7918 retro-2 · 2026-11-11
+- урок: відповідь на гейті, що суперечить правилу людей тікета, — суперечність двох людей, а не вирішене питання
+- зміна: consolidate · .claude/agents/planner.md — Hard rules 3–4 замінено: гейт-відповідь проти правила тікета названо в правилі 3, правило 4 звужено; історія ISTL-7895 → rationale/planner.md · −124 B
+
+## L-134 · system · planner · applied
+- з: ISTL-7918 retro-3 · 2026-11-12
+- урок: файл, який план змінює і який dev теж змінив, планувальник читає як у dev; ролі й контролі звідти — у Стани
+- зміна: consolidate · .claude/agents/planner.md — § Do 3 рядок про git diff HEAD...origin/dev замість трьох прикладів-історій (перенесено в rationale) · −49 B

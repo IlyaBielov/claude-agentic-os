@@ -9,7 +9,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 V=0; [ "${1:-}" = "-v" ] && V=1
 PASS=0; FAIL=0
-for t in limits-selftest.sh fix-list-selftest.sh perf-compare-selftest.sh rule_scan-selftest.sh plan-cases-diff-selftest.sh db-ledger-selftest.sh impl-ledger-selftest.sh \
+for t in limits-selftest.sh fix-list-selftest.sh perf-compare-selftest.sh rule_scan-selftest.sh plan-cases-diff-selftest.sh db-ledger-selftest.sh impl-ledger-selftest.sh merge-siblings-selftest.sh \
          notify-selftest.sh dev-access-selftest.sh codex-profile.test.sh codex-run-selftest.sh workflows-selftest.js fe-warm-selftest.py; do
   case "$t" in
     *.py) out="$(timeout 600 python3 -I "$HERE/$t" 2>&1)"; rc=$? ;;

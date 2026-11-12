@@ -2,7 +2,7 @@
 # db-ledger.sh — the ONE writer of work/<KEY>/db-writes.md: every write a QA case made on the shared dev through the
 # APP (a test account's own action or API call), and whether it was cleaned up.
 #
-# WHY (2026-11-10, os-implement-2026-11-10.md step 15; ISTL-0796): «never write the dev DB» was written about direct
+# WHY (2026-11-10, rationale/os-2026-11.md § 4, step 15; ISTL-0796): «never write the dev DB» was written about direct
 # Mongo writes and had grown to cover a test account pressing Save. Six save cases passed on a mocked response and two
 # direct-request cases were BLOCKED — the BE (its validator, what really lands in the DB) was never checked. The
 # person: «давай робити запис у dev DB… заодно перевіримо бекенд». A write through the app can do nothing a test user

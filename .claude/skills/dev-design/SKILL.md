@@ -7,7 +7,7 @@ argument-hint: "<посилання | ISTL-XXXX | istl-xxxx> [посилання
 # /dev-design — mockups, «before» shots, the screen map (Angular FE)
 
 Runs in the MAIN context (the figma MCP and the pencil MCP live here). Input: `rules/flow-phase-report.md` § 6 —
-links and image paths in the context are design sources. WHY (2026-11-06, `os-dev-design-2026-11-06.md`): ≈30 of
+links and image paths in the context are design sources. WHY (2026-11-06, rationale/os-2026-11.md § 3): ≈30 of
 ~80 defects in the history were design mismatches and unplanned states; the plan never saw the screen it changes.
 This skill makes the planner, the QA cases, the implementer and Review look at the same pictures.
 

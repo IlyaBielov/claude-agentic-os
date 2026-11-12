@@ -35,7 +35,7 @@ Tokens the six steps write:
 | 1 `/dev-research` | `research` | end of the run · `research done (no gate): …` when nothing needs the person | conditional |
 | 2 `/dev-plan` | `plan` | `plan done: <ISO> · agents:<n> · lane <S\|M\|L>` before the selector | 🔒 always |
 | 3 `/dev-implement` | `implement` | `implement done (clean): <ISO> · agents:<n>` — always clean: done is fe-check's verdict, and the line lets `phase-launch-guard.sh` pass the chain into Review | — |
-| 4 `/dev-review` | `review` | `review done (PASS\|FAIL\|PARTIAL\|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n>` | auto on PASS / FAIL · 🔒 on PARTIAL / CAP |
+| 4 `/dev-review` | `review` | `review done (PASS\|FAIL\|PARTIAL\|CAP, <n PASS>/<m cases> cases): <ISO> · agents:<n> · claims:<n>` | auto on PASS / FAIL · 🔒 on PARTIAL / CAP |
 | 5 `/dev-push` | `ship` · `report-back` | `ship done: … · PR #<n>` after the push · `report-back done` / `report-back skipped (<reason>)` | 🔒 (ship: before the push) |
 | 6 `/dev-merge` | `merge` | `merge done: … · PR #<n> → dev <sha>` after the push | 🔒 (before the push) |
 | – `/dev-close` | — | `note: close: …` lines only | 🔒 keep-or-clean only when the ticket goes on |

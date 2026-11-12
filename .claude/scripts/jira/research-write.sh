@@ -115,7 +115,7 @@ now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 blocks, seen = R.parse(R.load(OUT))
 # the digest being replaced is kept beside the file: research-report.sh checks the new one dropped no criterion
-# and no decision without naming who removed it (2026-11-06, os-coordinator P5 — the new base may not be worse)
+# and no decision without naming who removed it (2026-11-06, rationale/os-2026-11.md § 2, P5 — the new base may not be worse)
 if SECTION == "digest" and MODE != "--append" and "digest" in blocks:
     with open(os.path.join(os.path.dirname(OUT), ".digest.prev"), "w", encoding="utf-8") as f:
         f.write(R.strip_stamp(blocks["digest"]).rstrip("\n") + "\n")

@@ -18,7 +18,8 @@ Modes:
   open  <work>                                       print the open round (nothing when none)
   plan  <work>                                       `## plan · <ISO>` — a new plan starts a new count
 The cap: at most 2 rounds `from review` after the last `## plan` line; the third needs `--person` (the person's
-answer at the review gate). An open round is closed `superseded` before a new one opens.
+answer at the review gate). The second needs the failures to fall: when every `TC<n>` of the last review round
+fails again, it is refused as `cap — not falling` (also `--person` to pass). An open round is closed `superseded` before a new one opens.
 """
 import re
 import sys
@@ -62,6 +63,14 @@ def review_rounds_since_plan(text: str) -> int:
     if at:
         return len(rounds)
     return sum(1 for r in rounds if any(ITEM.match(l) for l in r.splitlines()[1:]))
+
+
+def last_review_cases(text: str) -> set:
+    """The `TC<n>` ids of the last `from review` round after the last `## plan` line (empty when there is none)."""
+    at = [m.end() for m in re.finditer(r"(?m)^## plan · .*$", text)]
+    tail = text[at[-1]:] if at else text
+    rounds = [r for r in re.split(r"(?m)^(?=## )", tail) if re.match(r"## round \d+ — from review ", r)]
+    return set(re.findall(r"(?m)^- (TC\d+) · код — ", rounds[-1])) if rounds else set()
 
 
 def parse_items(lines):
@@ -131,6 +140,13 @@ def main(argv):
         n_review = review_rounds_since_plan(text)
         if src == "review" and n_review >= CAP and not person:
             print(f"REFUSED: cap — {n_review} fix rounds from review since the plan; the third is the person's call (--person after their answer)")
+            return 2
+        # the second round only while it falls (rationale/os-2026-11.md § 8, step 20): every case the last round sent
+        # back FAILED (код) again → the fix did not work, another round is a loop — the person's call, like the cap
+        prev = last_review_cases(text)
+        again = prev & set(re.findall(r"(?m)^- (TC\d+) · код — ", "\n".join(items)))
+        if src == "review" and n_review >= 1 and prev and again == prev and not person:
+            print(f"REFUSED: cap — not falling: {', '.join(sorted(again, key=lambda t: int(t[2:])))} failed again after the fix round; another round is the person's call (--person after their answer)")
             return 2
         if src == "check" and is_open(text):
             # a red gate inside an open round: its items join that round — superseding it would drop the review items

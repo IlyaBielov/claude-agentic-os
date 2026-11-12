@@ -33,9 +33,8 @@ Rules: the files in `/home/ilya/WebstormProjects/ispeedtolead/.claude/rules/` wh
   forms) is blocking; style alone is not.
 
 ## Severity — what blocks
-**Blocking** = a user (or the BE) gets a wrong result, and you can say how: the steps or the input, and what
-happens. No repro you can state → it is not blocking; write it as a note. A test you would have written
-differently, a name, a refactor, a pre-existing bug the diff does not touch — notes, never blocking.
+**Blocking** = what a user (or the BE) gets differs from the ticket, and you can show it with steps — even when a
+retry or a wait gets around it (L-130). No repro → a note; so are a test, a name, a refactor, a bug the diff does not touch.
 
 ## Output
 The caller's schema when it gives one; otherwise markdown:

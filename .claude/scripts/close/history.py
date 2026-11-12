@@ -798,6 +798,9 @@ def ticket_metrics(d: Path):
     rev = re.findall(r"^review done \((PASS|FAIL|PARTIAL|CAP)", st or "", re.M)
     m["review"] = len(rev)
     m["review_fail"] = sum(r == "FAIL" for r in rev)
+    # false `screen:` claims of the implementer (impl-ledger.sh --verdicts → `review done … · claims:<n>`, since 2026-11-12)
+    cl = re.findall(r"^review done \(.*· claims:(\d+)", st or "", re.M)
+    m["claims"] = sum(int(c) for c in cl) if cl else None
     # cases: qa-cases.md's `## TC<n>` (rounds archived before 2026-11-01: scenarios.md's `#### Scenario:`)
     if qa is not None:
         m["scenarios"] = len(re.findall(r"^## TC\d+", qa, re.M))
@@ -806,6 +809,10 @@ def ticket_metrics(d: Path):
     # criteria: the plan's `- Acceptance criteria:` list (`  - AC<n> «…» → …`), else `#### AC<n>` headings
     acs = set(re.findall(r"^\s+- AC(\d+)\b", pl or "", re.M)) or \
         set(re.findall(r"^#### AC(\d+)\b", (sc or "") + "\n" + (pl or ""), re.M))
+    if not acs:   # plans since 2026-11-06: `## Кроки` → `### AC1, AC2 (C1) — …` (ids before the dash; a return's `### Д1 — AC3: …` after it)
+        steps = re.search(r"^## Кроки[^\n]*\n(.*?)(?=^## |\Z)", pl or "", re.S | re.M)
+        for h in re.findall(r"^### ([^\n]*)", steps.group(1) if steps else "", re.M):
+            acs |= set(re.findall(r"\bAC\s?(\d+)\b", h.split("—")[0]) or re.findall(r"\bAC\s?(\d+)\b", h))
     m["acs"] = len(acs)
     m["acs_round"] = len(set(re.findall(r"^\s+- AC(\d+)\b[^\n]*→ this round", pl or "", re.M)))
     # a gate run = a `## round` of check.md with at least one step that really ran (not `(cached)`)
@@ -832,11 +839,11 @@ def metrics_row(label, m):
     ctx = f"{m['ctx_max'] // 1000}k / {m['ctx_avg'] // 1000}k" if m["ctx_max"] is not None else "—"
     acs = f"{m['acs']}" + (f" ({m['acs_round']} цей раунд)" if m["acs_round"] and m["acs_round"] != m["acs"] else "")
     return (f"| {label} | {m['review']} | {fail} | {na(m['scenarios'])} на {acs} AC · {per}/AC | {na(m['gate_runs'])} "
-            f"| {ui} | {m['heavy_timeouts']} | {ctx} |")
+            f"| {ui} | {na(m['claims'])} | {m['heavy_timeouts']} | {ctx} |")
 
 
 METRICS_HEAD = ["| тікет | раундів рев'ю | FAIL | QA-кейсів | gate без cached | UI у fix-list "
-                "| TIMEOUT heavy lock | контекст max / avg |", "|---|---|---|---|---|---|---|---|"]
+                "| хибні «бачив на екрані» | TIMEOUT heavy lock | контекст max / avg |", "|---|---|---|---|---|---|---|---|---|"]
 
 
 def print_metrics(key=None, work=False):

@@ -5,6 +5,7 @@
 #   ${XDG_RUNTIME_DIR:-/tmp}/istl-cache/codex/limits = `p5|reset5|p7d|reset7d|reached|auth|epoch`
 #   (p5 / p7d = used % of the 5-hour and the weekly window, reset* = epoch, reached = Codex's own «limit hit» type,
 #   auth = ok | no; written temp + mv). One limit covers every model. A failed exchange leaves the cache alone.
+#   The same exchange asks account/read → …/codex/account = `email|plan|workspace` (the status line's Codex row).
 #   --refresh  ask Codex and rewrite the cache; prints nothing; exit 0 always (the status line calls it in the background)
 #   --check    the verdict codex-run.sh reads before a run, from a cache ≤ 120 s old (refreshed first when older):
 #                `OK: 5h <p>% · 7d <p>%` · `LIMIT: 5h <p>% ↻<h>h<mm>` (5h > CODEX_LIMIT_5H=90 or 7d > CODEX_LIMIT_7D=95,
@@ -26,11 +27,12 @@ refresh() {
 import json, select, subprocess, sys, time
 p = subprocess.Popen(['codex', 'app-server'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 def send(o): p.stdin.write(json.dumps(o) + '\n'); p.stdin.flush()
-out = ''
+out, acc = '', None
 try:
     send({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'istl-limits', 'version': '1'}}})
     send({'jsonrpc': '2.0', 'method': 'initialized'})
     send({'jsonrpc': '2.0', 'id': 2, 'method': 'account/rateLimits/read'})
+    send({'jsonrpc': '2.0', 'id': 3, 'method': 'account/read', 'params': {}})
     end = time.time() + 5
     while time.time() < end:
         r, _, _ = select.select([p.stdout], [], [], max(0.05, end - time.time()))
@@ -39,6 +41,11 @@ try:
         if not ln: break
         try: m = json.loads(ln)
         except ValueError: continue
+        if m.get('id') == 3:   # who Codex is logged in as — email · plan · workspace (no token is in this answer)
+            ac = (m.get('result') or {}).get('account') or {}
+            acc = '|'.join(str(ac.get(k) or '').replace('|', '/').replace('\n', ' ') for k in ('email', 'planType', 'workspaceName'))
+            if out: break
+            continue
         if m.get('id') != 2: continue
         if 'error' in m:
             out = '0|0|0|0||no|%d' % time.time()
@@ -48,13 +55,17 @@ try:
             out = '%d|%d|%d|%d|%s|ok|%d' % (round(a.get('usedPercent') or 0), a.get('resetsAt') or 0,
                 round(b.get('usedPercent') or 0), b.get('resetsAt') or 0,
                 str(rl.get('rateLimitReachedType') or '').replace('|', '/'), time.time())
-        break
+        if acc is not None: break
+        end = min(end, time.time() + 1)   # the account answer is a nicety: wait for it a second at most
 finally:
     try: p.kill()
     except Exception: pass
 print(out)
+if acc: print('ACC|' + acc)
 PY
 ) || return 0
+  local accl; accl=$(printf '%s\n' "$line" | sed -n 's/^ACC|//p'); line=$(printf '%s\n' "$line" | sed -n 1p)
+  [[ -n "$accl" ]] && printf '%s\n' "$accl" > "${F%/*}/account.tmp.$$" && mv -f "${F%/*}/account.tmp.$$" "${F%/*}/account"
   [[ "$line" =~ ^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+\|[^|]*\|(ok|no)\|[0-9]+$ ]] || return 0
   printf '%s\n' "$line" > "$F.tmp.$$" && mv -f "$F.tmp.$$" "$F"
 }

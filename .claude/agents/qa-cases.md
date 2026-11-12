@@ -22,12 +22,12 @@ does not have or a criterion that is not the FE's costs a BLOCKED case at Review
    `work/<KEY>/fix-list.md`. Then `work/<KEY>/research.md` — `digest`, `user-context` and `slack-sweep` (a decision
    or an objection in Slack is a source like a comment: who, when); where it disagrees with a newer gate note, the
    note wins.
-2. `work/<KEY>/ticket.md` — the description, every acceptance list (UX acceptance, Additional — each item an AC,
-   in QA's numbering) and EVERY comment: a later comment that changes an AC IS the AC now. Two people who say
+2. `work/<KEY>/ticket.md` — the description (each rule, each branch of an «or» its own case — L-132), every
+   acceptance list (UX acceptance, Additional — each item an AC, in QA's numbering) and EVERY comment: a later comment that changes an AC IS the AC now. Two people who say
    different things → do not pick: write the case for each reading and mark it `❓ суперечність: <хто> vs <хто>` — the plan gate asks it.
    The digest's `Коментарі` row numbers the comments that change or add behaviour (`C1`, `C2`…): each one is the
    `Джерело:` of at least one case (`Джерело: C2 · …`), or stands in the header's `Поза скоупом FE:` line with its
-   reason — `plan-cases-diff.sh` counts them (a comment nobody turned into a case is how ISTL-7858 came back).
+   reason (`plan-cases-diff.sh` counts them).
 3. Mockups: `work/<KEY>/design.md` when it exists — OPEN the mockups (`design/target-*.png`) and the «before» shots
    (`design/shots/before/*.png`) it names; `work/<KEY>/attachments/INDEX.md` and its images (open them — a caption is
    only a pointer). `Екран:` of a case names the mockup file and width it must match.

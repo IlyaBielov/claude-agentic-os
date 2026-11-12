@@ -20,7 +20,7 @@ Gitignored, persist after merge.
 | `check.md`                         | `fe-check.sh gate` | one round per gate run: tree id · verdict · a line per step; `/dev-push` ships only that tree (`ship-preflight.sh` `## check`) |
 | `review.md`                        | `/dev-review` § 2.5 (main loop) | the reviewer's findings per `## round N · tree <id> · <lens>` (from `review-flow.js`'s `reviewMd`) |
 | `db-writes.md`                     | `db-ledger.sh` (the only writer; verify calls it) | one row per write a QA case made on dev through the app: the case, the account, the request, what, the value before, the cleanup, `open` → `closed` with the read-back; an open row = a leftover (PARTIAL, shown at push and close) |
-| `verify.md`                        | the verify agent  | per round: one line per QA case — PASS · FAILED (код) · BLOCKED (дані / середовище) — and `### Вердикт` |
+| `verify.md`                        | the verify agent  | per round: one line per QA case — PASS · FAILED (код) · BLOCKED (дані / середовище) — and `### Вердикт`; a `· dev · … deploy <sha>` round is `/dev-close`'s P1 run on deployed dev (no writes, never a fix item) |
 | `fix-list.md`                      | `fix-list.sh`     | the open fix round: only code defects, ≤ 2 rounds per plan; read by `/dev-implement` |
 | `state.md`                         | `state-log.sh`    | append-only state machine                      |
 | `<KEY>-FE-IMPACT.md`               | `dev-impact.sh`   | attached to Jira                               |

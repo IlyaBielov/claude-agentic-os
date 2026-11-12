@@ -1,9 +1,9 @@
+# dev-push — чому
 
-## Merge pre-check — why
-pr-ci does not run while GitHub shows the PR CONFLICTING, so without the dry-run a conflict with dev stays invisible until merge day.
+## Пробний мерж із dev
+Поки GitHub показує PR як CONFLICTING, pr-ci не запускається: без пробного мержу конфлікт із dev не видно до дня мержу.
 
-## L-108 — dev conflicts are a note at push, not a dispute
-ISTL-7858 r1 and r2: the push gate asked «where do we resolve the dev conflicts?», but git flow allows exactly one
-answer (the merge commit at /dev-merge, never dev into the feature) — and /dev-merge asked the per-file sides again.
-A question with no real alternative is not the person's (phase-report § 3). The forecast is now a `Зверни увагу` line.
-Retro: history/ISTL-7858/retro-3.md.
+## L-108 — конфлікт із dev на push — примітка, а не суперечка
+ISTL-7858: гейт push питав «де розв'язуємо конфлікти з dev?», хоча git flow дозволяє одну відповідь — у merge-коміті
+`/dev-merge`. Питання без справжньої альтернативи не належить людині (`flow-phase-report.md` § 3). Тепер це рядок
+`Зверни увагу`.

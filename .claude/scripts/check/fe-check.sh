@@ -15,7 +15,7 @@
 #   lint        eslint + prettier --check on the ticket's changed *.ts/*.html/*.scss (vs origin/main AND
 #               vs origin/dev when that ref exists — CI lints the PR against dev; working tree and untracked
 #               included) — never on an empty list (that sweeps the repo); then lib/rule_scan.py on the ADDED lines
-#               of those .ts files (deep-relative · effect-writes → `file:line — rules/<file>.md`, a FAIL; L-120)
+#               of those .ts files (deep-relative · effect-writes · inline-styles · defer-error → `file:line — rules/<file>.md`, a FAIL; L-120)
 #   fix         eslint --fix + prettier --write on the same list, then lint
 #   test        ng test --no-watch. Given spec files → exactly those (`--include`, the implementer's slice).
 #               None given → the FULL suite, with the affected specs (changed spec files + the sibling spec
@@ -77,7 +77,7 @@
 # Logs: ${XDG_RUNTIME_DIR:-/tmp}/istl-check/<KEY>/<step>.log (full output; the report shows the tail);
 #       the warm runner's: warm.log (ms-stamped watcher output), warm-state.json (merged results),
 #       its pid in .worktrees/.serves/<KEY>.warm.pid (session leader, cwd = the worktree).
-# Last line: RESULT: PASS · RESULT: FAIL (<steps>) · RESULT: TIMEOUT (<step>) · NEEDS-DECISION (lock: <holder>) · ERROR: <why>
+# Last line: RESULT: PASS · RESULT: FAIL (<steps>) (the line before it: `ERRORS: <n>`) · RESULT: TIMEOUT (<step>) · NEEDS-DECISION (lock: <holder>) · ERROR: <why>
 # Exit: 0 pass · 1 fail · 124 timeout · 2 usage / no worktree · 3 heavy lock not had within ISTL_HEAVY_WAIT.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -627,6 +627,22 @@ if [ -n "$TREE" ] && [ -n "$TREE_END" ] && [ "$TREE_END" != "$TREE" ]; then
   echo "🟠 the tree moved under the run (${TREE:0:8} → ${TREE_END:0:8}): ${MOVED:-?} — the verdict is the start tree's; call it again"
   CHECK_LOG+=("- tree moved under the run: ${MOVED:-?}")
 fi
-if [ ${#FAILED[@]} -gt 0 ]; then check_record "FAIL (${FAILED[*]})"; echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1; fi
+# ERRORS: one number for a red run, so a repair loop can tell «fewer» from «not fewer» (rationale/os-2026-11.md § 8,
+# step 20 — /dev-implement § 3 sends another pass only while it falls). Per failed step: tsc's error lines, eslint's
+# error lines + prettier's files, the suite's failed tests, the build's ERROR lines; a step it cannot count is 1.
+errors_of() { # <step> → its count, ≥ 1
+  local l="$LOGS/$1.log" n=0
+  case "$1" in
+    tsc)  n=$(grep 'error TS' "$l" 2>/dev/null | grep -cvE 'error TS61(33|38)') ;;
+    lint) n=$(( $(grep -cE '^\s+[0-9]+:[0-9]+\s+error\s' "$l" 2>/dev/null) + $(grep -cE '^\[warn\] [^ ]+\.[a-z]+$' "$l" 2>/dev/null) )) ;;
+    suite|test|warm|cold) n=$(grep -E '^\s*Tests\s' "$l" 2>/dev/null | grep -oE '[0-9]+ failed' | head -1 | grep -oE '^[0-9]+') ;;
+    build) n=$(grep -cE '✘ \[ERROR\]|^Error: ' "$l" 2>/dev/null) ;;
+  esac
+  echo $(( ${n:-0} > 0 ? n : 1 ))
+}
+if [ ${#FAILED[@]} -gt 0 ]; then
+  errs=0; for s in "${FAILED[@]}"; do errs=$(( errs + $(errors_of "$s") )); done
+  check_record "FAIL (${FAILED[*]})"; echo "ERRORS: $errs"; echo "RESULT: FAIL (${FAILED[*]}) in $SECONDS s"; exit 1
+fi
 check_record PASS
 echo "RESULT: PASS in $SECONDS s"

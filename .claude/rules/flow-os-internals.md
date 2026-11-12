@@ -100,13 +100,14 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
   answered a gate, recording it is the agent's work.
 - **`fe-check.sh <KEY> [tsc] [lint] [fix] [test [<spec>…]] [suite] [build] [gate] [warm] [cold]`** — the ONLY way
   agents run tsc / lint / unit specs / the build: one foreground call, 540 s (a heavy-lock wait is outside it),
-  last line `RESULT: PASS | FAIL | TIMEOUT` · `NEEDS-DECISION (lock: <holder>)` (call again; passed steps cached
+  last line `RESULT: PASS | FAIL | TIMEOUT` (+ `ERRORS: <n>`) · `NEEDS-DECISION (lock: <holder>)` (call again; passed steps cached
   per tree). `lint` also runs `lib/rule_scan.py` on the ADDED lines (deep-relative · effect-writes · inline-styles ·
   defer-error). `gate` (tsc ∥ lint ∥ suite → build) is `check.md`'s only writer and Implement's verdict. The warm
   runner (`warm` / `cold`, `lib/fe-warm.*`, ~5 s vs ~55 s cold) restarts on a new / deleted spec.
 - **`fix-list.sh <KEY> round --from review|check|push [--person] | close | open | plan`** (+ `lib/fix_list.py`) —
   the ONE writer of `fix-list.md`. An item is refused unless it is a red fe-check step, a QA case FAILED (код) or
-  a reviewer's blocking finding with a repro; at most 2 rounds from review per plan, a third only `--person`.
+  a reviewer's blocking finding with a repro; at most 2 rounds from review per plan (the 2nd only while the
+  failures fall), a third only `--person`.
   `plan` closes an open round and restarts the count. `WROTE:` · `REFUSED:` · `ERROR:`.
 - **`ship-preflight.sh <KEY> [--pr-only] [--scan-only] [--pre-push] [--no-gh]`** — `/dev-push`'s survey in one
   read-only call: branch vs origin/main and origin/dev, the tree by area, a scan of ADDED lines (secret · debug ·
@@ -125,8 +126,9 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
   runner (2) / serve (3) and ≥ 6 GB free → `NEEDS-DECISION (res-cap)`; `RES_GUARD_FORCE=1` is the person's override.
 - **`board.sh`** — the cockpit's board as one JSON (step, 🔒, PR, serve, Jira column, branch, a Codex run, next
   command), phase and 🔒 from `lib/board-rows.awk`. The tickets are the cockpit's, the status line is the session's
-  (no ticket row; the old rows only while the mod is not alive — `WORKTREE_ROWS`); `lib/board-cache.sh`
-  holds the PR / git / probe refreshers both start, one flock each.
+  (no ticket row, no BE row; both only while the mod is not alive — `WORKTREE_ROWS`, `BE_LINE`); the pane's header
+  draws BE from board.sh's `be`. `lib/board-cache.sh` holds the PR / git / probe / BE-services refreshers both
+  start, one flock each.
 - **`env/dev-access.sh`** — is remote dev reachable NOW: `READY:` · `NEEDS-DECISION (warp-off | access-login |
   dev-down)`; `/dev-plan`, `/dev-implement`, `/dev-review` run it before any agent.
 - **`codex/codex-run.sh <KEY> <role>`** — the ONLY way Codex runs (allowlist profile, roles `critic-plan` /
@@ -149,7 +151,9 @@ the built-in `cc-plugin-sec-default` sends every `classic.*` event past a mod).
 - **`check/impl-ledger.sh <KEY>`** — the implementer's report (`implement.md`, the last round) against the plan and
   the disk: a criterion with no line, a `not-done`, a planned file the diff does not touch, a `screen:` proof with no
   file, a hazard «не перевірялось»; `▲ implement:` lines then `GAPS: <n>` · `REFUSED:`. A hint for one more pass of
-  the same implementer (`/dev-implement` § 3), never a verdict.
+  the same implementer (`/dev-implement` § 3), never a verdict. `--verdicts` → `CLAIMS: <n> false`.
+- **`close/dev-deployed.sh <KEY> <merged-head>`** — does dev's last FE deploy contain the ticket: `READY: deployed
+  <sha> · <ISO> · <url>` · `SKIP:` · `ERROR:` (`/dev-close`).
 - **`check/db-ledger.sh <KEY> add … | close W<n> "<read-back>" | status`** — the one writer of
   `work/<KEY>/db-writes.md`: every write a QA case makes on dev THROUGH THE APP as an `ilya-*` account, opened before
   the action, closed after the cleanup was read back; refuses a non-test account, no cleanup, money / message /

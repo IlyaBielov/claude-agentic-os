@@ -30,10 +30,10 @@ nothing (`.claude/rationale/codex.md`).
    files, no second run. From here on «stdout» means what `wait` printed.
 3. **Return the schema.** The script's stdout ends with its verdict line. `status` = that LAST line, verbatim.
    - The last line starts `READY:` → the FIRST line of stdout is one JSON object: return its fields unchanged — every
-     item, every word, the order (`refutedPlan` + `premortem`, or `blocking` + `notes`). Do not drop, merge, translate,
+     item, every word, the order (`refutedPlan` + `missed` + `premortem`, or `blocking` + `notes`). Do not drop, merge, translate,
      shorten or «improve» an item, and do not add your own.
    - Anything else (`SKIP: off`, `NEEDS-DECISION (limit: …)`, `ERROR: …`), no output, or the Bash call itself failed
-     (then `status` = `ERROR: <what the tool said, one line>`) → the lists empty, `premortem` an empty string, and the
+     (then `status` = `ERROR: <what the tool said, one line>`) → the lists empty (`missed` too), `premortem` an empty string, and the
      `status`. That is a normal answer: the workflow goes on without Codex.
 
 ## Never

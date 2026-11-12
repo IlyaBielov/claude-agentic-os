@@ -4,11 +4,14 @@
 # Wired via .claude/settings.local.json → statusLine (refreshInterval 1). Claude Code pipes session JSON on
 # stdin (schema: https://code.claude.com/docs/en/statusline) and renders whatever we print. The status line is
 # about the SESSION; the tickets are the cockpit's. Rows:
-#   line 1      — 🕐 clock · model · effort · gradient context bar · tokens · plan usage (5h/7d %, time to
-#                 reset) · `cx` Codex limits + the Codex run in flight · session time · lines±. Context %/limits
-#                 are threshold-coloured. ($ cost: COST_SEG=1.)
-#   backend row — remote dev (the default backend: up · VPN off · down); the shared local BE — v1/v2/rabbit
+#   line 1      — 🕐 clock · model · effort · gradient context bar · tokens · session time · lines±.
+#                 Context % is threshold-coloured. ($ cost: COST_SEG=1.)
+#   limits      — one line per account, one format (2026-11-11): `Claude 5h N% (left) · 7d N% (left)` (orange
+#                 label) and `Codex  5h …` (white) + the Codex run in flight; threshold-coloured.
+#   backend row — remote dev (the default backend: up · WARP off · down); the shared local BE — v1/v2/rabbit
 #                 (+ swagger only while up) + the monorepo tally of its SELECTED services — only while it runs.
+#                 Drawn ONLY while the cockpit is not alive (BE_LINE=auto|1|0, 2026-11-11): the mod's header shows the
+#                 same row from board.sh's `be`; the probes (BE_ROW) keep running for it either way.
 #   tickets     — none while the cockpit is alive: every ticket, this session's included, lives in the cockpit
 #                 pane (mods/istl-cockpit, drawn from env/board.sh), so nothing is shown twice (2026-11-11).
 #   worktrees   — the FALLBACK board, ONE ROW PER .worktrees/<KEY> as before (key · Jira column · title · age ·
@@ -68,14 +71,15 @@ export LC_ALL=C   # stable number parsing + byte==char widths for the ASCII colu
 
 WORKTREE_ROWS="${WORKTREE_ROWS:-auto}"   # auto = the rows only while the cockpit mod is not alive · 1 = always · 0 = never
 MOD_STALE=90      # seconds without the mod's heartbeat (istl-cache/claims/<session>.json) = the mod is not alive
-CODEX_SEG=1       # 1 = the `cx` cell on line 1 (Codex limits + the run in flight); 0 = off
+CODEX_SEG=1       # 1 = the `Codex` cell on line 1 (Codex limits + the run in flight); 0 = off
 CODEX_TTL=120     # seconds between background `codex-limits.sh --refresh` (900 when Codex was not run for a day)
 # The knobs below shape the FALLBACK rows only (the board the status line draws while the cockpit is not alive).
 MAX_WORKTREES=6   # cap rows; overflow noted as "+N more"
 TITLE_MAX=40      # ticket title width; 0 = hide (tightened on narrow terminals)
 BRANCH_MAX=44     # branch cell width; 0 = hide (tightened on narrow terminals)
 BRANCH_CAP=56     # surplus room grows the branch cell up to this; a longer ref ends in "..."
-BE_ROW=1          # 1 = shared local-backend health row; 0 = hide
+BE_ROW=1          # 1 = probe the backends (the cockpit's header reads the same cache); 0 = no BE probes, no row
+BE_LINE="${BE_LINE:-auto}"   # the BE row here: auto = only while the cockpit mod is not alive (its header shows BE) · 1 · 0
 PR_STATUS=1       # 1 = PR state badge via a throttled `gh` cache; 0 = off
 PR_TTL=300        # seconds between background `gh` refreshes
 PR_CHECKS=1       # 1 = also CI/review/conflict/base badges; 0 = state only (the PR cache needs gh+python3)
@@ -109,6 +113,8 @@ C_MINE2=$'\033[38;5;147m'  # pale periwinkle — …and its title
 C_REF=$'\033[38;5;176m'    # plum — the worktree's git ref
 C_JIRA=$'\033[38;5;75m'    # blue — a Jira status in the "in progress" category
 VAL=$'\033[38;5;252m'      # line-1 values
+C_NAME=$'\033[97m'         # white — Codex, the account its limits belong to
+C_CLAUDE=$'\033[38;5;209m' # orange — Claude, the account its limits belong to
 C_TIME=$'\033[38;5;79m'; C_MODEL=$'\033[38;5;141m'; C_USE=$'\033[38;5;179m'   # line-1 group hues
 # Claude Code drops whitespace-only rows, so a separator is a visible dim rule, RULE_MARGIN short of the edge.
 COLS=${COLUMNS:-0}; [[ "$COLS" =~ ^[0-9]+$ ]] || COLS=0
@@ -152,13 +158,13 @@ if [[ "${1:-}" == "--legend" || "${1:-}" == "-l" ]]; then
   _r "🕐 Fri 28 Aug 13:01" "clock · then session elapsed · lines added/removed this session"
   _r "Opus 5 · high" "model · reasoning effort"
   _r "▓▓▓▓░░ 60% (600k/1M)" "context used; the bar and the % go green → amber → red as it fills"
-  _r "73% (2h 21m) · 7d 41% (4d 7h)" "plan usage: 5-hour window first, then 7-day, each with time to reset"
-  _r "cx 5h 62% ↻3h40 · 7d 10%" "Codex limits (one limit for every model), refreshed in the background (codex-limits.sh)"
+  _r "Claude 5h 73% (2h 21m) · 7d 41% (4d 7h) · you@x · Team 5x" "plan usage: 5-hour, then 7-day, each with time to reset; the account and plan (~/.claude.json)"
+  _r "Codex 5h 62% (3h 40m) · 7d 10% (5d 2h)" "Codex limits (one limit for every model), refreshed in the background (codex-limits.sh)"
   _r "     ↳ ▶ critic-plan sol·high 1m12" "a Codex run in flight: role · model·effort · how long (codex-run.sh's marker)"
   _r "     ↳ critic-plan sol·high 4m05 ✓" "dim, 10 minutes: the last run, how long it took, ✓ answered / ✗ failed"
-  _r "     ↳ cx ЛІМІТ ↻0h48 · cx ✗ вхід · cx ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache is older than 10 min"
-  _h "Backend row — remote dev by default; the SHARED local backend only while it runs"
-  _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"VPN off\" = it needs the VPN"
+  _r "     ↳ Codex ЛІМІТ (48m) · Codex ✗ вхід · Codex ?" "amber: over the threshold, runs are skipped · red: not logged in · the cache is older than 10 min"
+  _h "Backend row — only while the cockpit is not alive (its header shows it); remote dev; the SHARED local BE while it runs"
+  _r "BE dev ✓" "remote dev — the backend every serve uses by default; \"WARP off\" = Cloudflare WARP is off (dev sits behind it)"
   _r "local  v1 ✓  v2 ✓  rabbit ✓" "the shared local BE (v1 legacy :3000 · v2 monorepo :3001 · rabbit its bus), always shown; v1/v2 link while up"
   _r "✓ green · … amber" "up · starting"
   _r "✗ red · ✗ grey" "down and a running serve uses it — broken now · down, nobody uses it — just information"
@@ -306,6 +312,7 @@ BESVCCACHE="$SLCACHE/be-svc"; PROBECACHE="$SLCACHE/probes"
 declare -A MT=() SZ=()
 _statf=("$PRCACHE.stamp" "$MCPCACHE.stamp" "$GITCACHE.stamp" "$BESVCCACHE.stamp" "$PROBECACHE.stamp")
 CXCACHE="$SLCACHE/codex/limits"; CXLAST="$SLCACHE/codex/last"; _statf+=("$CXCACHE.stamp" "$CXLAST")
+ACCCACHE="$SLCACHE/claude-account"; CXACC="$SLCACHE/codex/account"; _statf+=("$ACCCACHE.stamp")
 SESSION=""; CLAIMF=""
 if [[ -n "$TRANSCRIPT" ]]; then _statf+=("$TRANSCRIPT"); SESSION=${TRANSCRIPT##*/}; SESSION=${SESSION%.jsonl}
   CLAIMF="$SLCACHE/claims/$SESSION.json"; _statf+=("$CLAIMF"); fi
@@ -314,6 +321,19 @@ while read -r _m _s _n; do MT[$_n]=$_m; SZ[$_n]=$_s; done < <(stat -c '%Y %s %n'
 
 # Configured MCP servers (~/.claude.json: user scope + this workspace's local scope) — an ordering hint only;
 # a failed parse keeps the previous cache.
+# Who Claude Code is logged in as (2026-11-11): ~/.claude.json oauthAccount → `email|org|plan|tier` — the profile
+# Claude Code itself caches (never the credentials file). plan: claude_team → Team · claude_max → Max · …;
+# tier: the rate-limit multiplier (default_claude_max_5x → 5x), '' when none.
+_r_acct() { local tmp="$ACCCACHE.tmp.$BASHPID"
+  python3 -I - "$HOME/.claude.json" > "$tmp" 2>/dev/null <<'EOF' && [[ -s "$tmp" ]] && mv "$tmp" "$ACCCACHE"
+import json, re, sys
+a = (json.load(open(sys.argv[1])).get("oauthAccount") or {})
+plan = re.sub(r"^claude_", "", a.get("organizationType") or "").capitalize()
+m = re.search(r"(\d+x)$", a.get("userRateLimitTier") or "")
+f = [a.get("emailAddress") or "", a.get("organizationName") or "", plan, m.group(1) if m else ""]
+if f[0]: print("|".join(x.replace("|", "/") for x in f))
+EOF
+  rm -f "$tmp"; }
 _r_mcp() { local tmp="$MCPCACHE.tmp.$BASHPID"
   if python3 - "$WS" > "$tmp" 2>/dev/null <<'PY'
 import json, os, sys
@@ -330,30 +350,7 @@ if not names: sys.exit(1)
 print(" ".join(names))
 PY
   then mv "$tmp" "$MCPCACHE"; else rm -f "$tmp"; fi; }
-# Monorepo service tally: "RUNNING TOTAL UNHEALTHY UPTIME DOWNLIST" for the compose project with the most
-# containers (plain docker ps = the ACTIVE context; pinning one breaks it).
-# Only the services be-serve.sh selected count (.worktrees/.be/mono-services); none running → an empty cache:
-# a stopped stack is the resting state now, not «0/37 svc».
-_r_besvc() { local out proj sel="" tmp="$BESVCCACHE.tmp.$BASHPID"
-  out=$(timeout 5 docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}' 2>/dev/null)
-  [[ -n "$out" ]] || return 0
-  [[ -f "$WS/.worktrees/.be/mono-services" ]] && sel=" $(<"$WS/.worktrees/.be/mono-services") "
-  proj=$(printf '%s\n' "$out" | awk -F'|' '$4!=""{c[$4]++} END{m=0;p="";for(k in c)if(c[k]>m){m=c[k];p=k}; print p}')
-  [[ -n "$proj" ]] || return 0
-  printf '%s\n' "$out" | awk -F'|' -v P="$proj" -v SEL="$sel" '
-    $4==P && (SEL == "" || index(SEL, " " $5 " ")) {
-      t++; if($2=="running") r++; if($3 ~ /unhealthy/) u++
-      if($2!="running" || $3 ~ /unhealthy/) down = down (down?",":"") $1
-      if($1 ~ /api-gateway/) gw=$3
-    }
-    END {
-      up="-"
-      if (match(gw, /Up [0-9]+ (second|minute|hour|day|week)/)) { s=gw; sub(/^Up /,"",s); split(s,a," "); up=a[1] substr(a[2],1,1) }
-      else if (gw ~ /Up About an hour/) up="1h"
-      else if (gw ~ /Up.*(minute|second)/) up="1m"
-      if (r > 0) printf "%d %d %d %s %s\n", r+0, t+0, u+0, up, (down?down:"-")
-    }' > "$tmp" && mv "$tmp" "$BESVCCACHE"
-  rm -f "$tmp"; }
+# _r_besvc (the monorepo services tally) lives in lib/board-cache.sh (2026-11-11: the BE row moved into the cockpit).
 
 # ── The ticket rows are the cockpit's now. ROWS_ON = this render draws the fallback board itself: always
 # (WORKTREE_ROWS=1), never (0), or — auto — only while the mod's heartbeat is older than MOD_STALE (or there is none).
@@ -361,12 +358,15 @@ case "$WORKTREE_ROWS" in
   1) ROWS_ON=1 ;; 0) ROWS_ON=0 ;;
   *) ROWS_ON=1; [[ -n "$CLAIMF" ]] && (( NOW - ${MT[$CLAIMF]:-0} <= MOD_STALE )) && ROWS_ON=0 ;;
 esac
+# The BE row is the cockpit header's too (2026-11-11): drawn here only by the same rule as the ticket rows.
+case "$BE_LINE" in 1) BE_ON=$BE_ROW ;; 0) BE_ON=0 ;; *) BE_ON=$(( BE_ROW && ROWS_ON )) ;; esac
 # Whoever draws a cache refreshes it: PR and git states only while the rows are drawn here (board.sh refreshes
 # them for the cockpit); the probes always (the BE row).
 if (( ROWS_ON && PR_STATUS )) && [[ -n "$GH_REPO" ]] && _due "$PRCACHE" "$PR_TTL" && command -v gh >/dev/null 2>&1; then _bg "$PRCACHE" _r_pr; fi
 if (( MCP_SEG )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$MCPCACHE" "$MCP_CFG_TTL"; then _bg "$MCPCACHE" _r_mcp; fi
+if [[ -f "$HOME/.claude.json" ]] && _due "$ACCCACHE" 600; then _bg "$ACCCACHE" _r_acct; fi
 if (( ROWS_ON && GIT_STATE )) && [[ -n "$WS" && -d "$WS/.worktrees" ]] && _due "$GITCACHE" "$GIT_TTL" && command -v git >/dev/null 2>&1; then _bg "$GITCACHE" _r_git; fi
-if (( BE_SVC )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$BESVCCACHE" "$BE_SVC_TTL" && command -v docker >/dev/null 2>&1; then _bg "$BESVCCACHE" _r_besvc; fi
+if (( BE_SVC && BE_ON )) && [[ -n "$WS" && -d "$WS/.claude/work" ]] && _due "$BESVCCACHE" "$BE_SVC_TTL" && command -v docker >/dev/null 2>&1; then _bg "$BESVCCACHE" _r_besvc; fi
 if [[ -n "$WS" && -d "$WS/.claude/work" ]] && (( BE_ROW || ${#PORT_OF[@]} > 0 )); then
   if [[ ! -f "$PROBECACHE" ]]; then : > "$PROBECACHE.stamp" 2>/dev/null; _r_probe 2>/dev/null   # first render: fill it now
   elif _due "$PROBECACHE" "$PROBE_TTL"; then _bg "$PROBECACHE" _r_probe; fi
@@ -573,7 +573,7 @@ _limcol() { if [[ -n "$1" ]] && (( $1 >= LIMIT_WARN )); then REPLY=$RED; else RE
 G_USE="" G_USE_S=""
 if [[ -n "$FIVE" ]]; then
   R5=""; [[ -n "$FIVE_R" ]] && (( FIVE_R > NOW && NOW > 0 )) && { hdur $(( (FIVE_R-NOW)*1000 )); R5=" ${DIM}(${REPLY})${RESET}"; }
-  _limcol "$FIVE"; G_USE="${REPLY}${FIVE}%${RESET}${R5}"; G_USE_S="${REPLY}${FIVE}%${RESET}"
+  _limcol "$FIVE"; G_USE="${DIM}5h${RESET} ${REPLY}${FIVE}%${RESET}${R5}"; G_USE_S="${DIM}5h${RESET} ${REPLY}${FIVE}%${RESET}"
 fi
 if [[ -n "$WEEK" ]]; then
   [[ -n "$G_USE" ]] && G_USE="${G_USE}${DOT}"
@@ -581,23 +581,31 @@ if [[ -n "$WEEK" ]]; then
   G_USE_S="${G_USE_S:+${G_USE_S}${DOT}}${DIM}7d${RESET} ${REPLY}${WEEK}%${RESET}"
   [[ -n "$WEEK_R" ]] && (( WEEK_R > NOW && NOW > 0 )) && { hdur $(( (WEEK_R-NOW)*1000 )); G_USE="${G_USE} ${DIM}(${REPLY})${RESET}"; }
 fi
-# `cx` — Codex: limits (5h · 7d), over the threshold, not logged in; the run in flight (codex-run.sh's marker
+# one format for both accounts (2026-11-11): «<who> 5h N% (left) · 7d N% (left)»; the narrow fit (step 4) drops
+# each on its own line under line 1
+[[ -n "$G_USE" ]] && { G_USE="${C_CLAUDE}Claude${RESET} ${G_USE}"; G_USE_S="${C_CLAUDE}Claude${RESET} ${G_USE_S}"; }
+# `Codex` — the label (was `cx` until 2026-11-11): limits (5h · 7d), over the threshold, not logged in; the run in flight (codex-run.sh's marker
 # run-<KEY>-<role> = model|effort|epoch) or, dim for 10 minutes, the last one. Builtins only: one read per file.
-G_CX="" G_CX_M="" G_CX_S=""
+G_CX="" G_CX_M="" G_CX_S="" CX_OK=0 CX_P5="" CX_R5=0 CX_P7="" CX_R7=0 CX_RUN=""
 if (( CODEX_SEG )) && [[ -s "$CXCACHE" ]]; then
   IFS='|' read -r _c5 _cr5 _c7 _cr7 _creach _cauth _cat < "$CXCACHE" 2>/dev/null
   if [[ "$_c5" =~ ^[0-9]+$ && "$_cat" =~ ^[0-9]+$ ]]; then
     (( _cr5 > 0 && _cr5 <= NOW )) && _c5=0; (( _cr7 > 0 && _cr7 <= NOW )) && _c7=0   # a window that rolled over
-    _cxleft() { local s=$(( $1 - NOW )); (( s < 0 )) && s=0; printf -v REPLY '%dh%02d' $(( s / 3600 )) $(( s % 3600 / 60 )); }
-    _cxl="${DIM}cx${RESET} "
+    _cxleft() { local s=$(( $1 - NOW )); (( s < 0 )) && s=0; hdur $(( s * 1000 )); }   # the same «2h 21m» as Claude's
+    _cxl="${C_NAME}Codex${RESET}  "   # two spaces: its 5h stands under Claude's (special states only; the table pads itself)
     if [[ "$_cauth" == no ]]; then G_CX_S="${_cxl}${RED}✗ вхід${RESET}"; G_CX_M=$G_CX_S
     elif (( NOW - _cat > 600 )); then G_CX_S="${_cxl}${DIM}${GREY}?${RESET}"; G_CX_M=$G_CX_S
     elif (( _c5 > 90 || _c7 > 95 )) || [[ -n "$_creach" ]]; then
-      _cxleft "$(( _c5 > 90 || _c7 <= 95 ? _cr5 : _cr7 ))"; G_CX_S="${_cxl}${AMBER}ЛІМІТ ↻${REPLY}${RESET}"; G_CX_M=$G_CX_S
+      _cxleft "$(( _c5 > 90 || _c7 <= 95 ? _cr5 : _cr7 ))"; G_CX_S="${_cxl}${AMBER}ЛІМІТ${RESET} ${DIM}(${REPLY})${RESET}"; G_CX_M=$G_CX_S
     else
       _limcol "$_c5"; _cc5=$REPLY; _cxleft "$_cr5"
-      G_CX_S="${_cxl}${DIM}5h${RESET} ${_cc5}${_c5}%${RESET} ${DIM}↻${REPLY}${RESET}"
-      _limcol "$_c7"; G_CX_M="${G_CX_S}${DOT}${DIM}7d${RESET} ${REPLY}${_c7}%${RESET}"
+      # the short form drops the resets, like Claude's: «Codex 5h 18% · 7d 15%»
+      G_CX_M="${_cxl}${DIM}5h${RESET} ${_cc5}${_c5}%${RESET} ${DIM}(${REPLY})${RESET}"
+      _limcol "$_c7"; _cc7=$REPLY
+      G_CX_S="${_cxl}${DIM}5h${RESET} ${_cc5}${_c5}%${RESET}${DOT}${DIM}7d${RESET} ${_cc7}${_c7}%${RESET}"
+      G_CX_M="${G_CX_M}${DOT}${DIM}7d${RESET} ${_cc7}${_c7}%${RESET}"
+      (( _cr7 > NOW )) && { _cxleft "$_cr7"; G_CX_M="${G_CX_M} ${DIM}(${REPLY})${RESET}"; }
+      CX_OK=1 CX_P5=$_c5 CX_R5=$_cr5 CX_P7=$_c7 CX_R7=$_cr7
     fi
     G_CX=$G_CX_M
     _cxrun=""
@@ -612,7 +620,7 @@ if (( CODEX_SEG )) && [[ -s "$CXCACHE" ]]; then
       IFS='|' read -r _ _r _m _e _d _rc _ < "$CXLAST" 2>/dev/null
       [[ "$_d" =~ ^[0-9]+$ ]] && printf -v _cxrun '%s%s %s·%s %dm%02d %s%s' "${DIM}${GREY}" "$_r" "${_m##*-}" "$_e" $(( _d / 60 )) $(( _d % 60 )) "$([[ "$_rc" == 0 ]] && echo ✓ || echo ✗)" "$RESET"
     fi
-    [[ -n "$_cxrun" ]] && G_CX="${G_CX_M}  ${_cxrun}"
+    [[ -n "$_cxrun" ]] && G_CX="${G_CX_M}  ${_cxrun}"; CX_RUN=$_cxrun
   fi
 fi
 G_TAIL=""
@@ -630,18 +638,59 @@ fi
 # (counted in UTF-8 characters, +1 for the two-cell 🕐).
 shopt -s extglob
 # (split on ESC and drop each piece up to its `m` — an extglob substitution over this string cost ~100 ms a call
-# once the `cx` cell made it longer, and the fit loop calls it up to nine times)
+# once the `Codex` cell made it longer, and the fit loop calls it up to nine times)
 _vw() { local LC_ALL=C.UTF-8 IFS=$'\033' p t="" i=0; local -a a; read -ra a <<< "$1"
   for p in "${a[@]}"; do if (( i++ )); then t+=${p#*m}; else t+=$p; fi; done; REPLY=$(( ${#t} + 1 )); }
-# The `cx` cell sheds its run first, then its 7d figure, and goes last of all.
-for _fit in 0 1 2 3 4 5 6 7 8; do
-  case $_fit in 1) G_TAIL="";; 2) G_CX=$G_CX_M;; 3) G_SUM="";; 4) G_CX=$G_CX_S;; 5) G_USE=$G_USE_S;; 6) G_CTX=$G_CTX_S;;
-    7) G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}";; 8) G_CX="";; esac
-  _G=(); _gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_USE"; _gadd "$G_CX"; _gadd "$G_SUM"; _gadd "$G_TAIL"
+# Line 1 is the session; the limits stand on their own lines below it (2026-11-11), one per account, in one
+# format — «Claude 5h N% (left) · 7d N% (left)» / «Codex  5h …» — each shedding its resets (and Codex its run)
+# only when its own line does not fit.
+for _fit in 0 1 2 3 4; do
+  case $_fit in 1) G_TAIL="";; 2) G_SUM="";; 3) G_CTX=$G_CTX_S;; 4) G_WHO="${BOLD}${C_MODEL}${MODEL}${RESET}";; esac
+  _G=(); _gadd "$G_WHEN"; _gadd "$G_WHO"; _gadd "$G_CTX"; _gadd "$G_SUM"; _gadd "$G_TAIL"
   LINE1=""; for _g in "${_G[@]}"; do LINE1="${LINE1:+$LINE1$GSEP}$_g"; done
   _vw "$LINE1"; (( REPLY <= RULE_W )) && break
 done
 printf '%s\n' "$LINE1"
+_limline() { local f; for f in "$@"; do [[ -n "$f" ]] || continue; _vw "$f"; (( REPLY <= RULE_W )) && { printf '%s\n' "$f"; return; }; done
+  [[ -n "${!#}" ]] && printf '%s\n' "${!#}"; }   # nothing fits: the shortest form anyway
+# a rule between the session line and the limits, like between every other block
+[[ -n "$G_USE$G_CX" ]] && printf '%s\n' "$RULE"
+# The two limit rows as one table (2026-11-11): every column padded to the wider of the two, so 5h · 7d · the
+# resets · email · plan stand under each other (the org name is cached, not drawn: it only widened the rows). Columns go when the rows do not fit: the account first,
+# then the resets. A Codex row in a special state (ЛІМІТ · ✗ вхід · ?) is drawn as its own text, unaligned.
+_rst() { REPLY=""; [[ -n "$1" ]] && (( $1 > NOW && NOW > 0 )) && { hdur $(( ($1 - NOW) * 1000 )); REPLY="(${REPLY})"; }; return 0; }
+_pad() { printf -v REPLY '%-*s' "$2" "$1"; }      # ASCII cells only (emails, orgs, digits, h/m/d)
+_rpad() { printf -v REPLY '%*s' "$2" "$1"; }
+declare -a TL=() TC=() T5=() TR5=() T7=() TR7=() TE=() TO=() TP=() TT=()
+_trow() { TL+=("$1"); TC+=("$2"); T5+=("$3"); _rst "$4"; TR5+=("$REPLY"); T7+=("$5"); _rst "$6"; TR7+=("$REPLY")
+  TE+=("$7"); TO+=("$8"); TP+=("$9"); TT+=("${10}"); }
+_e="" _o="" _p="" _t=""; [[ -s "$ACCCACHE" ]] && IFS='|' read -r _e _o _p _t < "$ACCCACHE"
+[[ -n "$FIVE$WEEK" ]] && _trow Claude "$C_CLAUDE" "$FIVE" "$FIVE_R" "$WEEK" "$WEEK_R" "$_e" "$_o" "$_p" "$_t"
+_e="" _o="" _p=""; [[ -s "$CXACC" ]] && IFS='|' read -r _e _p _o < "$CXACC"
+(( CX_OK )) && _trow Codex "$C_NAME" "$CX_P5" "$CX_R5" "$CX_P7" "$CX_R7" "$_e" "$_o" "${_p^}" ""
+_w() { local -n _a=$1; local v m=0; for v in "${_a[@]}"; do (( ${#v} > m )) && m=${#v}; done; REPLY=$m; }
+_w TL; WL=$REPLY; _w T5; W5=$(( REPLY + 1 )); _w TR5; WR5=$REPLY; _w T7; W7=$(( REPLY + 1 )); _w TR7; WR7=$REPLY
+_w TE; WE=$REPLY; _w TO; WO=$REPLY
+_tline() {  # <row> <level 0 full · 1 no account · 2 no resets> → REPLY
+  local i=$1 lv=$2 r c
+  _pad "${TL[i]}" "$WL"; r="${TC[i]}${REPLY}${RESET} ${DIM}5h${RESET} "
+  _limcol "${T5[i]}"; c=$REPLY; _rpad "${T5[i]}%" "$W5"; r+="${c}${REPLY}${RESET}"
+  (( lv < 2 && WR5 > 0 )) && { _pad "${TR5[i]}" "$WR5"; r+=" ${DIM}${REPLY}${RESET}"; }
+  r+="${DOT}${DIM}7d${RESET} "; _limcol "${T7[i]}"; c=$REPLY; _rpad "${T7[i]}%" "$W7"; r+="${c}${REPLY}${RESET}"
+  (( lv < 2 && WR7 > 0 )) && { _pad "${TR7[i]}" "$WR7"; r+=" ${DIM}${REPLY}${RESET}"; }
+  if (( lv == 0 )) && [[ -n "${TE[i]}" ]]; then
+    _pad "${TE[i]}" "$WE"; r+="${DOT}${GREY}${REPLY}${RESET}"
+    [[ -n "${TP[i]}" ]] && r+="${DOT}${VAL}${TP[i]}${RESET}${TT[i]:+ ${DIM}${TT[i]}${RESET}}"
+  fi
+  [[ "${TL[i]}" == Codex && -n "$CX_RUN" ]] && (( lv == 0 )) && r+="  ${CX_RUN}"
+  REPLY=$r; }
+_lv=2
+for _l in 0 1 2; do _ok=1
+  for _i in "${!TL[@]}"; do _tline "$_i" "$_l"; _vw "$REPLY"; (( REPLY - 1 <= RULE_W )) || { _ok=0; break; }; done
+  (( _ok )) && { _lv=$_l; break; }
+done
+for _i in "${!TL[@]}"; do _tline "$_i" "$_lv"; printf '%s\n' "$REPLY"; done
+(( CX_OK )) || { [[ -n "$G_CX" ]] && _limline "$G_CX" "$G_CX_M" "$G_CX_S"; }
 
 # Branch cell → REPLY (+ its visible width → BRW): the branch, cut to BRANCH_MAX with an ASCII "..." (a
 # padded column); dim plum when canonical feature/<KEY>-…, amber otherwise.
@@ -669,7 +718,8 @@ printf '%s\n' "$RULE"
 
 # ── Backend row (from the probe cache): legacy BE · the compose stack behind v2 (v2 + rabbit + swagger
 # while up + service tally) · the fix when something is down. Each name/link's colour is its state.
-if (( BE_ROW )); then
+# Only while the cockpit is not alive (BE_LINE=auto): the mod's header draws the same row from board.sh's `be`.
+if (( BE_ON )); then
   _bep="${ISTL_BE_PORT:-3000}"; _mop="${ISTL_MONO_PORT:-3001}"; _swp="${ISTL_SWAGGER_PORT:-8080}"
   hlink "http://localhost:${_bep}/api"    "${UL}${C_LIVE}v1${RESET}"; _bl_link=$REPLY   # v1 / v2 link only while up
   hlink "http://localhost:${_mop}/api/v2" "${UL}${C_LIVE}v2${RESET}"; _ml_link=$REPLY
@@ -710,7 +760,7 @@ if (( BE_ROW )); then
   case "$_rm" in up) _st=🟢;; *) _st=down;; esac
   _part dev "$_st" "$_remk"; _g0="${GREY}BE${RESET} ${REPLY}"
   [[ -n "$_rm" ]] || _g0="${GREY}BE dev ?${RESET}"   # the probe has not answered yet: unknown, not down
-  if [[ "$_rm" == vpn ]]; then (( _remk )) && _g0="${_g0} ${RED}VPN off${RESET}" || _g0="${_g0} ${GREY}VPN off${RESET}"; fi
+  if [[ "$_rm" == vpn ]]; then (( _remk )) && _g0="${_g0} ${RED}WARP off${RESET}" || _g0="${_g0} ${GREY}WARP off${RESET}"; fi
   _part v1 "$_bd" "$_lock" "${_bl_link}"; _g1="${GREY}local${RESET}  ${REPLY}"
   _part v2 "$_md" "$_lock" "${_ml_link}"; _g1="${_g1}  ${REPLY}${_mp}"
   _part rabbit "$_rd" "$_lock"; _g1="${_g1}  ${REPLY}"

@@ -19,11 +19,10 @@ its words there, and stays short everywhere else.
    files you plan to touch, plus `code-angular-conventions.md`; `code-domain-knowledge.md` for leads / checkout /
    orders / balances / subscriptions.
 3. **Two people who say different things about what the user gets** (the description vs a comment, a PM vs a
-   BE developer, an older decision vs a newer one) is ALWAYS an Open question — even when a document calls one
-   of them «the decision». Name both, with dates. (ISTL-7895: a global calling window was planned from a
-   26.10 decision while the BE developer had built the opposite on 30.10; two days went to the wrong feature.)
-4. A choice the ticket, `research.md` `user-context` or an earlier gate answer settles is no question: plan it
-   and cite the source. How to build or test it is yours — a Decision, never a question.
+   BE developer, a gate answer vs a rule the ticket's people wrote) is ALWAYS an Open question — even when a
+   document calls one of them «the decision». Name both, with dates. (L-133)
+4. A choice the ticket, `research.md` `user-context` or a gate answer within the ticket's rules settles is no
+   question: plan it and cite the source. How to build or test it is yours — a Decision, never a question.
 5. A claim about existing code or the BE cites the `file:line` that proves it. A claim you cannot prove is not
    a claim: it goes to Open questions as what to ask whom («спитати BE: чи приймає `phone` порожнім?»). There is
    no «не перевірено» — five times it turned out false and let the risk through quietly (7895, 7911, 7796, 7706,
@@ -51,17 +50,18 @@ its words there, and stays short everywhere else.
    (`design/target-*.png`), the «before» shot of today's app (`design/shots/before/*.png`), the components and
    selectors, what the mockup lacks and where it contradicts the ticket. OPEN those images with Read and compare
    mockup ↔ before yourself: every visible difference is a change your Steps must make or a question. Jira images
-   (`attachments/`) — open them too; the `INDEX.md` caption is only a pointer (ISTL-7921: the planner and the QA
-   cases repeated one wrong caption). No `design.md` on a UI ticket → say it under Open questions.
-3. Read the code in the worktree the prompt names (Read / Grep / Glob). The BE: the WebStorm MCP
+   (`attachments/`) — open them too; the `INDEX.md` caption is only a pointer. No `design.md` on a UI ticket → say
+   it under Open questions.
+3. Read the code in the worktree the prompt names (Read / Grep / Glob); a file you change that dev changed
+   too (`git -C <worktree> diff HEAD...origin/dev -- <file>`) is read as dev has it — the tree it lands in; its roles
+   and controls go into Стани. (L-134) The BE: the WebStorm MCP
    (`projectPath: /home/ilya/WebstormProjects/ispeedtolead`; `.worktrees/**` is not indexed) or Grep in
    `ispeedtolead-be` / `istl-monorepo`.
    **The ticket's entries.** Every link or route the ticket names is followed through the routing module to the
    component that really handles it (`**` and redirects included), cited `file:line` — your Steps and readers start
    there, not from another route to the same screen. For a step that changes what a screen shows: the source that
    screen reads (template → the list / store / request behind it) is the one you edit. A question in `research.md`
-   the code answers is answered from the code, never left as «спитати <людину>». (ISTL-7958 `/titanium` →
-   `NotFoundComponent`; ISTL-7796 a list fed from the BE enum, not from the options the plan removed.)
+   the code answers is answered from the code, never left as «спитати <людину>».
 4. **The contract table — by example.** Every request the feature makes: one real request and one real
    response body, read from the BE code (the DTO / validator / handler / serializer on `origin/dev`) — plus the
    answer when it fails and when it is empty. What the BE does with each field (stores, masks, ignores,
@@ -81,8 +81,7 @@ its words there, and stays short everywhere else.
 6. **States per screen.** For every screen a criterion touches, walk the list: порожньо · завантаження ·
    помилка BE · мобілка / вузький контейнер · роль / флаг / гість · повернення на крок (застарілі дані після
    приховування чи зміни) · клавіатура (Enter, Tab, фокус). Each gets «як поводиться» (from the ticket, the
-   mockup, the BE, or today's app when we keep it), «не стосується», or a question. 22 returned bugs were a state
-   nobody planned.
+   mockup, the BE, or today's app when we keep it), «не стосується», or a question.
 7. Map each criterion to files. Size the lane: **S** ≤ 5 files and no new screen · **M** · **L** > 15 files or a
    new screen.
 

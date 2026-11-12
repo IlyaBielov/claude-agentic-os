@@ -232,7 +232,7 @@ case "$CMD" in
         echo "REFUSED: not a state.md line. Allowed (ISO = $(now), seconds required):"
         echo "  note: <free text — exit lines: note: <status> · NEXT: <command>>"
         echo "  run start: <ISO>  ·  spec-sync done: <ISO>"
-        echo "  <token> done: <ISO> · agents:<n>[ · …]   (review: review done (PASS|FAIL|PARTIAL|CAP, n/m cases): <ISO> · agents:<n> · implement: implement done (clean): …)"
+        echo "  <token> done: <ISO> · agents:<n>[ · …]   (review: review done (PASS|FAIL|PARTIAL|CAP, n/m cases): <ISO> · agents:<n> · claims:<n> · implement: implement done (clean): …)"
         echo "  research done (no gate): <ISO> · agents:<n>   (research with no signal — no gate shown)"
         echo "  <token> skipped (<reason>): <ISO>"
         echo "  tokens: $TOKENS"
